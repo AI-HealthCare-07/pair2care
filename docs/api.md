@@ -802,7 +802,7 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
   - 나머지: `{ "count", "avg_value", "last_measured_at" }` + 혈압 `avg_value2`, 음주·운동 `total_value`(주간 합계)
 - `weekly_record_done`: 그 주 주간 기록(6-4)을 **하나라도** 저장했으면 true
 - `week_start`가 월요일이 아니면 400 `"week_start는 그 주 월요일 날짜로 보내 주세요."`. 설문 전이어도 200 (`priority_disease: null`, `latest_risk: []`)
-- `challenge`: 이번 주 체크 수 ÷ 목표 횟수 → 챌린지 API 담당과 계산식 맞춤. **8장 챌린지가 머지될 때까지 null**
+- `challenge`: 내가 JOINED인 **ACTIVE** 챌린지들의 그 주 `Σ filled ÷ Σ target` (8-11과 같은 계산: 챌린지마다 `filled = min(그 주 체크 수, 개인 목표)`, 개인 목표가 없으면 챌린지 목표). `achievement_rate`는 소수 둘째 자리 반올림. ACTIVE 챌린지가 없으면 **null** (카드 숨김)
 - `meal`: 식단은 P2라 처음엔 null, 붙으면 `{ "kcal_avg": ..., "sodium_avg_mg": ... }`
 - 문구는 "~를 달성했어요!" 같은 달성률로만 (REQ-NFR-003)
 

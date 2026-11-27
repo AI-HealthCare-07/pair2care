@@ -7,6 +7,7 @@ from app.models.health_logs import HealthLogType
 from app.models.health_profiles import HealthProfile
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
 from app.models.users import User
+from app.repositories.challenge_repository import ChallengeRepository
 from app.repositories.health_log_repository import HealthLogRepository
 from app.repositories.health_profile_repository import HealthProfileRepository
 from app.repositories.risk_prediction_repository import RiskPredictionRepository
@@ -17,6 +18,7 @@ from app.services.dashboard_rules import (
     choose_priority_disease,
     is_newer,
     monday_of,
+    summarize_challenges,
     summarize_week_logs,
 )
 from app.services.health_log_rules import KST, RULES, bad_request, kst_day_range
@@ -39,6 +41,7 @@ class DashboardService:
         self.prediction_repo = RiskPredictionRepository()
         self.profile_repo = HealthProfileRepository()
         self.log_repo = HealthLogRepository()
+        self.challenge_repo = ChallengeRepository()
 
     async def risk_trend(self, user: User, weeks: int) -> dict[str, Any]:
         """7-1. 최근 N주(이번 주 포함), 질환별 주마다 마지막 MODEL 예측 1개."""
@@ -103,9 +106,23 @@ class DashboardService:
             "managed_diseases": [disease.value for disease in managed],
             "logs": summarize_week_logs(week_logs),
             "weekly_record_done": bool(weekly_rows),
-            "challenge": None,  # 8장 챌린지가 머지되면 이번 주 체크 수 ÷ 목표 횟수로 채움 (이지희와 계산식 맞춤)
+            "challenge": await self.week_challenge(user.id, week_start),
             "meal": None,  # 식단(P2)이 붙으면 { kcal_avg, sodium_avg_mg }
         }
+
+    async def week_challenge(self, user_id: int, week_start: date) -> dict[str, Any] | None:
+        """내 ACTIVE 챌린지들의 그 주 달성 (개인 목표가 있으면 그걸, 없으면 챌린지 목표)."""
+        joined = await self.challenge_repo.list_active_joined(user_id)
+        if not joined:
+            return None
+        dates = await self.challenge_repo.checked_dates_by_challenge(
+            user_id, [challenge.id for challenge, _ in joined], week_start
+        )
+        goals = [
+            (membership.times_per_week or challenge.times_per_week, dates.get(challenge.id, []))
+            for challenge, membership in joined
+        ]
+        return summarize_challenges(goals, week_start)
 
     async def latest_model_rows(self, profile: HealthProfile | None) -> list[RiskPrediction]:
         """최근 설문에 연결된 질환별 최신 MODEL 행 (5-2와 같은 기준), 당뇨 → 고혈압 순서."""

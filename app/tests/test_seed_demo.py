@@ -1,13 +1,15 @@
 """scripts/seed_demo.py: 데모 시드가 서비스 규칙이 바뀌어도 계속 돌아가는지 (가상 데이터, 테스트 DB)."""
 
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 import pytest
 from tortoise.contrib.test import TestCase
 
 from app.core.config import Env
+from app.models.challenge_checks import ChallengeCheck
+from app.models.challenge_templates import ChallengeTemplate
 from app.models.health_logs import HealthLog, HealthLogType
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
 from app.models.users import User
@@ -37,6 +39,14 @@ class TestSeedDemo(TestCase):
             scores = [row.score for row in rows]
             assert scores[0] > scores[-1], f"{disease} 위험도가 4주 동안 내려가야 데모 시나리오가 됨"
             assert rows[0].created_at.astimezone(KST).date() < rows[-1].created_at.astimezone(KST).date()
+
+        # 챌린지 2개, 다시 돌려도 같은 체크 수, 마지막 주가 첫 주보다 더 채움 (4주 동안 좋아짐)
+        assert (second.challenges, second.challenge_checks) == (2, first.challenge_checks)
+        assert await ChallengeTemplate.all().count() == 7  # 기본 템플릿도 같이, 두 번 돌려도 7개
+        checks = await ChallengeCheck.filter(user_id=second.user_id).values_list("checked_on", flat=True)
+        first_week = sum(NOW.date() - timedelta(days=28) <= d < NOW.date() - timedelta(days=21) for d in checks)
+        last_week = sum(NOW.date() - timedelta(days=6) <= d <= NOW.date() for d in checks)
+        assert last_week > first_week and max(checks) <= NOW.date()
 
         steps = await HealthLog.filter(user_id=second.user_id, log_type=HealthLogType.STEPS).count()
         assert steps == 29  # 28일 전 ~ 오늘, 하루 1행
