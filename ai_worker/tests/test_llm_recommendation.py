@@ -10,6 +10,7 @@ from ai_worker.tasks.llm_recommendation import (
     NO_EVIDENCE,
     AnthropicSelector,
     ClaudeCallError,
+    build_prompt,
     clean_facts,
     generate_recommendation,
     load_guides,
@@ -45,6 +46,42 @@ class RecommendationTests(unittest.IsolatedAsyncioTestCase):
             }
         )
         self.assertEqual(facts, {"is_hypertension_diagnosed": True, "sodium_mg": 800})
+
+    def test_server_only_facts_validated(self):
+        # 정할 것 31: 걷기 일수 0~7 정수(기록 없음은 키 없음 → 0과 구분), 위험 단계는 세 값만
+        facts = clean_facts(
+            {
+                "walk_days_this_week": Decimal("3.00"),
+                "hypertension_risk_level": "CAUTION",
+                "diabetes_risk_level": "VERY_HIGH",
+                "is_diabetes_risk_elevated": True,
+            }
+        )
+        self.assertEqual(
+            facts, {"walk_days_this_week": 3, "hypertension_risk_level": "CAUTION", "is_diabetes_risk_elevated": True}
+        )
+        self.assertEqual(clean_facts({"walk_days_this_week": 0}), {"walk_days_this_week": 0})
+        for bad in (8, -1, Decimal("2.5"), True, "3", Decimal("NaN")):
+            self.assertEqual(clean_facts({"walk_days_this_week": bad}), {}, bad)
+
+    def test_server_only_and_risk_facts_never_reach_claude(self):
+        facts = clean_facts(
+            {
+                "walk_days_this_week": 5,
+                "hypertension_risk_level": "HIGH",
+                "is_hypertension_risk_elevated": True,
+                "sodium_mg": 900,
+            }
+        )
+        guides = load_guides()[:1]
+        for kind in ("DAILY_ACTION", "MEAL_ALTERNATIVE"):
+            prompt = json.loads(build_prompt(kind, facts, guides))
+            text = json.dumps(prompt, ensure_ascii=False)
+            for key in ("walk_days_this_week", "risk_level", "risk_elevated", "HIGH"):
+                self.assertNotIn(key, text, (kind, key))
+        self.assertEqual(
+            json.loads(build_prompt("MEAL_ALTERNATIVE", facts, guides))["meal_facts"], {"sodium_mg": 900.0}
+        )
 
     def test_retrieval_by_recommendation_type(self):
         guides = load_guides()

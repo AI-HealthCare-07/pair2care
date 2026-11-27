@@ -30,8 +30,14 @@ _BOOLEAN_FACTS = {
     "has_fewer_strength_days",
     "has_sleep_record",
     "has_reported_alcohol",
+    "is_hypertension_risk_elevated",  # 정할 것 31: 예측 주의·높음 (진단 전 사용자 후보)
+    "is_diabetes_risk_elevated",
 }
+# 다음 끼니 추천 때 meal_facts로 Claude에 전달되는 값 (영양값만)
 _NUMERIC_FACTS = {"sodium_mg", "sugar_g", "carbs_g", "portion"}
+# 서버 안에서만 쓰는 값: 우선순위·"이미 하고 있는 걸 시키지 않기" 필터용. build_prompt에 절대 넣지 않음 (정할 것 31)
+_RISK_LEVELS = frozenset({"LOW", "CAUTION", "HIGH"})
+_SERVER_ONLY_FACTS = {"walk_days_this_week", "hypertension_risk_level", "diabetes_risk_level"}
 SYSTEM_PROMPT = Path(__file__).resolve().parent.parent / "prompts" / "recommendation.txt"
 
 
@@ -68,16 +74,30 @@ class Selector(Protocol):
     async def choose(self, prompt: str, allowed_ids: list[str]) -> tuple[str, dict[str, int]]: ...
 
 
-def clean_facts(raw: dict[str, Any]) -> dict[str, int | float | bool]:
+def clean_facts(raw: dict[str, Any]) -> dict[str, int | float | bool | str]:
     """승인된 숫자와 불리언만 허용하며 자유 입력 텍스트는 전송하지 않는다."""
-    safe: dict[str, int | float | bool] = {}
+    safe: dict[str, int | float | bool | str] = {}
     for key, value in raw.items():
         if key in _BOOLEAN_FACTS and type(value) in (bool, int) and value in (0, 1):
             safe[key] = bool(value)
         elif key in _NUMERIC_FACTS and type(value) in (int, float, Decimal):
             if (type(value) is not Decimal or value.is_finite()) and 0 <= value <= 100_000:
                 safe[key] = float(value)
+        elif key in _SERVER_ONLY_FACTS:
+            cleaned = clean_server_only_fact(key, value)
+            if cleaned is not None:
+                safe[key] = cleaned
     return safe
+
+
+def clean_server_only_fact(key: str, value: Any) -> int | str | None:
+    """걷기 일수는 0~7 정수(3.00 같은 Decimal 포함)만, 위험 단계는 LOW·CAUTION·HIGH만. 아니면 버림."""
+    if key == "walk_days_this_week":
+        if type(value) in (int, Decimal) and not isinstance(value, bool):
+            if (type(value) is not Decimal or value.is_finite()) and value == int(value) and 0 <= value <= 7:
+                return int(value)
+        return None
+    return value if type(value) is str and value in _RISK_LEVELS else None
 
 
 def load_guides(path: Path = GUIDES_PATH) -> list[Evidence]:

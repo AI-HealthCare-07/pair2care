@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 from ai_worker.tasks.daily_action_facts import gather_daily_action_facts, week_start
 from app.models.health_logs import HealthLogType
+from app.models.risk_predictions import Disease, RiskLevel
 from shared.tasks import KST
 
 
@@ -20,6 +21,9 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
         self.profile_repo.get_latest = AsyncMock(return_value=None)
         self.records: dict[tuple[HealthLogType, datetime], SimpleNamespace] = {}
         self.walk_repo.find_in_range = AsyncMock(side_effect=self._find_record)
+        self.risk_levels = self.enterContext(
+            patch("ai_worker.tasks.daily_action_facts.latest_risk_levels", new=AsyncMock(return_value={}))
+        )
 
     async def _find_record(
         self, user_id: int, log_type: HealthLogType, start: datetime, end: datetime
@@ -59,7 +63,12 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
         facts = await gather_daily_action_facts(7, self.target)
         self.assertEqual(
             facts,
-            {"is_hypertension_diagnosed": False, "is_diabetes_diagnosed": False, "has_zero_walk_days": True},
+            {
+                "is_hypertension_diagnosed": False,
+                "is_diabetes_diagnosed": False,
+                "walk_days_this_week": Decimal("0"),
+                "has_zero_walk_days": True,
+            },
         )
         self.assertEqual(
             sum(c.args[1] == HealthLogType.WALK_DAYS for c in self.walk_repo.find_in_range.await_args_list), 1
@@ -68,11 +77,35 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
     async def test_current_nonzero_blocks_previous_zero(self) -> None:
         self._record(HealthLogType.WALK_DAYS, "3")
         self._record(HealthLogType.WALK_DAYS, "0", previous=True)
-        self.assertEqual(await gather_daily_action_facts(7, self.target), {"has_walk_days": True})
+        self.assertEqual(
+            await gather_daily_action_facts(7, self.target),
+            {"walk_days_this_week": Decimal("3"), "has_walk_days": True},
+        )
 
     async def test_previous_zero_is_used_if_current_missing(self) -> None:
         self._record(HealthLogType.WALK_DAYS, "0.00", previous=True)
         self.assertEqual(await gather_daily_action_facts(7, self.target), {"has_zero_walk_days": True})
+
+    async def test_risk_levels_become_elevated_signals(self) -> None:
+        # 정할 것 31: 주의·높음 → is_*_risk_elevated, 단계 값은 서버 우선순위용. 예측 없는 질환은 키 없음
+        self.profile_repo.get_latest.return_value = self._profile()
+        self.risk_levels.return_value = {Disease.DIABETES: RiskLevel.HIGH, Disease.HYPERTENSION: RiskLevel.LOW}
+        facts = await gather_daily_action_facts(7, self.target)
+        self.assertTrue(facts["is_diabetes_risk_elevated"])
+        self.assertEqual(facts["diabetes_risk_level"], "HIGH")
+        self.assertEqual(facts["hypertension_risk_level"], "LOW")
+        self.assertNotIn("is_hypertension_risk_elevated", facts)
+
+        self.risk_levels.return_value = {Disease.HYPERTENSION: RiskLevel.CAUTION}  # 당뇨는 관리 중이라 예측 없음
+        facts = await gather_daily_action_facts(7, self.target)
+        self.assertTrue(facts["is_hypertension_risk_elevated"])
+        self.assertNotIn("diabetes_risk_level", facts)
+
+    async def test_risk_levels_use_target_day_not_later(self) -> None:
+        self.profile_repo.get_latest.return_value = self._profile()
+        await gather_daily_action_facts(7, self.target)
+        as_of = self.risk_levels.await_args.kwargs["now"]
+        self.assertEqual(as_of, datetime(2024, 11, 26, tzinfo=KST))  # 그날 끝까지의 예측만 (90일 기준점)
 
     async def test_smoking_codes(self) -> None:
         for code in (1, 2, 3, 8, 888, None):
