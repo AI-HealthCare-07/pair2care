@@ -32,6 +32,21 @@ export function chartLines(series: ChartPoint[][], width: number, height: number
   )
 }
 
+/**
+ * 세로축 눈금: chartLines와 같은 눈금이라 위=최댓값, 가운데, 아래=최솟값 (값이 하나뿐이면 가운데 하나).
+ * 정수면 그대로, 아니면 소수 첫째 자리. 위에서 아래 순서.
+ */
+export function chartTicks(series: ChartPoint[][]): string[] {
+  const ys = series.flat().map((point) => point.y)
+  if (ys.length === 0) return []
+  const min = Math.min(...ys)
+  const max = Math.max(...ys)
+  const label = (v: number) => (Number.isInteger(v) ? String(v) : (Math.round(v * 10) / 10).toFixed(1))
+  // 값이 소수 첫째 자리까지라 10배 정수로 가운데를 구함 (64.6·64.3 → 64.44999… 대신 64.5, #185 현지 리뷰)
+  const mid = Math.round((Math.round(max * 10) + Math.round(min * 10)) / 2) / 10
+  return max === min ? [label(max)] : [label(max), label(mid), label(min)]
+}
+
 /** "2026-11-18"이 기간 시작일(from)에서 며칠째인지 → 0~1 (CHART_DAYS 기준) */
 export function dayPosition(date: string, from: string): number {
   const days = (Date.parse(date) - Date.parse(from)) / 86_400_000

@@ -1,11 +1,13 @@
 // frontend/src/components/record/RecordChart.tsx
 // 최근 2주 꺾은선 (Figma M07 혈압 카드). 혈압은 수축기·이완기 2줄, 나머지는 1줄. 점은 하루 평균(7-2 bucket=day), 가로 위치는 날짜
 // 라이브러리 없이 SVG polyline 하나: 값 개수가 적고(2주) 상호작용이 없어서 충분함
+// 왼쪽 세로축 숫자(최댓값·가운데·최솟값)와 연한 가로선: 숫자 없이는 10 떨어진 것도 평평해 보여서 (11/30 현영 데모 점검 6번)
 
-import { chartLines, type ChartPoint } from '../../records/recordView'
+import { chartLines, chartTicks, type ChartPoint } from '../../records/recordView'
 
 const WIDTH = 300
 const HEIGHT = 120
+const PAD = 8 // chartLines 기본 여백과 같음 (가로선·숫자 위치를 맞춤)
 
 interface Props {
   series: { label: string; points: ChartPoint[] }[]
@@ -17,22 +19,35 @@ export default function RecordChart({ series, summary }: Props) {
     series.map((line) => line.points),
     WIDTH,
     HEIGHT,
+    PAD,
   )
+  const ticks = chartTicks(series.map((line) => line.points))
+  const gridYs = ticks.length === 1 ? [HEIGHT / 2] : [PAD, HEIGHT / 2, HEIGHT - PAD]
   return (
     <figure className="record-chart">
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={summary} preserveAspectRatio="none">
-        {lines.map((points, i) => (
-          <g key={series[i].label} className={`record-chart__series record-chart__series--${i}`}>
-            <polyline points={points} className="record-chart__line" />
-            {/* 점: 기록이 하루뿐이면 선이 안 보여서 점으로 표시.
-                preserveAspectRatio="none"이라 circle은 타원으로 늘어나서, 길이 0인 선의 둥근 끝(non-scaling-stroke)으로 그림 */}
-            {points.split(' ').filter(Boolean).map((xy) => {
-              const [x, y] = xy.split(',')
-              return <line key={xy} x1={x} y1={y} x2={x} y2={y} className="record-chart__dot-mark" />
-            })}
-          </g>
-        ))}
-      </svg>
+      <div className="record-chart__plot">
+        {/* svg는 가로로 늘어나서(preserveAspectRatio="none") 글자가 찌그러짐 → 숫자는 svg 밖 HTML로 */}
+        <div className={`record-chart__axis${ticks.length === 1 ? ' is-single' : ''}`} aria-hidden="true">
+          {ticks.map((tick, i) => (
+            <span key={i}>{tick}</span>
+          ))}
+        </div>
+        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={summary} preserveAspectRatio="none">
+          {ticks.length > 0 &&
+            gridYs.map((y) => <line key={y} x1={0} y1={y} x2={WIDTH} y2={y} className="record-chart__grid" />)}
+          {lines.map((points, i) => (
+            <g key={series[i].label} className={`record-chart__series record-chart__series--${i}`}>
+              <polyline points={points} className="record-chart__line" />
+              {/* 점: 기록이 하루뿐이면 선이 안 보여서 점으로 표시.
+                  preserveAspectRatio="none"이라 circle은 타원으로 늘어나서, 길이 0인 선의 둥근 끝(non-scaling-stroke)으로 그림 */}
+              {points.split(' ').filter(Boolean).map((xy) => {
+                const [x, y] = xy.split(',')
+                return <line key={xy} x1={x} y1={y} x2={x} y2={y} className="record-chart__dot-mark" />
+              })}
+            </g>
+          ))}
+        </svg>
+      </div>
       {series.length > 1 && (
         <figcaption className="record-chart__legend">
           {series.map((line, i) => (
