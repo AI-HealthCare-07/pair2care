@@ -94,10 +94,13 @@ def test_build_questions_does_not_change_constant() -> None:
     assert all("ask_when_applicable" not in q for q in QUESTIONS)
 
 
-def test_help_only_on_alcohol_amount() -> None:
-    # 질문 아래 보조 설명 (M02). 표시용이라 survey_version과 상관없음
+def test_help_on_waist_and_alcohol_amount() -> None:
+    # 질문 아래 보조 설명 (M02). 표시용이라 survey_version과 상관없음. 3번 허리둘레는 그림 대신 (11/30)
     helps = {q["field"]: q["help"] for q in QUESTIONS if "help" in q}
-    assert helps == {"alcohol_amount": "술 종류 상관없이 마신 잔 수로 골라 주세요 (캔맥주 1개는 1.6잔)"}
+    assert helps == {
+        "waist_cm": "숨을 편하게 내쉰 상태에서, 갈비뼈 맨 아래와 골반 뼈 맨 위의 가운데를 재요. 모르면 비워 두세요.",
+        "alcohol_amount": "술 종류 상관없이 마신 잔 수로 골라 주세요 (캔맥주 1개는 1.6잔)",
+    }
 
 
 def test_weekly_keeps_help() -> None:

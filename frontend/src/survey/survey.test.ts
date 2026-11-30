@@ -35,8 +35,8 @@ describe('문항 정의 (3-6과 같은 모양)', () => {
     expect(byField('smoking_lifetime').options?.map((o) => o.value)).toEqual([3, 1, 2])
   })
 
-  it('보조 설명 help는 12번 음주량에만 있음', () => {
-    expect(DEF.questions.filter((q) => q.help).map((q) => q.no)).toEqual([12])
+  it('보조 설명 help는 3번 허리둘레·12번 음주량에만 있음', () => {
+    expect(DEF.questions.filter((q) => q.help).map((q) => q.no)).toEqual([3, 12])
   })
 
   it('임신 문항만 FEMALE 전용', () => {

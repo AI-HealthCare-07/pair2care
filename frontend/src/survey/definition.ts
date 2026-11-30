@@ -20,7 +20,18 @@ const YES_NO: QuestionOption[] = [
 const questions: Question[] = [
   { no: 1, field: 'height_cm', text: '키를 알려 주세요.', type: 'NUMBER', min: 100.0, max: 230.0, step: 0.1, unit: 'cm', required: true },
   { no: 2, field: 'weight_kg', text: '몸무게를 알려 주세요.', type: 'NUMBER', min: 25.0, max: 300.0, step: 0.1, unit: 'kg', required: true },
-  { no: 3, field: 'waist_cm', text: '허리둘레를 알려 주세요.', type: 'NUMBER', min: 40.0, max: 200.0, step: 0.1, unit: 'cm', required: false },
+  {
+    no: 3,
+    field: 'waist_cm',
+    text: '허리둘레를 알려 주세요.',
+    type: 'NUMBER',
+    min: 40.0,
+    max: 200.0,
+    step: 0.1,
+    unit: 'cm',
+    required: false,
+    help: '숨을 편하게 내쉰 상태에서, 갈비뼈 맨 아래와 골반 뼈 맨 위의 가운데를 재요. 모르면 비워 두세요.', // 그림 대신 안내 한 줄 (11/30 팀 합의, 서버 상수와 같은 문구)
+  },
 
   { no: 4, field: 'father_diabetes_history', text: '아버지가 당뇨 진단을 받았나요?', type: 'SINGLE', options: YES_NO_UNKNOWN },
   { no: 5, field: 'mother_diabetes_history', text: '어머니가 당뇨 진단을 받았나요?', type: 'SINGLE', options: YES_NO_UNKNOWN },
