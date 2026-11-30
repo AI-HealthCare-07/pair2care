@@ -11,7 +11,8 @@ REPEAT = 100
 
 
 def sample_inputs() -> dict[str, float]:
-    answers = make_answers(smoking_current=8)  # 비흡연은 저장 때 8로 채워짐 (3-1 건너뛰기 규칙)
+    # 비흡연·형제자매 없음은 저장 때 8로 채워짐 (3-1 건너뛰기 규칙)
+    answers = make_answers(smoking_current=8, sibling_hypertension_history=8)
     return build_input_snapshot("MALE", 45, answers)["model_inputs"]
 
 

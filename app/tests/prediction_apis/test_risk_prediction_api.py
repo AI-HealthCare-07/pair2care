@@ -11,6 +11,7 @@ from tortoise.contrib.test import TestCase
 from app.main import app
 from app.models.checkup_records import CheckupRecord
 from app.models.users import User
+from app.services.survey.questions import SURVEY_VERSION
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from app.tests.prediction.fixed_models import (
     LOAD_ARCHIVED_MODEL_TARGET,
@@ -32,14 +33,14 @@ def new_client() -> AsyncClient:
 
 
 def onboarding_body(**overrides: Any) -> dict[str, Any]:
-    return {"kind": "ONBOARDING", "survey_version": "v1.0", **make_answers(**overrides)}
+    return {"kind": "ONBOARDING", "survey_version": SURVEY_VERSION, **make_answers(**overrides)}
 
 
 def weekly_same_habits(weight_kg: float) -> dict[str, Any]:
     """몸무게만 바꾸고 나머지 습관은 가입 설문과 같은 주간 설문 (술 마심·비흡연)."""
     return {
         "kind": "WEEKLY",
-        "survey_version": "v1.0",
+        "survey_version": SURVEY_VERSION,
         "weight_kg": weight_kg,
         "waist_cm": None,
         "alcohol_ever": 2,

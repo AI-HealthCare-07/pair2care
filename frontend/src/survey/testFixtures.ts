@@ -11,7 +11,7 @@ export function drinkerSmokerAnswers(): SurveyAnswers {
     waist_cm: 88,
     father_diabetes_history: 1,
     mother_diabetes_history: 0,
-    sibling_diabetes_history: 8, // 사용자가 고른 "형제자매 없음"
+    sibling_diabetes_history: 0, // 형제자매 있음 (v1.1부터 "형제자매 없음"(8)이면 9번이 숨겨져서, 21문항 흐름을 보려고 0)
     father_hypertension_history: 9,
     mother_hypertension_history: 0,
     sibling_hypertension_history: 0,

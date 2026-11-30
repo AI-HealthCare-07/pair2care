@@ -10,7 +10,7 @@ from typing import Any, Final
 
 from app.models.health_profiles import SurveyKind
 
-SURVEY_VERSION: Final = "v1.0"
+SURVEY_VERSION: Final = "v1.1"  # v1.1 (11/30): 6번 "형제자매 없음" → 9번 건너뜀
 
 # 3-6 ONBOARDING 응답의 questions 그대로. 배열 순서 = 화면 순서, options 순서 = 보기 순서
 QUESTIONS: Final[list[dict[str, Any]]] = [
@@ -46,6 +46,8 @@ QUESTIONS: Final[list[dict[str, Any]]] = [
         "step": 0.1,
         "unit": "cm",
         "required": False,
+        # 그림 대신 안내 한 줄 (11/30 팀 합의, 국건영 측정 위치). 설문 허리둘레는 기록용이라 예측·판정엔 안 씀
+        "help": "숨을 편하게 내쉰 상태에서, 갈비뼈 맨 아래와 골반 뼈 맨 위의 가운데를 재요. 모르면 비워 두세요.",
     },
     {
         "no": 4,
@@ -72,6 +74,8 @@ QUESTIONS: Final[list[dict[str, Any]]] = [
             {"label": "모름", "value": 9},
             {"label": "형제자매 없음", "value": 8},
         ],
+        # 형제자매가 없으면 9번(형제자매 고혈압)도 안 물음 → 서버가 8로 채움 ("형제자매 없음"과 같은 값, 예측 영향 없음)
+        "skip": [{"when": 8, "fields": ["sibling_hypertension_history"]}],
     },
     {
         "no": 7,

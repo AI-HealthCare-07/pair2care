@@ -21,8 +21,8 @@ const byField = (field: string) => {
 }
 
 describe('문항 정의 (3-6과 같은 모양)', () => {
-  it('v1.0, 가입 설문, 21문항이 1~21번 순서', () => {
-    expect(DEF.survey_version).toBe('v1.0')
+  it('v1.1, 가입 설문, 21문항이 1~21번 순서', () => {
+    expect(DEF.survey_version).toBe('v1.1')
     expect(DEF.kind).toBe('ONBOARDING')
     expect(DEF.questions.map((q) => q.no)).toEqual(Array.from({ length: 21 }, (_, i) => i + 1))
   })
@@ -35,8 +35,8 @@ describe('문항 정의 (3-6과 같은 모양)', () => {
     expect(byField('smoking_lifetime').options?.map((o) => o.value)).toEqual([3, 1, 2])
   })
 
-  it('보조 설명 help는 12번 음주량에만 있음', () => {
-    expect(DEF.questions.filter((q) => q.help).map((q) => q.no)).toEqual([12])
+  it('보조 설명 help는 3번 허리둘레·12번 음주량에만 있음', () => {
+    expect(DEF.questions.filter((q) => q.help).map((q) => q.no)).toEqual([3, 12])
   })
 
   it('임신 문항만 FEMALE 전용', () => {
@@ -74,6 +74,11 @@ describe('computeVisibility (화면에 보일 문항)', () => {
     expect(visibleFields(DEF, {})).not.toContain('is_pregnant')
   })
 
+  it('6번 형제자매 없음(8) → 9번 형제자매 고혈압 숨김 (v1.1), 있으면 보임', () => {
+    expect(visibleFields(DEF, { sibling_diabetes_history: 8 }, 'MALE')).not.toContain('sibling_hypertension_history')
+    expect(visibleFields(DEF, { sibling_diabetes_history: 0 }, 'MALE')).toContain('sibling_hypertension_history')
+  })
+
   it('10번 술 "없다"(1) → 11·12·13번 숨김', () => {
     const fields = visibleFields(DEF, { alcohol_ever: 1 }, 'MALE')
     expect(fields).not.toContain('alcohol_frequency')
@@ -99,9 +104,11 @@ describe('computeVisibility (화면에 보일 문항)', () => {
     expect(quit).not.toContain('cigarettes_per_day')
   })
 
-  it('사용자가 고른 보기 8(형제자매 없음·사용한 적 없음)은 아무것도 숨기지 않음', () => {
+  it('사용자가 고른 보기 8은 건너뛰기 규칙이 있는 6번(→ 9번)만 숨기고, 전자담배 "사용한 적 없음"은 아무것도 숨기지 않음', () => {
+    expect(visibleFields(DEF, { heated_tobacco: 8 }, 'MALE')).toHaveLength(20)
     const fields = visibleFields(DEF, { sibling_diabetes_history: 8, heated_tobacco: 8 }, 'MALE')
-    expect(fields).toHaveLength(20)
+    expect(fields).toHaveLength(19)
+    expect(fields).not.toContain('sibling_hypertension_history')
   })
 
   it('숨겨진 문항의 답은 건너뛰기 규칙에 쓰지 않음', () => {
@@ -213,14 +220,21 @@ describe('buildSurveyRequest (3-1 요청 본문)', () => {
   it('kind·survey_version + 21문항 키를 모두 보냄', () => {
     const body = buildSurveyRequest(DEF, drinkerSmokerAnswers(), 'MALE')
     expect(body.kind).toBe('ONBOARDING')
-    expect(body.survey_version).toBe('v1.0')
+    expect(body.survey_version).toBe('v1.1')
     expect(Object.keys(body)).toHaveLength(23)
   })
 
   it('건너뛴 문항은 null (8·888은 서버가 채움), 사용자가 고른 8은 그대로', () => {
     const body = buildSurveyRequest(
       DEF,
-      { ...drinkerSmokerAnswers(), alcohol_ever: 1, smoking_lifetime: 3, alcohol_frequency: 4 },
+      {
+        ...drinkerSmokerAnswers(),
+        alcohol_ever: 1,
+        smoking_lifetime: 3,
+        alcohol_frequency: 4,
+        sibling_diabetes_history: 8,
+        sibling_hypertension_history: 0,
+      },
       'MALE',
     )
     expect(body.alcohol_frequency).toBeNull()
@@ -229,6 +243,7 @@ describe('buildSurveyRequest (3-1 요청 본문)', () => {
     expect(body.smoking_current).toBeNull()
     expect(body.cigarettes_per_day).toBeNull()
     expect(body.sibling_diabetes_history).toBe(8)
+    expect(body.sibling_hypertension_history).toBeNull() // 6번 형제자매 없음 → 9번은 서버가 8로 (v1.1)
     expect(body.heated_tobacco).toBe(8)
   })
 

@@ -13,6 +13,7 @@ from app.models.checkup_records import CheckupRecord
 from app.models.health_profiles import HealthProfile
 from app.models.risk_predictions import RiskPrediction
 from app.models.users import User
+from app.services.survey.questions import SURVEY_VERSION
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
 from app.tests.survey.test_validation import make_answers, make_weekly_answers
@@ -21,11 +22,11 @@ URL = "/api/v1/health-profiles"
 
 
 def onboarding_body(**overrides: Any) -> dict[str, Any]:
-    return {"kind": "ONBOARDING", "survey_version": "v1.0", **make_answers(**overrides)}
+    return {"kind": "ONBOARDING", "survey_version": SURVEY_VERSION, **make_answers(**overrides)}
 
 
 def weekly_body(**overrides: Any) -> dict[str, Any]:
-    return {"kind": "WEEKLY", "survey_version": "v1.0", **make_weekly_answers(**overrides)}
+    return {"kind": "WEEKLY", "survey_version": SURVEY_VERSION, **make_weekly_answers(**overrides)}
 
 
 def new_client() -> AsyncClient:

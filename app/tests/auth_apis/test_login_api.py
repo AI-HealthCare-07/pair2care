@@ -8,6 +8,7 @@ from app.main import app
 from app.models.health_profiles import HealthProfile, SurveyKind
 from app.models.users import User
 from app.services.auth import LOGIN_FAIL_KEY_PREFIX, LOGIN_LOCK_SECONDS
+from app.services.survey.questions import SURVEY_VERSION
 from app.services.survey.validation import resolve_answers
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from app.tests.survey.test_validation import make_answers
@@ -110,7 +111,7 @@ class TestLoginAPI(TestCase):
             user = await User.get(email=email)
             # 3-1이 저장하는 값과 같게: api.md 예시 답 → 서버 규칙으로 채운 21개 (건너뜀 8·888 포함)
             answers = resolve_answers(SurveyKind.ONBOARDING, user.gender, make_answers())
-            await HealthProfile.create(user=user, kind=SurveyKind.ONBOARDING, survey_version="v1.0", **answers)
+            await HealthProfile.create(user=user, kind=SurveyKind.ONBOARDING, survey_version=SURVEY_VERSION, **answers)
             response = await client.post("/api/v1/auth/login", json={"email": email, "password": DEFAULT_PASSWORD})
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["has_health_profile"] is True
