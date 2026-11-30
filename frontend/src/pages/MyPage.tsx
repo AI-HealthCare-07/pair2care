@@ -100,11 +100,10 @@ export default function MyPage() {
         <p className="home-muted">
           동의한 뒤의 설문·검진만 이름 없이 학습에 사용해요. 체크를 해제하면 다음 학습부터 사용하지 않아요.
         </p>
-        {consentSaved !== null && (
-          <p className="home-muted" role="status">
-            ✓ {consentSaved ? '저장했어요. 이제부터 학습에 사용해요.' : '저장했어요. 다음 학습부터 사용하지 않아요.'}
-          </p>
-        )}
+        {/* status 문단은 항상 두고 글자만 바꿈: 문단이 글자와 같이 새로 생기면 VoiceOver가 안 읽을 때가 있음 (#193 현지 리뷰) */}
+        <p className="home-muted home-live" role="status">
+          {consentSaved === null ? '' : `✓ ${consentSaved ? '저장했어요. 이제부터 학습에 사용해요.' : '저장했어요. 다음 학습부터 사용하지 않아요.'}`}
+        </p>
         {consentError && (
           <p className="ui-field__note is-error" role="alert">
             {consentError}
@@ -129,11 +128,9 @@ export default function MyPage() {
           />
         )}
         {/* shortcut: 웹 푸시 구독(12-5)·서비스 워커 push가 생기기 전까지 안내만, 그때 이 자리에서 권한 요청 */}
-        {pushNotice === 'soon' && (
-          <p className="home-muted" role="status">
-            알림 켜기는 준비 중이에요. 곧 이 버튼으로 켤 수 있어요.
-          </p>
-        )}
+        <p className="home-muted home-live" role="status">
+          {pushNotice === 'soon' ? '알림 켜기는 준비 중이에요. 곧 이 버튼으로 켤 수 있어요.' : ''}
+        </p>
         {installable && (
           <>
             <p className="home-muted">홈 화면에 앱으로 설치하면 바로 열 수 있어요.</p>
