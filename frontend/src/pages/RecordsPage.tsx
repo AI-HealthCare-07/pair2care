@@ -4,7 +4,7 @@
 //  - 식단 탭은 현지 님 MealsPage(/records/meals)로 이동 (RecordTabs가 같은 탭 줄을 그림)
 //  - 카드: 최근 2주 그래프(7-2 하루 평균, 가로는 날짜) + 최근 기록 목록(6-2 원래 값) + [+ 오늘 ○○ 기록하기] → 입력 화면(M07-c)
 //  - 혈압 탭엔 고혈압, 혈당 탭엔 당뇨 위험도 추이 카드 (7-1, RiskTrendCard)
-// 다음 PR: 이번 주 챌린지 달성률 카드 (8장 챌린지 API 머지 뒤)
+//  - 맨 위 이번 주 챌린지 달성률 카드 (8-9·8-13, ChallengeRateCard). 탭과 상관없이 같은 카드
 
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
@@ -12,6 +12,7 @@ import { ApiError } from '../api/client'
 import { getDailyPoints, type DayPoint } from '../api/dashboard'
 import { listHealthLogs, type HealthLog } from '../api/healthLogs'
 import MedicalNotice from '../components/common/MedicalNotice'
+import ChallengeRateCard from '../components/record/ChallengeRateCard'
 import RecordChart from '../components/record/RecordChart'
 import RecordTabs from '../components/record/RecordTabs'
 import RiskTrendCard from '../components/record/RiskTrendCard'
@@ -30,6 +31,7 @@ export default function RecordsPage() {
   return (
     <main className="record-page">
       <h1 className="record-page__title">기록</h1>
+      <ChallengeRateCard />
       <RecordTabs />
       {/* key: 탭을 바꾸면 카드 상태(불러오는 중·오류)를 새로 시작 */}
       <RecordCard key={type.kind} type={type} />
