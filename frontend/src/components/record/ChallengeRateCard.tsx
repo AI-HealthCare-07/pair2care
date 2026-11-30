@@ -4,7 +4,7 @@
 //  - 문구는 달성률로만 (REQ-NFR-003): 다 채우면 "이번 주 목표를 달성했어요!"
 //  - 참여 중인 챌린지가 없으면 안내 문구만 (챌린지 목록 화면이 붙으면 [챌린지 보러 가기] 추가), 못 불러오면 조용히 숨김
 //  - 기록 탭(RecordsPage)과 식단 탭(MealsPage) 위에 같은 카드
-// shortcut: 7-3 summary.challenge가 아직 null이라 8-9 목록으로 직접 계산함. 7-3이 채워지면 그 값으로 바꿔도 같은 숫자
+// 7-3 summary.challenge와 같은 식이지만 8-9로 직접 계산함: 챌린지별 줄은 8-9에만 있고, 7-3 achievement_rate(소수 둘째 자리)는 23/40 같은 경계에서 1%p 어긋날 수 있음
 
 import { useEffect, useState } from 'react'
 import { listChallenges, type Challenge } from '../../api/challenges'
