@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_RECORD_KIND, formatLogValue, parseFieldValue, RECORD_TYPES, recordTypeOf } from './recordTypes'
-import { chartLines, dayPosition, logTimeLabel, nowInSeoulInput } from './recordView'
+import { chartLines, chartTicks, dayPosition, logTimeLabel, nowInSeoulInput } from './recordView'
 
 describe('recordTypes', () => {
   it('탭 순서는 Figma M07 (혈압·혈당·체중·걸음·운동·음주), 기본은 혈압', () => {
@@ -49,6 +49,17 @@ describe('chartLines', () => {
   it('같은 값이면 가운데 높이, 기록이 없으면 빈 줄', () => {
     expect(chartLines([[{ x: 0.5, y: 70 }]], 100, 60, 0)).toEqual(['50,30'])
     expect(chartLines([[]], 100, 60)).toEqual([''])
+  })
+})
+
+describe('chartTicks (세로축, 데모 점검 6번)', () => {
+  it('두 줄을 합친 최댓값·가운데·최솟값, 위에서 아래', () => {
+    expect(chartTicks([[{ x: 0, y: 138 }, { x: 1, y: 128 }], [{ x: 0, y: 88 }, { x: 1, y: 82 }]])).toEqual(['138', '110', '82'])
+  })
+  it('소수는 첫째 자리, 값이 하나면 하나, 없으면 빈 배열', () => {
+    expect(chartTicks([[{ x: 0, y: 62.4 }, { x: 1, y: 61.9 }]])).toEqual(['62.4', '62.2', '61.9'])
+    expect(chartTicks([[{ x: 0, y: 70 }]])).toEqual(['70'])
+    expect(chartTicks([[]])).toEqual([])
   })
 })
 

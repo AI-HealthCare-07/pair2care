@@ -32,6 +32,19 @@ export function chartLines(series: ChartPoint[][], width: number, height: number
   )
 }
 
+/**
+ * 세로축 눈금: chartLines와 같은 눈금이라 위=최댓값, 가운데, 아래=최솟값 (값이 하나뿐이면 가운데 하나).
+ * 정수면 그대로, 아니면 소수 첫째 자리. 위에서 아래 순서.
+ */
+export function chartTicks(series: ChartPoint[][]): string[] {
+  const ys = series.flat().map((point) => point.y)
+  if (ys.length === 0) return []
+  const min = Math.min(...ys)
+  const max = Math.max(...ys)
+  const label = (v: number) => (Number.isInteger(v) ? String(v) : (Math.round(v * 10) / 10).toFixed(1))
+  return max === min ? [label(max)] : [label(max), label((max + min) / 2), label(min)]
+}
+
 /** "2026-11-18"이 기간 시작일(from)에서 며칠째인지 → 0~1 (CHART_DAYS 기준) */
 export function dayPosition(date: string, from: string): number {
   const days = (Date.parse(date) - Date.parse(from)) / 86_400_000
