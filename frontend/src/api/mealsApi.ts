@@ -9,6 +9,7 @@
 import * as real from './meals'
 import type { MealTaskEvent } from './meals'
 import { MOCK_DATE } from './meals.mockDate'
+import { subscribeTaskEvents } from './events'
 
 const useMock = import.meta.env.VITE_USE_MOCK === 'true'
 const loadMock = () => import('./meals.mock')
@@ -35,11 +36,15 @@ export const mealsApi = {
   /**
    * 분류 결과 알림(SSE task 이벤트) 구독. 반환값은 해제 함수.
    * 가짜 모드: meals.mock의 알림 흉내를 연결.
-   * 진짜 모드: shortcut — 공통 SSE 훅(api.md 12-6)이 생길 때까지 아무것도 안 함(빈 함수).
-   *            훅이 생기면 여기서 연결하고, 화면(S-22)의 2초 조회는 이 구독으로 바꿈.
+   * 진짜 모드: 공통 SSE(api.md 12-6, events.ts)에서 MEAL_CLASSIFY 이벤트만 골라 전달.
+   *            연결·재연결(새 티켓)은 events.ts가 맡음.
    */
   subscribeTasks: (cb: (e: MealTaskEvent) => void): (() => void) => {
-    if (!useMock) return () => undefined
+    if (!useMock) {
+      return subscribeTaskEvents((e) => {
+        if (e.task_type === 'MEAL_CLASSIFY') cb(e as MealTaskEvent)
+      })
+    }
     let cancelled = false
     let off: () => void = () => undefined
     void loadMock().then((m) => {
