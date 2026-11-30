@@ -3,7 +3,8 @@
 자가검진 7문항(체중·흡연·음주 빈도·음주량·그 질환 가족력 3개)이 **같은 성별 평균인 사람**보다 위험을 몇 살만큼
 올리거나 내리는지 예측 모델 계수로 바꿈. 새로 학습하지 않음.
 - 항목 가감 나이 = 계수 × (내 값 − 같은 성별 평균) ÷ 나이 계수
-- 건강 나이 = 실제 나이 + clamp(7문항 합(반올림 전), ±15) → 반올림 → 10살 단위 / 30 미만 BELOW / 69 초과 ABOVE
+- BMI는 학습 데이터가 있는 17–35 안으로 잘라서 가감 나이를 계산 (밖으로 직선을 늘리지 않음, 점수는 원래 BMI 그대로, 11/30)
+- 건강 나이 = 실제 나이 + 7문항 합(반올림 전) → 반올림 → 10살 단위 / 30 미만 BELOW / 69 초과 ABOVE (±15 제한 없음, 11/30)
 - 요인 = 반올림 전 절댓값 큰 순 → 반올림(부호 대칭) → 0살 빼고 → 3개
 - 같은 성별 평균: 모델 JSON의 means_by_sex (장성은). 저장하지 않고 조회 때 input_snapshot으로 계산
 DB 없이 쓰는 순수 함수.
@@ -32,7 +33,9 @@ ITEM_FIELDS_BY_DISEASE: Final[dict[Disease, tuple[str, ...]]] = {
     Disease.DIABETES: (*HABIT_FIELDS, *DIABETES_FAMILY_FIELDS),
     Disease.HYPERTENSION: (*HABIT_FIELDS, *HYPERTENSION_FAMILY_FIELDS),
 }
-MAX_SHIFT_YEARS: Final = 15
+# 가감 나이에 쓰는 BMI 범위. 학습 데이터 밖(17 미만·35 초과, 1.6%)으로 직선을 늘리지 않음 (11/30, 성은 HA 10–13)
+BMI_MIN_FOR_YEARS: Final = 17.0
+BMI_MAX_FOR_YEARS: Final = 35.0
 
 
 class OutOfRange(StrEnum):
@@ -99,15 +102,23 @@ def round_half_away(value: float) -> int:
     return int(math.copysign(math.floor(abs(value) + 0.5), value))
 
 
+def item_value(field: str, model_inputs: Mapping[str, float]) -> float:
+    """가감 나이에 쓰는 내 값. BMI만 17–35 안으로 자름 (점수 계산은 원래 BMI 그대로)."""
+    value = float(model_inputs[field])
+    if field == "bmi":
+        return min(max(value, BMI_MIN_FOR_YEARS), BMI_MAX_FOR_YEARS)
+    return value
+
+
 def item_years(
     model: LogisticModel, model_inputs: Mapping[str, float], sex_means: Mapping[str, float]
 ) -> list[tuple[str, float]]:
-    """7문항마다 (이름, 가감 나이 반올림 전). 나이 계수가 0 이하면 나이로 바꿀 수 없어서 ValueError."""
+    """7문항마다 (이름, 가감 나이 반올림 전). BMI는 17–35로 자른 값. 나이 계수가 0 이하면 나이로 바꿀 수 없어서 ValueError."""
     age_coefficient = model.coefficients["age"]
     if age_coefficient <= 0:
         raise ValueError("나이 계수가 0 이하라 가감 나이를 계산할 수 없음")
     return [
-        (field, model.coefficients[field] * (float(model_inputs[field]) - sex_means[field]) / age_coefficient)
+        (field, model.coefficients[field] * (item_value(field, model_inputs) - sex_means[field]) / age_coefficient)
         for field in ITEM_FIELDS_BY_DISEASE[model.disease]
     ]
 
@@ -125,8 +136,8 @@ def factors_with_years(items: list[tuple[str, float]]) -> list[dict[str, Any]]:
 
 
 def estimate_health_age(actual_age: int, items: list[tuple[str, float]]) -> dict[str, Any]:
-    """실제 나이 + clamp(7문항 합, ±15) → 반올림 → 10살 단위. 학습 범위(30~69) 밖이면 decade 없이 BELOW·ABOVE."""
-    shift = max(-MAX_SHIFT_YEARS, min(MAX_SHIFT_YEARS, sum(raw for _, raw in items)))
+    """실제 나이 + 7문항 합 → 반올림 → 10살 단위. 학습 범위(30~69) 밖이면 decade 없이 BELOW·ABOVE (±15 제한 없음)."""
+    shift = sum(raw for _, raw in items)
     health_age = round_half_away(actual_age + shift)
     if health_age < MIN_AGE:
         return health_age_body(None, actual_age, OutOfRange.BELOW)
