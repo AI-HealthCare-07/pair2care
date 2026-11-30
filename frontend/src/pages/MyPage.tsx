@@ -21,6 +21,7 @@ export default function MyPage() {
   const [modelImprovement, setModelImprovement] = useState<boolean | null>(null) // null = 불러오는 중·실패
   const [consentSaving, setConsentSaving] = useState(false)
   const [consentError, setConsentError] = useState<string | null>(null)
+  const [consentSaved, setConsentSaved] = useState<boolean | null>(null) // 방금 저장한 값 (켬·끔 확인 문구용, 다시 누르면 지움)
   const [pushNotice, setPushNotice] = useState<'guide' | 'soon' | null>(null)
   const pushButtonRef = useRef<HTMLButtonElement>(null) // 안내를 닫으면 포커스를 이 버튼으로 돌려줌 (#184 리뷰)
   const installable = useSyncExternalStore(subscribeInstall, canInstall) // 크롬이 설치 조건을 줬을 때만 true
@@ -44,9 +45,11 @@ export default function MyPage() {
     const next = !modelImprovement
     setConsentSaving(true)
     setConsentError(null)
+    setConsentSaved(null)
     try {
       const saved = await saveConsent('MODEL_IMPROVEMENT', next)
       setModelImprovement(saved.is_agreed)
+      setConsentSaved(saved.is_agreed)
     } catch (err) {
       setConsentError(err instanceof ApiError ? err.message : '저장하지 못했어요. 다시 시도해 주세요.')
     } finally {
@@ -95,7 +98,11 @@ export default function MyPage() {
           예측 모델 개선에 내 데이터 활용
         </Checkbox>
         <p className="home-muted">
-          동의한 뒤의 설문·검진만 이름 없이 학습에 써요. 끄면 다음 학습부터 빠져요.
+          동의한 뒤의 설문·검진만 이름 없이 학습에 사용해요. 체크를 해제하면 다음 학습부터 사용하지 않아요.
+        </p>
+        {/* status 문단은 항상 두고 글자만 바꿈: 문단이 글자와 같이 새로 생기면 VoiceOver가 안 읽을 때가 있음 (#193 현지 리뷰) */}
+        <p className="home-muted home-live" role="status">
+          {consentSaved === null ? '' : `✓ ${consentSaved ? '저장했어요. 이제부터 학습에 사용해요.' : '저장했어요. 다음 학습부터 사용하지 않아요.'}`}
         </p>
         {consentError && (
           <p className="ui-field__note is-error" role="alert">
@@ -121,11 +128,9 @@ export default function MyPage() {
           />
         )}
         {/* shortcut: 웹 푸시 구독(12-5)·서비스 워커 push가 생기기 전까지 안내만, 그때 이 자리에서 권한 요청 */}
-        {pushNotice === 'soon' && (
-          <p className="home-muted" role="status">
-            알림 켜기는 준비 중이에요. 곧 이 버튼으로 켤 수 있어요.
-          </p>
-        )}
+        <p className="home-muted home-live" role="status">
+          {pushNotice === 'soon' ? '알림 켜기는 준비 중이에요. 곧 이 버튼으로 켤 수 있어요.' : ''}
+        </p>
         {installable && (
           <>
             <p className="home-muted">홈 화면에 앱으로 설치하면 바로 열 수 있어요.</p>

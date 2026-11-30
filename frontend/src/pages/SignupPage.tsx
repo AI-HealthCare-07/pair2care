@@ -28,7 +28,7 @@ const TERMS: { key: Agreement; label: string; required: boolean; detail?: string
     key: 'MODEL_IMPROVEMENT',
     label: '(선택) 예측 모델 개선에 내 데이터 활용',
     required: false,
-    detail: '동의한 뒤의 설문·검진만 이름 없이 학습에 써요. 마이에서 언제든 끌 수 있어요.',
+    detail: '동의한 뒤의 설문·검진만 이름 없이 학습에 사용해요. 마이에서 언제든 체크를 해제할 수 있어요.',
   },
 ]
 const NONE_AGREED: Record<Agreement, boolean> = { TERMS: false, PRIVACY: false, SENSITIVE_HEALTH: false, MODEL_IMPROVEMENT: false }
