@@ -103,6 +103,11 @@ export function subscribeTaskEvents(listener: Listener): () => void {
  */
 export function waitForTask(matches: (event: TaskEvent) => boolean, timeoutMs: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
+    // 이미 abort된 signal은 abort 이벤트가 다시 안 와서, 연결만 열고 타임아웃까지 붙잡게 됨 (#159 지희 리뷰)
+    if (signal.aborted) {
+      resolve()
+      return
+    }
     const finish = () => {
       clearTimeout(timer)
       unsubscribe()

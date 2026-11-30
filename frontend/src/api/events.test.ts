@@ -98,6 +98,16 @@ describe('waitForTask', () => {
     keep()
   })
 
+  it('이미 abort된 signal이면 연결을 열지 않고 바로 끝남', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const done = vi.fn()
+    void waitForTask(() => true, 10_000, controller.signal).then(done)
+    await flush()
+    expect(done).toHaveBeenCalled()
+    expect(FakeEventSource.all).toHaveLength(0)
+  })
+
   it('알림이 안 오면 시간이 지나서 끝남 (화면이 직접 다시 확인)', async () => {
     const done = vi.fn()
     void waitForTask(() => true, 10_000, new AbortController().signal).then(done)
