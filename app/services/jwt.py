@@ -6,6 +6,8 @@ from app.core.jwt.exceptions import ExpiredTokenError, TokenError
 from app.core.jwt.tokens import AccessToken, RefreshToken
 from app.models.users import User
 
+INVALID_TOKEN_DETAIL = "다시 로그인해 주세요."  # api.md 2-3과 같은 문구
+
 
 class JwtService:
     access_token_class = AccessToken
@@ -44,7 +46,9 @@ class JwtService:
         except ExpiredTokenError as err:
             raise HTTPException(status_code=401, detail=f"{token_type} token has expired.") from err
         except TokenError as err:
-            raise HTTPException(status_code=400, detail="Provided invalid token.") from err
+            # 서명이 틀리거나(SECRET_KEY 교체 등) 깨진 토큰도 만료와 같은 401 → 프론트가 갱신 시도 후 로그인 화면으로
+            # (400이면 프론트가 갱신을 안 해서 에러 문구만 뜨고 멈춤, 11/30 배포 서버 키 교체 때 발견)
+            raise HTTPException(status_code=401, detail=INVALID_TOKEN_DETAIL) from err
 
     def refresh_jwt(self, refresh_token: str) -> AccessToken:
         verified_rt = self.verify_jwt(token=refresh_token, token_type="refresh")

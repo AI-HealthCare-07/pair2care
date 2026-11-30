@@ -64,6 +64,18 @@ describe('세션 만료 알림', () => {
     expect(listener).toHaveBeenCalledTimes(1)
   })
 
+  it('키 교체로 access·refresh 서명이 둘 다 틀리면(둘 다 401) 갱신 한 번 시도 뒤 로그인 화면 알림', async () => {
+    const listener = vi.fn()
+    onSessionExpired(listener)
+    const relogin = () => new Response(JSON.stringify({ detail: '다시 로그인해 주세요.' }), { status: 401 })
+    const fetchMock = vi.fn().mockResolvedValueOnce(relogin()).mockResolvedValueOnce(relogin()) // 3-1 저장, refresh
+    vi.stubGlobal('fetch', fetchMock)
+    const res = await apiFetch('/health-profiles', { method: 'POST', body: '{}' })
+    expect(res.status).toBe(401)
+    expect(fetchMock).toHaveBeenCalledTimes(2) // 원래 요청 + refresh 한 번 (재시도 안 함)
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
   it('refresh가 성공하면 알림 없음', async () => {
     const listener = vi.fn()
     onSessionExpired(listener)
