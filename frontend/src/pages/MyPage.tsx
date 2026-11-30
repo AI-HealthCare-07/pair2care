@@ -1,7 +1,7 @@
 // frontend/src/pages/MyPage.tsx
-// S-27 마이 (Figma M18). 건강 정보(검진 수치 입력·설문 고치기)·데이터 활용(선택 동의 켜기·끄기, 2-6)·알림(아이폰이면 C-03 홈 화면 추가 안내)·계정(내 정보 + 로그아웃). 짝꿍 묶음은 화면이 생기면 붙임
+// S-27 마이 (Figma M18). 건강 정보(검진 수치 입력·설문 고치기)·데이터 활용(선택 동의 켜기·끄기, 2-6)·알림(아이폰이면 C-03 홈 화면 추가 안내, 크롬이 설치 조건을 주면 앱 설치 버튼)·계정(내 정보 + 로그아웃). 짝꿍 묶음은 화면이 생기면 붙임
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { logout } from '../api/auth'
 import { ApiError } from '../api/client'
@@ -11,6 +11,7 @@ import Button from '../components/common/Button'
 import Checkbox from '../components/common/Checkbox'
 import HomeScreenGuide from '../components/common/HomeScreenGuide'
 import { needsHomeScreenHere } from '../notifications/homeScreen'
+import { canInstall, promptInstall, subscribeInstall } from '../notifications/install'
 import '../components/home/home.css'
 
 export default function MyPage() {
@@ -21,6 +22,7 @@ export default function MyPage() {
   const [consentSaving, setConsentSaving] = useState(false)
   const [consentError, setConsentError] = useState<string | null>(null)
   const [pushNotice, setPushNotice] = useState<'guide' | 'soon' | null>(null)
+  const installable = useSyncExternalStore(subscribeInstall, canInstall) // 크롬이 설치 조건을 줬을 때만 true
 
   useEffect(() => {
     let alive = true
@@ -114,6 +116,14 @@ export default function MyPage() {
           <p className="home-muted" role="status">
             알림 켜기는 준비 중이에요. 곧 이 버튼으로 켤 수 있어요.
           </p>
+        )}
+        {installable && (
+          <>
+            <p className="home-muted">홈 화면에 앱으로 설치하면 바로 열 수 있어요.</p>
+            <Button variant="secondary" onClick={() => void promptInstall()}>
+              홈 화면에 앱 설치
+            </Button>
+          </>
         )}
       </section>
       <section className="home-card" aria-labelledby="my-account-title">
