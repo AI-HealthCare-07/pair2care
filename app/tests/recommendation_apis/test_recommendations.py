@@ -1,6 +1,7 @@
 import asyncio
 import json
 from datetime import datetime, timedelta
+from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 from httpx import ASGITransport, AsyncClient
@@ -118,7 +119,11 @@ class TestRecommendations(TruncationTestCase):
         )
         assert await gather_daily_action_facts(user.id, today) == {"has_zero_walk_days": True}
         await HealthLog.create(user_id=user.id, log_type=HealthLogType.WALK_DAYS, value=3, measured_at=current)
-        assert await gather_daily_action_facts(user.id, today) == {"has_walk_days": True}
+        # 이번 주 3일 → 지난주 0일로 돌아가지 않음, 이번 주 일수는 서버 전용 facts로 (정할 것 31)
+        assert await gather_daily_action_facts(user.id, today) == {
+            "walk_days_this_week": Decimal("3"),
+            "has_walk_days": True,
+        }
 
     async def test_daily_prevention_keeps_existing_walking_habit(self) -> None:
         user = await User.get(email=EMAIL)

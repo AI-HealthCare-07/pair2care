@@ -7,12 +7,12 @@
 //  - ghost     : 건너뛰기 (바탕 없는 글자 버튼)
 // loading은 누를 수 없게 하고 aria-busy만 붙임. 문구("저장하고 있어요")는 호출하는 쪽에서 바꿈.
 
-import type { ButtonHTMLAttributes } from 'react'
+import type { ComponentPropsWithRef } from 'react'
 import './common.css'
 
 export type ButtonVariant = 'primary' | 'secondary' | 'accent' | 'ghost'
 
-interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface Props extends ComponentPropsWithRef<'button'> { // React 19: ref도 일반 prop이라 그대로 button에 넘어감
   variant?: ButtonVariant
   fullWidth?: boolean
   loading?: boolean

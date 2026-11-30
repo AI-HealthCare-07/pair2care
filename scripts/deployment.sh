@@ -178,7 +178,9 @@ ssh -i ~/.ssh/${ssh_key_file} ubuntu@${ec2_ip} \
 
   # 새 마이그레이션 반영. 이미 다 적용됐으면 아무것도 안 해서 매번 돌려도 안전함
   echo "aerich upgrade"
-  docker compose exec -T fastapi uv run --no-sync aerich upgrade
+  # </dev/null 필수: exec -T는 stdin을 읽는데 이 스크립트 자체가 stdin(heredoc)이라, 없으면 뒤 줄을 다 먹고 조용히 exit 0으로 끝남
+  # (11/30 v1.3.0에서 확인: 이 뒤 image prune이 한 번도 안 돌았음, #182의 nginx 줄도 같은 이유로 안 돌았던 것)
+  docker compose exec -T fastapi uv run --no-sync aerich upgrade </dev/null
 
   docker image prune -af
 EOF

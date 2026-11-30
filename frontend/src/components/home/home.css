@@ -106,3 +106,6 @@
   border-radius: 8px;
   background: var(--color-line);
 }
+
+/* 항상 두는 알림 문단(role=status)이 비어 있을 때: 화면·카드 간격에서는 빠지고 스크린리더 트리에는 남음 (display:none이면 안 읽힘) */
+.home-live:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

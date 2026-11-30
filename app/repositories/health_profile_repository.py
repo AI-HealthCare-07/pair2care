@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any
 
 from tortoise import BaseDBAsyncClient
@@ -17,6 +18,10 @@ class HealthProfileRepository:
         if using_db is not None:
             query = query.using_db(using_db)
         return await query.first()
+
+    async def get_latest_as_of(self, user_id: int, as_of: datetime) -> HealthProfile | None:
+        """그 시각까지의 최신 설문 행 (지난 날짜 추천·식단 신호용, 그 뒤에 한 설문은 안 봄)."""
+        return await self._model.filter(user_id=user_id, created_at__lte=as_of).order_by("-created_at", "-id").first()
 
     async def get_for_user(self, user_id: int, profile_id: int) -> HealthProfile | None:
         """내 설문 한 건. 남의 것이면 None (있는지 드러내지 않게 404로)."""
