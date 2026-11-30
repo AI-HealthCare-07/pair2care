@@ -199,8 +199,8 @@ function computeFeedback(meal: MealDetail): MealFeedback | null {
       return { key, meal_value: null, meal_percent: null, running_total: null, daily_reference: ref, percent: null, level: null }
     }
     const total = round1(upTo.reduce((sum, m) => sum + (m.nutrients![key] ?? 0), 0))
-    const mealPercent = round1((value / ref) * 100)
-    const percent = round1((total / ref) * 100)
+    const mealPercent = round1((value * 100) / ref)
+    const percent = round1((total * 100) / ref)
     // 둘 다 해당하면 DAILY_OVER가 우선. 부족은 안내하지 않음
     const level: FeedbackLevel = percent > 100 ? 'DAILY_OVER' : mealPercent >= 33.3 ? 'MEAL_HIGH' : 'OK'
     return { key, meal_value: value, meal_percent: mealPercent, running_total: total, daily_reference: ref, percent, level }

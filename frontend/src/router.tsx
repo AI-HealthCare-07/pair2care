@@ -14,6 +14,7 @@ import RecordsPage from './pages/RecordsPage'
 import RecordFormPage from './pages/RecordFormPage'
 import MealsPage from './pages/MealsPage'
 import MealPickPage from './pages/MealPickPage'
+import MealResultPage from './pages/MealResultPage'
 import MyPage from './pages/MyPage'
 import NotFoundPage from './pages/NotFoundPage'
 import RequireAuth from './auth/RequireAuth'
@@ -49,6 +50,7 @@ export const router = createBrowserRouter([
         ],
       },
       { path: '/records/meals/:id', element: <MealPickPage /> },
+      { path: '/records/meals/:id/result', element: <MealResultPage /> },   // S-23 영양 결과 (M11, 하단 탭 없음)
       { path: '/records/:kind/new', element: <RecordFormPage /> },   // 기록 입력 (M07-c, 하단 탭 없음)
     ],
   },

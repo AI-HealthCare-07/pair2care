@@ -1,0 +1,159 @@
+// frontend/src/pages/MealResultPage.tsx
+// S-23 영양 결과 (Figma M11 영양 피드백) · REQ-FOOD-003 · api.md 10-4 응답의 feedback(10-9)
+//  - 음식을 고른 끼니만 (아직이면 S-22로 보냄). 저장은 S-22에서 끝났으니 아래 버튼은 "확인"
+//  - 강조 카드: MEAL_HIGH·DAILY_OVER 항목만 (focus 먼저). 막대는 이 끼니의 하루 기준치 대비 %
+//  - "다음 끼니에 바꿀 한 가지"(Figma 💡 카드)는 11장 LLM 추천(김민준) API가 생기면 붙임
+//  - watch(예측 위험 약한 표시)는 api.md 10-9 watch 명세 PR 뒤에 추가
+
+import { useCallback, useEffect, useState } from 'react'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
+import { mealsApi } from '../api/mealsApi'
+import { MealApiError, type MealDetail } from '../api/meals'
+import Button from '../components/common/Button'
+import MedicalNotice from '../components/common/MedicalNotice'
+import TopBar from '../components/common/TopBar'
+import {
+  NUTRIENT_EMOJI,
+  NUTRIENT_LABEL,
+  NUTRIENT_UNIT,
+  formatAmount,
+  formatPercent,
+  highlights,
+  portionLabel,
+  sortedItems,
+} from '../components/meal/mealFeedback'
+import '../components/meal/meal.css'
+
+const LIST_PATH = '/records/meals'
+
+export default function MealResultPage() {
+  const navigate = useNavigate()
+  const { id } = useParams()
+  const mealId = Number(id)
+  const [meal, setMeal] = useState<MealDetail | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(() => {
+    let ignore = false
+    mealsApi
+      .getMeal(mealId)
+      .then((res) => {
+        if (!ignore) setMeal(res)
+      })
+      .catch((err) => {
+        if (!ignore) setError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
+      })
+    return () => {
+      ignore = true
+    }
+  }, [mealId])
+
+  useEffect(() => {
+    if (!Number.isInteger(mealId)) return
+    return load()
+  }, [mealId, load])
+
+  const goList = () => navigate(LIST_PATH)
+
+  if (!Number.isInteger(mealId) || error || !meal) {
+    return (
+      <div className="meal-screen">
+        <TopBar title="영양 결과" onBack={goList} />
+        <div className="meal-screen__body">
+          {Number.isInteger(mealId) && !error ? (
+            <p className="meal-status">불러오는 중이에요.</p>
+          ) : (
+            <p className="meal-status meal-status--error" role="alert">
+              {error ?? '식단을 찾을 수 없어요.'}
+            </p>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  // 아직 음식을 안 고른 끼니 → 고르기 화면(S-22)으로
+  if (!meal.food || !meal.feedback) return <Navigate to={`/records/meals/${meal.id}`} replace />
+
+  const { feedback, nutrients } = meal
+  const cards = highlights(feedback)
+  const kcal = nutrients?.kcal
+  const protein = nutrients?.protein_g
+
+  return (
+    <div className="meal-screen">
+      <TopBar title={`${meal.food.name} · ${portionLabel(meal.portion)}`} onBack={goList} />
+      <div className="meal-screen__body meal-result">
+        <p className="meal-result__kcal">
+          {kcal == null ? (
+            '열량 정보 없음'
+          ) : (
+            <>
+              약 <strong>{formatAmount(Math.round(kcal))}</strong> <span className="meal-result__unit">kcal</span>
+            </>
+          )}
+        </p>
+
+        {feedback.notice && (
+          <p className="meal-notice" role="note">
+            {feedback.notice}
+          </p>
+        )}
+
+        {cards.map((h) => (
+          <section key={h.key} className="meal-highlight" aria-label={h.title}>
+            <h2 className="meal-highlight__title">
+              <span aria-hidden="true">{NUTRIENT_EMOJI[h.key]} </span>
+              {h.title}
+            </h2>
+            <p className="meal-highlight__detail">{h.detail}</p>
+          </section>
+        ))}
+
+        <section className="meal-card" aria-labelledby="meal-nutrients-title">
+          <div className="meal-card__head">
+            <h2 id="meal-nutrients-title" className="meal-card__title">
+              영양소 (하루 기준치 대비)
+            </h2>
+          </div>
+          <p className="meal-card__hint">{feedback.basis}</p>
+          <ul className="meal-nutrients">
+            {sortedItems(feedback).map((i) => {
+              const focus = feedback.focus.includes(i.key)
+              return (
+                <li key={i.key} className={`meal-nutrient${focus ? ' meal-nutrient--focus' : ''}`}>
+                  <div className="meal-nutrient__row">
+                    <span className="meal-nutrient__label">{NUTRIENT_LABEL[i.key]}</span>
+                    <span className="meal-nutrient__value">
+                      {i.meal_value == null || i.meal_percent == null
+                        ? '정보 없음'
+                        : `${formatAmount(i.meal_value)}${NUTRIENT_UNIT[i.key]} · ${formatPercent(i.meal_percent)}%`}
+                    </span>
+                  </div>
+                  {i.meal_percent != null && (
+                    <div className="meal-bar" aria-hidden="true">
+                      <span
+                        className={`meal-bar__fill${focus ? ' meal-bar__fill--focus' : ''}`}
+                        style={{ width: `${Math.min(i.meal_percent, 100)}%` }}
+                      />
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+            <li className="meal-nutrient">
+              <div className="meal-nutrient__row">
+                <span className="meal-nutrient__label">단백질</span>
+                <span className="meal-nutrient__value">{protein == null ? '정보 없음' : `${formatAmount(protein)}g`}</span>
+              </div>
+            </li>
+          </ul>
+        </section>
+
+        <MedicalNotice />
+
+        <Button onClick={goList}>확인</Button>
+      </div>
+    </div>
+  )
+}
