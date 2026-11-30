@@ -102,6 +102,19 @@ def test_item_years_use_same_sex_mean_and_age_coefficient() -> None:
     assert set(items) == set(DIABETES_ITEMS)  # 다른 질환 가족력·성별·나이는 안 들어감
 
 
+def test_item_years_clip_bmi_to_17_35() -> None:
+    # 학습 데이터 밖으로 직선을 늘리지 않음 (11/30): BMI 40은 35로, 15는 17로 계산
+    model = make_model(bmi=0.1)
+
+    def bmi_years(bmi: float) -> float:
+        return dict(item_years(model, make_inputs(bmi=bmi), sex_means()))["bmi"]
+
+    assert bmi_years(40.0) == pytest.approx(22.0)  # 0.1 × (35 − 24) ÷ 0.05
+    assert bmi_years(35.0) == pytest.approx(22.0)  # 경계는 그대로
+    assert bmi_years(15.0) == pytest.approx(-14.0)  # 0.1 × (17 − 24) ÷ 0.05
+    assert bmi_years(17.0) == pytest.approx(-14.0)
+
+
 def test_item_years_need_positive_age_coefficient() -> None:
     with pytest.raises(ValueError, match="나이 계수"):
         item_years(make_model(age=0.0), make_inputs(), sex_means())
@@ -116,13 +129,15 @@ def test_health_age_adds_items_and_shows_decade() -> None:
     }
 
 
-def test_health_age_shift_is_clamped_to_15() -> None:
-    assert estimate_health_age(45, [("bmi", 12.0), ("x", 10.0)])["decade"] == 60  # 45 + 15 = 60
-    assert estimate_health_age(45, [("bmi", -40.0)])["decade"] == 30  # 45 − 15 = 30, BELOW 아님
+def test_health_age_has_no_shift_limit() -> None:
+    # ±15 제한 없음 (11/30): 7문항 합을 그대로 더함
+    assert estimate_health_age(40, [("bmi", 25.0)])["decade"] == 60  # 40 + 25 = 65 (예전 ±15면 55 → 50대)
+    assert estimate_health_age(45, [("bmi", 20.0), ("x", 10.0)])["out_of_range"] == "ABOVE"  # 45 + 30 = 75
+    assert estimate_health_age(45, [("bmi", -40.0)])["out_of_range"] == "BELOW"  # 45 − 40 = 5 (예전엔 30대)
 
 
 def test_health_age_out_of_range() -> None:
-    assert estimate_health_age(38, [("bmi", -20.0)])["out_of_range"] == "BELOW"  # 38 − 15 = 23
+    assert estimate_health_age(38, [("bmi", -20.0)])["out_of_range"] == "BELOW"  # 38 − 20 = 18
     assert estimate_health_age(60, [("bmi", 10.0)])["out_of_range"] == "ABOVE"  # 70
     assert estimate_health_age(60, [("bmi", 9.4)])["decade"] == 60  # 69.4 → 69, 아직 범위 안
     assert estimate_health_age(30, [("bmi", -0.6)])["out_of_range"] == "BELOW"  # 29.4 → 29
@@ -143,6 +158,16 @@ def test_explain_row_uses_own_sex_mean() -> None:
     assert explain_row(female, make_model(bmi=0.1), both_sexes()).factors == [
         {"feature": "bmi", "direction": "UP", "years": 9}  # 여성 평균 22 → 0.1 × 4.5 ÷ 0.05
     ]
+
+
+def test_explain_row_clips_bmi_for_factors_and_health_age() -> None:
+    # BMI 50 → 35로 잘라 요인·건강 나이 둘 다 같은 값 (안 자르면 0.1 × 26 ÷ 0.05 = 52살 → 69세 초과)
+    heavy = make_row(input_snapshot={"inputs": {"sex": "MALE", "age": 45}, "model_inputs": make_inputs(bmi=50.0)})
+
+    explanation = explain_row(heavy, make_model(bmi=0.1), both_sexes())
+
+    assert explanation.factors == [{"feature": "bmi", "direction": "UP", "years": 22}]  # 0.1 × (35 − 24) ÷ 0.05
+    assert explanation.health_age == {"decade": 60, "actual_age": 45, "out_of_range": None}  # 45 + 22 = 67
 
 
 @pytest.mark.parametrize(
