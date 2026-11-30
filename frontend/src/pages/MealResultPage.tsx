@@ -82,7 +82,8 @@ export default function MealResultPage() {
 
   return (
     <div className="meal-screen">
-      <TopBar title={`${meal.food.name} · ${portionLabel(meal.portion)}`} onBack={goList} />
+      {/* name은 식약처 이름(예: 육개장_간편조리세트_닭개장)이라 목록·S-22처럼 model_label을 씀 (#183 리뷰: 제목 넘침) */}
+      <TopBar title={`${meal.food.model_label ?? meal.food.name} · ${portionLabel(meal.portion)}`} onBack={goList} />
       <div className="meal-screen__body meal-result">
         <p className="meal-result__kcal">
           {kcal == null ? (
@@ -101,8 +102,8 @@ export default function MealResultPage() {
         )}
 
         {cards.map((h) => (
-          <section key={h.key} className="meal-highlight" aria-label={h.title}>
-            <h2 className="meal-highlight__title">
+          <section key={h.key} className="meal-highlight" aria-labelledby={`meal-highlight-${h.key}`}>
+            <h2 id={`meal-highlight-${h.key}`} className="meal-highlight__title">
               <span aria-hidden="true">{NUTRIENT_EMOJI[h.key]} </span>
               {h.title}
             </h2>
