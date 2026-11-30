@@ -155,6 +155,8 @@ ssh -i ~/.ssh/${ssh_key_file} ubuntu@${ec2_ip} \
    DOCKER_PAT=${docker_pw} \
    DEPLOY_SERVICES='${DEPLOY_SERVICES[*]}' \
    bash -s" << 'EOF' || { echo "${COLOR_RED}❌ EC2 배포 중 실패했어요. 위 ❌ 줄을 확인하세요.${COLOR_NC}"; exit 1; }
+# 본문을 함수로 감쌈: bash가 } 까지 먼저 다 읽고 실행해서, stdin을 읽는 명령이 생겨도 뒤 줄을 뺏기지 않음 (#190 현지 리뷰, </dev/null과 이중 안전장치)
+main() {
   set -e
   trap 'echo "❌ EC2 단계 실패 (줄 $LINENO): $BASH_COMMAND"' ERR
   cd project
@@ -172,8 +174,7 @@ ssh -i ~/.ssh/${ssh_key_file} ubuntu@${ec2_ip} \
   fi
 
   # 새 nginx 설정·프론트 마운트를 반영하려고 nginx 컨테이너를 항상 다시 만듦 (몇 초 끊김)
-  # fastapi를 새로 띄우면 IP가 바뀌는데 nginx는 뜰 때 IP를 한 번만 찾아서, 안 하면 /api가 502 (11/30 v1.2.0)
-  # → 뒤 단계가 실패해도 502가 남지 않게 aerich보다 먼저 함
+  # (fastapi IP가 바뀌어도 nginx resolver가 요청마다 다시 찾아서 502는 안 남, #196)
   docker compose up -d --no-deps --force-recreate nginx
 
   # 새 마이그레이션 반영. 이미 다 적용됐으면 아무것도 안 해서 매번 돌려도 안전함
@@ -182,7 +183,10 @@ ssh -i ~/.ssh/${ssh_key_file} ubuntu@${ec2_ip} \
   # (11/30 v1.3.0에서 확인: 이 뒤 image prune이 한 번도 안 돌았음, #182의 nginx 줄도 같은 이유로 안 돌았던 것)
   docker compose exec -T fastapi uv run --no-sync aerich upgrade </dev/null
 
+  # 안 쓰는 옛 버전 이미지까지 지움 → 롤백할 땐 Docker Hub에서 그 버전 태그를 다시 받음 (APP_VERSION·AI_WORKER_VERSION을 옛 값으로 두고 up -d)
   docker image prune -af
+}
+main
 EOF
 
 echo "✅ Deployment finished."
