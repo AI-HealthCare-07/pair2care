@@ -267,6 +267,7 @@ describe('3-2 최근 설문 → 고치기 답 (answersFromProfile, api.md 3-4)',
       survey_version: 'v1.0',
       created_at: '2026-11-20T09:00:00+09:00',
       ...drinkerSmokerAnswers(),
+      sibling_diabetes_history: 8, // 고른 "형제자매 없음" (픽스처 값과 상관없이)
       alcohol_ever: 1, // 마셔 본 적 없음 → 뒤 3문항은 서버가 8로 채움
       alcohol_frequency: 8,
       alcohol_amount: 8,
@@ -283,6 +284,11 @@ describe('3-2 최근 설문 → 고치기 답 (answersFromProfile, api.md 3-4)',
     expect(answers).not.toHaveProperty('is_pregnant')
     expect(answers).not.toHaveProperty('id') // 정의에 없는 키는 안 가져옴
     expect(answers.sibling_diabetes_history).toBe(8) // 고른 "형제자매 없음"
+    // 6번이 8이면 9번을 건너뛰는 정의(v1.1, #171)에서는 9번도 지움. 정의를 따라가서 #171 머지 전후 둘 다 맞음
+    const skipsSiblingHypertension = byField('sibling_diabetes_history').skip?.some(
+      (rule) => rule.when === 8 && rule.fields.includes('sibling_hypertension_history'),
+    )
+    expect('sibling_hypertension_history' in answers).toBe(!skipsSiblingHypertension)
     expect(answers.heated_tobacco).toBe(8) // 고른 "사용한 적 없음"
     expect(answers.height_cm).toBe(172.5)
   })

@@ -33,22 +33,25 @@ const DEFINITIONS: Record<PageKind, SurveyDefinition> = {
   EDIT: { ...SURVEY_DEFINITION_ONBOARDING, kind: 'EDIT' }, // 3-6: EDIT는 가입 설문과 같은 21문항·같은 버전
 }
 const TITLES: Record<PageKind, string> = { ONBOARDING: '건강 설문', EDIT: '설문 고치기' }
+// replace: 마이에서 뒤로 가기를 눌렀을 때 고치기 화면으로 다시 돌아오지 않게
+const EDIT_EXIT_PATH = '/my'
 
 interface ServerError {
   message: string
   field: string | null
 }
 
-function Shell({ title, children }: { title: string; children: ReactNode }) {
+function Shell({ title, onBack, children }: { title: string; onBack?: () => void; children: ReactNode }) {
   return (
     <div className="survey-screen">
-      <TopBar title={title} />
+      <TopBar title={title} onBack={onBack} />
       <div className="survey-body">{children}</div>
     </div>
   )
 }
 
 export default function SurveyPage({ kind = 'ONBOARDING' }: { kind?: PageKind }) {
+  const navigate = useNavigate()
   const { gender, error } = useGender()
   const [latest, setLatest] = useState<HealthProfile | null>(null)
   const [latestError, setLatestError] = useState<string | null>(null)
@@ -71,10 +74,12 @@ export default function SurveyPage({ kind = 'ONBOARDING' }: { kind?: PageKind })
   }, [kind])
 
   const title = TITLES[kind]
+  // 고치기는 하단 탭이 없는 화면이라, 불러오는 중·실패에도 마이로 나갈 ‹ 를 둠 (가입 설문은 나갈 곳이 없음)
+  const leave = kind === 'EDIT' ? () => navigate(EDIT_EXIT_PATH, { replace: true }) : undefined
   const message = error ?? latestError
   if (message) {
     return (
-      <Shell title={title}>
+      <Shell title={title} onBack={leave}>
         <p className="survey-error" role="alert">
           {message}
         </p>
@@ -83,7 +88,7 @@ export default function SurveyPage({ kind = 'ONBOARDING' }: { kind?: PageKind })
   }
   if (!gender || (kind === 'EDIT' && !latest)) {
     return (
-      <Shell title={title}>
+      <Shell title={title} onBack={leave}>
         <p className="survey-help">불러오는 중이에요.</p>
       </Shell>
     )
@@ -220,7 +225,7 @@ function SurveyFlow({ gender, kind, initialDef, initialAnswers }: SurveyFlowProp
     <div className="survey-screen">
       <TopBar
         title={TITLES[kind]}
-        onBack={previous ? goPrevious : kind === 'EDIT' ? () => navigate('/my') : undefined}
+        onBack={previous ? goPrevious : kind === 'EDIT' ? () => navigate(EDIT_EXIT_PATH, { replace: true }) : undefined}
       />
       <div className="survey-body">
         {notice && (
