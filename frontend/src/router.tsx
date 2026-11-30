@@ -33,6 +33,7 @@ export const router = createBrowserRouter([
     element: <RequireAuth />,                         // 아래 children은 로그인해야 들어감
     children: [
       { path: '/onboarding', element: <SurveyPage /> },   // S-06 가입 설문 (설문 전이면 가드가 여기로 보냄)
+      { path: '/survey/edit', element: <SurveyPage kind="EDIT" /> },   // 마이에서 설문 고치기 (api.md 3-4, 하단 탭 없음)
       { path: '/prediction', element: <PredictionPage /> },   // S-09 예측 결과 (설문 저장 뒤, 하단 탭 없음)
       { path: '/checkup', element: <CheckupPage /> },   // S-07 검진 수치 입력 (?focus=칸 이름, 하단 탭 없음)
       { element: <TabLayout />,
