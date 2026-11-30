@@ -18,7 +18,7 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
             patch("ai_worker.tasks.daily_action_facts.HealthProfileRepository")
         ).return_value
         self.walk_repo = self.enterContext(patch("ai_worker.tasks.daily_action_facts.HealthLogRepository")).return_value
-        self.profile_repo.get_latest = AsyncMock(return_value=None)
+        self.profile_repo.get_latest_as_of = AsyncMock(return_value=None)
         self.records: dict[tuple[HealthLogType, datetime], SimpleNamespace] = {}
         self.walk_repo.find_in_range = AsyncMock(side_effect=self._find_record)
         self.risk_levels = self.enterContext(
@@ -52,14 +52,14 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
 
     async def test_missing_profile_and_record(self) -> None:
         self.assertEqual(await gather_daily_action_facts(7, self.target), {})
-        self.profile_repo.get_latest.assert_awaited_once_with(7)
+        self.profile_repo.get_latest_as_of.assert_awaited_once_with(7, datetime(2024, 11, 26, tzinfo=KST))
         calls = self.walk_repo.find_in_range.await_args_list
         self.assertEqual(calls[0].args, (7, HealthLogType.WALK_DAYS, self.current, self.current + timedelta(days=1)))
         self.assertEqual(calls[1].args, (7, HealthLogType.WALK_DAYS, self.current - timedelta(days=7), self.current))
 
     async def test_current_zero_is_evidence_and_does_not_fall_back(self) -> None:
         self._record(HealthLogType.WALK_DAYS, "0")
-        self.profile_repo.get_latest.return_value = self._profile()
+        self.profile_repo.get_latest_as_of.return_value = self._profile()
         facts = await gather_daily_action_facts(7, self.target)
         self.assertEqual(
             facts,
@@ -88,7 +88,7 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
 
     async def test_risk_levels_become_elevated_signals(self) -> None:
         # 정할 것 31: 주의·높음 → is_*_risk_elevated, 단계 값은 서버 우선순위용. 예측 없는 질환은 키 없음
-        self.profile_repo.get_latest.return_value = self._profile()
+        self.profile_repo.get_latest_as_of.return_value = self._profile()
         self.risk_levels.return_value = {Disease.DIABETES: RiskLevel.HIGH, Disease.HYPERTENSION: RiskLevel.LOW}
         facts = await gather_daily_action_facts(7, self.target)
         self.assertTrue(facts["is_diabetes_risk_elevated"])
@@ -102,24 +102,30 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
         self.assertNotIn("diabetes_risk_level", facts)
 
     async def test_risk_levels_use_target_day_not_later(self) -> None:
-        self.profile_repo.get_latest.return_value = self._profile()
+        self.profile_repo.get_latest_as_of.return_value = self._profile()
         await gather_daily_action_facts(7, self.target)
-        as_of = self.risk_levels.await_args.kwargs["now"]
+        risk_call, profile_call = self.risk_levels.await_args, self.profile_repo.get_latest_as_of.await_args
+        assert risk_call is not None and profile_call is not None
+        as_of = risk_call.kwargs["now"]
         self.assertEqual(as_of, datetime(2024, 11, 26, tzinfo=KST))  # 그날 끝까지의 예측만 (90일 기준점)
+        # 흡연·음주 설문도 같은 기준 시각 (#141 신호도 그 날짜 뒤 설문을 안 봄)
+        self.assertEqual(profile_call.args, (7, as_of))
 
     async def test_smoking_codes(self) -> None:
         for code in (1, 2, 3, 8, 888, None):
-            self.profile_repo.get_latest.return_value = self._profile(smoking_current=code, is_diabetes_diagnosed=True)
+            self.profile_repo.get_latest_as_of.return_value = self._profile(
+                smoking_current=code, is_diabetes_diagnosed=True
+            )
             facts = await gather_daily_action_facts(7, self.target)
             self.assertEqual(facts.get("is_current_smoker", False), code in (1, 2))
             self.assertTrue(facts["is_diabetes_diagnosed"])
 
     async def test_alcohol_codes(self) -> None:
         for code in (1, 2, 3, 4, 5, 6, 8, 888, None):
-            self.profile_repo.get_latest.return_value = self._profile(alcohol_ever=2, alcohol_frequency=code)
+            self.profile_repo.get_latest_as_of.return_value = self._profile(alcohol_ever=2, alcohol_frequency=code)
             facts = await gather_daily_action_facts(7, self.target)
             self.assertEqual(facts.get("has_reported_alcohol", False), code in (3, 4, 5, 6))
-        self.profile_repo.get_latest.return_value = self._profile(alcohol_ever=1, alcohol_frequency=6)
+        self.profile_repo.get_latest_as_of.return_value = self._profile(alcohol_ever=1, alcohol_frequency=6)
         self.assertNotIn("has_reported_alcohol", await gather_daily_action_facts(7, self.target))
 
     async def test_weekly_fallback_is_per_type_and_strength_boundary(self) -> None:
@@ -128,7 +134,12 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
         self._record(HealthLogType.SLEEP, "6", previous=True, value2="8")
         self.assertEqual(
             await gather_daily_action_facts(7, self.target),
-            {"has_walk_days": True, "has_fewer_strength_days": True, "has_sleep_record": True},
+            {
+                "walk_days_this_week": Decimal("4"),
+                "has_walk_days": True,
+                "has_fewer_strength_days": True,
+                "has_sleep_record": True,
+            },
         )
         self._record(HealthLogType.STRENGTH_DAYS, "2")
         facts = await gather_daily_action_facts(7, self.target)
