@@ -454,14 +454,14 @@
   font-weight: 700;
 }
 .meal-result__unit {
-  color: var(--color-text-secondary, #6b7280);
+  color: var(--color-muted);
 }
 .meal-highlight,
 .meal-notice {
   margin: 0;
   padding: 16px;
   border-radius: 16px;
-  background: var(--color-warning-bg, #fdf3c4);
+  background: var(--color-warn-bg, #fff6d6);
 }
 .meal-highlight__title {
   margin: 0 0 6px;
@@ -489,18 +489,18 @@
   margin-bottom: 6px;
 }
 .meal-nutrient__value {
-  color: var(--color-text-secondary, #6b7280);
+  color: var(--color-muted);
   font-size: 0.875rem;
 }
 .meal-nutrient--focus .meal-nutrient__label {
   font-weight: 700;
 }
 .meal-nutrient--focus .meal-nutrient__value {
-  color: var(--color-focus, #a65a1f);
+  color: var(--color-warn);
   font-weight: 600;
 }
 .meal-bar__fill--focus {
-  background: var(--color-focus, #a65a1f);
+  background: var(--color-warn);
 }
 .meal-nutrients .meal-bar__fill {
   display: block;
