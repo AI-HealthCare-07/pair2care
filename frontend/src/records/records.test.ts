@@ -58,6 +58,7 @@ describe('chartTicks (세로축, 데모 점검 6번)', () => {
   })
   it('소수는 첫째 자리, 값이 하나면 하나, 없으면 빈 배열', () => {
     expect(chartTicks([[{ x: 0, y: 62.4 }, { x: 1, y: 61.9 }]])).toEqual(['62.4', '62.2', '61.9'])
+    expect(chartTicks([[{ x: 0, y: 64.6 }, { x: 1, y: 64.3 }]])).toEqual(['64.6', '64.5', '64.3']) // float 오차 없이 0.05 올림
     expect(chartTicks([[{ x: 0, y: 70 }]])).toEqual(['70'])
     expect(chartTicks([[]])).toEqual([])
   })

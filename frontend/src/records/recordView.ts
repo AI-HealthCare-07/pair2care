@@ -42,7 +42,9 @@ export function chartTicks(series: ChartPoint[][]): string[] {
   const min = Math.min(...ys)
   const max = Math.max(...ys)
   const label = (v: number) => (Number.isInteger(v) ? String(v) : (Math.round(v * 10) / 10).toFixed(1))
-  return max === min ? [label(max)] : [label(max), label((max + min) / 2), label(min)]
+  // 값이 소수 첫째 자리까지라 10배 정수로 가운데를 구함 (64.6·64.3 → 64.44999… 대신 64.5, #185 현지 리뷰)
+  const mid = Math.round((Math.round(max * 10) + Math.round(min * 10)) / 2) / 10
+  return max === min ? [label(max)] : [label(max), label(mid), label(min)]
 }
 
 /** "2026-11-18"이 기간 시작일(from)에서 며칠째인지 → 0~1 (CHART_DAYS 기준) */
