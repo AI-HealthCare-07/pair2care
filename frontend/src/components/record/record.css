@@ -103,3 +103,8 @@
 .trend-bars__bar--HIGH { background: var(--color-primary); }
 .trend-bars__label { font-size: 14px; color: var(--color-muted); }
 .trend-note { margin: 0; padding: 12px; border-radius: 12px; background: #eef0ff; font-size: 15px; line-height: 1.5; }
+
+/* 이번 주 챌린지 달성률 카드 */
+.challenge-rate__percent { font-size: 22px; font-weight: 700; color: var(--color-primary); }
+.challenge-rate__track { height: 10px; border-radius: 999px; background: #eceefa; overflow: hidden; }
+.challenge-rate__bar { display: block; height: 100%; border-radius: 999px; background: var(--color-primary); }
