@@ -38,6 +38,10 @@ export async function promptInstall(): Promise<void> {
   if (!event) return
   deferred = null
   notify()
-  await event.prompt()
-  await event.userChoice
+  try {
+    await event.prompt()
+    await event.userChoice
+  } catch {
+    // 크롬이 설치 창을 못 띄움(이미 설치 중 등) → 조용히 무시, 다음 이벤트 때 버튼이 다시 생김 (#184 리뷰)
+  }
 }

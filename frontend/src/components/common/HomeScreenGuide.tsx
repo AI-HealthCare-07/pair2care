@@ -3,12 +3,19 @@
 
 import Button from './Button'
 
-export default function HomeScreenGuide({ onClose }: { onClose: () => void }) {
+interface Props {
+  openInSafariFirst: boolean // 카톡 등 사파리가 아닌 브라우저면 첫 단계가 "사파리로 열기"
+  onClose: () => void
+}
+
+export default function HomeScreenGuide({ openInSafariFirst, onClose }: Props) {
   return (
     <div className="home-screen-guide" role="status">
       <p className="home-screen-guide__title">알림을 받으려면 홈 화면에 추가해 주세요</p>
       <ol className="home-screen-guide__steps">
-        <li>사파리 아래 공유 버튼 누르기</li>
+        {openInSafariFirst && <li>메뉴에서 "Safari로 열기" 누르기</li>}
+        {/* 공유 버튼 위치는 iOS 버전·탭 막대 설정마다 달라서 "아래" 같은 위치는 안 씀 (#184 리뷰) */}
+        <li>사파리의 공유 버튼(□↑) 누르기</li>
         <li>"홈 화면에 추가" 고르기</li>
         <li>홈 화면의 Pair n Care로 열고 알림 켜기</li>
       </ol>
