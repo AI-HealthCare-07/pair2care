@@ -33,7 +33,7 @@ from app.models.users import User
 from app.services.health_log_rules import KST
 from app.services.prediction.features import FEATURE_NAMES, to_model_inputs
 
-FEEDBACK_AGREEMENT: Final = "MODEL_IMPROVEMENT"  # 지연님이 Agreement에 추가 예정 (선택 동의)
+FEEDBACK_AGREEMENT: Final = Agreement.MODEL_IMPROVEMENT  # 선택 동의 (#163, 가입 체크박스·마이 켜기/끄기)
 MAX_GAP_DAYS: Final = 30
 TEST_EMAIL_DOMAIN: Final = "@example.com"
 DEFAULT_EXPORT_PATH: Final = "/tmp/feedback_pairs.csv"
@@ -176,11 +176,8 @@ def to_csv_rows(pairs: Iterable[FeedbackPair]) -> list[dict[str, Any]]:
 
 # ───── DB 읽기 ─────
 async def consent_times_by_user() -> dict[int, datetime]:
-    """동의한 사용자 → 마지막 동의 시각. 동의 종류가 아직 없으면 빈 dict."""
-    if FEEDBACK_AGREEMENT not in Agreement.__members__:
-        logger.info("동의 종류 %s가 아직 없어서 뽑을 사용자가 없어요", FEEDBACK_AGREEMENT)
-        return {}
-    rows = await UserConsent.filter(agreement=Agreement(FEEDBACK_AGREEMENT)).values_list(
+    """지금 동의 중인 사용자 → 마지막 동의 시각 (철회했으면 빠짐, 2-6과 같은 id 순서)."""
+    rows = await UserConsent.filter(agreement=FEEDBACK_AGREEMENT).values_list(
         "id", "user_id", "created_at", "is_agreed"
     )
     by_user: dict[int, list[tuple[int, datetime, bool]]] = {}
