@@ -187,5 +187,15 @@ def summarize_challenges(goals: Sequence[tuple[int, Sequence[date]]], week_start
         return None
     achieved = sum(week_progress(dates, week_start, target)[1] for target, dates in goals)
     total = sum(target for target, _ in goals)
-    rate = round(achieved / total, 2) if total else 0.0
-    return {"achieved_checks": achieved, "target_checks": total, "achievement_rate": rate}
+    return {"achieved_checks": achieved, "target_checks": total, "achievement_rate": rate_two_decimals(achieved, total)}
+
+
+def rate_two_decimals(achieved: int, total: int) -> float:
+    """정수로 % 반올림(0.5 올림) 뒤 ÷100. 화면이 rate × 100을 써도 체크 수로 계산한 %(#172)와 같게.
+
+    round(23 / 40, 2)는 부동소수점 때문에 0.57(57%)이 되지만 화면은 58% → 1%p 어긋남 (11/30 지연 제안).
+    """
+    if total <= 0:
+        return 0.0
+    percent = (achieved * 200 + total) // (total * 2)  # = round_half_up(achieved * 100 / total)
+    return percent / 100

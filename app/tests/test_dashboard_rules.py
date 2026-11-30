@@ -1,7 +1,9 @@
 """7장 대시보드 계산 (DB 없이 도는 순수 테스트)."""
 
+import math
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from fractions import Fraction
 from typing import Any
 
 from app.models.health_logs import HealthLog, HealthLogType
@@ -11,6 +13,7 @@ from app.services.dashboard_rules import (
     bucket_logs,
     build_risk_trend,
     choose_priority_disease,
+    rate_two_decimals,
     round1,
     summarize_challenges,
     summarize_week_logs,
@@ -220,3 +223,18 @@ def test_summarize_challenges_ignores_other_weeks_and_none_without_challenge() -
         "achievement_rate": 0.0,
     }
     assert summarize_challenges([], MONDAY) is None  # ACTIVE 챌린지가 없으면 카드 숨김
+
+
+def test_rate_matches_screen_percent_on_half() -> None:
+    # 23/40 = 57.5% → 화면(#172, 곱하기 먼저 반올림)과 같은 58%. round(23 / 40, 2)였으면 0.57 (11/30 지연 제안)
+    assert rate_two_decimals(23, 40) == 0.58
+    assert rate_two_decimals(1, 8) == 0.13  # 12.5% → 13%
+    assert rate_two_decimals(2, 7) == 0.29
+    assert rate_two_decimals(0, 3) == 0.0
+    assert rate_two_decimals(3, 3) == 1.0
+    assert rate_two_decimals(0, 0) == 0.0
+    for total in range(1, 50):
+        for achieved in range(total + 1):
+            # 화면 계산 Math.round(filled * 100 / target)를 분수로 정확히: floor(x + 1/2)
+            screen_percent = math.floor(Fraction(achieved * 100, total) + Fraction(1, 2))
+            assert round(rate_two_decimals(achieved, total) * 100) == screen_percent
