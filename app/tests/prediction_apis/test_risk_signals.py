@@ -1,6 +1,6 @@
 """정할 것 31: 예측 위험 단계를 추천 신호로 꺼내기 (5-2와 같은 기준, 가상 데이터)."""
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from unittest.mock import patch
 
 from httpx import AsyncClient
@@ -11,7 +11,13 @@ from app.models.health_profiles import HealthProfile
 from app.models.risk_predictions import Disease, RiskLevel, RiskPrediction
 from app.models.users import User
 from app.services.health_log_rules import KST
-from app.services.prediction.risk_signals import RECENT_DAYS, elevated_diseases, is_elevated, latest_risk_levels
+from app.services.prediction.risk_signals import (
+    RECENT_DAYS,
+    elevated_diseases,
+    end_of_day,
+    is_elevated,
+    latest_risk_levels,
+)
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
 from app.tests.prediction_apis.test_risk_prediction_api import (
@@ -35,6 +41,15 @@ def test_elevated_diseases_does_not_split_caution_and_high() -> None:
     assert elevated_diseases(levels) == [Disease.DIABETES, Disease.HYPERTENSION]
     assert elevated_diseases({Disease.DIABETES: RiskLevel.LOW}) == []
     assert elevated_diseases({}) == []  # 설문 전·임신 중이면 예측이 없어서 watch도 빈 배열
+
+
+def test_end_of_day_is_last_moment_not_next_midnight() -> None:
+    # 조회가 created_at <= 기준 시각이라 다음 날 00:00으로 잡으면 그 정각 행이 섞임 (#169 민준 리뷰)
+    now = datetime(2026, 12, 1, 9, 0, tzinfo=KST)
+    day_end = end_of_day(date(2026, 11, 25), now=now)
+    assert day_end == datetime.combine(date(2026, 11, 25), time.max, tzinfo=KST)
+    assert day_end < datetime(2026, 11, 26, tzinfo=KST)
+    assert end_of_day(date(2026, 12, 1), now=now) == now  # 오늘이면 지금까지 (미래 행 없음)
 
 
 @patch(LOAD_MODEL_TARGET, new=fixed_model)  # 당뇨 34 주의 / 고혈압 21 낮음
@@ -108,6 +123,21 @@ class TestRiskSignals(TestCase):
         assert (await latest_risk_levels(user.id, now=five_days_ago))[Disease.DIABETES] == RiskLevel.CAUTION
         assert Disease.DIABETES not in await latest_risk_levels(user.id)  # 지금은 관리 중
         assert await latest_risk_levels(user.id, now=ten_days_ago - timedelta(days=1)) == {}  # 설문 전
+
+    async def test_survey_at_next_midnight_is_not_that_day(self) -> None:
+        # 다음 날 00:00 정각에 한 설문은 전날 기준에 안 섞임 (경계, #169 민준 리뷰)
+        email = "signal-midnight@example.com"
+        async with new_client() as client:
+            await self.login(client, email)
+            await client.post(SURVEY_URL, json=onboarding_body())
+        user = await User.get(email=email)
+        day = (datetime.now(KST) - timedelta(days=3)).date()
+        next_midnight = datetime.combine(day + timedelta(days=1), time.min, tzinfo=KST)
+        await HealthProfile.filter(user_id=user.id).update(created_at=next_midnight)
+        await RiskPrediction.filter(user_id=user.id).update(created_at=next_midnight)
+
+        assert await latest_risk_levels(user.id, now=end_of_day(day)) == {}  # 그날엔 설문 전
+        assert await latest_risk_levels(user.id, now=end_of_day(day + timedelta(days=1))) != {}  # 다음 날엔 보임
 
     async def test_pregnant_has_no_levels(self) -> None:
         # 임신 중이면 예측을 안 해서 신호가 없음 → 식단 watch도 빈 배열 (정할 것 29)

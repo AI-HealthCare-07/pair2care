@@ -9,10 +9,11 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from app.models.health_logs import HealthLog, HealthLogType
+from app.models.health_profiles import HealthProfile
 from app.models.risk_predictions import Disease
 from app.repositories.health_log_repository import HealthLogRepository
 from app.repositories.health_profile_repository import HealthProfileRepository
-from app.services.prediction.risk_signals import is_elevated, latest_risk_levels
+from app.services.prediction.risk_signals import end_of_day, is_elevated, levels_for_profile
 from shared.tasks import KST
 
 
@@ -30,14 +31,9 @@ async def _weekly_record(
     return record
 
 
-def as_of_time(target_on: date) -> datetime:
-    """그 날짜 끝(KST)과 지금 중 이른 쪽. 지난 날짜 추천은 그 뒤에 한 설문·예측을 안 봄 (#169 현지 리뷰)."""
-    return min(datetime.combine(target_on + timedelta(days=1), time.min, tzinfo=KST), datetime.now(KST))
-
-
-async def risk_facts(user_id: int, target_on: date) -> dict[str, Any]:
+async def risk_facts(profile: HealthProfile, as_of: datetime) -> dict[str, Any]:
     """질환별 최근 예측 위험 단계 (5-2와 같은 행, 90일 이내). 예측이 없는 질환(관리 중 등)은 키 없음."""
-    levels = await latest_risk_levels(user_id, now=as_of_time(target_on))
+    levels = await levels_for_profile(profile, as_of)
     facts: dict[str, Any] = {}
     for disease, prefix in ((Disease.HYPERTENSION, "hypertension"), (Disease.DIABETES, "diabetes")):
         if disease not in levels:
@@ -48,11 +44,8 @@ async def risk_facts(user_id: int, target_on: date) -> dict[str, Any]:
     return facts
 
 
-async def profile_facts(user_id: int, target_on: date) -> dict[str, Any]:
-    """그 날짜 끝까지 한 설문 중 최신 행 기준 (위험 신호와 같은 기준 시각). 설문이 없으면 빈 dict."""
-    profile = await HealthProfileRepository().get_latest_as_of(user_id, as_of_time(target_on))
-    if profile is None:
-        return {}
+def profile_facts(profile: HealthProfile) -> dict[str, Any]:
+    """설문 응답에서 나오는 신호 (진단 여부·흡연·음주)."""
     facts: dict[str, Any] = {
         "is_hypertension_diagnosed": profile.is_hypertension_diagnosed,
         "is_diabetes_diagnosed": profile.is_diabetes_diagnosed,
@@ -63,7 +56,6 @@ async def profile_facts(user_id: int, target_on: date) -> dict[str, Any]:
     # BD1_11: 월 1회 정도 이상(3~6)을 음주 대처 추천 후보로 사용한다.
     if profile.alcohol_ever == 2 and profile.alcohol_frequency in (3, 4, 5, 6):
         facts["has_reported_alcohol"] = True
-    facts.update(await risk_facts(user_id, target_on))
     return facts
 
 
@@ -96,10 +88,21 @@ async def weekly_log_facts(user_id: int, current: datetime, end: datetime) -> di
 
 
 async def gather_daily_action_facts(user_id: int, target_on: date) -> dict[str, Any]:
-    """그 날짜 끝까지 한 설문·예측과 종류별 KST 이번 주/지난주 기록을 사용한다."""
-    facts = await profile_facts(user_id, target_on)
+    """그 날짜 끝까지 한 설문·예측과 종류별 KST 이번 주/지난주 기록을 사용한다.
+
+    기준 시각(as_of)을 한 번 정하고 설문도 한 번만 읽어서, 설문 신호와 위험 신호가 같은 설문 행을 봄 (#169 민준 리뷰).
+    """
+    facts: dict[str, Any] = {}
+    as_of = end_of_day(target_on)  # 그날 23:59:59.999999 또는 지금 (다음 날 00:00 정각 행은 안 섞임)
+    profile = await HealthProfileRepository().get_latest_as_of(user_id, as_of)
+    if profile is not None:
+        facts.update(profile_facts(profile))
+        facts.update(await risk_facts(profile, as_of))
+
     current = week_start(target_on)
-    end = min(current + timedelta(days=7), as_of_time(target_on))
+    # 기록 범위는 [current, end) 반열림이라 경계는 다음 날 00:00 그대로
+    end = min(current + timedelta(days=7), datetime.combine(target_on + timedelta(days=1), time.min, tzinfo=KST))
+    end = min(end, datetime.now(KST))
     if end <= current:
         return facts
     facts.update(await weekly_log_facts(user_id, current, end))

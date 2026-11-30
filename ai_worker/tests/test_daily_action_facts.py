@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
@@ -14,6 +14,7 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.target = date(2024, 11, 25)
         self.current = week_start(self.target)
+        self.day_end = datetime.combine(self.target, time.max, tzinfo=KST)  # 다음 날 00:00 정각은 안 섞임
         self.profile_repo = self.enterContext(
             patch("ai_worker.tasks.daily_action_facts.HealthProfileRepository")
         ).return_value
@@ -22,7 +23,7 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
         self.records: dict[tuple[HealthLogType, datetime], SimpleNamespace] = {}
         self.walk_repo.find_in_range = AsyncMock(side_effect=self._find_record)
         self.risk_levels = self.enterContext(
-            patch("ai_worker.tasks.daily_action_facts.latest_risk_levels", new=AsyncMock(return_value={}))
+            patch("ai_worker.tasks.daily_action_facts.levels_for_profile", new=AsyncMock(return_value={}))
         )
 
     async def _find_record(
@@ -52,7 +53,7 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
 
     async def test_missing_profile_and_record(self) -> None:
         self.assertEqual(await gather_daily_action_facts(7, self.target), {})
-        self.profile_repo.get_latest_as_of.assert_awaited_once_with(7, datetime(2024, 11, 26, tzinfo=KST))
+        self.profile_repo.get_latest_as_of.assert_awaited_once_with(7, self.day_end)
         calls = self.walk_repo.find_in_range.await_args_list
         self.assertEqual(calls[0].args, (7, HealthLogType.WALK_DAYS, self.current, self.current + timedelta(days=1)))
         self.assertEqual(calls[1].args, (7, HealthLogType.WALK_DAYS, self.current - timedelta(days=7), self.current))
@@ -102,14 +103,12 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
         self.assertNotIn("diabetes_risk_level", facts)
 
     async def test_risk_levels_use_target_day_not_later(self) -> None:
-        self.profile_repo.get_latest_as_of.return_value = self._profile()
+        profile = self._profile()
+        self.profile_repo.get_latest_as_of.return_value = profile
         await gather_daily_action_facts(7, self.target)
-        risk_call, profile_call = self.risk_levels.await_args, self.profile_repo.get_latest_as_of.await_args
-        assert risk_call is not None and profile_call is not None
-        as_of = risk_call.kwargs["now"]
-        self.assertEqual(as_of, datetime(2024, 11, 26, tzinfo=KST))  # 그날 끝까지의 예측만 (90일 기준점)
-        # 흡연·음주 설문도 같은 기준 시각 (#141 신호도 그 날짜 뒤 설문을 안 봄)
-        self.assertEqual(profile_call.args, (7, as_of))
+        # 설문은 한 번만 읽고, 위험 신호도 그 설문 행·같은 기준 시각을 씀 (#169 민준 리뷰)
+        self.profile_repo.get_latest_as_of.assert_awaited_once_with(7, self.day_end)
+        self.risk_levels.assert_awaited_once_with(profile, self.day_end)
 
     async def test_smoking_codes(self) -> None:
         for code in (1, 2, 3, 8, 888, None):

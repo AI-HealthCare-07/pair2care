@@ -6,9 +6,10 @@
 """
 
 from collections.abc import Iterable, Mapping
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Final
 
+from app.models.health_profiles import HealthProfile
 from app.models.risk_predictions import Disease, PredictionMethod, RiskLevel, RiskPrediction
 from app.repositories.health_profile_repository import HealthProfileRepository
 from app.repositories.risk_prediction_repository import RiskPredictionRepository
@@ -45,10 +46,28 @@ def elevated_diseases(levels: Mapping[Disease, RiskLevel]) -> list[Disease]:
     return [disease for disease in (Disease.DIABETES, Disease.HYPERTENSION) if is_elevated(levels, disease)]
 
 
+def end_of_day(day: date, now: datetime | None = None) -> datetime:
+    """그 날짜의 마지막 순간(KST 23:59:59.999999)과 지금 중 이른 쪽.
+
+    조회가 `created_at <= 기준 시각`이라 다음 날 00:00을 넘기면 그 정각 행이 섞임 → 마지막 순간으로 잡음 (#169 민준 리뷰).
+    추천(target_on)·식단 watch(식단 날짜)가 같은 경계를 쓰게 여기 둠.
+    """
+    return min(datetime.combine(day, time.max, tzinfo=KST), now or datetime.now(KST))
+
+
+async def levels_for_profile(profile: HealthProfile, as_of: datetime) -> dict[Disease, RiskLevel]:
+    """이미 고른 설문 행의 질환별 위험 단계 (as_of까지 만든 예측만, as_of 기준 RECENT_DAYS 이내).
+
+    호출하는 쪽이 설문을 이미 읽었으면 이걸 써서 같은 설문·같은 기준 시각을 공유함 (#169 민준 리뷰).
+    """
+    rows = await RiskPredictionRepository().list_for_profile(profile.id)
+    return model_levels(rows, as_of - timedelta(days=RECENT_DAYS), as_of)
+
+
 async def latest_risk_levels(user_id: int, now: datetime | None = None) -> dict[Disease, RiskLevel]:
     """now 시점의 최근 설문 기준 질환별 위험 단계 (지금이면 5-2 predictions와 같은 행).
 
-    now(기본: 지금)까지 한 설문·예측만 봄 → 지난 날짜(추천 target_on·식단 날짜 끝)를 넘기면 그날 기준.
+    now(기본: 지금)까지 한 설문·예측만 봄 → 지난 날짜는 end_of_day(그 날짜)를 넘기면 그날 기준.
     설문이 없거나, 예측하지 않은 질환(관리 중·임신·나이 범위 밖)이거나, now 기준 RECENT_DAYS보다 오래된 예측은 빠짐.
     워커(11-1 facts)와 API(10-9)가 같이 쓰도록 app/services에 둠.
     """
@@ -56,5 +75,4 @@ async def latest_risk_levels(user_id: int, now: datetime | None = None) -> dict[
     profile = await HealthProfileRepository().get_latest_as_of(user_id, as_of)
     if profile is None:
         return {}
-    since = as_of - timedelta(days=RECENT_DAYS)
-    return model_levels(await RiskPredictionRepository().list_for_profile(profile.id), since, as_of)
+    return await levels_for_profile(profile, as_of)
