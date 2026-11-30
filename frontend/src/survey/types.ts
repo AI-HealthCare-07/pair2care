@@ -1,7 +1,7 @@
 // frontend/src/survey/types.ts
 // 설문 문항 정의(api.md 3-6)와 3-1 저장 요청의 타입. 서버가 내려주는 JSON 모양 그대로(snake_case).
 
-export type SurveyKind = 'ONBOARDING' | 'WEEKLY'
+export type SurveyKind = 'ONBOARDING' | 'WEEKLY' | 'EDIT' // EDIT: 마이에서 고치기 (api.md 3-4, 21문항 그대로)
 export type Gender = 'MALE' | 'FEMALE' // users.gender (2-1 가입 응답·2-5 내 정보의 gender와 같은 값)
 export type AnswerValue = number | boolean
 

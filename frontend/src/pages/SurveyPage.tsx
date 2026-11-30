@@ -1,5 +1,6 @@
 // frontend/src/pages/SurveyPage.tsx
 // S-06 가입 설문 (Figma M02) · REQ-PROF-001, PRED-004 · api.md 3-1(저장)·3-6(문항 정의)
+// /survey/edit: 마이에서 설문 고치기 (api.md 3-4). 같은 화면에 3-2 최근 설문으로 답을 미리 채우고 kind EDIT로 저장
 // 한 화면에 한 문항, 진행률(남은 문항 기준 %), 이전·다음. 건너뛰기로 사람마다 문항 수가 다름.
 // 흐름: 문항 정의(상수) → 보일 문항 계산 → 답 → 마지막에서 3-1 저장 → 결과 화면으로 이동
 
@@ -8,7 +9,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { healthProfilesApi } from '../api/healthProfilesApi'
 import { ApiError } from '../api/client'
-import { surveyErrorAction } from '../api/healthProfiles'
+import { surveyErrorAction, type HealthProfile } from '../api/healthProfiles'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import NumberAnswer from '../components/survey/NumberAnswer'
@@ -16,7 +17,7 @@ import OptionList from '../components/survey/OptionList'
 import SurveyProgress from '../components/survey/SurveyProgress'
 import { SURVEY_DEFINITION_ONBOARDING } from '../survey/definition'
 import { firstQuestion, nextQuestion, previousQuestion, progressPercent } from '../survey/navigation'
-import { buildSurveyRequest, validateAnswers } from '../survey/payload'
+import { answersFromProfile, buildSurveyRequest, validateAnswers } from '../survey/payload'
 import type { AnswerValue, Gender, SurveyAnswers, SurveyDefinition } from '../survey/types'
 import { useGender } from '../survey/useGender'
 import { pruneHiddenAnswers, questionText } from '../survey/visibleQuestions'
@@ -26,50 +27,88 @@ import '../components/survey/survey.css'
 // replace: 뒤로 가기로 이미 저장한 설문에 돌아가지 않게 (다시 저장하면 409 ONBOARDING_ALREADY_DONE)
 const AFTER_SURVEY_PATH = '/prediction'
 
+type PageKind = 'ONBOARDING' | 'EDIT'
+const DEFINITIONS: Record<PageKind, SurveyDefinition> = {
+  ONBOARDING: SURVEY_DEFINITION_ONBOARDING,
+  EDIT: { ...SURVEY_DEFINITION_ONBOARDING, kind: 'EDIT' }, // 3-6: EDIT는 가입 설문과 같은 21문항·같은 버전
+}
+const TITLES: Record<PageKind, string> = { ONBOARDING: '건강 설문', EDIT: '설문 고치기' }
+
 interface ServerError {
   message: string
   field: string | null
 }
 
-function Shell({ children }: { children: ReactNode }) {
+function Shell({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="survey-screen">
-      <TopBar title="건강 설문" />
+      <TopBar title={title} />
       <div className="survey-body">{children}</div>
     </div>
   )
 }
 
-export default function SurveyPage() {
+export default function SurveyPage({ kind = 'ONBOARDING' }: { kind?: PageKind }) {
   const { gender, error } = useGender()
-  if (error) {
+  const [latest, setLatest] = useState<HealthProfile | null>(null)
+  const [latestError, setLatestError] = useState<string | null>(null)
+
+  // 고치기: 3-2 최근 설문으로 답을 미리 채움 (설문 전 사용자는 가드가 S-06으로 보내서 여기선 404가 안 나옴)
+  useEffect(() => {
+    if (kind !== 'EDIT') return
+    let alive = true
+    healthProfilesApi
+      .getLatestHealthProfile()
+      .then((profile) => {
+        if (alive) setLatest(profile)
+      })
+      .catch(() => {
+        if (alive) setLatestError('지난 설문을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.')
+      })
+    return () => {
+      alive = false
+    }
+  }, [kind])
+
+  const title = TITLES[kind]
+  const message = error ?? latestError
+  if (message) {
     return (
-      <Shell>
+      <Shell title={title}>
         <p className="survey-error" role="alert">
-          {error}
+          {message}
         </p>
       </Shell>
     )
   }
-  if (!gender) {
+  if (!gender || (kind === 'EDIT' && !latest)) {
     return (
-      <Shell>
+      <Shell title={title}>
         <p className="survey-help">불러오는 중이에요.</p>
       </Shell>
     )
   }
-  return <SurveyFlow key={gender} gender={gender} />
+  const def = DEFINITIONS[kind]
+  const initialAnswers = latest ? answersFromProfile(def, latest, gender) : {}
+  return <SurveyFlow key={gender} gender={gender} kind={kind} initialDef={def} initialAnswers={initialAnswers} />
 }
 
-function SurveyFlow({ gender }: { gender: Gender }) {
+interface SurveyFlowProps {
+  gender: Gender
+  kind: PageKind
+  initialDef: SurveyDefinition
+  initialAnswers: SurveyAnswers
+}
+
+function SurveyFlow({ gender, kind, initialDef, initialAnswers }: SurveyFlowProps) {
   const navigate = useNavigate()
   const { reload } = useAuth()
   const headingRef = useRef<HTMLHeadingElement>(null)
 
-  const [def, setDef] = useState<SurveyDefinition>(SURVEY_DEFINITION_ONBOARDING)
-  const [answers, setAnswers] = useState<SurveyAnswers>({})
+  const [def, setDef] = useState<SurveyDefinition>(initialDef)
+  const [answers, setAnswers] = useState<SurveyAnswers>(initialAnswers)
   const [currentField, setCurrentField] = useState(
-    () => firstQuestion(SURVEY_DEFINITION_ONBOARDING, {}, gender)?.field ?? '',
+    () => firstQuestion(initialDef, initialAnswers, gender)?.field ?? '',
   )
   const [submitting, setSubmitting] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -143,7 +182,7 @@ function SurveyFlow({ gender }: { gender: Gender }) {
       case 'RELOAD_DEFINITION': {
         // 설문 버전이 바뀜: 3-6을 다시 받아 화면을 새로 그림 (같은 field의 입력값은 유지)
         try {
-          const fresh = await healthProfilesApi.getSurveyDefinition('ONBOARDING')
+          const fresh = await healthProfilesApi.getSurveyDefinition(def.kind)
           const kept = pruneHiddenAnswers(fresh, answers, gender)
           setDef(fresh)
           setAnswers(kept)
@@ -157,6 +196,9 @@ function SurveyFlow({ gender }: { gender: Gender }) {
         }
         return
       }
+      case 'GO_ONBOARDING':
+        navigate('/onboarding', { replace: true }) // 409 ONBOARDING_REQUIRED (고치기인데 가입 설문이 없음)
+        return
       case 'GO_HOME':
         await reload() // 이미 설문함(409) → 내 정보를 다시 받아야 홈에서 안 튕김
         navigate('/home')
@@ -176,7 +218,10 @@ function SurveyFlow({ gender }: { gender: Gender }) {
 
   return (
     <div className="survey-screen">
-      <TopBar title="건강 설문" onBack={previous ? goPrevious : undefined} />
+      <TopBar
+        title={TITLES[kind]}
+        onBack={previous ? goPrevious : kind === 'EDIT' ? () => navigate('/my') : undefined}
+      />
       <div className="survey-body">
         {notice && (
           <p className="survey-notice" role="status">

@@ -1,5 +1,5 @@
 // frontend/src/pages/MyPage.tsx
-// S-27 마이 (Figma M18). 건강 정보(검진 수치 입력)·데이터 활용(선택 동의 켜기·끄기, 2-6)·계정(내 정보 + 로그아웃). 설문 고치기·짝꿍/알림 묶음은 화면이 생기면 붙임
+// S-27 마이 (Figma M18). 건강 정보(검진 수치 입력·설문 고치기)·데이터 활용(선택 동의 켜기·끄기, 2-6)·계정(내 정보 + 로그아웃). 짝꿍/알림 묶음은 화면이 생기면 붙임
 
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -71,6 +71,10 @@ export default function MyPage() {
         <p className="home-muted">검진 결과를 넣으면 위험도가 더 정확해져요.</p>
         <Link className="ui-btn ui-btn--secondary" to="/checkup">
           검진 수치 입력하기
+        </Link>
+        <p className="home-muted">키·몸무게·가족력이 바뀌었으면 설문을 고쳐 주세요. 위험도를 다시 계산해요.</p>
+        <Link className="ui-btn ui-btn--secondary" to="/survey/edit">
+          설문 고치기
         </Link>
       </section>
       <section className="home-card" aria-labelledby="my-data-title">
