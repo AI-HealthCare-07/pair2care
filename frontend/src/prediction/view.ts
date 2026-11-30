@@ -16,6 +16,7 @@ import {
   DISEASE_ORDER,
   factorText,
   LEVEL_MESSAGE,
+  HIGH_MESSAGE_WITH_NORMAL_CHECKUP,
   LOW_MESSAGE_WITH_CHECKUP,
   METABOLIC_CRITERION_LABEL,
   type MetabolicStatus,
@@ -106,10 +107,21 @@ export function metabolicView(metabolic: MetabolicSyndrome | null): MetabolicVie
   }
 }
 
-/** 모델 단계 한 줄. 모델 LOW + 기준표 CAUTION·HIGH면 "유지해도 좋아요"를 뺌 (#157 성은 님) */
+/**
+ * 모델 단계 한 줄. 같은 질환 검진 기준표와 엇갈릴 때만 바뀜:
+ *  - 모델 LOW + 기준표 CAUTION·HIGH → "유지해도 좋아요"를 뺌 (#157 성은 님)
+ *  - 모델 HIGH + 기준표 LOW → 병원 권유 대신 "최근 검진 수치는 정상 범위예요. 다만…" (11/30 팀장님 확정)
+ * 그 외(모델 CAUTION, 기준표 CAUTION·HIGH, 기준표 없음)는 단계 문구 그대로
+ */
 export function levelMessage(modelLevel: RiskLevel, checkupLevel: RiskLevel | null): string {
   if (modelLevel === 'LOW' && checkupLevel !== null && checkupLevel !== 'LOW') return LOW_MESSAGE_WITH_CHECKUP
+  if (modelLevel === 'HIGH' && checkupLevel === 'LOW') return HIGH_MESSAGE_WITH_NORMAL_CHECKUP
   return LEVEL_MESSAGE[modelLevel]
+}
+
+/** 단계 한 줄 글자색. 모델 HIGH + 기준표 LOW면 병원 권유가 아니라서 빨강 대신 주의 톤 (배지는 그대로 '높음') */
+export function levelMessageTone(modelLevel: RiskLevel, checkupLevel: RiskLevel | null): RiskLevel {
+  return modelLevel === 'HIGH' && checkupLevel === 'LOW' ? 'CAUTION' : modelLevel
 }
 
 /** S-07 링크 주소 (#153: 접힌 칸이면 펼치고 그 칸으로 이동) */

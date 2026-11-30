@@ -140,6 +140,16 @@ export const CHECKUP_ADVICE = '보건소나 병원에서 한 번 확인해 보�
  */
 export const LOW_MESSAGE_WITH_CHECKUP = '상대적으로 낮은 편이에요'
 
+/**
+ * 모델은 HIGH인데 그 질환 검진 기준표가 LOW(정상)일 때 단계 한 줄 (11/30 팀장님 확정, 현영 님 안).
+ * 설문만으로는 실제 혈압·혈당을 몰라서 습관이 나쁘면 수치가 정상이어도 높게 나옴 → 병원 권유 대신 이 문장,
+ * 배지가 '높음'이라 왜 높은지는 남김. 글자색은 빨강 대신 주의 톤 (view.ts levelMessageTone)
+ */
+export const HIGH_MESSAGE_WITH_NORMAL_CHECKUP = '최근 검진 수치는 정상 범위예요. 다만 지금 습관이 이어지면 위험이 높아질 수 있어요'
+
+/** 검진 기준표 행이 있는 카드에만 건강 나이 줄 아래 작은 회색 한 줄 (11/30 팀장님 확정, 건강 나이 7문항엔 가족력도 있음) */
+export const HEALTH_AGE_SURVEY_ONLY_NOTE = '설문 답(체중·습관·가족력)으로 계산한 나이예요. 검진 수치는 안 들어가요'
+
 /** 기준표 줄 머리. 날짜를 못 불러오면(5-3 실패) 날짜 없이 */
 export function checkupHeading(checkedOn: string | null): string {
   return checkedOn ? `검진 수치(${checkedOn.replaceAll('-', '.')}) 기준` : '검진 수치 기준'

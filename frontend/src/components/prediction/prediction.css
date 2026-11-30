@@ -168,6 +168,14 @@
   color: var(--color-text);
 }
 
+/* 건강 나이 줄 아래 작은 회색 한 줄 (검진 기준표가 있는 카드만) */
+.pred-card__sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+
 /* ───── 영향을 준 요인 ───── */
 .pred-factors__group + .pred-factors__group { margin-top: 16px; }
 

@@ -15,6 +15,7 @@ export const MOCK_PREDICTION_SCENARIOS = [
   'partial_failed', // 고혈압만 행이 있고 당뇨는 실패
   'checkup', // 고혈압 기준표 주의 · 당뇨는 기준표 없음(당화혈색소 빠짐 → S-07 링크) · 대사증후군 판단 어려움
   'checkup_met', // 고혈압 기준표 높음 · 당뇨 기준표 주의 · 대사증후군 해당
+  'checkup_normal_high', // 모델 둘 다 높음 + 검진 둘 다 정상 → "최근 검진 수치는 정상 범위예요…" 주의 톤 + 건강 나이 아래 회색 한 줄
   'no_survey', // 5-2 404
 ] as const
 

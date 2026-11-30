@@ -19,6 +19,8 @@ import {
   CHECKUP_ADVICE,
   CHECKUP_RANGE_TEXT,
   DISEASE_ORDER,
+  HEALTH_AGE_SURVEY_ONLY_NOTE,
+  HIGH_MESSAGE_WITH_NORMAL_CHECKUP,
   LEVEL_MESSAGE,
   FAILED_MESSAGE,
   factorText,
@@ -34,6 +36,7 @@ import {
   checkupLink,
   checkupPrompt,
   levelMessage,
+  levelMessageTone,
   metabolicView,
   factorLines,
   GAUGE_LABEL_PERCENT,
@@ -427,6 +430,26 @@ describe('검진 기준표 줄 · S-07 링크 (12/4, api.md 5-1)', () => {
     expect(levelMessage('LOW', 'LOW')).toBe(LEVEL_MESSAGE.LOW)
     expect(levelMessage('LOW', null)).toBe(LEVEL_MESSAGE.LOW)
     expect(levelMessage('CAUTION', 'HIGH')).toBe(LEVEL_MESSAGE.CAUTION)
+  })
+
+  it('모델 높음 + 기준표 정상이면 병원 권유 대신 검진 정상 문장, 글자색은 주의 톤 (11/30 팀장님)', () => {
+    expect(levelMessage('HIGH', 'LOW')).toBe(HIGH_MESSAGE_WITH_NORMAL_CHECKUP)
+    expect(levelMessageTone('HIGH', 'LOW')).toBe('CAUTION')
+    // 그 외는 그대로: 모델 높음 + 기준표 주의·높음·없음, 모델 주의 + 기준표 정상
+    expect(levelMessage('HIGH', 'CAUTION')).toBe(LEVEL_MESSAGE.HIGH)
+    expect(levelMessage('HIGH', 'HIGH')).toBe(LEVEL_MESSAGE.HIGH)
+    expect(levelMessage('HIGH', null)).toBe(LEVEL_MESSAGE.HIGH)
+    expect(levelMessage('CAUTION', 'LOW')).toBe(LEVEL_MESSAGE.CAUTION)
+    expect(levelMessageTone('HIGH', null)).toBe('HIGH')
+    expect(levelMessageTone('HIGH', 'HIGH')).toBe('HIGH')
+    expect(levelMessageTone('LOW', 'HIGH')).toBe('LOW')
+  })
+
+  it('검진 정상 문장·건강 나이 설명에 진단·병원 권유가 없고 "최근"·가족력이 들어 있음', () => {
+    expect(HIGH_MESSAGE_WITH_NORMAL_CHECKUP).toMatch(/^최근 검진/)
+    expect(HIGH_MESSAGE_WITH_NORMAL_CHECKUP).not.toContain('병원')
+    expect(HEALTH_AGE_SURVEY_ONLY_NOTE).toContain('가족력')
+    for (const text of [HIGH_MESSAGE_WITH_NORMAL_CHECKUP, HEALTH_AGE_SURVEY_ONLY_NOTE]) expect(text).not.toContain('진단')
   })
 
   it('병원 권유는 모델 높음 한 줄과 같은 문장 (#157)', () => {

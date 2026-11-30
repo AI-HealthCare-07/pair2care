@@ -216,6 +216,32 @@ function build(name: MockPredictionScenario): MockData {
         ],
       }
     }
+    case 'checkup_normal_high': {
+      // 11/30 배포 서버 확인 계정과 같은 모양: 30세 남, 습관·체중·가족력은 극단인데 검진은 정상 (115/75, 공복 90·당화혈색소 5.3)
+      const dm = modelRow(121, 'DIABETES', 66, 'HIGH', AGE(60, null, 30))
+      const htn = modelRow(122, 'HYPERTENSION', 74, 'HIGH', AGE(null, 'ABOVE', 30))
+      const criteria = (id: number, disease: Disease, used_values: Record<string, number>) => ({
+        row: { id, disease, method: 'CHECKUP_CRITERIA', score: null, level: 'LOW', checkup_record_id: 10, health_age: null, created_at: CREATED_AT } as LatestPrediction,
+        detail: {
+          id, disease, method: 'CHECKUP_CRITERIA', score: null, level: 'LOW', factors: null, model_version: null,
+          changed_inputs: null, previous: null, health_age: null, used_values, checked_on: '2026-11-30', created_at: CREATED_AT,
+        } as PredictionDetail,
+      })
+      const dmCheckup = criteria(123, 'DIABETES', { fasting_glucose: 90, hba1c: 5.3 })
+      const htnCheckup = criteria(124, 'HYPERTENSION', { systolic_bp: 115, diastolic_bp: 75 })
+      return {
+        latest: empty({
+          predictions: [dm, dmCheckup.row, htn, htnCheckup.row],
+          metabolic_syndrome: { status: 'UNKNOWN', met_count: 1, missing: ['triglyceride', 'hdl_cholesterol'] },
+        }),
+        details: [
+          modelDetail(dm, [{ feature: 'bmi', direction: 'UP', years: 20 }, { feature: 'alcohol_amount', direction: 'UP', years: 4 }]),
+          dmCheckup.detail,
+          modelDetail(htn, [{ feature: 'bmi', direction: 'UP', years: 30 }, { feature: 'father_hypertension_history', direction: 'UP', years: 6 }]),
+          htnCheckup.detail,
+        ],
+      }
+    }
     case 'no_survey':
       return { latest: 'NO_SURVEY', details: [] }
   }
