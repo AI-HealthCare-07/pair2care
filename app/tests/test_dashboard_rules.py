@@ -1,6 +1,6 @@
 """7장 대시보드 계산 (DB 없이 도는 순수 테스트)."""
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -12,6 +12,7 @@ from app.services.dashboard_rules import (
     build_risk_trend,
     choose_priority_disease,
     round1,
+    summarize_challenges,
     summarize_week_logs,
 )
 from app.services.health_log_rules import KST
@@ -195,3 +196,27 @@ def test_trend_point_carries_survey_kind_for_edit_label() -> None:
 
     assert diabetes["points"][0]["survey_kind"] == "EDIT"
     assert unknown["points"][0]["survey_kind"] is None
+
+
+MONDAY = date(2026, 11, 23)
+
+
+def test_summarize_challenges_caps_each_at_target() -> None:
+    # 걷기 목표 3에 4번 체크 → 3만 셈, 물 마시기 목표 2에 1번 → 1 (8-11과 같은 filled)
+    walk = [MONDAY + timedelta(days=d) for d in (0, 1, 2, 3)]
+    water = [MONDAY + timedelta(days=4)]
+    assert summarize_challenges([(3, walk), (2, water)], MONDAY) == {
+        "achieved_checks": 4,
+        "target_checks": 5,
+        "achievement_rate": 0.8,
+    }
+
+
+def test_summarize_challenges_ignores_other_weeks_and_none_without_challenge() -> None:
+    last_week = [MONDAY - timedelta(days=1)]
+    assert summarize_challenges([(3, last_week)], MONDAY) == {
+        "achieved_checks": 0,
+        "target_checks": 3,
+        "achievement_rate": 0.0,
+    }
+    assert summarize_challenges([], MONDAY) is None  # ACTIVE 챌린지가 없으면 카드 숨김

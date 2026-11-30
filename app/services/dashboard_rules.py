@@ -9,6 +9,7 @@ from typing import Any, Final
 from app.models.health_logs import HealthLog, HealthLogType
 from app.models.health_profiles import SurveyKind
 from app.models.risk_predictions import Disease, PredictionMethod, RiskLevel, RiskPrediction
+from app.services.challenge_progress import week_progress
 from app.services.health_log_rules import KST, RULES
 
 DISEASE_ORDER: Final = (Disease.DIABETES, Disease.HYPERTENSION)
@@ -175,3 +176,16 @@ def survey_kind_of(row: RiskPrediction, kind_by_profile_id: Mapping[int, SurveyK
     # 모델 초기화 없이 만든 행(순수 테스트)엔 FK id 속성이 없을 수 있어서 getattr
     kind = kind_by_profile_id.get(getattr(row, "health_profile_id", None) or 0)
     return kind.value if kind else None
+
+
+def summarize_challenges(goals: Sequence[tuple[int, Sequence[date]]], week_start: date) -> dict[str, Any] | None:
+    """7-3 challenge: (개인 목표, 그 주 체크 날짜) 목록 → Σ filled ÷ Σ target (8-11과 같은 계산, api.md 7-3).
+
+    filled = min(체크 수, 목표)라 목표를 넘긴 체크는 안 더함. ACTIVE 챌린지가 없으면 None (화면은 카드 숨김).
+    """
+    if not goals:
+        return None
+    achieved = sum(week_progress(dates, week_start, target)[1] for target, dates in goals)
+    total = sum(target for target, _ in goals)
+    rate = round(achieved / total, 2) if total else 0.0
+    return {"achieved_checks": achieved, "target_checks": total, "achievement_rate": rate}

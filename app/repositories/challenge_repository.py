@@ -155,3 +155,27 @@ class ChallengeRepository:
             user_id=user_id,
             checked_on=checked_on,
         ).delete()
+
+    async def list_active_joined(self, user_id: int) -> list[tuple[Challenge, ChallengeParticipant]]:
+        """7-3 요약 카드: 내가 JOINED인 ACTIVE 챌린지와 내 참여 행 (개인 목표를 보려고 같이)."""
+        memberships = await ChallengeParticipant.filter(user_id=user_id, status=ParticipantStatus.JOINED)
+        by_challenge = {item.challenge_id: item for item in memberships}
+        if not by_challenge:
+            return []
+        challenges = await Challenge.filter(id__in=list(by_challenge), status=ChallengeStatus.ACTIVE).order_by("id")
+        return [(challenge, by_challenge[challenge.id]) for challenge in challenges]
+
+    async def checked_dates_by_challenge(
+        self, user_id: int, challenge_ids: list[int], week_start: date
+    ) -> dict[int, list[date]]:
+        """그 주(월~일) 내 체크 날짜를 챌린지별로 (7-3, 한 번에 조회)."""
+        rows = await ChallengeCheck.filter(
+            user_id=user_id,
+            challenge_id__in=challenge_ids,
+            checked_on__gte=week_start,
+            checked_on__lt=week_start + timedelta(days=7),
+        ).values_list("challenge_id", "checked_on")
+        dates: dict[int, list[date]] = {}
+        for challenge_id, checked_on in rows:
+            dates.setdefault(challenge_id, []).append(checked_on)
+        return dates

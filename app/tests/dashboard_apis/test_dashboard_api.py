@@ -16,6 +16,7 @@ from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
 from app.tests.survey.test_validation import make_answers
 
 URL = "/api/v1/dashboard"
+CHALLENGE_URL = "/api/v1/challenges"
 SURVEY_URL = "/api/v1/health-profiles"
 LOGS_URL = "/api/v1/health-logs"
 
@@ -162,6 +163,23 @@ class TestDashboardAPI(TestCase):
         assert "WALK_DAYS" not in body["logs"]  # 주간 기록은 weekly_record_done으로만
         assert body["weekly_record_done"] is True
         assert body["challenge"] is None and body["meal"] is None
+
+    async def test_summary_challenge_counts_my_active_challenges(self) -> None:
+        today = today_kst()
+        async with new_client() as client:
+            await self.login(client, "db-summary-challenge@example.com")
+            walk = await client.post(CHALLENGE_URL, json={"title": "10분 걷기", "times_per_week": 3, "mode": "SOLO"})
+            water = await client.post(CHALLENGE_URL, json={"title": "물 6잔", "times_per_week": 2, "mode": "SOLO"})
+            await client.post(f"{CHALLENGE_URL}/{walk.json()['id']}/checks", json={"checked_on": str(today)})
+            response = await client.get(f"{URL}/summary")
+            last_week = await client.get(
+                f"{URL}/summary", params={"week_start": str(this_monday() - timedelta(days=7))}
+            )
+
+        assert water.status_code == status.HTTP_201_CREATED
+        # 이번 주 걷기 1번 / 목표 3 + 2 → 1 ÷ 5 (api.md 7-3, 8-11과 같은 계산)
+        assert response.json()["challenge"] == {"achieved_checks": 1, "target_checks": 5, "achievement_rate": 0.2}
+        assert last_week.json()["challenge"]["achieved_checks"] == 0
 
     async def test_summary_before_survey_and_managed(self) -> None:
         async with new_client() as client:

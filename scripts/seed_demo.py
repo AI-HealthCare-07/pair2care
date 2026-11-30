@@ -28,6 +28,10 @@ from app.core.db.databases import TORTOISE_ORM
 from app.dtos.auth import ConsentItem, SignUpRequest
 from app.dtos.checkup_records import CheckupRecordCreateRequest
 from app.dtos.health_profiles import HealthProfileCreateRequest
+from app.models.challenge_checks import ChallengeCheck
+from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
+from app.models.challenge_templates import ChallengeCategory, ChallengeTemplate
+from app.models.challenges import Challenge, ChallengeStatus
 from app.models.checkup_records import CheckupRecord
 from app.models.health_logs import HealthLog, HealthLogType
 from app.models.health_profiles import HealthProfile, SurveyKind
@@ -39,6 +43,7 @@ from app.services.checkup_records import CheckupRecordService
 from app.services.health_log_rules import KST, RULES
 from app.services.health_profiles import HealthProfileService
 from app.services.survey.questions import SURVEY_VERSION, WEEKLY_FIELDS
+from scripts.seed_challenge_templates import seed_templates
 
 DEMO_EMAIL: Final = "demo@example.com"  # 예약 도메인 (실제로 등록될 수 없는 주소)
 WEEKS: Final = 4
@@ -92,6 +97,8 @@ class SeedSummary:
     health_profiles: int
     risk_predictions: int
     health_logs: int
+    challenges: int
+    challenge_checks: int
 
 
 def at_days_ago(now: datetime, days_ago: int, hour: int = 9) -> datetime:
@@ -232,12 +239,55 @@ async def seed(now: datetime, password: str) -> SeedSummary:
     await seed_surveys(user, now)
     rng = random.Random(RANDOM_SEED)
     await HealthLog.bulk_create(daily_logs(user, now, rng) + weekly_logs(user, now))
+    await seed_challenges(user, now)
     return SeedSummary(
         user_id=user.id,
         health_profiles=await HealthProfile.filter(user_id=user.id).count(),
         risk_predictions=await RiskPrediction.filter(user_id=user.id).count(),
         health_logs=await HealthLog.filter(user_id=user.id).count(),
+        challenges=await Challenge.filter(created_by_id=user.id).count(),
+        challenge_checks=await ChallengeCheck.filter(user_id=user.id).count(),
     )
+
+
+# 페르소나(흡연·음주 잦음·아버지 고혈압)에 맞춘 기본 챌린지 2개: (템플릿, 시작 확률, 4주 뒤 확률)
+# 하루마다 확률로 체크 → 처음엔 목표에 못 미치다가 점점 채움 (기록·위험도 추이와 같은 "4주 동안 좋아짐")
+DEMO_CHALLENGES: Final = (
+    (ChallengeCategory.WALK, 0.25, 0.75),
+    (ChallengeCategory.LESS_ALCOHOL, 0.30, 0.80),
+)
+
+
+async def seed_challenges(user: User, now: datetime) -> None:
+    """기본 템플릿 7종을 넣고(이미 있으면 그대로), 데모 사용자 SOLO 챌린지 2개 + 4주치 체크."""
+    await seed_templates()
+    today = now.date()
+    starts_on = today - timedelta(days=ONBOARDING_DAYS_AGO)
+    rng = random.Random(RANDOM_SEED + 1)  # 건강 기록 값이 바뀌지 않게 따로
+    checks: list[ChallengeCheck] = []
+    for category, start_rate, end_rate in DEMO_CHALLENGES:
+        template = await ChallengeTemplate.get(category=category)
+        challenge = await Challenge.create(
+            created_by=user,
+            challenge_template=template,
+            title=template.title,
+            times_per_week=template.default_times_per_week,
+            starts_on=starts_on,
+            status=ChallengeStatus.ACTIVE,
+        )
+        await ChallengeParticipant.create(
+            challenge=challenge,
+            user=user,
+            status=ParticipantStatus.JOINED,
+            joined_at=at_days_ago(now, ONBOARDING_DAYS_AGO),
+        )
+        for days_ago in range(ONBOARDING_DAYS_AGO, -1, -1):
+            progress = (ONBOARDING_DAYS_AGO - days_ago) / ONBOARDING_DAYS_AGO
+            if rng.random() < start_rate + (end_rate - start_rate) * progress:
+                checks.append(
+                    ChallengeCheck(challenge=challenge, user=user, checked_on=today - timedelta(days=days_ago))
+                )
+    await ChallengeCheck.bulk_create(checks)
 
 
 def check_seed_allowed(env: Env) -> None:
@@ -261,11 +311,13 @@ async def main() -> None:
     finally:
         await Tortoise.close_connections()
     logger.info(
-        "데모 사용자 %s 준비 완료: 설문 %d개, 예측 %d행, 건강 기록 %d행",
+        "데모 사용자 %s 준비 완료: 설문 %d개, 예측 %d행, 건강 기록 %d행, 챌린지 %d개(체크 %d번)",
         DEMO_EMAIL,
         summary.health_profiles,
         summary.risk_predictions,
         summary.health_logs,
+        summary.challenges,
+        summary.challenge_checks,
     )
 
 
