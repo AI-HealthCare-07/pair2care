@@ -181,7 +181,7 @@ class RecommendationTests(unittest.IsolatedAsyncioTestCase):
         expected = {
             "has_walk_days": "prevention_keep_walking",
             "has_fewer_strength_days": "prevention_strength_plan",
-            "has_sleep_record": "prevention_sleep_routine",
+            "has_short_weekday_sleep": "prevention_sleep_routine",
             "has_reported_alcohol": "prevention_alcohol_plan",
         }
         for signal, guide_id in expected.items():

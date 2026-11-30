@@ -119,7 +119,7 @@
     "summary": "규칙적인 기상 습관은 수면과 각성의 리듬을 유지하는 데 도움이 된다.",
     "action": "오늘 내일 일정에 맞춰 충분히 잘 수 있는 기상 시간을 정해 보는 건 어때요?",
     "signals": [
-      "has_sleep_record"
+      "has_short_weekday_sleep"
     ]
   },
   {

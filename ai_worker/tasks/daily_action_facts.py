@@ -83,7 +83,7 @@ async def weekly_log_facts(user_id: int, current: datetime, end: datetime) -> di
 
     sleep = await _weekly_record(repo, user_id, HealthLogType.SLEEP, current, end)
     if sleep is not None and sleep.value2 is not None and 0 <= sleep.value < 7 and 0 <= sleep.value2 <= 24:
-        facts["has_sleep_record"] = True
+        facts["has_short_weekday_sleep"] = True
     return facts
 
 

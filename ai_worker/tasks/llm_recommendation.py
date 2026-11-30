@@ -28,7 +28,7 @@ _BOOLEAN_FACTS = {
     "is_current_smoker",
     "has_walk_days",
     "has_fewer_strength_days",
-    "has_sleep_record",
+    "has_short_weekday_sleep",
     "has_reported_alcohol",
     "is_hypertension_risk_elevated",  # 정할 것 31: 예측 주의·높음 (진단 전 사용자 후보)
     "is_diabetes_risk_elevated",
