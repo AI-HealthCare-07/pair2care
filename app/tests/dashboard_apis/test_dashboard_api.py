@@ -10,6 +10,7 @@ from tortoise.contrib.test import TestCase
 
 from app.main import app
 from app.services.health_log_rules import KST
+from app.services.survey.questions import SURVEY_VERSION
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
 from app.tests.survey.test_validation import make_answers
@@ -24,7 +25,7 @@ def new_client() -> AsyncClient:
 
 
 def onboarding_body(**overrides: Any) -> dict[str, Any]:
-    return {"kind": "ONBOARDING", "survey_version": "v1.0", **make_answers(**overrides)}
+    return {"kind": "ONBOARDING", "survey_version": SURVEY_VERSION, **make_answers(**overrides)}
 
 
 def today_kst() -> date:

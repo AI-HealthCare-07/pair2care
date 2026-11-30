@@ -11,6 +11,7 @@ from tortoise.contrib.test import TestCase
 from app.main import app
 from app.models.checkup_records import CheckupRecord
 from app.models.risk_predictions import RiskPrediction
+from app.services.survey.questions import SURVEY_VERSION
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
 from app.tests.prediction_apis.test_risk_prediction_api import weekly_same_habits
@@ -26,7 +27,7 @@ def new_client() -> AsyncClient:
 
 
 def onboarding_body(**overrides: Any) -> dict[str, Any]:
-    return {"kind": "ONBOARDING", "survey_version": "v1.0", **make_answers(**overrides)}
+    return {"kind": "ONBOARDING", "survey_version": SURVEY_VERSION, **make_answers(**overrides)}
 
 
 def checkup_body(**overrides: Any) -> dict[str, Any]:

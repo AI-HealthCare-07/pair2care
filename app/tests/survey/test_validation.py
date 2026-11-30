@@ -20,7 +20,7 @@ def make_answers(**overrides: Any) -> dict[str, Any]:
         "sibling_diabetes_history": 8,
         "father_hypertension_history": 9,
         "mother_hypertension_history": 1,
-        "sibling_hypertension_history": 0,
+        "sibling_hypertension_history": None,  # 6번 "형제자매 없음"(8) → 9번 건너뜀 (v1.1)
         "alcohol_ever": 2,
         "alcohol_frequency": 5,
         "alcohol_amount": 3,
@@ -112,6 +112,36 @@ def test_skip_violation_is_400_not_overwritten() -> None:
         resolve_answers(SurveyKind.ONBOARDING, Gender.MALE, answers)
 
     assert_field_error(exc, "alcohol_frequency", "술을 마셔 본 적이 없으면 음주 횟수는 보낼 수 없어요.")
+
+
+def test_no_siblings_skips_sibling_hypertension() -> None:
+    # v1.1: 6번 "형제자매 없음" → 9번은 안 물음, 서버가 8로 채움 ("형제자매 없음"과 같은 값)
+    resolved = resolve_answers(SurveyKind.ONBOARDING, Gender.MALE, make_answers())
+    assert resolved["sibling_hypertension_history"] == 8
+
+
+def test_no_siblings_with_sibling_hypertension_is_400() -> None:
+    answers = make_answers(sibling_hypertension_history=0)
+
+    with pytest.raises(SurveyFieldError) as exc:
+        resolve_answers(SurveyKind.ONBOARDING, Gender.MALE, answers)
+
+    assert_field_error(exc, "sibling_hypertension_history", "형제자매가 없으면 형제자매 고혈압은 보낼 수 없어요.")
+
+
+def test_has_siblings_asks_sibling_hypertension() -> None:
+    # 형제자매가 있으면(예·아니요·모름) 9번은 지금처럼 필수
+    resolved = resolve_answers(
+        SurveyKind.ONBOARDING, Gender.MALE, make_answers(sibling_diabetes_history=0, sibling_hypertension_history=1)
+    )
+    assert resolved["sibling_hypertension_history"] == 1
+
+
+def test_edit_applies_sibling_skip_like_onboarding() -> None:
+    # EDIT(마이에서 고치기)도 21문항을 다 받아서 같은 규칙
+    assert resolve_answers(SurveyKind.EDIT, Gender.MALE, make_answers())["sibling_hypertension_history"] == 8
+    with pytest.raises(SurveyFieldError):
+        resolve_answers(SurveyKind.EDIT, Gender.MALE, make_answers(sibling_hypertension_history=9))
 
 
 def test_skip_violation_by_current_smoking() -> None:

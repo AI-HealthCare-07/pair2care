@@ -3,6 +3,7 @@ from starlette import status
 from tortoise.contrib.test import TestCase
 
 from app.main import app
+from app.services.survey.questions import SURVEY_VERSION
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from app.tests.survey.test_validation import make_answers
 
@@ -126,7 +127,7 @@ class TestUserMeApis(TestCase):
             before = await client.get("/api/v1/users/me", headers=headers)
             survey = await client.post(
                 "/api/v1/health-profiles",
-                json={"kind": "ONBOARDING", "survey_version": "v1.0", **make_answers()},
+                json={"kind": "ONBOARDING", "survey_version": SURVEY_VERSION, **make_answers()},
                 headers=headers,
             )
             after = await client.get("/api/v1/users/me", headers=headers)

@@ -10,7 +10,7 @@ from typing import Any, Final
 
 from app.models.health_profiles import SurveyKind
 
-SURVEY_VERSION: Final = "v1.0"
+SURVEY_VERSION: Final = "v1.1"  # v1.1 (11/30): 6번 "형제자매 없음" → 9번 건너뜀
 
 # 3-6 ONBOARDING 응답의 questions 그대로. 배열 순서 = 화면 순서, options 순서 = 보기 순서
 QUESTIONS: Final[list[dict[str, Any]]] = [
@@ -72,6 +72,8 @@ QUESTIONS: Final[list[dict[str, Any]]] = [
             {"label": "모름", "value": 9},
             {"label": "형제자매 없음", "value": 8},
         ],
+        # 형제자매가 없으면 9번(형제자매 고혈압)도 안 물음 → 서버가 8로 채움 ("형제자매 없음"과 같은 값, 예측 영향 없음)
+        "skip": [{"when": 8, "fields": ["sibling_hypertension_history"]}],
     },
     {
         "no": 7,

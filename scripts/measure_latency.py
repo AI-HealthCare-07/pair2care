@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from app.services.survey.questions import SURVEY_VERSION
 from scripts.seed_demo import DEMO_EMAIL, read_demo_password
 
 P95_LIMIT_MS: Final = 3000
@@ -110,7 +111,7 @@ def write_targets() -> list[Target]:
             "/api/v1/health-profiles",
             body=lambda i: {
                 "kind": "WEEKLY",
-                "survey_version": "v1.0",
+                "survey_version": SURVEY_VERSION,
                 "weight_kg": 79.5 - 0.1 * (i % 10),
                 "waist_cm": 92.0,
                 "alcohol_ever": 2,

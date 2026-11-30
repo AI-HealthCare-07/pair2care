@@ -24,7 +24,15 @@ const questions: Question[] = [
 
   { no: 4, field: 'father_diabetes_history', text: '아버지가 당뇨 진단을 받았나요?', type: 'SINGLE', options: YES_NO_UNKNOWN },
   { no: 5, field: 'mother_diabetes_history', text: '어머니가 당뇨 진단을 받았나요?', type: 'SINGLE', options: YES_NO_UNKNOWN },
-  { no: 6, field: 'sibling_diabetes_history', text: '형제자매 중 당뇨 진단을 받은 사람이 있나요?', type: 'SINGLE', options: YES_NO_UNKNOWN_NO_SIBLING },
+  {
+    no: 6,
+    field: 'sibling_diabetes_history',
+    text: '형제자매 중 당뇨 진단을 받은 사람이 있나요?',
+    type: 'SINGLE',
+    options: YES_NO_UNKNOWN_NO_SIBLING,
+    // v1.1 (11/30): 형제자매 없음이면 9번(형제자매 고혈압)도 안 물음 → 서버가 8로 채움
+    skip: [{ when: 8, fields: ['sibling_hypertension_history'] }],
+  },
   { no: 7, field: 'father_hypertension_history', text: '아버지가 고혈압 진단을 받았나요?', type: 'SINGLE', options: YES_NO_UNKNOWN },
   { no: 8, field: 'mother_hypertension_history', text: '어머니가 고혈압 진단을 받았나요?', type: 'SINGLE', options: YES_NO_UNKNOWN },
   { no: 9, field: 'sibling_hypertension_history', text: '형제자매 중 고혈압 진단을 받은 사람이 있나요?', type: 'SINGLE', options: YES_NO_UNKNOWN_NO_SIBLING },
@@ -119,7 +127,7 @@ const questions: Question[] = [
 ]
 
 export const SURVEY_DEFINITION_ONBOARDING: SurveyDefinition = {
-  survey_version: 'v1.0',
+  survey_version: 'v1.1',
   kind: 'ONBOARDING',
   questions,
 }
