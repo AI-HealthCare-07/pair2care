@@ -154,8 +154,9 @@ ssh -i ~/.ssh/${ssh_key_file} ubuntu@${ec2_ip} \
   "DOCKER_USERNAME=${docker_user} \
    DOCKER_PAT=${docker_pw} \
    DEPLOY_SERVICES='${DEPLOY_SERVICES[*]}' \
-   bash -s" << 'EOF'
+   bash -s" << 'EOF' || { echo "${COLOR_RED}❌ EC2 배포 중 실패했어요. 위 ❌ 줄을 확인하세요.${COLOR_NC}"; exit 1; }
   set -e
+  trap 'echo "❌ EC2 단계 실패 (줄 $LINENO): $BASH_COMMAND"' ERR
   cd project
 
   echo "Docker login"
@@ -170,12 +171,14 @@ ssh -i ~/.ssh/${ssh_key_file} ubuntu@${ec2_ip} \
     docker compose up -d --pull always --no-deps $DEPLOY_SERVICES
   fi
 
+  # 새 nginx 설정·프론트 마운트를 반영하려고 nginx 컨테이너를 항상 다시 만듦 (몇 초 끊김)
+  # fastapi를 새로 띄우면 IP가 바뀌는데 nginx는 뜰 때 IP를 한 번만 찾아서, 안 하면 /api가 502 (11/30 v1.2.0)
+  # → 뒤 단계가 실패해도 502가 남지 않게 aerich보다 먼저 함
+  docker compose up -d --no-deps --force-recreate nginx
+
   # 새 마이그레이션 반영. 이미 다 적용됐으면 아무것도 안 해서 매번 돌려도 안전함
   echo "aerich upgrade"
   docker compose exec -T fastapi uv run --no-sync aerich upgrade
-
-  # 새 nginx 설정·프론트 마운트를 반영하려고 nginx 컨테이너를 항상 다시 만듦 (몇 초 끊김)
-  docker compose up -d --no-deps --force-recreate nginx
 
   docker image prune -af
 EOF
