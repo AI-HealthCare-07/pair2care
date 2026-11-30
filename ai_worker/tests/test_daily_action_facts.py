@@ -28,7 +28,9 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
         self.assertLess(start, end)
         return self.records.get((log_type, start))
 
-    def _record(self, log_type: HealthLogType, value: str, *, previous: bool = False, value2: str | None = None) -> None:
+    def _record(
+        self, log_type: HealthLogType, value: str, *, previous: bool = False, value2: str | None = None
+    ) -> None:
         start = self.current - timedelta(days=7) if previous else self.current
         self.records[log_type, start] = SimpleNamespace(
             value=Decimal(value), value2=Decimal(value2) if value2 is not None else None
