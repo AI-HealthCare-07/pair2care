@@ -185,7 +185,7 @@
       "case_id": "P07",
       "description": "33세 여성, 주중 6시간 수면",
       "facts": {
-        "has_sleep_record": true
+        "has_short_weekday_sleep": true
       },
       "allowed_ids": [
         "prevention_sleep_routine"
@@ -318,7 +318,7 @@
       "description": "46세 남성, 주 4일 걸음, 주중 6시간 수면",
       "facts": {
         "has_walk_days": true,
-        "has_sleep_record": true
+        "has_short_weekday_sleep": true
       },
       "allowed_ids": [
         "prevention_sleep_routine",
@@ -510,7 +510,7 @@
         "has_reported_alcohol": true,
         "has_zero_walk_days": true,
         "has_fewer_strength_days": true,
-        "has_sleep_record": true
+        "has_short_weekday_sleep": true
       },
       "allowed_ids": [
         "prevention_tobacco_support",
@@ -539,7 +539,7 @@
         "has_reported_alcohol": true,
         "has_walk_days": true,
         "has_fewer_strength_days": true,
-        "has_sleep_record": true
+        "has_short_weekday_sleep": true
       },
       "allowed_ids": [
         "prevention_tobacco_support",
@@ -565,7 +565,7 @@
       "description": "데모 사용자 (scripts/seed_demo.py: 52세 남, 진단 없음, 과거 흡연, 음주 월 1회 미만, 걷기 주 5일, 근력 주 2일, 수면 주중 6·주말 7.5)",
       "facts": {
         "has_walk_days": true,
-        "has_sleep_record": true
+        "has_short_weekday_sleep": true
       },
       "allowed_ids": [
         "prevention_sleep_routine",
@@ -715,7 +715,7 @@
       "case_id": "E05b",
       "description": "경계: 수면 주중 6.99·주말 8 → 수면",
       "facts": {
-        "has_sleep_record": true
+        "has_short_weekday_sleep": true
       },
       "allowed_ids": [
         "prevention_sleep_routine"
