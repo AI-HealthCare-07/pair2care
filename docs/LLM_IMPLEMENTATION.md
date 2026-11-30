@@ -11,10 +11,10 @@ API 명세 11장의 오늘의 한 가지(`DAILY_ACTION`)와 다음 끼니에 바
 
 ## DAILY_ACTION 입력 (v4)
 
-- HealthProfileRepository에서 본인의 최신 설문을 읽는다. 기존 진단 여부 및 현재 흡연(BS3_1=1·2)을 유지한다. 음주 경험 BD1=2이고 최근 1년 음주 빈도 BD1_11=2~6이면 음주 상황 대처 계획 후보를 연결한다. 음주량·의존 여부를 추정하지 않으며 일일 음주 기록과는 별개다.
+- HealthProfileRepository에서 본인의 최신 설문을 읽는다. 기존 진단 여부 및 현재 흡연(BS3_1=1·2)을 유지한다. 음주 경험 BD1=2이고 최근 1년 음주 빈도 BD1_11=3~6(월 1회 정도 이상)이면 음주 상황 대처 계획 후보를 연결한다. 음주량·의존 여부를 추정하지 않으며 일일 음주 기록과는 별개다.
 - HealthLogRepository에서 WALK_DAYS, STRENGTH_DAYS, SLEEP 각각 KST 기준 target_on이 속한 주를 우선 조회하고 누락 시 지난주만 조회한다. 날짜 범위는 반개구간으로 제한하고 미래 측정 기록은 제외한다.
 - WALK_DAYS=0은 걷기 시작 후보, 1~7일은 기존 습관 유지 후보에 연결한다. 걷기 일수만으로 활동량 부족을 판정하지 않는다.
-- STRENGTH_DAYS=0~1은 주 2일 이상 근력 활동을 권고하는 공인 자료에 따라 무리하지 않는 운동 계획 후보로 연결한다. SLEEP은 주중·주말 값이 유효하게 기록된 경우 규칙적인 기상 습관 후보를 연결한다. 수면 시간만으로 장애나 부족 여부를 판정하지 않는다.
+- STRENGTH_DAYS=0~1은 주 2일 이상 근력 활동을 권고하는 공인 자료에 따라 무리하지 않는 운동 계획 후보로 연결한다. SLEEP은 주중·주말 값이 유효하고 주중 수면 시간이 7시간 미만인 경우 규칙적인 기상 습관 후보를 연결한다. 수면 시간만으로 장애나 부족 여부를 판정하지 않는다.
 - 출처: [질병관리청 운동](https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5293), [금연길라잡이 금연상담전화](https://www.nosmokeguide.go.kr/helpness/counsel), [질병관리청 위험음주](https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5355), [국가정신건강정보포털 수면 습관](https://www.mentalhealth.go.kr/portal/bbs/bbsDetail.do?bbsId=BBSINIT_2&nttId=244). 모든 후보는 원문을 참고한 독자적인 요약·행동 문구다.
 - 후보가 없으면 기존 근거 부족 안내와 빈 출처로 COMPLETED 처리하며 Claude 사용량을 기록하지 않는다. 같은 날짜에 이미 COMPLETED 추천이 있으면 재사용한다. 개선 검증 시 새 가상 사용자로 요청한다.
 - 일일 운동량·음주 기록, 혈압·혈당 등 나머지 기록의 추천 연결은 적용 근거·조건을 확정한 뒤 추가한다.

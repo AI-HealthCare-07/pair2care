@@ -33,8 +33,8 @@ async def gather_daily_action_facts(user_id: int, target_on: date) -> dict[str, 
         # BS3_1: 매일 1, 가끔 2. 과거 3, 비해당 8 및 미확인 값은 양성 신호가 아니다.
         if profile.smoking_current in (1, 2):
             facts["is_current_smoker"] = True
-        # BD1_11: 최근 1년 음주 있음 2~6. 전혀 없음 1, 비해당 8 제외.
-        if profile.alcohol_ever == 2 and profile.alcohol_frequency in (2, 3, 4, 5, 6):
+        # BD1_11: 월 1회 정도 이상(3~6)을 음주 대처 추천 후보로 사용한다.
+        if profile.alcohol_ever == 2 and profile.alcohol_frequency in (3, 4, 5, 6):
             facts["has_reported_alcohol"] = True
 
     current = week_start(target_on)
@@ -59,7 +59,7 @@ async def gather_daily_action_facts(user_id: int, target_on: date) -> dict[str, 
         facts["has_fewer_strength_days"] = True
 
     sleep = await _weekly_record(repo, user_id, HealthLogType.SLEEP, current, end)
-    if sleep is not None and sleep.value2 is not None and 0 <= sleep.value <= 24 and 0 <= sleep.value2 <= 24:
+    if sleep is not None and sleep.value2 is not None and 0 <= sleep.value < 7 and 0 <= sleep.value2 <= 24:
         facts["has_sleep_record"] = True
 
     # 0일은 실제 응답이다. 누락값을 0으로 바꾸거나 지난주의 양성 신호로 덮지 않는다.

@@ -85,7 +85,7 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
         for code in (1, 2, 3, 4, 5, 6, 8, 888, None):
             self.profile_repo.get_latest.return_value = self._profile(alcohol_ever=2, alcohol_frequency=code)
             facts = await gather_daily_action_facts(7, self.target)
-            self.assertEqual(facts.get("has_reported_alcohol", False), code in (2, 3, 4, 5, 6))
+            self.assertEqual(facts.get("has_reported_alcohol", False), code in (3, 4, 5, 6))
         self.profile_repo.get_latest.return_value = self._profile(alcohol_ever=1, alcohol_frequency=6)
         self.assertNotIn("has_reported_alcohol", await gather_daily_action_facts(7, self.target))
 
@@ -103,12 +103,27 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
         self.assertTrue(facts["has_sleep_record"])
 
     async def test_sleep_requires_complete_valid_record(self) -> None:
-        self._record(HealthLogType.SLEEP, "7")
+        for weekday, weekend in (("6", None), ("-1", "8"), ("6", "25"), ("6", "-1")):
+            self._record(HealthLogType.SLEEP, weekday, value2=weekend)
+            self.assertNotIn("has_sleep_record", await gather_daily_action_facts(7, self.target))
+
+    async def test_sleep_weekday_threshold(self) -> None:
+        for weekday in ("0", "6", "6.99", "7", "7.01", "8", "24", "25"):
+            self._record(HealthLogType.SLEEP, weekday, value2="8")
+            facts = await gather_daily_action_facts(7, self.target)
+            self.assertEqual(
+                facts.get("has_sleep_record", False),
+                weekday in ("0", "6", "6.99"),
+            )
+
+    async def test_short_weekend_sleep_alone_does_not_trigger(self) -> None:
+        self._record(HealthLogType.SLEEP, "8", value2="6")
         self.assertNotIn("has_sleep_record", await gather_daily_action_facts(7, self.target))
-        self._record(HealthLogType.SLEEP, "7", value2="25")
-        self.assertNotIn("has_sleep_record", await gather_daily_action_facts(7, self.target))
+
+    async def test_current_sufficient_sleep_blocks_previous_short_sleep(self) -> None:
+        self._record(HealthLogType.SLEEP, "6", previous=True, value2="8")
         self._record(HealthLogType.SLEEP, "7", value2="8")
-        self.assertTrue((await gather_daily_action_facts(7, self.target))["has_sleep_record"])
+        self.assertNotIn("has_sleep_record", await gather_daily_action_facts(7, self.target))
 
     def test_kst_week_boundary(self) -> None:
         self.assertEqual(week_start(date(2024, 11, 24)), datetime(2024, 11, 18, tzinfo=KST))
