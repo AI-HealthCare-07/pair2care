@@ -1,5 +1,5 @@
 // frontend/src/pages/MyPage.tsx
-// S-27 마이 (Figma M18). 건강 정보(검진 수치 입력·설문 고치기)·데이터 활용(선택 동의 켜기·끄기, 2-6)·계정(내 정보 + 로그아웃). 짝꿍/알림 묶음은 화면이 생기면 붙임
+// S-27 마이 (Figma M18). 건강 정보(검진 수치 입력·설문 고치기)·데이터 활용(선택 동의 켜기·끄기, 2-6)·알림(아이폰이면 C-03 홈 화면 추가 안내)·계정(내 정보 + 로그아웃). 짝꿍 묶음은 화면이 생기면 붙임
 
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -9,6 +9,8 @@ import { getConsents, saveConsent } from '../api/consents'
 import { useAuth } from '../auth/useAuth'
 import Button from '../components/common/Button'
 import Checkbox from '../components/common/Checkbox'
+import HomeScreenGuide from '../components/common/HomeScreenGuide'
+import { needsHomeScreenHere } from '../notifications/homeScreen'
 import '../components/home/home.css'
 
 export default function MyPage() {
@@ -18,6 +20,7 @@ export default function MyPage() {
   const [modelImprovement, setModelImprovement] = useState<boolean | null>(null) // null = 불러오는 중·실패
   const [consentSaving, setConsentSaving] = useState(false)
   const [consentError, setConsentError] = useState<string | null>(null)
+  const [pushNotice, setPushNotice] = useState<'guide' | 'soon' | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -94,6 +97,22 @@ export default function MyPage() {
         {consentError && (
           <p className="ui-field__note is-error" role="alert">
             {consentError}
+          </p>
+        )}
+      </section>
+      <section className="home-card" aria-labelledby="my-notify-title">
+        <h2 id="my-notify-title" className="home-section-title">
+          알림
+        </h2>
+        <p className="home-muted">앱을 닫아 두어도 챌린지·짝꿍 소식을 알려 드려요.</p>
+        <Button variant="secondary" onClick={() => setPushNotice(needsHomeScreenHere() ? 'guide' : 'soon')}>
+          알림 켜기
+        </Button>
+        {pushNotice === 'guide' && <HomeScreenGuide onClose={() => setPushNotice(null)} />}
+        {/* shortcut: 웹 푸시 구독(12-5)·서비스 워커 push가 생기기 전까지 안내만, 그때 이 자리에서 권한 요청 */}
+        {pushNotice === 'soon' && (
+          <p className="home-muted" role="status">
+            알림 켜기는 준비 중이에요. 곧 이 버튼으로 켤 수 있어요.
           </p>
         )}
       </section>
