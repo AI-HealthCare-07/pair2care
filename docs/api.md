@@ -224,7 +224,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
   "sibling_diabetes_history": 8,
   "father_hypertension_history": 9,
   "mother_hypertension_history": 1,
-  "sibling_hypertension_history": 0,
+  "sibling_hypertension_history": null,
   "alcohol_ever": 2,
   "alcohol_frequency": 5,
   "alcohol_amount": 3,
@@ -263,8 +263,8 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
 
 **건너뛰기 처리 (서버가 채움)**
 - 화면에서 건너뛴 문항은 클라이언트가 `null`로 보내고, **비해당 코드(8 / 888)는 서버가 채움**. 건너뛰기로 생기는 8·888은 클라이언트가 직접 보내지 않음 (11/23 7번 결정)
-  - 건너뛰기로 서버가 채움 (프론트는 null): 9번 → 8 (6번 "형제자매 없음", v1.1), 11·12·13번 → 8, 15번 → 8, 16번 → 888. 프론트가 이 8·888을 직접 보내면 모두 보기 범위 밖이라 **422**
-  - 사용자가 고른 보기라 **그대로 보냄**: 6·9번 형제자매 없음 `8`, 17·18번 사용한 적 없음 `8`, 11번 전혀 `1`, 15번 지금은 안 피움 `3`
+  - 건너뛰기로 서버가 채움 (프론트는 null): 9번 → 8 (6번 "형제자매 없음", v1.1), 11·12·13번 → 8, 15번 → 8, 16번 → 888. 프론트가 이 8·888을 직접 보내면 모두 보기 범위 밖이라 **422**. 단 9번은 8이 보기 안이라, 6번이 8인데 9번에 어떤 값이든 오면 422가 아니라 건너뛰기 위반 **400**
+  - 사용자가 고른 보기라 **그대로 보냄**: 6번 형제자매 없음 `8`(→ 9번은 숨겨서 null, v1.1), 9번은 6번에서 형제자매가 있을 때만 물음, 17·18번 사용한 적 없음 `8`, 11번 전혀 `1`, 15번 지금은 안 피움 `3`
   - `alcohol_ever = 1` → alcohol_frequency·alcohol_amount·binge_frequency = 8
   - `alcohol_frequency = 1` → alcohol_amount·binge_frequency = 8
   - `smoking_lifetime = 3` → smoking_current = 8, cigarettes_per_day = 888
