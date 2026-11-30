@@ -41,7 +41,7 @@ export function formatMonthDay(date: string): string {
  * S-23(영양 결과, /records/meals/:id/result)이 아직 없음 → false인 동안은 결과 화면 대신
  * 목록·고르기 화면으로 보냄 (404 방지). S-23 PR에서 true로 바꾸면 결과 화면으로 이동.
  */
-export const RESULT_PAGE_READY = false
+export const RESULT_PAGE_READY = true
 
 /** 음식을 저장한 직후 이동할 곳: S-23이 있으면 결과, 없으면 목록 */
 export function afterSavePath(mealId: number): string {
