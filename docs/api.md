@@ -215,7 +215,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
 ```json
 {
   "kind": "ONBOARDING",
-  "survey_version": "v1.0",
+  "survey_version": "v1.1",
   "height_cm": 172.5,
   "weight_kg": 78.2,
   "waist_cm": null,
@@ -224,7 +224,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
   "sibling_diabetes_history": 8,
   "father_hypertension_history": 9,
   "mother_hypertension_history": 1,
-  "sibling_hypertension_history": 0,
+  "sibling_hypertension_history": null,
   "alcohol_ever": 2,
   "alcohol_frequency": 5,
   "alcohol_amount": 3,
@@ -263,8 +263,8 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
 
 **건너뛰기 처리 (서버가 채움)**
 - 화면에서 건너뛴 문항은 클라이언트가 `null`로 보내고, **비해당 코드(8 / 888)는 서버가 채움**. 건너뛰기로 생기는 8·888은 클라이언트가 직접 보내지 않음 (11/23 7번 결정)
-  - 건너뛰기로 서버가 채움 (프론트는 null): 11·12·13번 → 8, 15번 → 8, 16번 → 888. 프론트가 이 8·888을 직접 보내면 모두 보기 범위 밖이라 **422**
-  - 사용자가 고른 보기라 **그대로 보냄**: 6·9번 형제자매 없음 `8`, 17·18번 사용한 적 없음 `8`, 11번 전혀 `1`, 15번 지금은 안 피움 `3`
+  - 건너뛰기로 서버가 채움 (프론트는 null): 9번 → 8 (6번 "형제자매 없음", v1.1), 11·12·13번 → 8, 15번 → 8, 16번 → 888. 프론트가 이 8·888을 직접 보내면 모두 보기 범위 밖이라 **422**. 단 9번은 8이 보기 안이라, 6번이 8인데 9번에 어떤 값이든 오면 422가 아니라 건너뛰기 위반 **400**
+  - 사용자가 고른 보기라 **그대로 보냄**: 6번 형제자매 없음 `8`(→ 9번은 숨겨서 null, v1.1), 9번은 6번에서 형제자매가 있을 때만 물음, 17·18번 사용한 적 없음 `8`, 11번 전혀 `1`, 15번 지금은 안 피움 `3`
   - `alcohol_ever = 1` → alcohol_frequency·alcohol_amount·binge_frequency = 8
   - `alcohol_frequency = 1` → alcohol_amount·binge_frequency = 8
   - `smoking_lifetime = 3` → smoking_current = 8, cigarettes_per_day = 888
@@ -372,7 +372,7 @@ S-06, S-11, `/survey/edit` · 로그인 필요 · **11/23 7번 결정으로 확�
 - `skip`: `[{when, fields}]` — 이 문항 값이 `when`이면 `fields` 문항은 화면에서 건너뛰고 null로 보냄 (3-1 건너뛰기 처리와 같은 규칙)
 - `only_for`: `"FEMALE"` 등 성별 조건. 없으면 모두에게 물음 (예: `is_pregnant`)
 - `text`: 기본 문구 (모든 문항에 있음). `text_by_gender`: 성별마다 문구가 다를 때 `{ "MALE": "...", "FEMALE": "..." }` → 사용자 성별 값이 있으면 이걸, 없으면 `text`를 씀 (예: 13번 폭음 남 7잔 / 여 5잔)
-- `help`: 질문 아래 보조 설명 (선택). 없으면 안 보여줌. 지금은 12번 `alcohol_amount` 하나만 있음 (캔맥주 환산은 국건영 조사표 기준, 장성은 확정 11/24). 표시용 문구라 바뀌어도 `survey_version`은 그대로
+- `help`: 질문 아래 보조 설명 (선택). 없으면 안 보여줌. 지금은 3번 `waist_cm`(재는 위치 안내, 그림 대신 11/30 팀 합의)·12번 `alcohol_amount`(캔맥주 환산은 국건영 조사표 기준, 장성은 확정 11/24) 두 개. 표시용 문구라 바뀌어도 `survey_version`은 그대로
 - **사용자 성별은 `users.gender`** (`"MALE"` / `"FEMALE"`): 가입 응답(2-1)의 `user.gender` 또는 내 정보 `GET /api/v1/users/me`(2-5)의 `gender`로 받음. `only_for`·`text_by_gender`의 키와 같은 값
 - `ask_when_applicable` (**`kind=WEEKLY`에서만**): 서버가 사용자의 직전 행을 보고 채움. `true`면 직전에 비해당(8 / 888)이었다는 뜻 → 이번 답으로 해당되면 물음. `false`면 해당돼도 묻지 않음(서버가 직전 값 복사). 13·16번에만 붙음 → 직전 프로필 조회 API는 따로 만들지 않음
 - `kind=ONBOARDING`은 설문 프로필이 없어도 **정상 200** (S-06 가입 설문이 바로 이 호출, `ask_when_applicable` 없음)

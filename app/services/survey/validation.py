@@ -62,6 +62,7 @@ SKIP_VIOLATION_DETAIL: Final[dict[tuple[str, str], str]] = {
     ("smoking_lifetime", "smoking_current"): "담배를 피운 적이 없으면 현재 흡연 여부는 보낼 수 없어요.",
     ("smoking_lifetime", "cigarettes_per_day"): "담배를 피운 적이 없으면 하루 흡연량은 보낼 수 없어요.",
     ("smoking_current", "cigarettes_per_day"): "지금 담배를 피우지 않으면 하루 흡연량은 보낼 수 없어요.",
+    ("sibling_diabetes_history", "sibling_hypertension_history"): "형제자매가 없으면 형제자매 고혈압은 보낼 수 없어요.",
 }
 
 

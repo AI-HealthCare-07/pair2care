@@ -1,5 +1,5 @@
 // frontend/src/api/healthProfiles.ts
-// api.md 3장: 3-1 설문 저장(POST /health-profiles), 3-6 문항 정의(GET /health-profiles/questions)
+// api.md 3장: 3-1 설문 저장(POST /health-profiles), 3-2 최근 설문(GET /health-profiles/latest), 3-6 문항 정의(GET /health-profiles/questions)
 // apiFetch는 4xx/5xx에서 throw하지 않으므로 공통 ApiError(status, message, code, field)로 바꿔 던짐 (client.ts의 toApiError).
 
 import { apiFetch, toApiError, type ApiError } from './client'
@@ -78,4 +78,9 @@ export function getSurveyDefinition(kind: SurveyKind): Promise<SurveyDefinition>
 /** 3-1 설문 저장. 201 (예측 결과 포함) */
 export function postHealthProfile(body: HealthProfileRequest): Promise<CreateHealthProfileResponse> {
   return request<CreateHealthProfileResponse>('/health-profiles', { method: 'POST', body: JSON.stringify(body) })
+}
+
+/** 3-2 최근 설문 (3-4 설문 고치기에서 답 미리 채우기). 설문이 없으면 404 */
+export function getLatestHealthProfile(): Promise<HealthProfile> {
+  return request<HealthProfile>('/health-profiles/latest')
 }

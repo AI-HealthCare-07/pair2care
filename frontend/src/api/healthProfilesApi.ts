@@ -12,6 +12,8 @@ const loadMock = () => import('./healthProfiles.mock')
 export const healthProfilesApi = {
   getSurveyDefinition: (...args: Parameters<typeof real.getSurveyDefinition>) =>
     useMock ? loadMock().then((m) => m.getSurveyDefinition(...args)) : real.getSurveyDefinition(...args),
+  getLatestHealthProfile: (...args: Parameters<typeof real.getLatestHealthProfile>) =>
+    useMock ? loadMock().then((m) => m.getLatestHealthProfile(...args)) : real.getLatestHealthProfile(...args),
   postHealthProfile: (...args: Parameters<typeof real.postHealthProfile>) =>
     useMock ? loadMock().then((m) => m.postHealthProfile(...args)) : real.postHealthProfile(...args),
 

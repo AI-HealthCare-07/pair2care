@@ -10,7 +10,7 @@ from app.services.prediction.simulation import SimulationChanges, apply_changes,
 from app.tests.survey.test_validation import make_answers
 
 # 가입 설문 저장 결과: 술 마심(빈도 5·양 3), 담배 피운 적 없음
-SAVED_SURVEY: dict[str, Any] = make_answers(smoking_current=8, cigarettes_per_day=888)
+SAVED_SURVEY: dict[str, Any] = make_answers(smoking_current=8, cigarettes_per_day=888, sibling_hypertension_history=8)
 
 
 def changes(**values: Any) -> SimulationChanges:

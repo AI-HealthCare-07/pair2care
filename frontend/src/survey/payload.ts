@@ -4,7 +4,7 @@
 // 서버는 오류를 "첫 번째 하나만" 돌려주므로(api.md 3-1 에러 목록), 제출 전에 여기서 전부 검사해
 // 사용자가 에러를 하나씩 만나지 않게 함. 서버 검사(400·422)를 대신하는 건 아니고 정상 흐름에서 안 나오게 하는 용도.
 
-import { computeVisibility } from './visibleQuestions'
+import { computeVisibility, pruneHiddenAnswers } from './visibleQuestions'
 import type { Gender, HealthProfileRequest, Question, SurveyAnswers, SurveyDefinition } from './types'
 
 export interface AnswerError {
@@ -71,4 +71,22 @@ export function buildSurveyRequest(def: SurveyDefinition, answers: SurveyAnswers
     body[q.field] = hiddenFields.has(q.field) ? null : (answers[q.field] ?? null)
   }
   return body
+}
+
+/**
+ * 3-2 최근 설문 → 화면 답 (3-4 설문 고치기에서 미리 채움).
+ * 정의에 있는 문항의 숫자·불리언 값만 가져오고, 숨겨질 문항(서버가 채운 8·888)은 지움.
+ * 사용자가 고른 보기 8(형제자매 없음 등)은 보이는 문항이라 그대로 남음
+ */
+export function answersFromProfile(
+  def: SurveyDefinition,
+  profile: Record<string, unknown>,
+  gender?: Gender,
+): SurveyAnswers {
+  const answers: SurveyAnswers = {}
+  for (const q of def.questions) {
+    const value = profile[q.field]
+    if (typeof value === 'number' || typeof value === 'boolean') answers[q.field] = value
+  }
+  return pruneHiddenAnswers(def, answers, gender)
 }
