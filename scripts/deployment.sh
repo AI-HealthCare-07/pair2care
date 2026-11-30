@@ -174,8 +174,7 @@ main() {
   fi
 
   # 새 nginx 설정·프론트 마운트를 반영하려고 nginx 컨테이너를 항상 다시 만듦 (몇 초 끊김)
-  # fastapi를 새로 띄우면 IP가 바뀌는데 nginx는 뜰 때 IP를 한 번만 찾아서, 안 하면 /api가 502 (11/30 v1.2.0)
-  # → 뒤 단계가 실패해도 502가 남지 않게 aerich보다 먼저 함
+  # (fastapi IP가 바뀌어도 nginx resolver가 요청마다 다시 찾아서 502는 안 남, #196)
   docker compose up -d --no-deps --force-recreate nginx
 
   # 새 마이그레이션 반영. 이미 다 적용됐으면 아무것도 안 해서 매번 돌려도 안전함
