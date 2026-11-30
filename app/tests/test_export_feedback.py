@@ -1,15 +1,21 @@
 """scripts/export_feedback.py: 재학습 쌍 규칙 (#148) — 순수 규칙은 DB 없이, 뽑기는 데모 시드(가상 데이터)로."""
 
+import csv
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from httpx import AsyncClient
 from tortoise.contrib.test import TestCase
 
+from app.core import config
 from app.models.checkup_records import CheckupRecord
 from app.models.risk_predictions import Disease
+from app.models.users import User
 from app.services.health_log_rules import KST
 from app.services.prediction.features import FEATURE_NAMES
+from app.tests.factories import DEFAULT_PASSWORD, make_consents, make_signup_data
+from app.tests.prediction_apis.test_risk_prediction_api import SURVEY_URL, new_client, onboarding_body
 from scripts.export_feedback import (
     CSV_COLUMNS,
     CheckupValues,
@@ -155,12 +161,72 @@ class TestExportFeedback(TestCase):
         checkup = await CheckupRecord.get(user_id=summary.user_id)
         assert await pairs_for_user(summary.user_id, since=checkup.created_at + timedelta(seconds=1)) == []
 
-    async def test_export_without_consent_type_writes_header_only(self) -> None:
-        # MODEL_IMPROVEMENT가 Agreement에 추가되기 전에는 뽑을 사용자가 없음 (지연님 작업 뒤 자동으로 동작)
+    async def test_demo_account_is_never_exported(self) -> None:
+        # 데모 시드는 동의 항목 전부(선택 동의 포함)에 동의하지만 @example.com이라 뽑기에서 빠짐 → 헤더만
+        await seed(datetime(2026, 11, 26, 10, 0, tzinfo=KST), "Demo1234!")
         path = Path(self._testMethodName + ".csv")
         try:
             summary = await export(path)
+            assert (summary["consented_users"], summary["skipped_test_accounts"]) == (1, 1)
             assert summary["pairs_diabetes"] == summary["pairs_hypertension"] == 0
             assert path.read_text(encoding="utf-8").splitlines() == [",".join(CSV_COLUMNS)]
         finally:
             path.unlink(missing_ok=True)
+
+
+class TestExportFeedbackWithConsent(TestCase):
+    """#163 동의(가입 체크박스 → 마이에서 끄기)부터 CSV까지 끝까지 (가상 사용자)."""
+
+    async def signup_with_consent(self, client: AsyncClient, email: str) -> None:
+        consents = [
+            *make_consents(),
+            {"agreement": "MODEL_IMPROVEMENT", "version": config.TERMS_VERSION, "is_agreed": True},
+        ]
+        assert (
+            await client.post("/api/v1/auth/signup", json=make_signup_data(email, consents=consents))
+        ).status_code == 201
+        login = await client.post("/api/v1/auth/login", json={"email": email, "password": DEFAULT_PASSWORD})
+        client.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
+        assert (await client.post(SURVEY_URL, json=onboarding_body())).status_code == 201
+        user = await User.get(email=email)
+        # 동의·설문 뒤에 입력한 검진: 혈압 136/86 → 고혈압 1, 공복혈당만 90 → 당뇨는 쌍 없음
+        await CheckupRecord.create(
+            user=user, checked_on=datetime.now(KST).date(), systolic_bp=136, diastolic_bp=86, fasting_glucose=90
+        )
+
+    async def export_rows(self) -> tuple[dict[str, int], list[dict[str, str]]]:
+        path = Path(f"{self._testMethodName}.csv")
+        try:
+            summary = await export(path)
+            with path.open(encoding="utf-8") as file:
+                return summary, list(csv.DictReader(file))
+        finally:
+            path.unlink(missing_ok=True)
+
+    async def test_consented_user_is_exported_then_removed_after_withdrawal(self) -> None:
+        async with new_client() as client:
+            await self.signup_with_consent(client, "feedback-user@pair-test.kr")
+            summary, rows = await self.export_rows()
+
+            assert summary == {
+                "consented_users": 1,
+                "skipped_test_accounts": 0,
+                "pairs_diabetes": 0,
+                "pairs_hypertension": 1,
+            }
+            assert [(row["seq"], row["disease"], row["label"], row["gap_days"]) for row in rows] == [
+                ("1", "HYPERTENSION", "1", "0")
+            ]
+            assert "user_id" not in rows[0] and "email" not in rows[0]
+
+            # 마이에서 끄기(2-6) → 다음 뽑기부터 자동으로 빠짐
+            off = {"agreement": "MODEL_IMPROVEMENT", "version": config.TERMS_VERSION, "is_agreed": False}
+            assert (await client.post("/api/v1/users/me/consents", json=off)).status_code == 201
+        summary, rows = await self.export_rows()
+        assert summary["consented_users"] == 0 and rows == []
+
+    async def test_test_account_is_skipped_even_with_consent(self) -> None:
+        async with new_client() as client:
+            await self.signup_with_consent(client, "feedback-test@example.com")
+        summary, rows = await self.export_rows()
+        assert (summary["consented_users"], summary["skipped_test_accounts"], rows) == (1, 1, [])
