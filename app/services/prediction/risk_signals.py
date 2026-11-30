@@ -20,15 +20,15 @@ ELEVATED_LEVELS: Final = frozenset({RiskLevel.CAUTION, RiskLevel.HIGH})
 RECENT_DAYS: Final = 90
 
 
-def model_levels(rows: Iterable[RiskPrediction], since: datetime) -> dict[Disease, RiskLevel]:
+def model_levels(rows: Iterable[RiskPrediction], since: datetime, until: datetime) -> dict[Disease, RiskLevel]:
     """질환별 최신 MODEL 행의 위험 단계 (기준표 행은 뺌: 점수 모델이 아니라 검진 수치 판정이라).
 
-    최신 행이 since보다 오래됐으면 그 질환은 빠짐 (오래된 예측으로 지금 행동을 권하지 않게).
+    until 뒤에 만든 행(지난 날짜를 볼 때 그 뒤 검진으로 다시 예측한 행)은 안 보고,
+    남은 최신 행이 since보다 오래됐으면 그 질환은 빠짐 (오래된 예측으로 지금 행동을 권하지 않게).
     """
+    latest = pick_latest_rows(row for row in rows if row.created_at <= until)
     return {
-        row.disease: row.level
-        for row in pick_latest_rows(rows)
-        if row.method == PredictionMethod.MODEL and row.created_at >= since
+        row.disease: row.level for row in latest if row.method == PredictionMethod.MODEL and row.created_at >= since
     }
 
 
@@ -46,13 +46,15 @@ def elevated_diseases(levels: Mapping[Disease, RiskLevel]) -> list[Disease]:
 
 
 async def latest_risk_levels(user_id: int, now: datetime | None = None) -> dict[Disease, RiskLevel]:
-    """최근 설문 기준 질환별 위험 단계 (5-2 predictions와 같은 행).
+    """now 시점의 최근 설문 기준 질환별 위험 단계 (지금이면 5-2 predictions와 같은 행).
 
-    설문이 없거나, 예측하지 않은 질환(관리 중·임신·나이 범위 밖)이거나, RECENT_DAYS보다 오래된 예측은 빠짐.
+    now(기본: 지금)까지 한 설문·예측만 봄 → 지난 날짜(추천 target_on·식단 날짜 끝)를 넘기면 그날 기준.
+    설문이 없거나, 예측하지 않은 질환(관리 중·임신·나이 범위 밖)이거나, now 기준 RECENT_DAYS보다 오래된 예측은 빠짐.
     워커(11-1 facts)와 API(10-9)가 같이 쓰도록 app/services에 둠.
     """
-    profile = await HealthProfileRepository().get_latest(user_id)
+    as_of = now or datetime.now(KST)
+    profile = await HealthProfileRepository().get_latest_as_of(user_id, as_of)
     if profile is None:
         return {}
-    since = (now or datetime.now(KST)) - timedelta(days=RECENT_DAYS)
-    return model_levels(await RiskPredictionRepository().list_for_profile(profile.id), since)
+    since = as_of - timedelta(days=RECENT_DAYS)
+    return model_levels(await RiskPredictionRepository().list_for_profile(profile.id), since, as_of)

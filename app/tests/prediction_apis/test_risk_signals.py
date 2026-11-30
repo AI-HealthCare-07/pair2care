@@ -7,7 +7,8 @@ from httpx import AsyncClient
 from tortoise.contrib.test import TestCase
 
 from app.models.checkup_records import CheckupRecord
-from app.models.risk_predictions import Disease, RiskLevel
+from app.models.health_profiles import HealthProfile
+from app.models.risk_predictions import Disease, RiskLevel, RiskPrediction
 from app.models.users import User
 from app.services.health_log_rules import KST
 from app.services.prediction.risk_signals import RECENT_DAYS, elevated_diseases, is_elevated, latest_risk_levels
@@ -90,6 +91,23 @@ class TestRiskSignals(TestCase):
 
         assert await latest_risk_levels(user.id, now=later) == {}
         assert await latest_risk_levels(user.id, now=later - timedelta(days=2)) != {}
+
+    async def test_past_date_ignores_later_survey(self) -> None:
+        # 10일 전 설문(당뇨 주의) → 오늘 당뇨 진단 "예"로 고침(EDIT). 5일 전 기준으로 보면 그날의 설문만 → 당뇨 주의 그대로
+        email = "signal-as-of@example.com"
+        async with new_client() as client:
+            await self.login(client, email)
+            await client.post(SURVEY_URL, json=onboarding_body())
+            user = await User.get(email=email)
+            ten_days_ago = datetime.now(KST) - timedelta(days=10)
+            await HealthProfile.filter(user_id=user.id).update(created_at=ten_days_ago)
+            await RiskPrediction.filter(user_id=user.id).update(created_at=ten_days_ago)
+            await client.post(SURVEY_URL, json={**onboarding_body(is_diabetes_diagnosed=True), "kind": "EDIT"})
+
+        five_days_ago = datetime.now(KST) - timedelta(days=5)
+        assert (await latest_risk_levels(user.id, now=five_days_ago))[Disease.DIABETES] == RiskLevel.CAUTION
+        assert Disease.DIABETES not in await latest_risk_levels(user.id)  # 지금은 관리 중
+        assert await latest_risk_levels(user.id, now=ten_days_ago - timedelta(days=1)) == {}  # 설문 전
 
     async def test_pregnant_has_no_levels(self) -> None:
         # 임신 중이면 예측을 안 해서 신호가 없음 → 식단 watch도 빈 배열 (정할 것 29)
