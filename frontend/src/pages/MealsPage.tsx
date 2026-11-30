@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import { mealsApi } from '../api/mealsApi'
 import { MealApiError, type MealListResponse } from '../api/meals'
 import Button from '../components/common/Button'
+import ChallengeRateCard from '../components/record/ChallengeRateCard'
 import RecordTabs from '../components/record/RecordTabs'
 import MedicalNotice from '../components/common/MedicalNotice'
 import {
@@ -117,6 +118,7 @@ export default function MealsPage() {
   return (
     <div className="meal-page">
       <h1 className="meal-page__title">기록</h1>
+      <ChallengeRateCard />
       <RecordTabs />
 
       <section className="meal-card" aria-labelledby="meal-today-title">

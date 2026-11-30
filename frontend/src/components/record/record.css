@@ -88,6 +88,7 @@
 
 /* 식단 탭(현지 님 MealsPage)은 flex 간격이 없어서 탭 아래만 띄움 */
 .meal-page > .record-tabs { margin-bottom: 16px; }
+.meal-page > .record-card { margin-bottom: 16px; } /* 식단 탭 위 챌린지 달성률 카드 (기록 탭은 flex gap) */
 
 /* S-07 검진 "더 입력하기" (CheckupPage) */
 .checkup-more summary { cursor: pointer; padding: 8px 0; font-size: 15px; font-weight: 600; color: var(--color-primary); }

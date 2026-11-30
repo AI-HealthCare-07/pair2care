@@ -2,13 +2,14 @@
 // 기록 탭 위 "이번 주 챌린지 달성률" 카드 · REQ-DASH-002·004 · api.md 8-9(목록), 8-13(계산식)
 //  - 참여 중(JOINED)인 진행 중 챌린지의 이번 주 체크를 모아 % + 막대, 챌린지별 N/목표
 //  - 문구는 달성률로만 (REQ-NFR-003): 다 채우면 "이번 주 목표를 달성했어요!"
-//  - 참여 중인 챌린지가 없으면 챌린지 탭으로 가는 안내, 못 불러오면 조용히 숨김 (아래 기록 카드는 그대로)
+//  - 참여 중인 챌린지가 없으면 안내 문구만 (챌린지 목록 화면이 붙으면 [챌린지 보러 가기] 추가), 못 불러오면 조용히 숨김
+//  - 기록 탭(RecordsPage)과 식단 탭(MealsPage) 위에 같은 카드
 // shortcut: 7-3 summary.challenge가 아직 null이라 8-9 목록으로 직접 계산함. 7-3이 채워지면 그 값으로 바꿔도 같은 숫자
 
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { listChallenges, type Challenge } from '../../api/challenges'
 import { weeklyChallengeRate } from '../../records/challengeRate'
+import './record.css'
 
 export default function ChallengeRateCard() {
   const [challenges, setChallenges] = useState<Challenge[] | null>(null)
@@ -63,12 +64,7 @@ export default function ChallengeRateCard() {
           </ul>
         </>
       ) : (
-        <>
-          <p className="record-muted">아직 참여 중인 챌린지가 없어요.</p>
-          <Link className="ui-btn ui-btn--secondary" to="/challenges">
-            챌린지 보러 가기
-          </Link>
-        </>
+        <p className="record-muted">아직 참여 중인 챌린지가 없어요.</p>
       )}
     </section>
   )

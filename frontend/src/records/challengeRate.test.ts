@@ -12,6 +12,10 @@ describe('이번 주 챌린지 달성률 (api.md 8-13)', () => {
     expect(weeklyChallengeRate([week(5, 3), week(0, 3)])).toEqual({ filled: 3, target: 6, percent: 50 })
   })
 
+  it('정수 계산이라 0.5 경계도 올림 (23/40 = 57.5% → 58%)', () => {
+    expect(weeklyChallengeRate([week(23, 40)])?.percent).toBe(58)
+  })
+
   it('챌린지가 없으면 null', () => {
     expect(weeklyChallengeRate([])).toBeNull()
   })

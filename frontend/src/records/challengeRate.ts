@@ -20,5 +20,5 @@ export function weeklyChallengeRate(challenges: Pick<Challenge, 'this_week'>[]):
     target += this_week.target
   }
   if (target === 0) return null
-  return { filled, target, percent: Math.round((filled / target) * 100) }
+  return { filled, target, percent: Math.round((filled * 100) / target) } // 곱하기 먼저: 23/40이 57.4999…로 57%가 되는 오차 방지 (#172 현지 리뷰)
 }
