@@ -98,11 +98,11 @@ export default function MyPage() {
           예측 모델 개선에 내 데이터 활용
         </Checkbox>
         <p className="home-muted">
-          동의한 뒤의 설문·검진만 이름 없이 학습에 써요. 끄면 다음 학습부터 빠져요.
+          동의한 뒤의 설문·검진만 이름 없이 학습에 사용해요. 체크를 해제하면 다음 학습부터 빠져요.
         </p>
         {consentSaved !== null && (
           <p className="home-muted" role="status">
-            ✓ {consentSaved ? '저장했어요. 이제부터 학습에 써요.' : '저장했어요. 다음 학습부터 빠져요.'}
+            ✓ {consentSaved ? '저장했어요. 이제부터 학습에 사용해요.' : '저장했어요. 다음 학습부터 빠져요.'}
           </p>
         )}
         {consentError && (
