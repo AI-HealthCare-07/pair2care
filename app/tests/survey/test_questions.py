@@ -99,7 +99,7 @@ def test_help_on_waist_and_alcohol_amount() -> None:
     helps = {q["field"]: q["help"] for q in QUESTIONS if "help" in q}
     assert helps == {
         "waist_cm": "숨을 편하게 내쉰 상태에서, 갈비뼈 맨 아래와 골반 뼈 맨 위의 가운데를 재요. 모르면 비워 두세요.",
-        "alcohol_amount": "술 종류 상관없이 마신 잔 수로 골라 주세요 (캔맥주 1개는 1.6잔)",
+        "alcohol_amount": "술 종류 상관없이 마신 잔 수로 골라 주세요 (캔맥주 1개는 1.5잔)",
     }
 
 

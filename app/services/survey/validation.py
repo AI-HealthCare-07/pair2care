@@ -39,7 +39,7 @@ MISSING_DETAIL_BY_FIELD: Final[dict[str, str]] = {
     "father_hypertension_history": "아버지의 고혈압 진단 여부를 골라 주세요.",
     "mother_hypertension_history": "어머니의 고혈압 진단 여부를 골라 주세요.",
     "sibling_hypertension_history": "형제자매의 고혈압 진단 여부를 골라 주세요.",
-    "alcohol_ever": "술을 마셔 본 적이 있는지 골라 주세요.",
+    "alcohol_ever": "술을 1잔 이상 마셔 본 적이 있는지 골라 주세요.",
     "alcohol_frequency": "최근 1년간 술을 마신 횟수를 골라 주세요.",
     "alcohol_amount": "한 번에 마시는 양을 골라 주세요.",
     "binge_frequency": "한 번에 많이 마시는 날이 얼마나 되는지 골라 주세요.",
@@ -54,9 +54,9 @@ MISSING_DETAIL_BY_FIELD: Final[dict[str, str]] = {
 
 # 건너뛸 문항인데 값이 왔을 때 (3-1 에러 목록 5번). 키: (건너뛰게 만든 문항, 값이 온 문항)
 SKIP_VIOLATION_DETAIL: Final[dict[tuple[str, str], str]] = {
-    ("alcohol_ever", "alcohol_frequency"): "술을 마셔 본 적이 없으면 음주 횟수는 보낼 수 없어요.",
-    ("alcohol_ever", "alcohol_amount"): "술을 마셔 본 적이 없으면 한 번 음주량은 보낼 수 없어요.",
-    ("alcohol_ever", "binge_frequency"): "술을 마셔 본 적이 없으면 폭음 횟수는 보낼 수 없어요.",
+    ("alcohol_ever", "alcohol_frequency"): "술을 1잔 이상 마셔 본 적이 없으면 음주 횟수는 보낼 수 없어요.",
+    ("alcohol_ever", "alcohol_amount"): "술을 1잔 이상 마셔 본 적이 없으면 한 번 음주량은 보낼 수 없어요.",
+    ("alcohol_ever", "binge_frequency"): "술을 1잔 이상 마셔 본 적이 없으면 폭음 횟수는 보낼 수 없어요.",
     ("alcohol_frequency", "alcohol_amount"): "최근 1년간 술을 마시지 않았다면 한 번 음주량은 보낼 수 없어요.",
     ("alcohol_frequency", "binge_frequency"): "최근 1년간 술을 마시지 않았다면 폭음 횟수는 보낼 수 없어요.",
     ("smoking_lifetime", "smoking_current"): "담배를 피운 적이 없으면 현재 흡연 여부는 보낼 수 없어요.",
