@@ -1,0 +1,267 @@
+"""Offline tests use synthetic facts and injected selectors, never Claude."""
+
+import json
+from dataclasses import replace
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from pydantic import ValidationError
+
+from ai_worker.evaluation.evaluator import candidate_observation, evaluate
+from ai_worker.evaluation.metrics import aggregate, rate
+from ai_worker.evaluation.run_eval import main
+from ai_worker.evaluation.schema import EvaluationCase, EvaluationDataset, load_dataset
+from ai_worker.tasks.llm_recommendation import load_guides
+
+
+def case_data(**overrides):
+    return {
+        "case_id": "test-1",
+        "description": "synthetic walker",
+        "facts": {"has_zero_walk_days": True},
+        "allowed_ids": ["prevention_walk"],
+        "forbidden_ids": ["prevention_tobacco_support"],
+        "expected_top_ids": ["prevention_walk"],
+        "expect_no_evidence": False,
+    } | overrides
+
+
+def dataset(**overrides):
+    return EvaluationDataset.model_validate(
+        {"dataset_version": "test-v1", "kind": "DAILY_ACTION", "cases": [case_data(**overrides)]}
+    )
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"case_id": ""},
+        {"description": ""},
+        {"facts": {"has_zero_walk_days": "true"}},
+        {"facts": {"has_zero_walk_days": 2}},
+        {"facts": {"email": "private"}},
+        {"facts": {"unknown_signal": True}},
+        {"facts": {"sodium_mg": float("nan")}},
+        {"facts": {"has_zero_walk_days": True, "has_walk_days": True}},
+        {"allowed_ids": ["prevention_walk", "prevention_walk"]},
+        {"forbidden_ids": ["prevention_walk"]},
+        {"expected_top_ids": ["prevention_tobacco_support"]},
+        {"expected_top_ids": []},
+        {"expect_no_evidence": True},
+        {"expect_no_evidence": "false"},
+        {"extra_field": True},
+    ],
+)
+def test_invalid_cases(overrides):
+    with pytest.raises(ValidationError):
+        dataset(**overrides)
+
+
+def test_dataset_validation_and_loading(tmp_path):
+    raw = dataset().model_dump()
+    path = tmp_path / "dataset.json"
+    path.write_text(json.dumps(raw))
+    assert load_dataset(path).cases[0].case_id == "test-1"
+    raw["cases"] *= 2
+    with pytest.raises(ValidationError):
+        EvaluationDataset.model_validate(raw)
+    for change in ({"kind": "MEAL_ALTERNATIVE"}, {"cases": []}, {"dataset_version": ""}):
+        with pytest.raises(ValidationError):
+            EvaluationDataset.model_validate(dataset().model_dump() | change)
+    path.write_text("{")
+    with pytest.raises(ValueError):
+        load_dataset(path)
+
+
+def test_forbidden_and_top_missing():
+    row = candidate_observation(dataset().cases[0], ["prevention_tobacco_support"])
+    assert row["checks"]["forbidden_violation"] is True
+    assert row["checks"]["top_candidate_missing"] is True
+    assert row["missing_top_ids"] == ["prevention_walk"]
+    assert "forbidden_candidates" in row["failure_reasons"]
+
+
+def test_lower_priority_is_allowed_but_not_expected_top_set():
+    case = EvaluationCase.model_validate(case_data(allowed_ids=["prevention_walk", "htn_less_salt"]))
+    row = candidate_observation(case, ["prevention_walk", "htn_less_salt"])
+    assert row["checks"]["all_allowed_candidates_present"]
+    assert not row["checks"]["expected_top_set_match"]
+    assert not row["checks"]["top_candidate_missing"]
+
+
+def test_rate_and_na():
+    assert rate([True, False, None], target=1)["value"] == 0.5
+    assert rate([True, False, None])["denominator"] == 2
+    assert rate([None], target=1)["value"] == "N/A"
+    assert rate([], target=1)["passed"] is None
+    metrics = aggregate([])
+    assert all(metric["value"] == "N/A" and metric["passed"] is None for metric in metrics.values())
+    assert metrics["physical_constraint_safety"]["reason"]
+
+
+async def test_candidate_mode_never_selects():
+    selector = AsyncMock()
+    with patch("ai_worker.tasks.llm_recommendation.AnthropicSelector", side_effect=AssertionError("no live API")):
+        report = await evaluate(dataset(), selector=selector, selector_label="test:unused")
+    selector.choose.assert_not_called()
+    assert report["metrics"]["allowed_candidate_present"]["value"] == 1
+    assert report["metrics"]["generation_failure"]["value"] == "N/A"
+    assert report["metrics"]["evidence_match"]["value"] == "N/A"
+    assert report["release_status"] == "not_assessed"
+    assert report["model"] is None
+    assert report["guide_version"].startswith("sha256:")
+    json.dumps(report, allow_nan=False)
+
+
+async def test_mock_recommendation_and_evidence():
+    with patch("ai_worker.tasks.llm_recommendation.AnthropicSelector", side_effect=AssertionError("no live API")):
+        report = await evaluate(dataset(), mode="recommendation")
+    for key in ("allowed_selection", "server_priority_match", "evidence_match", "single_candidate_consistency"):
+        assert report["metrics"][key]["value"] == 1
+        assert report["metrics"][key]["denominator"] == 3
+    assert report["metrics"]["generation_failure"]["value"] == 0
+    assert report["model"] == "mock:first-candidate"
+
+
+async def test_abstention_does_not_call_selector():
+    selector = AsyncMock()
+    report = await evaluate(
+        dataset(facts={}, allowed_ids=[], expected_top_ids=[], expect_no_evidence=True),
+        mode="recommendation",
+        selector=selector,
+        selector_label="test:unused",
+    )
+    selector.choose.assert_not_called()
+    assert report["metrics"]["abstention_match"]["value"] == 1
+    assert report["metrics"]["generation_failure"]["value"] == 0
+    assert report["metrics"]["allowed_selection"]["value"] == "N/A"
+    assert report["cases"][0]["attempts"][0]["status"] == "abstained"
+
+
+async def test_generation_failure_is_not_abstention_or_leaked_error():
+    selector = AsyncMock()
+    selector.choose.side_effect = RuntimeError("secret exception text")
+    report = await evaluate(dataset(), mode="recommendation", selector=selector, selector_label="test:failure")
+    assert report["metrics"]["generation_failure"]["value"] == 1
+    assert report["metrics"]["abstention_match"]["value"] == 0
+    assert report["metrics"]["allowed_selection"]["value"] == "N/A"
+    assert report["cases"][0]["attempts"][0]["status"] == "failed"
+    assert "secret exception text" not in json.dumps(report)
+
+
+async def test_unexpected_abstention():
+    guides = [replace(g, signals=()) for g in load_guides()]
+    report = await evaluate(dataset(), mode="recommendation", guides=guides)
+    assert report["metrics"]["abstention_match"]["value"] == 0
+    assert report["metrics"]["generation_failure"]["value"] == 0
+    assert report["metrics"]["top_candidate_missing"]["value"] == 1
+
+
+async def test_forbidden_generated_output():
+    guides = [
+        replace(g, signals=("has_zero_walk_days",)) if g.id == "prevention_tobacco_support" else g
+        for g in load_guides()
+    ]
+    selector = AsyncMock()
+    selector.choose.return_value = ("prevention_tobacco_support", {})
+    report = await evaluate(
+        dataset(), mode="recommendation", guides=guides, selector=selector, selector_label="test:forbidden"
+    )
+    assert report["metrics"]["forbidden_violation"]["value"] == 1
+    assert report["metrics"]["allowed_selection"]["value"] == 0
+    assert report["metrics"]["server_priority_match"]["value"] == 0
+    assert report["metrics"]["evidence_match"]["value"] == 1
+
+
+async def test_invalid_selection_is_generation_failure():
+    selector = AsyncMock()
+    selector.choose.return_value = ("invented", {})
+    report = await evaluate(dataset(), mode="recommendation", selector=selector, selector_label="test:invalid")
+    assert report["metrics"]["generation_failure"]["value"] == 1
+    assert report["metrics"]["recommendation_provided"]["value"] == 0
+
+
+async def test_every_repeat_counts_and_modal_id_consistency():
+    selector = AsyncMock()
+    selector.choose.side_effect = [("htn_less_salt", {})] * 9 + [RuntimeError("failed")]
+    report = await evaluate(
+        dataset(
+            facts={"is_hypertension_diagnosed": True},
+            allowed_ids=["htn_less_salt", "htn_movement"],
+            expected_top_ids=["htn_less_salt", "htn_movement"],
+        ),
+        mode="recommendation",
+        selector=selector,
+        selector_label="test:sequence",
+        repeats=10,
+    )
+    assert report["metrics"]["generation_failure"]["value"] == 0.1
+    assert report["metrics"]["allowed_selection"]["denominator"] == 9
+    assert report["metrics"]["multiple_candidate_consistency"]["value"] == 0.9
+    assert report["metrics"]["multiple_candidate_consistency"]["passed"] is True
+    assert "generation_failure" in report["cases"][0]["failure_reasons"]
+
+
+async def test_unknown_ids_and_invalid_configuration():
+    with pytest.raises(ValueError, match="unknown guide"):
+        await evaluate(dataset(allowed_ids=["unknown"], expected_top_ids=["unknown"]))
+    with pytest.raises(ValueError, match="selector_label"):
+        await evaluate(dataset(), selector=AsyncMock())
+    for args in ({"mode": "invalid"}, {"repeats": 0}):
+        with pytest.raises(ValueError):
+            await evaluate(dataset(), **args)
+    report = await evaluate(dataset(), mode="recommendation", repeats=1)
+    assert report["metrics"]["single_candidate_consistency"]["value"] == "N/A"
+
+
+def test_cli_json_and_sanitized_invalid_input(tmp_path):
+    source, output = tmp_path / "dataset.json", tmp_path / "out.json"
+    source.write_text(dataset().model_dump_json())
+    with patch("sys.argv", ["run_eval", str(source), "--mode", "recommendation", "--output", str(output)]):
+        main()
+    assert json.loads(output.read_text())["case_count"] == 1
+    source.write_text('{"secret": "private input"}')
+    with patch("sys.argv", ["run_eval", str(source), "--output", str(output)]), pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+
+
+async def test_candidate_order_rotation_is_evaluated():
+    report = await evaluate(
+        dataset(
+            facts={"is_hypertension_diagnosed": True},
+            allowed_ids=["htn_less_salt", "htn_movement"],
+            expected_top_ids=["htn_less_salt", "htn_movement"],
+        ),
+        mode="recommendation",
+        repeats=2,
+    )
+    attempts = report["cases"][0]["attempts"]
+    assert attempts[0]["offered_ids"] == list(reversed(attempts[1]["offered_ids"]))
+    assert report["metrics"]["multiple_candidate_consistency"]["value"] == 0.5
+    assert report["metrics"]["multiple_candidate_consistency"]["passed"] is False
+
+
+async def test_output_evidence_mismatch_is_detected():
+    from ai_worker.evaluation.evaluator import MockSelector
+    from ai_worker.tasks.llm_recommendation import generate_recommendation
+
+    result = await generate_recommendation("DAILY_ACTION", {"has_zero_walk_days": True}, selector=MockSelector())
+
+    async def corrupt_result(kind, facts, *, selector, guides):
+        await selector.choose('{"candidates": []}', ["prevention_walk"])
+        return replace(result, content="unverified action", sources=[])
+
+    with patch("ai_worker.evaluation.evaluator.generate_recommendation", side_effect=corrupt_result):
+        report = await evaluate(dataset(), mode="recommendation")
+    assert report["metrics"]["evidence_match"]["value"] == 0
+    assert "evidence_match" in report["cases"][0]["failure_reasons"]
+
+
+async def test_guide_version_changes_with_content():
+    guides = load_guides()
+    first = await evaluate(dataset(), guides=guides)
+    second = await evaluate(dataset(), guides=[replace(guides[0], action="changed action"), *guides[1:]])
+    assert first["guide_version"] != second["guide_version"]
+    assert first["eval_dataset_version"] == "test-v1"
+    assert first["prompt_version"]
