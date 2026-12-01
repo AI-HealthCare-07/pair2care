@@ -1,22 +1,26 @@
 # CLAUDE.md
 
 > 에이전트가 작업 전 가장 먼저 읽는 규칙 문서임. 짧게 유지하고, 에이전트가 실수할 때마다 규칙을 한 줄씩 추가함.  
-> `TODO` 표시는 주제·스택 확정 후(1~2주차) 채움.
+> 결정이 바뀌면 이 문서도 같은 PR에서 고침 (12/1 스택·목표 채움).
 
 ## 1. 프로젝트 개요
 - 이름: 서비스 **Pair n Care** (화면·manifest·발표 자료) / 팀 **Pair 2 Care** (OZ 2조, 레포·DB·Docker 이름 `pair2care`는 그대로)
 - 서비스: 만성질환 생활습관 챌린지 웹 서비스 — 필수: 예측 모델, 추적 대시보드, 생활습관 챌린지 / 선택(모두 구현): LLM 예방행동 추천, 식단 이미지 분류·영양 분석, 알림 (원문 `docs/topic_talos.md`)
-- 목표: TODO (해결하려는 사용자 문제 한 줄)
+- 목표: 혈압·혈당이 정상~경계 단계인 30~60대가 혼자 하면 작심삼일인 생활습관 개선을, 위험도 참고값·짝꿍 챌린지·기록으로 이어 가게 함 (초안 — `docs/00_프로젝트_정리.md` 문제 정의가 확정되면 맞춤)
 - 기간: 2026-11-16 ~ 2026-12-30 데모데이, 12-29 결과 제출 마감
 - 팀: OZ 2조 — 역할은 `docs/team.md` 참고
 
 ## 2. 기술 스택
 - 백엔드: Python 3.13, FastAPI, Tortoise ORM + aerich(마이그레이션), JWT 인증 — 공식 템플릿(`OZ-Coding-School/AI_HealthCare_Final_Project_Template`) 기반
 - 패키지: uv (`uv sync --all-groups --frozen`), 의존성 그룹 `app` / `ai` / `dev`로 나눔. 패키지 추가 시 해당 그룹에 넣고 `uv.lock` 같이 커밋
-- 프론트엔드: React + Vite (11/17 확정, 바이브 코딩으로 구현)
+- 프론트엔드: React 19 + Vite + TypeScript, react-router, vitest, vite-plugin-pwa(injectManifest, 홈 화면 앱) (11/17 확정). `frontend/`, 가짜 모드는 `VITE_USE_MOCK=true`
 - DB: MySQL 8.0 (utf8mb4), Redis
-- AI: 위험 예측 모델 TODO (XGBoost / LightGBM), Claude API(예방행동 추천), OpenAI `text-embedding-3-small`(RAG 사용 시), TODO (식단 이미지 분류)
-- 배포: AWS EC2 + Docker Compose (nginx / fastapi / redis / ai-worker / DB 컨테이너 분리, 멀티스테이지 빌드), 모델·이미지 파일은 S3
+- AI
+  - 위험 예측: 로지스틱 회귀(XGBoost와 비교 뒤 11/24 확정), 계수 JSON을 FastAPI에서 바로 추론 (`app/services/prediction/model_files/`)
+  - 예방행동 추천: Claude API, 개발 Haiku 5.5 / 배포 Sonnet 5.5 (`CLAUDE_MODEL`), 공인 가이드 후보 중 ID만 고름 (`docs/llm-pipeline.md`)
+  - 식단 이미지 분류: DINOv3 ViT-S/16 백본 고정 + 선형 헤드(한식 18종), 비전 LLM 보조 없음 (api.md 정할 것 21)
+  - 식단 챗봇 근거: RAG(OpenAI `text-embedding-3-small`) vs CAG 비교 뒤 결정
+- 배포: AWS EC2 + Docker Compose (nginx / fastapi / redis / ai-worker / DB 컨테이너 분리, 멀티스테이지 빌드), `scripts/deployment.sh`. 식단 모델 파일은 서버 `ml_models/` 볼륨 (S3는 사용 여부 미정)
 - 아키텍처: Client → Nginx(HTTPS·리버스 프록시) → FastAPI(Producer) → Redis Stream(XADD) → AI Worker(Consumer Group, XACK) → Redis Pub/Sub → FastAPI → SSE로 결과 전달
   - 몇 초 이상 걸리는 작업(LLM 추천, 이미지 분류)만 워커로 보냄. 가벼운 예측(트리 모델 추론, ms 단위)은 FastAPI에서 바로 처리
   - 상태 저장은 A안: **워커가 DB의 작업 상태(`meals`·`recommendations`의 PENDING → PROCESSING → COMPLETED / FAILED)를 직접 저장**하고, Pub/Sub은 "끝났다" 알림만 보냄. 기준은 DB
