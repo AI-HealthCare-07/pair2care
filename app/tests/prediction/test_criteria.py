@@ -15,6 +15,7 @@ from app.services.prediction.criteria import (
     judge_checkup,
     judge_disease,
     judge_metabolic_syndrome,
+    merge_same_day,
 )
 
 CHECKED_ON = date(2026, 5, 10)
@@ -210,3 +211,19 @@ def test_metabolic_without_checkup() -> None:
     assert no_dx.status == MetabolicSyndromeStatus.UNKNOWN
     assert both_dx.met_count == 2
     assert both_dx.status == MetabolicSyndromeStatus.UNKNOWN
+
+
+def test_merge_same_day_prefers_later_record_per_value() -> None:
+    # 같은 날 혈압 먼저, 혈당 나중에 따로 넣음 → 둘 다 판정에 (12/1)
+    later = checkup(fasting_glucose=130, hba1c=Decimal("5.5"))
+    earlier = checkup(systolic_bp=150, diastolic_bp=95, fasting_glucose=90)
+    merged = merge_same_day([later, earlier])
+
+    assert merged is not None
+    assert (merged.systolic_bp, merged.diastolic_bp, merged.fasting_glucose, merged.hba1c) == (
+        150,
+        95,
+        130,
+        Decimal("5.5"),
+    )
+    assert merge_same_day([]) is None

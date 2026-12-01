@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
+from tortoise.backends.base.client import BaseDBAsyncClient
 from tortoise.transactions import in_transaction
 
 from app.core import default_logger as logger
@@ -16,7 +17,14 @@ from app.models.risk_predictions import PredictionMethod, RiskPrediction
 from app.models.users import User
 from app.repositories.health_profile_repository import HealthProfileRepository, to_answer_values
 from app.repositories.risk_prediction_repository import RiskPredictionRepository
-from app.services.prediction.criteria import CheckupValues, is_checkup_valid, judge_checkup, judge_metabolic_syndrome
+from app.services.prediction.checkup_bands import build_checkup_bands
+from app.services.prediction.criteria import (
+    CheckupValues,
+    is_checkup_valid,
+    judge_checkup,
+    judge_metabolic_syndrome,
+    merge_same_day,
+)
 from app.services.prediction.features import build_input_snapshot, calculate_age
 from app.services.prediction.health_age import (
     NOT_EXPLAINED,
@@ -59,10 +67,9 @@ class PredictionService:
             snapshot = build_input_snapshot(user.gender.value, age, to_answer_values(profile))
 
         async with in_transaction() as conn:
-            checkup = await self.prediction_repo.get_latest_checkup(user.id, using_db=conn)
+            checkup, checkup_values = await latest_checkup(self.prediction_repo, user.id, using_db=conn)
             judgements = {
-                judgement.disease: judgement
-                for judgement in judge_checkup(to_checkup_values(checkup), reference_on=surveyed_on)
+                judgement.disease: judgement for judgement in judge_checkup(checkup_values, reference_on=surveyed_on)
             }
 
             rows: list[RiskPrediction] = []
@@ -212,6 +219,19 @@ def to_checkup_values(checkup: CheckupRecord | None) -> CheckupValues | None:
     )
 
 
+async def latest_checkup(
+    repo: RiskPredictionRepository, user_id: int, using_db: BaseDBAsyncClient | None = None
+) -> tuple[CheckupRecord | None, CheckupValues | None]:
+    """가장 최근 검진 날짜의 기록을 합친 값 + 그날 마지막으로 넣은 기록 (기준표 행의 checkup_record_id, 12/1).
+
+    같은 날 혈압·혈당을 따로 넣으면 전엔 나중 기록만 봐서 먼저 넣은 혈압 판정이 사라졌음 → 값마다 나중 기록 우선으로 합침.
+    """
+    records = await repo.list_latest_day_checkups(user_id, using_db=using_db)
+    if not records:
+        return None, None
+    return records[0], merge_same_day([value for value in map(to_checkup_values, records) if value is not None])
+
+
 def summarize(prediction: RiskPrediction) -> dict[str, Any]:
     """3-1 응답 predictions 한 줄 (상세는 5장 조회 API)."""
     return {
@@ -249,7 +269,7 @@ class PredictionQueryService:
             is_hypertension_diagnosed=profile.is_hypertension_diagnosed,
             is_diabetes_diagnosed=profile.is_diabetes_diagnosed,
         )
-        checkup = await self.prediction_repo.get_latest_checkup(user.id)
+        checkup, checkup_values = await latest_checkup(self.prediction_repo, user.id)
         today = datetime.now(KST).date()
         is_valid_checkup = checkup is not None and is_checkup_valid(checkup.checked_on, today)
         rows = drop_stale_criteria_without_model(
@@ -261,11 +281,16 @@ class PredictionQueryService:
         # 임신 중엔 허리둘레·지질이 원래 달라져서 대사증후군을 판정하지 않음 (12/1 팀 결정)
         if checkup is not None and is_valid_checkup and not profile.is_pregnant:
             metabolic = judge_metabolic_syndrome(
-                to_checkup_values(checkup),
+                checkup_values,
                 user.gender,
                 is_hypertension_diagnosed=profile.is_hypertension_diagnosed,
                 is_diabetes_diagnosed=profile.is_diabetes_diagnosed,
             )
+
+        # 넣은 값마다 구간 (12/1). 대사증후군과 같은 검진·같은 유효기간, 임신 중은 null (성인 기준이 안 맞음)
+        checkup_bands = None
+        if checkup_values is not None and is_valid_checkup and not profile.is_pregnant:
+            checkup_bands = build_checkup_bands(checkup_values)
 
         return {
             "health_profile_id": profile.id,
@@ -273,6 +298,7 @@ class PredictionQueryService:
             "managed_diseases": [disease.value for disease in plan.managed_diseases],
             "skipped_reason": plan.skipped_reason.value if plan.skipped_reason else None,
             "metabolic_syndrome": metabolic_to_response(metabolic),
+            "checkup_bands": checkup_bands,
         }
 
     async def get_detail(self, user: User, prediction_id: int) -> dict[str, Any]:
