@@ -99,7 +99,7 @@ export default function CheckupPage() {
         <h2 className="record-form__title">
           검진 결과가 있으면
           <br />
-          더 정확해져요
+          수치로도 확인할 수 있어요
         </h2>
         <p className="record-muted">없어도 괜찮아요. 설문만으로도 위험도를 볼 수 있어요.</p>
 
