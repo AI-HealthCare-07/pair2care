@@ -186,7 +186,8 @@ class TestRecommendations(TruncationTestCase):
             gender=Gender.FEMALE,
             birthday=date(1990, 1, 1),
         )
-        food = await Food.create(name="국밥", mfds_code="FAKE-GUKBAP", model_label="가짜국밥")
+        food = await Food.create(name="육개장_간편조리세트_닭개장", mfds_code="FAKE-DAK", model_label="닭개장")
+        non_broth_food = await Food.create(name="게장_간장", mfds_code="FAKE-GEJANG", model_label="간장게장")
         eaten_at = datetime(2026, 11, 20, 9, 0, tzinfo=KST)
         meal = await Meal.create(
             user=user,
@@ -236,10 +237,34 @@ class TestRecommendations(TruncationTestCase):
         selector.assert_awaited_once()
         prompt, _ = selector.await_args.args
         assert json.loads(prompt)["meal_facts"] == {"sodium_mg": 900, "portion": 1.5}
-        assert "국밥" not in prompt
+        assert "육개장_간편조리세트_닭개장" not in prompt
+        assert "닭개장" not in prompt
+        assert "is_broth_dish" not in prompt
         result = (await client.get(f"/api/v1/meals/{meal.id}/recommendation")).json()
         assert result["status"] == "COMPLETED"
         assert result["target_on"] == "2026-11-20"
         assert result["sources"][0]["number"] == 1
         usage = await LlmUsageLog.get(recommendation_id=result["id"])
         assert (usage.meal_id, usage.input_tokens, usage.output_tokens, usage.is_success) == (meal.id, 7, 2, True)
+
+        non_broth_meal = await Meal.create(
+            user=user,
+            food=non_broth_food,
+            image_url="https://example.com/fake/non-broth.jpg",
+            eaten_at=datetime(2026, 11, 20, 12, 0, tzinfo=KST),
+            portion=Decimal("1.0"),
+            nutrients={"sodium_mg": 665},
+        )
+        selector.side_effect = None
+        selector.return_value = ("meal_less_salty_seasoning", {"input_tokens": 7})
+        assert (await client.post(f"/api/v1/meals/{non_broth_meal.id}/recommendation")).status_code == 202
+        await process_message(redis, *await read_task(redis))
+        non_broth = (await client.get(f"/api/v1/meals/{non_broth_meal.id}/recommendation")).json()
+        assert non_broth["status"] == "COMPLETED"
+        assert "연하게" in non_broth["content"]
+        prompt, ids = selector.await_args.args
+        assert ids == ["meal_less_salty_seasoning"]
+        assert "게장_간장" not in prompt
+        assert "간장게장" not in prompt
+        assert "is_non_broth_dish" not in prompt
+        assert json.loads(prompt)["meal_facts"] == {"sodium_mg": 665, "portion": 1.0}
