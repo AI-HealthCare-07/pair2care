@@ -147,3 +147,14 @@ async def test_lower_tier_selection_is_rejected():
         await generate_recommendation(
             "DAILY_ACTION", {"is_current_smoker": True, "has_zero_walk_days": True}, selector=Selector()
         )
+
+
+def test_risk_signal_uses_same_verified_guides_without_changing_meal_search():
+    facts = {"is_diabetes_risk_elevated": True, "diabetes_risk_level": "CAUTION"}
+    guides = load_guides()
+    matched = retrieve_guides("DAILY_ACTION", facts, guides, limit=len(guides))
+    selected = select_recommendation_candidates("DAILY_ACTION", facts, guides)
+    assert {guide.id for guide in matched} == {"dm_more_fiber", "dm_reduce_added_sugar"}
+    assert selected == matched
+    assert select_recommendation_candidates("DAILY_ACTION", facts, guides, limit=0) == []
+    assert select_recommendation_candidates("MEAL_ALTERNATIVE", facts, guides) == []
