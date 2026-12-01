@@ -19,6 +19,7 @@ import {
   buildWeeklyBody,
   formFromWeeklyLog,
   hoursError,
+  SLEEP_LABEL,
   validateWeeklyForm,
   WEEKLY_ITEMS,
   type WeeklyForm,
@@ -131,6 +132,7 @@ function WeeklyRecordForm({ weekStart, initial, loadFailed }: FormProps) {
                 <h3 id={id} className="weekly-item__title">
                   {item.title}
                 </h3>
+                {item.help && <p className="survey-help weekly-item__help">{item.help}</p>}
                 <OptionList
                   labelledBy={id}
                   className="weekly-options"
@@ -145,6 +147,7 @@ function WeeklyRecordForm({ weekStart, initial, loadFailed }: FormProps) {
             return (
               <section key={item.field} className="weekly-item">
                 <h3 className="weekly-item__title">{item.title}</h3>
+                {item.help && <p className="survey-help weekly-item__help">{item.help}</p>}
                 <NumberAnswer
                   question={hoursQuestion(item.field, item.title)}
                   labelText={item.title}
@@ -160,20 +163,20 @@ function WeeklyRecordForm({ weekStart, initial, loadFailed }: FormProps) {
               <h3 className="weekly-item__title">{item.title}</h3>
               <div className="weekly-sleep">
                 <div>
-                  <p className="weekly-sleep__label">주중</p>
+                  <p className="weekly-sleep__label">{SLEEP_LABEL.sleep_weekday_hours}</p>
                   <NumberAnswer
-                    question={hoursQuestion('sleep_weekday_hours', '주중')}
-                    labelText="주중 하루 수면 시간"
+                    question={hoursQuestion('sleep_weekday_hours', SLEEP_LABEL.sleep_weekday_hours)}
+                    labelText={`${SLEEP_LABEL.sleep_weekday_hours} 하루 수면 시간`}
                     value={form.sleep_weekday_hours}
                     onChange={(v) => set('sleep_weekday_hours', v ?? null)}
                     error={hoursMessage('sleep_weekday_hours')}
                   />
                 </div>
                 <div>
-                  <p className="weekly-sleep__label">주말</p>
+                  <p className="weekly-sleep__label">{SLEEP_LABEL.sleep_weekend_hours}</p>
                   <NumberAnswer
-                    question={hoursQuestion('sleep_weekend_hours', '주말')}
-                    labelText="주말 하루 수면 시간"
+                    question={hoursQuestion('sleep_weekend_hours', SLEEP_LABEL.sleep_weekend_hours)}
+                    labelText={`${SLEEP_LABEL.sleep_weekend_hours} 하루 수면 시간`}
                     value={form.sleep_weekend_hours}
                     onChange={(v) => set('sleep_weekend_hours', v ?? null)}
                     error={hoursMessage('sleep_weekend_hours')}

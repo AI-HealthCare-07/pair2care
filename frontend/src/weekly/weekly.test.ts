@@ -12,6 +12,7 @@ import {
   buildWeeklyBody,
   formFromWeeklyLog,
   hoursError,
+  SLEEP_LABEL,
   validateWeeklyForm,
   WEEKLY_ITEMS,
   type WeeklyForm,
@@ -46,6 +47,16 @@ describe('주간 기록 6종 (survey-mapping.md 기록·챌린지용 문항)', (
       stress: [0, 1, 2, 3],
     })
     expect(WEEKLY_ITEMS.map((item) => item.kind)).toEqual(['CHOICE', 'CHOICE', 'HOURS', 'SLEEP', 'CHOICE', 'CHOICE'])
+  })
+
+  it('문구는 제9기 조사표 원문 뜻대로 (#217 성은 님 리뷰): 걷기 "한 번에", 앉아 있는 시간 "누워 있는·자는 시간 빼고", 수면 일하는 날·쉬는 날', () => {
+    const [walk, , sitting] = WEEKLY_ITEMS
+    expect(walk).toMatchObject({
+      title: '지난 1주일 동안 한 번에 10분 이상 걸은 날은 며칠인가요?',
+      help: '출퇴근·이동·운동으로 걸은 것 모두 포함해요',
+    })
+    expect(sitting.title).toBe('평소 하루에 앉아 있거나 누워 있는 시간은 몇 시간인가요? (자는 시간은 빼고)')
+    expect(SLEEP_LABEL).toEqual({ sleep_weekday_hours: '주중(일하는 날)', sleep_weekend_hours: '주말(쉬는 날)' })
   })
 
   it('6-5 응답으로 미리 채움, 없으면 모두 빈칸', () => {

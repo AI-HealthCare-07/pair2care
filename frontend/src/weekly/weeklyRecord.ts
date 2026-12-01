@@ -1,7 +1,8 @@
 // frontend/src/weekly/weeklyRecord.ts
 // S-11 뒷부분 주간 기록 6종 (Figma M02-b, api.md 6-4·6-5, survey-mapping.md "기록·챌린지용 문항").
 // 예측에는 안 쓰고 기록·추천용. 모두 선택이라 빈칸이어도 저장 가능.
-// 문항 문구는 국건영 조사표(BE3_31·BE5_1·BE8_1·BP16·L_BR_FQ·BP1)를 짧게 줄인 것 → 문구 담당(성은 님) 확인 필요
+// 문항 문구는 국건영 조사표(BE3_31·BE5_1·BE8_1·BP16·L_BR_FQ·BP1)를 짧게 줄인 것.
+// 제9기 조사표(2022 면접·2024 자기기입) 원문 대조: 걷기·앉아 있는 시간·수면 라벨은 원문 뜻대로 고침 (#217 성은 님 리뷰)
 
 import type { WeeklyLog, WeeklyLogBody, WeeklyLogField } from '../api/healthLogs'
 
@@ -9,6 +10,7 @@ export interface WeeklyChoiceItem {
   kind: 'CHOICE'
   field: 'walk_days' | 'strength_days' | 'breakfast' | 'stress'
   title: string
+  help?: string // 제목 아래 작은 안내 한 줄
   options: { label: string; value: number }[]
 }
 
@@ -16,6 +18,7 @@ export interface WeeklyHoursItem {
   kind: 'HOURS'
   field: 'sitting_hours'
   title: string
+  help?: string
 }
 
 export interface WeeklySleepItem {
@@ -33,7 +36,14 @@ const days = (last: string) => [
 
 /** 화면 순서 = 배열 순서. 보기 문구·저장값은 survey-mapping.md 표 그대로 */
 export const WEEKLY_ITEMS: WeeklyItem[] = [
-  { kind: 'CHOICE', field: 'walk_days', title: '지난 1주일 동안 10분 이상 걸은 날은 며칠인가요?', options: days('7일(매일)') },
+  {
+    // BE3_31 "한번에 적어도 10분 이상 걸은 날" — 하루 합계 10분으로 읽히지 않게 "한 번에"
+    kind: 'CHOICE',
+    field: 'walk_days',
+    title: '지난 1주일 동안 한 번에 10분 이상 걸은 날은 며칠인가요?',
+    help: '출퇴근·이동·운동으로 걸은 것 모두 포함해요',
+    options: days('7일(매일)'),
+  },
   {
     kind: 'CHOICE',
     field: 'strength_days',
@@ -44,7 +54,8 @@ export const WEEKLY_ITEMS: WeeklyItem[] = [
       { label: '5일 이상', value: 5 },
     ],
   },
-  { kind: 'HOURS', field: 'sitting_hours', title: '평소 하루에 앉아 있는 시간은 몇 시간인가요?' },
+  // BE8_1 "자는 시간을 제외하고, 평소 하루에 앉아 있거나 누워 있는 시간"
+  { kind: 'HOURS', field: 'sitting_hours', title: '평소 하루에 앉아 있거나 누워 있는 시간은 몇 시간인가요? (자는 시간은 빼고)' },
   { kind: 'SLEEP', title: '평소 하루에 몇 시간 자나요?' },
   {
     kind: 'CHOICE',
@@ -84,6 +95,9 @@ const ALL_FIELDS: WeeklyLogField[] = [
   'breakfast',
   'stress',
 ]
+
+/** 수면 두 칸 이름. BP16 "주중(또는 일하는 날)" / "주말(또는 일하지 않는 날)" → 교대근무도 헷갈리지 않게 */
+export const SLEEP_LABEL = { sleep_weekday_hours: '주중(일하는 날)', sleep_weekend_hours: '주말(쉬는 날)' } as const
 
 /** 수면 한쪽만 채웠을 때 빈 쪽 칸 아래 안내 (두 칸이 좁아서 짧게) */
 export const SLEEP_PAIR_MESSAGE = { sleep_weekday_hours: '주중도 입력해 주세요.', sleep_weekend_hours: '주말도 입력해 주세요.' } as const
