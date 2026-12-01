@@ -310,7 +310,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
   "health_profile": {
     "id": 31,
     "kind": "ONBOARDING",
-    "survey_version": "v1.0",
+    "survey_version": "v1.2",
     "height_cm": 172.5,
     "weight_kg": 78.2,
     "waist_cm": null,
@@ -386,7 +386,7 @@ S-06, S-11, `/survey/edit` · 로그인 필요 · **11/23 7번 결정으로 확�
 
 ```json
 {
-  "survey_version": "v1.0",
+  "survey_version": "v1.2",
   "kind": "WEEKLY",
   "questions": [
     { "no": 2, "field": "weight_kg", "text": "몸무게를 알려 주세요.",
