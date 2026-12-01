@@ -2,7 +2,7 @@
 // S-09 화면 문구 상수. 서버는 코드값만 주고 문구는 프론트가 정함 (api.md 5-3 "feature → 화면 문구는 프론트 상수").
 // 확정: 단계별 한 줄(성은 님), 요인 14개·ℹ️ 나이 안내(#107 성은 님, 술 DOWN 문구 11/25 수정), 범위 밖 건강 나이(#102 "30세 미만 / 69세 초과")
 
-import type { Disease, Factor, MetabolicSyndrome, RiskLevel } from '../api/predictions'
+import type { BloodPressureBand, CheckupBands, Disease, Factor, GlucoseBand, MetabolicSyndrome, RiskLevel } from '../api/predictions'
 
 /** 화면 카드 순서: Figma M04 (고혈압 → 당뇨). 서버 응답 순서(당뇨 → 고혈압)와 다름 */
 export const DISEASE_ORDER: readonly Disease[] = ['HYPERTENSION', 'DIABETES']
@@ -124,12 +124,42 @@ export function factorText(factor: Factor): string | null {
 // ───── 12/4 범위: 검진 기준표 줄 · 대사증후군 · 빠진 검진 항목 → S-07 (wireframe.md S-09, api.md 5-1) ─────
 
 /**
- * 질환 카드 안 검진 기준표 줄 (method = CHECKUP_CRITERIA). "진단" 대신 "수치가 ○○ 범위예요" (wireframe.md S-09)
- * CAUTION = 전단계 이상, HIGH = 질환 범위 (api.md 5-1 기준표)
+ * 검진 줄 문구 (api.md 5-1 "검진 줄 문구" 표, #208 성은 님). 5-2 checkup_bands 코드에 붙임 — 기준값은 서버에만.
+ * "진단" 대신 "○○은 ○○ 범위예요". 혈압은 band로 한 줄, 혈당은 넣은 값마다 한 줄
  */
-export const CHECKUP_RANGE_TEXT: Record<Disease, Record<RiskLevel, string>> = {
-  HYPERTENSION: { LOW: '혈압이 정상 범위예요', CAUTION: '혈압이 주의 범위예요', HIGH: '혈압이 고혈압 범위예요' },
-  DIABETES: { LOW: '혈당이 정상 범위예요', CAUTION: '혈당이 주의 범위예요', HIGH: '혈당이 당뇨 범위예요' },
+export const BLOOD_PRESSURE_BAND_TEXT: Record<BloodPressureBand, string> = {
+  LOW: '혈압은 낮은 편이에요. 어지럼 같은 증상이 있으면 확인해 보세요',
+  NORMAL: '혈압은 정상 범위예요',
+  ELEVATED: '혈압은 주의혈압 범위예요',
+  PRE: '혈압은 고혈압 전단계 범위예요',
+  HIGH: '혈압은 고혈압 범위예요',
+  SEVERE: '혈압이 매우 높아요. 가능한 빨리 진료를 받아 보세요',
+}
+
+export const GLUCOSE_BAND_TEXT: Record<'fasting_glucose' | 'hba1c', Record<GlucoseBand, string>> = {
+  fasting_glucose: {
+    LOW: '공복혈당은 낮은 편이에요. 어지럼이나 식은땀 같은 증상이 있으면 확인해 보세요',
+    NORMAL: '공복혈당은 정상 범위예요',
+    PRE: '공복혈당은 당뇨 전단계 범위예요',
+    HIGH: '공복혈당은 당뇨 범위예요',
+  },
+  hba1c: {
+    LOW: '당화혈색소는 낮게 나왔어요. 다른 수치와 같이 확인해 보세요',
+    NORMAL: '당화혈색소는 정상 범위예요',
+    PRE: '당화혈색소는 당뇨 전단계 범위예요',
+    HIGH: '당화혈색소는 당뇨 범위예요',
+  },
+}
+
+/**
+ * 혈압 한 줄. 한쪽만 넣었으면 "혈압" 대신 넣은 값 이름 ("수축기 혈압은 정상 범위예요", api.md 5-1).
+ * 이완기를 모르는 수축기 125도 "수축기 혈압은 주의혈압 범위예요"처럼 이름을 붙여 말함
+ */
+export function bloodPressureText(bp: NonNullable<CheckupBands['blood_pressure']>): string {
+  const text = BLOOD_PRESSURE_BAND_TEXT[bp.band]
+  if (bp.systolic_bp && bp.diastolic_bp) return text
+  const name = bp.systolic_bp ? '수축기 혈압' : '이완기 혈압'
+  return name + text.slice('혈압'.length)
 }
 
 /** 기준표 CAUTION·HIGH일 때 병원 확인 권유 (wireframe.md S-09). 모델 HIGH 한 줄과 같은 문장 (#157 성은 님) */
@@ -146,7 +176,7 @@ export const HIGH_MESSAGE_WITH_NORMAL_CHECKUP = '최근 검진 수치는 전단�
 /** 검진 기준표 행이 있는 카드에만 건강 나이 줄 아래 작은 회색 한 줄 (11/30 팀장님 확정, 건강 나이 7문항엔 가족력도 있음) */
 export const HEALTH_AGE_SURVEY_ONLY_NOTE = '설문 답(체중·습관·가족력)으로 계산한 나이예요. 검진 수치는 안 들어가요'
 
-/** 기준표 줄 머리. 날짜를 못 불러오면(5-3 실패) 날짜 없이 */
+/** 검진 줄 머리 (날짜 = 5-2 checkup_bands.checked_on). 날짜가 없으면 날짜 없이 */
 export function checkupHeading(checkedOn: string | null): string {
   return checkedOn ? `검진 수치(${checkedOn.replaceAll('-', '.')}) 기준` : '검진 수치 기준'
 }

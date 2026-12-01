@@ -322,6 +322,7 @@
 }
 
 .pred-checkup .pred-link { margin: -10px 0; } /* 누르는 영역은 넓히고 카드 여백은 그대로 */
+.pred-checkup p + .pred-link { margin-top: -4px; } /* 검진 줄 바로 아래 "더 입력" 링크(①)는 줄과 붙지 않게 */
 
 .pred-link--block { margin: 0 0 -6px; padding-top: 6px; }
 

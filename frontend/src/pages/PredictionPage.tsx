@@ -4,8 +4,8 @@
 // 화면 상태 판단은 prediction/view.ts 한 곳에서 (일반 안내 / 예측 실패 / 결과).
 //
 // 1차 범위(팀장님 11/25): 질환 카드 · 관리 중 · 일반 안내 · 예측 실패.
-// 12/4 범위(2차): 검진 기준표 줄(날짜는 기준표 행의 5-3 checked_on) · 대사증후군 카드 · 빠진 검진 항목 → S-07(?focus=) 링크
-//   · 요인 카드 아래 "설문만으로는 알 수 없는 것" ℹ️.
+// 12/4 범위(2차): 검진 줄(5-2 checkup_bands, 날짜도 여기서) · 대사증후군 카드 · 빠진 검진 항목 → S-07(?focus=) 링크
+//   · 요인 카드 아래 "설문만으로는 알 수 없는 것" ℹ️. 12/1: 관리 중 카드·나이 범위 밖 일반 안내에도 검진 줄·대사증후군 (#203)
 // 하단 버튼(챌린지 만들기 · 습관 바꾸면)은 화면이 생기면 붙임.
 // 예측 실패 → "다시 계산하기"(5-5): 200·409면 5-2를 다시 부르고, 503·시간 초과면 실패 화면 그대로 + 안내.
 //
@@ -15,11 +15,12 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
-import type { Disease, PredictionDetail } from '../api/predictions'
+import type { PredictionDetail } from '../api/predictions'
 import { predictionsApi } from '../api/predictionsApi'
 import Button from '../components/common/Button'
 import MedicalNotice from '../components/common/MedicalNotice'
 import TopBar from '../components/common/TopBar'
+import { GeneralCheckupCard } from '../components/prediction/CheckupLines'
 import DiseaseCard from '../components/prediction/DiseaseCard'
 import FactorsCard, { type FactorGroup } from '../components/prediction/FactorsCard'
 import GeneralGuide from '../components/prediction/GeneralGuide'
@@ -40,10 +41,9 @@ type LoadState =
   | { status: 'error'; message: string }
   | { status: 'ready'; view: PredictionView; details: Details }
 
-/** 5-3에서 가져오는 것: 질환별 요인(모델 행) · 검진 날짜(기준표 행) */
+/** 5-3에서 가져오는 것: 질환별 요인(모델 행). 검진 날짜는 5-2 checkup_bands에 있어서 따로 안 부름 */
 interface Details {
   factorGroups: FactorGroup[]
-  checkedOn: Partial<Record<Disease, string | null>>
 }
 
 const HOME_PATH = '/home'
@@ -51,28 +51,16 @@ const HOME_PATH = '/home'
 const detailOf = (settled: PromiseSettledResult<PredictionDetail>): PredictionDetail | null =>
   settled.status === 'fulfilled' ? settled.value : null
 
-/**
- * 결과 카드마다 5-3을 부름: 모델 행 → 요인, 기준표 행 → 검진 날짜(checked_on).
- * 하나가 실패해도 그 질환 요인·날짜만 빠지고 화면은 그대로 (날짜가 없으면 "검진 수치 기준"만)
- */
+/** 결과 카드마다 5-3을 불러 요인을 가져옴. 하나가 실패해도 그 질환 요인만 빠지고 화면은 그대로 */
 async function loadDetails(view: PredictionView): Promise<Details> {
-  if (view.kind !== 'RESULT') return { factorGroups: [], checkedOn: {} }
+  if (view.kind !== 'RESULT') return { factorGroups: [] }
   const resultCards = view.cards.filter((c) => c.kind === 'RESULT')
-  const checkupRows = resultCards.flatMap((c) => (c.checkup ? [{ disease: c.disease, id: c.checkup.id }] : []))
-  const [models, checkups] = await Promise.all([
-    Promise.allSettled(resultCards.map((c) => predictionsApi.getPrediction(c.model.id))),
-    Promise.allSettled(checkupRows.map((row) => predictionsApi.getPrediction(row.id))),
-  ])
+  const models = await Promise.allSettled(resultCards.map((c) => predictionsApi.getPrediction(c.model.id)))
   const factorGroups = resultCards.map((card, i) => {
     const detail = detailOf(models[i])
     return { disease: card.disease, lines: detail?.method === 'MODEL' ? factorLines(detail.factors) : [] }
   })
-  const checkedOn: Details['checkedOn'] = {}
-  checkupRows.forEach((row, i) => {
-    const detail = detailOf(checkups[i])
-    checkedOn[row.disease] = detail?.method === 'CHECKUP_CRITERIA' ? detail.checked_on : null
-  })
-  return { factorGroups, checkedOn }
+  return { factorGroups }
 }
 
 export default function PredictionPage() {
@@ -142,6 +130,7 @@ export default function PredictionPage() {
 
   const goHome = () => navigate(HOME_PATH)
   const isGeneral = state.status === 'ready' && state.view.kind === 'GENERAL'
+  const checkedOn = state.status === 'ready' && state.view.kind === 'RESULT' ? state.view.checkedOn : null
 
   return (
     <div className="pred-screen">
@@ -171,6 +160,8 @@ export default function PredictionPage() {
         {state.status === 'ready' && state.view.kind === 'GENERAL' && (
           <>
             <h2 className="pred-title">{'지금은 위험도 대신\n일반 건강 안내를 보여 드려요'}</h2>
+            {state.view.checkup && <GeneralCheckupCard checkup={state.view.checkup} />}
+            {state.view.metabolic && <MetabolicCard metabolic={state.view.metabolic} />}
             <GeneralGuide />
             <MedicalNotice />
           </>
@@ -201,7 +192,7 @@ export default function PredictionPage() {
           <>
             <h2 className="pred-title">{'지금 생활습관을 기준으로\n계산한 참고값이에요'}</h2>
             {state.view.cards.map((card) => (
-              <DiseaseCard key={card.disease} card={card} checkedOn={state.details.checkedOn[card.disease]} />
+              <DiseaseCard key={card.disease} card={card} checkedOn={checkedOn} />
             ))}
             {state.view.metabolic && <MetabolicCard metabolic={state.view.metabolic} />}
             <FactorsCard groups={state.details.factorGroups} />

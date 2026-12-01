@@ -6,6 +6,7 @@
 
 import { ApiError } from './client'
 import type {
+  CheckupBands,
   Disease,
   Factor,
   HealthAge,
@@ -68,6 +69,26 @@ const AGE = (decade: number | null, out_of_range: HealthAge['out_of_range'] = nu
   out_of_range,
 })
 
+/** 기준표 행(5-2 한 줄 + 5-3 상세) 한 쌍. used_values·checked_on은 5-3에만 */
+function criteriaPair(id: number, disease: Disease, level: RiskLevel, used_values: Record<string, number>, checked_on: string, checkup_record_id = 9) {
+  const row: LatestPrediction = { id, disease, method: 'CHECKUP_CRITERIA', score: null, level, checkup_record_id, health_age: null, created_at: CREATED_AT }
+  const detail: PredictionDetail = {
+    id, disease, method: 'CHECKUP_CRITERIA', score: null, level, factors: null, model_version: null,
+    changed_inputs: null, previous: null, health_age: null, used_values, checked_on, created_at: CREATED_AT,
+  }
+  return { row, detail }
+}
+
+/** 5-2 checkup_bands (값 → 구간은 서버 checkup_bands.py 기준으로 손으로 맞춤) */
+const BANDS = (checked_on: string, rest: Partial<Omit<CheckupBands, 'checked_on' | 'bands_version'>>): CheckupBands => ({
+  checked_on,
+  bands_version: '2026-12-01',
+  blood_pressure: null,
+  fasting_glucose: null,
+  hba1c: null,
+  ...rest,
+})
+
 interface MockData {
   latest: LatestPredictionsResponse | 'NO_SURVEY'
   details: PredictionDetail[]
@@ -80,6 +101,7 @@ function build(name: MockPredictionScenario): MockData {
     managed_diseases: [],
     skipped_reason: null,
     metabolic_syndrome: null,
+    checkup_bands: null,
     ...overrides,
   })
 
@@ -169,6 +191,11 @@ function build(name: MockPredictionScenario): MockData {
         latest: empty({
           predictions: [dm, htn, htnCheckup],
           metabolic_syndrome: { status: 'UNKNOWN', met_count: 2, missing: ['triglyceride', 'hdl_cholesterol'] },
+          // 134/86 → 전단계, 공복혈당 92만 → 정상 (당화혈색소 없음 → 당뇨 기준표 행 없음 = ①)
+          checkup_bands: BANDS('2026-05-10', {
+            blood_pressure: { band: 'PRE', systolic_bp: 'PRE', diastolic_bp: 'PRE' },
+            fasting_glucose: 'NORMAL',
+          }),
         }),
         details: [
           modelDetail(dm, [{ feature: 'bmi', direction: 'UP', years: 2 }]),
@@ -207,6 +234,10 @@ function build(name: MockPredictionScenario): MockData {
         latest: empty({
           predictions: [dm, dmCheckup.row, htn, htnCheckup.row],
           metabolic_syndrome: { status: 'MET', met_count: 3, missing: ['hdl_cholesterol'] },
+          checkup_bands: BANDS('2026-09-02', {
+            blood_pressure: { band: 'HIGH', systolic_bp: 'HIGH', diastolic_bp: 'HIGH' }, // 146/92
+            fasting_glucose: 'PRE', // 112
+          }),
         }),
         details: [
           modelDetail(dm, [{ feature: 'bmi', direction: 'UP', years: 3 }]),
@@ -233,6 +264,11 @@ function build(name: MockPredictionScenario): MockData {
         latest: empty({
           predictions: [dm, dmCheckup.row, htn, htnCheckup.row],
           metabolic_syndrome: { status: 'UNKNOWN', met_count: 1, missing: ['triglyceride', 'hdl_cholesterol'] },
+          checkup_bands: BANDS('2026-11-30', {
+            blood_pressure: { band: 'NORMAL', systolic_bp: 'NORMAL', diastolic_bp: 'NORMAL' }, // 115/75
+            fasting_glucose: 'NORMAL', // 90
+            hba1c: 'NORMAL', // 5.3
+          }),
         }),
         details: [
           modelDetail(dm, [{ feature: 'bmi', direction: 'UP', years: 20 }, { feature: 'alcohol_amount', direction: 'UP', years: 4 }]),
@@ -240,6 +276,86 @@ function build(name: MockPredictionScenario): MockData {
           modelDetail(htn, [{ feature: 'bmi', direction: 'UP', years: 30 }, { feature: 'father_hypertension_history', direction: 'UP', years: 6 }]),
           htnCheckup.detail,
         ],
+      }
+    }
+    case 'managed_checkup': {
+      // 둘 다 진단 "예" + 검진 150/95·공복 118·당화혈색소 6.1 → 관리 중 카드에 검진 줄만 (#203), 대사증후군 해당
+      const htnCheckup = criteriaPair(131, 'HYPERTENSION', 'HIGH', { systolic_bp: 150, diastolic_bp: 95 }, '2026-11-20')
+      const dmCheckup = criteriaPair(132, 'DIABETES', 'CAUTION', { fasting_glucose: 118, hba1c: 6.1 }, '2026-11-20')
+      return {
+        latest: empty({
+          predictions: [dmCheckup.row, htnCheckup.row],
+          managed_diseases: ['DIABETES', 'HYPERTENSION'],
+          metabolic_syndrome: { status: 'MET', met_count: 3, missing: ['hdl_cholesterol'] },
+          checkup_bands: BANDS('2026-11-20', {
+            blood_pressure: { band: 'HIGH', systolic_bp: 'HIGH', diastolic_bp: 'HIGH' },
+            fasting_glucose: 'PRE',
+            hba1c: 'PRE',
+          }),
+        }),
+        details: [dmCheckup.detail, htnCheckup.detail],
+      }
+    }
+    case 'age_out_checkup': {
+      // 만 72세 + 검진 125/82·공복 88·당화혈색소 5.4 → 일반 안내 위에 검진 카드(혈압 전단계 + 병원 권유) · 대사증후군 해당 아님
+      const htnCheckup = criteriaPair(141, 'HYPERTENSION', 'CAUTION', { systolic_bp: 125, diastolic_bp: 82 }, '2026-10-15')
+      const dmCheckup = criteriaPair(142, 'DIABETES', 'LOW', { fasting_glucose: 88, hba1c: 5.4 }, '2026-10-15')
+      return {
+        latest: empty({
+          predictions: [dmCheckup.row, htnCheckup.row],
+          skipped_reason: 'AGE_OUT_OF_RANGE',
+          metabolic_syndrome: { status: 'NOT_MET', met_count: 1, missing: [] },
+          checkup_bands: BANDS('2026-10-15', {
+            blood_pressure: { band: 'PRE', systolic_bp: 'ELEVATED', diastolic_bp: 'PRE' },
+            fasting_glucose: 'NORMAL',
+            hba1c: 'NORMAL',
+          }),
+        }),
+        details: [dmCheckup.detail, htnCheckup.detail],
+      }
+    }
+    case 'checkup_severe': {
+      // 185/95 → 매우 높음: 모델 주의여도 "가능한 빨리 진료" 줄, 병원 권유는 생략 / 당뇨는 혈당 없음 → 공복혈당 링크
+      const dm = modelRow(151, 'DIABETES', 22, 'LOW', AGE(40))
+      const htn = modelRow(152, 'HYPERTENSION', 48, 'CAUTION', AGE(50))
+      const htnCheckup = criteriaPair(153, 'HYPERTENSION', 'HIGH', { systolic_bp: 185, diastolic_bp: 95 }, '2026-11-28')
+      return {
+        latest: empty({
+          predictions: [dm, htn, htnCheckup.row],
+          metabolic_syndrome: { status: 'UNKNOWN', met_count: 1, missing: ['waist', 'triglyceride', 'hdl_cholesterol', 'fasting_glucose'] },
+          checkup_bands: BANDS('2026-11-28', { blood_pressure: { band: 'SEVERE', systolic_bp: 'SEVERE', diastolic_bp: 'HIGH' } }),
+        }),
+        details: [
+          modelDetail(dm, [{ feature: 'bmi', direction: 'UP', years: 2 }]),
+          modelDetail(htn, [{ feature: 'bmi', direction: 'UP', years: 4 }]),
+          htnCheckup.detail,
+        ],
+      }
+    }
+    case 'checkup_one_side': {
+      // ① bands만: 수축기 125만 · 공복혈당 92만 → 기준표 행 없이 검진 줄 + "더 입력" 링크(이완기·당화혈색소)
+      const dm = modelRow(161, 'DIABETES', 35, 'CAUTION', AGE(50))
+      const htn = modelRow(162, 'HYPERTENSION', 28, 'LOW', AGE(40))
+      return {
+        latest: empty({
+          predictions: [dm, htn],
+          metabolic_syndrome: { status: 'UNKNOWN', met_count: 0, missing: ['waist', 'triglyceride', 'hdl_cholesterol'] },
+          checkup_bands: BANDS('2026-11-25', {
+            blood_pressure: { band: 'ELEVATED', systolic_bp: 'ELEVATED', diastolic_bp: null },
+            fasting_glucose: 'NORMAL',
+          }),
+        }),
+        details: [modelDetail(dm, [{ feature: 'bmi', direction: 'UP', years: 3 }]), modelDetail(htn, [])],
+      }
+    }
+    case 'checkup_stale': {
+      // ② 기준표 행만: 설문 땐 1년 안, 오늘은 1년 넘은 검진 → bands·대사증후군 null, 기준표 행은 안 씀 (모델 높음 문구 그대로)
+      const dm = modelRow(171, 'DIABETES', 20, 'LOW', AGE(40))
+      const htn = modelRow(172, 'HYPERTENSION', 66, 'HIGH', AGE(60))
+      const htnCheckup = criteriaPair(173, 'HYPERTENSION', 'LOW', { systolic_bp: 112, diastolic_bp: 72 }, '2025-11-20')
+      return {
+        latest: empty({ predictions: [dm, htn, htnCheckup.row] }),
+        details: [modelDetail(dm, []), modelDetail(htn, [{ feature: 'smoking_current', direction: 'UP', years: 5 }]), htnCheckup.detail],
       }
     }
     case 'no_survey':
