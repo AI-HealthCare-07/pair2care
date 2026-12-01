@@ -101,6 +101,15 @@ export function isSevere(bands: CheckupBands | null): boolean {
 }
 
 /**
+ * 건강 나이 아래 회색 줄("검진 수치는 안 들어가요")을 띄울지. 검진 줄이 같이 보일 때만 (헷갈림 방지, 11/30 합의).
+ * #211부터 기준표 행 없이 bands만으로도 검진 줄이 나와서(① 수축기만 넣음) 기준표 행 유무가 아니라 검진 줄 유무로 봄 (#211 성은 님 리뷰).
+ * 건강 나이 줄 자체가 숨겨지면 같이 숨김(화면에서 처리).
+ */
+export function showsSurveyOnlyNote(card: Extract<DiseaseCard, { kind: 'RESULT' }>): boolean {
+  return card.lines.length > 0
+}
+
+/**
  * 병원 권유 "보건소나 병원에서 한 번 확인해 보길 권해요" (api.md 5-1)
  *  - 그 질환 기준표 level이 CAUTION·HIGH일 때 (넣은 값 중 하나라도 전단계 이상)
  *  - 모델도 HIGH면 단계 한 줄과 같은 말이라 생략 (#157)

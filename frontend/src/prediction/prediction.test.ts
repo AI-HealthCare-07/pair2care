@@ -48,6 +48,7 @@ import {
   HIGH_MIN_SCORE,
   retryFailureAction,
   shouldShowAdvice,
+  showsSurveyOnlyNote,
 } from './view'
 
 const row = (overrides: Partial<LatestPrediction>): LatestPrediction => ({
@@ -627,6 +628,9 @@ describe('검진 줄 (api.md 5-1 #208, 5-2 checkup_bands #205)', () => {
     expect(dm).toMatchObject({ checkup: null, showAdvice: false, prompt: { kind: 'MORE', focus: 'hba1c' } })
     expect(dm.lines.map((l) => l.text)).toEqual(['공복혈당은 정상 범위예요'])
     expect(view.checkedOn).toBe('2026-05-10')
+    // 기준표 행이 없어도 검진 줄이 보이니 건강 나이 아래 회색 줄도 (#211 성은 님 리뷰)
+    expect(showsSurveyOnlyNote(htn)).toBe(true)
+    expect(showsSurveyOnlyNote(dm)).toBe(true)
   })
 
   it('① bands만에 낮음(LOW)도 옴: 공복혈당만 50 · 수축기만 85 → "낮은 편이에요…" 줄, 병원 권유 없음 (12/1 현영 님)', () => {
@@ -658,6 +662,7 @@ describe('검진 줄 (api.md 5-1 #208, 5-2 checkup_bands #205)', () => {
     expect(levelMessage(htn.model.level, htn.checkup?.level ?? null)).toBe(HIGH_MESSAGE_WITH_NORMAL_CHECKUP)
     expect(htn.lines.map((l) => l.text)).toEqual(['혈압은 주의혈압 범위예요'])
     expect(htn.showAdvice).toBe(false)
+    expect(showsSurveyOnlyNote(htn)).toBe(true) // 기준표 행 + 검진 줄: 예전처럼 보임
   })
 
   it('② 기준표 행만(bands null = 오늘 기준 1년 넘은 검진): 행을 안 씀 → 검진 줄·권유 없음, 단계 한 줄 그대로, 링크 NONE', () => {
@@ -667,6 +672,7 @@ describe('검진 줄 (api.md 5-1 #208, 5-2 checkup_bands #205)', () => {
     expect(htn).toMatchObject({ checkup: null, lines: [], showAdvice: false, prompt: { kind: 'NONE', focus: 'systolic_bp' } })
     expect(levelMessage(htn.model.level, htn.checkup?.level ?? null)).toBe(LEVEL_MESSAGE.HIGH) // "최근 검진…" 문장이 아님
     expect(view.checkedOn).toBeNull()
+    expect(showsSurveyOnlyNote(htn)).toBe(false) // 검진 줄이 없으니 회색 줄도 없음
   })
 
   it('관리 중 카드: 검진 줄만 (#203), 병원 권유·링크 없음', () => {
