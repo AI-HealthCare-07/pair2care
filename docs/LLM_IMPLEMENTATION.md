@@ -38,3 +38,82 @@ uv run ruff format --check .
 - 건강 설문 및 건강 기록 ORM은 연동되었다. 식단 테이블을 조회할 수 없으면 식단 API가 503을 반환한다. 테스트는 가상 식단 테이블의 소유권, 음식 선택 여부와 영양 스냅샷을 검증한다. 식단·예측 모델이 들어오면 해당 FK를 연결해야 한다.
 - 워커는 `ai:results`를 발행한다. 공통 SSE가 연결되기 전에는 GET으로 상태를 조회할 수 있다.
 - 파일 기반 가이드는 고혈압, 당뇨 식이요법, 걷기, 근력 운동, 수면, 음주 대처 및 금연 상담 일부를 지원한다. 라이브 모델의 접근 권한과 프롬프트 캐시 적중 여부는 운영 계정에서 확인해야 한다.
+
+## SDK 호환성 핫픽스 (2026-11-30, v5)
+
+두 추천 유형의 공통 AnthropicSelector에 적용한다. 후보 검색·우선순위 및 #142 식단 신호 변경은 포함하지 않는다.
+
+| 설정 | 변경 전 v4 | 변경 후 v5 |
+| --- | --- | --- |
+| temperature | 0 전달 | 전달하지 않음 (모델 기본값) |
+| max_tokens | 128 | 1024 (thinking과 최종 text의 출력 예산) |
+| output_config.effort | 미전달 | 미전달 |
+| 모델 | CLAUDE_MODEL, 기본 claude-haiku-5-5 | 동일 |
+| 시스템/사용자 프롬프트 본문 | 기존 본문 | 동일 |
+
+uv.lock과 로컬 설치 SDK 모두 anthropic 2.10.0이다. 실제 AsyncMessages.create
+시그니처에는 temperature가 없고 max_tokens, system, messages, model, output_config가 있다.
+따라서 기존 temperature 전달은 네트워크 요청 전 TypeError를 일으킨다.
+OutputConfigParam에는 effort 필드가 있지만 이것만으로 모델별 지원을 보장하지 않는다.
+운영·개발의 실제 CLAUDE_MODEL 및 양쪽 모델의 effort 지원을 확인하지 못했으므로 적용하지 않는다.
+의존성과 lock 파일은 변경하지 않는다.
+
+thinking/redacted_thinking 블록은 무시하고 text 블록만 결합해 기존 selected_id JSON 파싱,
+허용 ID 검증을 수행한다. stop_reason=max_tokens는 유효한 JSON이 있어도 실패로 처리하고,
+text가 없거나 공백뿐인 경우도 별도 ClaudeCallError로 처리한다.
+기존 워커 재시도 및 실패 사용량 기록 경로를 유지하며 원문을 로그에 추가하지 않는다.
+성공 응답의 입력·출력·캐시 토큰 집계도 유지한다.
+기존 실패 사용량 로그는 성공 플래그만 기록하고 응답 토큰 수를 보존하지 않는 한계가 있다.
+
+api.md 11장 정책에 따라 생성 설정이 바뀌면 prompt_version도 올린다.
+이번 변경은 llm_verified_actions_v4 → llm_verified_actions_v5로 구분한다.
+평가 시 SDK 버전, 실제 모델, 위 요청 설정, prompt_version, 평가 세트 버전을 함께 기록하고
+v4와 v5 결과를 같은 설정의 결과로 합치지 않는다. 1024는 초기 완화값이며 복수 후보 사례의
+실제 API 재검증 후 실패율·토큰 사용량을 확인해야 한다. 모델 기본 생성 설정으로 바뀌므로
+선택 결과와 비용이 달라질 수 있다.
+
+### 외부 호출 없는 검사
+
+ai 그룹이 설치된 환경에서 다음 명령을 실행하면 실제 SDK 시그니처와 호출 인자도 검사한다.
+기본 CI처럼 ai 그룹이 없으면 해당 검사만 skip한다. 다른 단위 검사는 SDK 스텁을 사용한다.
+
+```bash
+uv run --group ai --group app python -m pytest ai_worker/tests -q
+uv run ruff check .
+uv run ruff format --check .
+```
+
+### 명시적 유료 smoke test
+
+live_claude_smoke.py는 일반 pytest 파일 탐색 대상이 아니다. API 키와 RUN_LIVE_LLM_TESTS=1이
+모두 있어야 하며 CI/GitHub Actions에서는 실행하지 않는다. 키 값은 출력하지 않는다.
+두 종류 각각 단일·복수 후보의 합성 facts로 총 4번 호출하며 DB 저장은 하지 않는다.
+운영·개발 모델 각각 CLAUDE_MODEL을 지정해 별도로 검증한다.
+
+```bash
+RUN_LIVE_LLM_TESTS=1 uv run --group ai --group app python -m pytest ai_worker/tests/live_claude_smoke.py -q
+```
+
+이번 작업 환경에는 ANTHROPIC_API_KEY가 없어 실제 API 검증은 수행하지 않았다.
+보고된 평가 v2의 복수 후보 11개 전체 재실행은 평가 브랜치에서 별도로 수행해야 한다.
+
+검증 결과: Ruff 전체 check 통과, format --check 200개 파일 통과.
+ai_worker/tests는 35 passed (11 subtests passed), 별도 live 파일은 4 skipped.
+기존 추천 API 통합 회귀 테스트는 로컬 .env의 DB/Redis 설정만 로드하여 7 passed.
+사용량 기록, 실패 재시도, 개인정보 제거 회귀를 포함하며 외부 Claude 호출은 없었다.
+
+### develop 반영 및 버전 충돌 확인 (2026-12-01)
+
+핫픽스는 origin/develop 4a8e21ac374afb35224dcaf989277f7419888c42 위로 rebase했다.
+#142 관련 origin/feature/meal-alternative-sodium-alignment는 식단에
+`llm_meal_verified_actions_v5`, 일일 행동에 `llm_verified_actions_v3`를 사용한다.
+이번 `llm_verified_actions_v5`와 전체 문자열 충돌은 없다. 두 브랜치를 나중에 통합할 때는
+식단 전용 버전을 유지하면서 SDK 생성 설정 변경도 구분하도록 식단 버전을 새로 올려야 한다.
+실제 API smoke는 일반 pytest 수집 대상이 아니며 명시적 활성화와 API 키가 모두 필요하다.
+
+2026-12-01 재검증: Docker MySQL·Redis healthy. 기존 설치 의존성을 변경하지 않도록
+`UV_PROJECT_ENVIRONMENT`와 `uv run --no-sync`를 사용했고 DB·Redis 설정만 별도로 로드했다.
+Ruff check 및 format --check(200개 파일), git diff --check 통과.
+워커 35 passed (11 subtests passed), 추천 API 19 passed,
+전체 467 passed, 2 skipped (11 subtests passed, 126.21초).
+명시적 live 파일은 RUN_LIVE_LLM_TESTS=0으로 4 skipped. 실제 Claude API 호출은 수행하지 않았다.

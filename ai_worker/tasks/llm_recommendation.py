@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 MODEL = os.getenv("CLAUDE_MODEL", "claude-haiku-5-5")
-PROMPT_VERSION = "llm_verified_actions_v4"
+PROMPT_VERSION = "llm_verified_actions_v5"
 NO_EVIDENCE = "지금은 근거가 충분하지 않아 추천하기 어려워요."
 GUIDES_PATH = Path(__file__).resolve().parent.parent / "resources" / "health_guides.json"
 # 동시 Claude 요청 상한 (프로세스별); 워커의 3회 재시도는 별도 처리한다.
@@ -153,8 +153,7 @@ class AnthropicSelector:
             async with asyncio.timeout(60), _SEMAPHORE, AsyncAnthropic(timeout=40.0, max_retries=0) as client:
                 message = await client.messages.create(
                     model=MODEL,
-                    max_tokens=128,
-                    temperature=0,
+                    max_tokens=1024,
                     system=[
                         {
                             "type": "text",
@@ -164,11 +163,18 @@ class AnthropicSelector:
                     ],
                     messages=[{"role": "user", "content": prompt}],
                 )
-            content = "".join(x.text for x in message.content if x.type == "text").strip()
+            if message.stop_reason == "max_tokens":
+                raise ClaudeCallError("Claude 추천 응답이 max_tokens 한도에 도달함")
+            # thinking/redacted_thinking은 JSON 응답이 아니므로 파싱하지 않는다.
+            text_blocks = [block.text for block in message.content if block.type == "text"]
+            if not text_blocks or not (content := "".join(text_blocks).strip()):
+                raise ClaudeCallError("Claude 추천 응답에 text 블록이 없음")
             content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content)
             selected = json.loads(content)["selected_id"]
             if not isinstance(selected, str) or selected not in allowed_ids:
                 raise ValueError("모델이 허용되지 않은 근거 ID를 선택함")
+        except ClaudeCallError:
+            raise
         except Exception as exc:
             raise ClaudeCallError("Claude 추천 선택 실패") from exc
         usage = message.usage

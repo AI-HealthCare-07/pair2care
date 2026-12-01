@@ -198,6 +198,7 @@ class RecommendationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_anthropic_adapter_parses_response_and_rejects_unknown_id(self):
         response = SimpleNamespace(
+            stop_reason="end_turn",
             content=[SimpleNamespace(type="text", text='{"selected_id":"verified"}')],
             usage=SimpleNamespace(input_tokens=9, output_tokens=4, cache_read_input_tokens=2),
         )
@@ -214,8 +215,123 @@ class RecommendationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(usage["cache_read_tokens"], 2)
             self.assertEqual(create.await_args.kwargs["messages"][0]["content"], "mock prompt")
             self.assertEqual(sdk.call_args.kwargs["max_retries"], 0)
+            self.assertNotIn("temperature", create.await_args.kwargs)
+            self.assertNotIn("output_config", create.await_args.kwargs)
+            self.assertEqual(create.await_args.kwargs["max_tokens"], 1024)
             with self.assertRaises(ClaudeCallError):
                 await selector.choose("mock prompt", ["different"])
+
+
+class SelectorResponseTests(unittest.IsolatedAsyncioTestCase):
+    async def choose_response(self, blocks, stop_reason="end_turn"):
+        response = SimpleNamespace(
+            content=blocks,
+            stop_reason=stop_reason,
+            usage=SimpleNamespace(
+                input_tokens=9,
+                output_tokens=40,
+                cache_creation_input_tokens=3,
+                cache_read_input_tokens=2,
+            ),
+        )
+        create = AsyncMock(return_value=response)
+        sdk = MagicMock()
+        sdk.return_value.__aenter__.return_value = SimpleNamespace(messages=SimpleNamespace(create=create))
+        with (
+            patch.dict(sys.modules, {"anthropic": SimpleNamespace(AsyncAnthropic=sdk)}),
+            patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-only"}),
+        ):
+            return await AnthropicSelector().choose("synthetic prompt", ["verified"])
+
+    async def test_thinking_and_text_preserve_usage(self):
+        selected, usage = await self.choose_response(
+            [
+                SimpleNamespace(type="thinking", thinking="not JSON"),
+                SimpleNamespace(type="redacted_thinking", data="redacted"),
+                SimpleNamespace(type="text", text='```json\n{"selected_id":"verified"}\n```'),
+            ]
+        )
+        self.assertEqual(selected, "verified")
+        self.assertEqual(
+            usage,
+            {
+                "input_tokens": 9,
+                "output_tokens": 40,
+                "cache_creation_tokens": 3,
+                "cache_read_tokens": 2,
+            },
+        )
+
+    async def test_missing_text_is_explicit_error(self):
+        for blocks in (
+            [],
+            [SimpleNamespace(type="thinking", thinking="private")],
+            [SimpleNamespace(type="text", text=" ")],
+        ):
+            with self.subTest(blocks=blocks), self.assertRaisesRegex(ClaudeCallError, "text"):
+                await self.choose_response(blocks)
+
+    async def test_token_limit_rejects_even_valid_json(self):
+        with self.assertRaisesRegex(ClaudeCallError, "max_tokens"):
+            await self.choose_response([SimpleNamespace(type="text", text='{"selected_id":"verified"}')], "max_tokens")
+
+    async def test_malformed_json_and_invalid_ids(self):
+        for text in ("not JSON", "{}", '{"selected_id":"unknown"}', '{"selected_id":123}'):
+            with self.subTest(text=text), self.assertRaises(ClaudeCallError):
+                await self.choose_response([SimpleNamespace(type="text", text=text)])
+
+    async def test_real_sdk_signature_and_both_kinds(self):
+        # ai dependency가 없는 기본 CI에서는 건너뛰고, ai 환경에서는 실제 SDK로 검사한다.
+        import inspect
+
+        import pytest
+
+        pytest.importorskip("anthropic")
+        from anthropic.resources.messages import AsyncMessages
+
+        signature = inspect.signature(AsyncMessages.create)
+        cases = [
+            ("DAILY_ACTION", {"has_zero_walk_days": True}, 1),
+            ("DAILY_ACTION", {"has_zero_walk_days": True, "is_current_smoker": True}, 2),
+            ("MEAL_ALTERNATIVE", {"sodium_mg": 900, "is_broth_dish": True}, 1),
+            ("MEAL_ALTERNATIVE", {"sodium_mg": 900, "carbs_g": 80, "is_broth_dish": True}, 2),
+        ]
+
+        async def respond(client, **kwargs):
+            # bind는 임의 **kwargs mock과 달리 실제 SDK가 받지 않는 인자를 거부한다.
+            signature.bind(client, **kwargs)
+            self.assertNotIn("temperature", kwargs)
+            self.assertNotIn("output_config", kwargs)
+            self.assertEqual(kwargs["max_tokens"], 1024)
+            payload = json.loads(kwargs["messages"][0]["content"])
+            for private in ("email", "name", "phone_number", "diagnosed"):
+                self.assertNotIn(private, kwargs["messages"][0]["content"])
+            candidates = payload["candidates"]
+            self.assertEqual(len(candidates), expected_count)
+            return SimpleNamespace(
+                stop_reason="end_turn",
+                content=[
+                    SimpleNamespace(type="thinking", thinking="synthetic"),
+                    SimpleNamespace(type="text", text=json.dumps({"selected_id": candidates[0]["id"]})),
+                ],
+                usage=SimpleNamespace(input_tokens=12, output_tokens=20),
+            )
+
+        with (
+            patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-only"}),
+            patch.object(AsyncMessages, "create", autospec=True, side_effect=respond) as create,
+        ):
+            for kind, facts, expected_count in cases:
+                with self.subTest(kind=kind, count=expected_count):
+                    result = await generate_recommendation(
+                        kind, {**facts, "email": "private@example.com", "name": "private"}
+                    )
+                    self.assertTrue(result.called_model)
+                    self.assertEqual(result.input_tokens, 12)
+                    self.assertEqual(result.output_tokens, 20)
+                    self.assertEqual(result.prompt_version, "llm_verified_actions_v5")
+                    self.assertEqual(len(result.sources), 1)
+            self.assertEqual(create.call_count, 4)
 
 
 if __name__ == "__main__":
