@@ -13,6 +13,7 @@ import {
   CHECKUP_RANGE_TEXT,
   checkupHeading,
   DISEASE_LABEL,
+  HEALTH_AGE_SURVEY_ONLY_NOTE,
   LEVEL_LABEL,
   MANAGED_MESSAGE,
   MANAGED_TITLE,
@@ -25,6 +26,7 @@ import {
   gaugePercent,
   HIGH_MIN_SCORE,
   levelMessage,
+  levelMessageTone,
   type DiseaseCard as DiseaseCardData,
 } from '../../prediction/view'
 import './prediction.css'
@@ -64,6 +66,7 @@ export default function DiseaseCard({ card, checkedOn = null }: Props) {
   const { level, score, health_age } = card.model
   const percent = gaugePercent(score)
   const age = healthAgeLine(health_age)
+  const checkupLevel = card.checkup?.level ?? null
 
   return (
     <section className="pred-card" aria-labelledby={headingId}>
@@ -91,13 +94,17 @@ export default function DiseaseCard({ card, checkedOn = null }: Props) {
         </div>
       )}
 
-      <p className={`pred-card__message pred-card__message--${level}`}>{levelMessage(level, card.checkup?.level ?? null)}</p>
+      <p className={`pred-card__message pred-card__message--${levelMessageTone(level, checkupLevel)}`}>
+        {levelMessage(level, checkupLevel)}
+      </p>
 
       {age && (
         <p className="pred-card__note">
           건강 나이 <strong>{age.level}</strong> · {age.compareText}
         </p>
       )}
+      {/* 검진 수치가 같이 보일 때만: 건강 나이에는 검진 수치가 안 들어간다는 것 (11/30 팀장님 확정) */}
+      {age && card.checkup && <p className="pred-card__sub">{HEALTH_AGE_SURVEY_ONLY_NOTE}</p>}
 
       {card.checkup && (
         <div className="pred-checkup">
