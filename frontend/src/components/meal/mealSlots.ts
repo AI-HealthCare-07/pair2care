@@ -48,9 +48,12 @@ export function afterSavePath(mealId: number): string {
   return RESULT_PAGE_READY ? `/records/meals/${mealId}/result` : '/records/meals'
 }
 
-/** 행을 눌렀을 때 이동할 곳: 음식을 골랐고 S-23이 있으면 결과, 아니면 고르기(S-22, 고른 음식이 선택된 채 열림) */
+/**
+ * 행을 눌렀을 때 이동할 곳: 음식을 골랐고 S-23이 있으면 결과, 아니면 고르기(S-22, 고른 음식이 선택된 채 열림).
+ * 분류 상태는 안 봄: 분류가 실패(FAILED)해도 직접 골라 저장할 수 있어서(10-5) 음식이 있으면 결과가 있음 (#183 지희 님 리뷰)
+ */
 export function mealRoute(item: MealListItem): string {
-  return RESULT_PAGE_READY && item.status === 'COMPLETED' && item.food
+  return RESULT_PAGE_READY && item.food
     ? `/records/meals/${item.id}/result`
     : `/records/meals/${item.id}`
 }
