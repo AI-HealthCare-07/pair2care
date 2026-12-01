@@ -55,9 +55,12 @@ class TestDashboardAPI(TestCase):
             await self.login(client, "db-trend@example.com")
             survey = await client.post(SURVEY_URL, json=onboarding_body())
             response = await client.get(f"{URL}/risk-trend")
+            latest = await client.get("/api/v1/risk-predictions/latest")
 
         assert response.status_code == status.HTTP_200_OK
         diabetes, hypertension = response.json()["series"]
+        # 건강 나이는 5-2와 같은 계산 (12/1, 추이에서 "가입 때 → 지금"을 보이게)
+        health_age = latest.json()["predictions"][0]["health_age"]
         assert diabetes["disease"] == "DIABETES" and diabetes["managed"] is False
         assert diabetes["points"] == [
             {
@@ -67,6 +70,7 @@ class TestDashboardAPI(TestCase):
                 "prediction_id": survey.json()["predictions"][0]["id"],
                 "criteria_level": None,
                 "survey_kind": "ONBOARDING",
+                "health_age": health_age,
             }
         ]
         assert hypertension["points"][0]["score"] == 21

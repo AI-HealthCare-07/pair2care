@@ -1,7 +1,7 @@
 """7장 대시보드 계산 (api.md 7-1~7-3). DB 없이 쓰는 순수 함수."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Final
@@ -48,6 +48,7 @@ def build_risk_trend(
     rows: Iterable[RiskPrediction],
     managed_diseases: Sequence[Disease],
     kind_by_profile_id: Mapping[int, SurveyKind] | None = None,
+    health_age_of: Callable[[RiskPrediction], dict[str, Any] | None] | None = None,
 ) -> list[dict[str, Any]]:
     """질환별 주(월~일, KST)마다 마지막 MODEL 예측 1개. 그 주 마지막 기준표 판정은 criteria_level로.
 
@@ -56,6 +57,8 @@ def build_risk_trend(
 
     관리 중(최근 설문에서 진단 "예")이면 points는 비움 → 화면은 "관리 중" 카드. 예측이 없는 주는 점을 뺌.
     survey_kind: 그 점을 계산한 설문의 종류 (EDIT면 화면이 "수정"으로 표시, 정할 것 1번).
+    health_age: 그 점(MODEL 행)의 건강 나이, 5-2와 같은 계산 (12/1, "가입 때 60대 → 지금 50대"를 추이에서 보이게).
+    health_age_of가 없으면 null.
     """
     last_model: dict[tuple[Disease, date], RiskPrediction] = {}
     last_criteria: dict[tuple[Disease, date], RiskPrediction] = {}
@@ -85,6 +88,7 @@ def build_risk_trend(
                         "prediction_id": model_row.id,
                         "criteria_level": criteria_row.level.value if criteria_row else None,
                         "survey_kind": survey_kind_of(model_row, kind_by_profile_id or {}),
+                        "health_age": health_age_of(model_row) if health_age_of else None,
                     }
                 )
         series.append({"disease": disease.value, "managed": is_managed, "points": points})

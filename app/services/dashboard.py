@@ -22,6 +22,7 @@ from app.services.dashboard_rules import (
     summarize_week_logs,
 )
 from app.services.health_log_rules import KST, RULES, bad_request, kst_day_range
+from app.services.prediction.service import explain_of
 
 UNKNOWN_TYPE_DETAIL: Final = "알 수 없는 기록 종류예요."
 WEEKLY_TYPE_DETAIL: Final = "주간 기록은 주간 기록 API로 조회해 주세요."
@@ -51,7 +52,7 @@ class DashboardService:
         kinds = await self.profile_repo.kinds_by_id(
             user.id, {row.health_profile_id for row in rows if row.health_profile_id}
         )
-        return {"series": build_risk_trend(rows, managed, kinds)}
+        return {"series": build_risk_trend(rows, managed, kinds, health_age_of=lambda row: explain_of(row).health_age)}
 
     async def logs(self, user: User, raw_type: str, start_on: date, end_on: date, bucket: str) -> dict[str, Any]:
         """7-2. 집에서 잰 값(health_logs)만, 검진 수치는 섞지 않음. bucket raw·day·week."""

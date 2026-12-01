@@ -14,6 +14,7 @@ from app.models.health_logs import HealthLog, HealthLogType
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
 from app.models.users import User
 from app.services.health_log_rules import KST
+from app.services.prediction.service import explain_of
 from scripts.seed_demo import DEMO_EMAIL, check_seed_allowed, read_demo_password, seed
 
 NOW = datetime(2026, 11, 26, 10, 0, tzinfo=KST)
@@ -47,6 +48,17 @@ class TestSeedDemo(TestCase):
         first_week = sum(NOW.date() - timedelta(days=28) <= d < NOW.date() - timedelta(days=21) for d in checks)
         last_week = sum(NOW.date() - timedelta(days=6) <= d <= NOW.date() for d in checks)
         assert last_week > first_week and max(checks) <= NOW.date()
+
+        # 발표 포인트 "가입 때 건강 나이 60대 → 지금 50대" (7-1 추이 health_age, 12/1)
+        for disease in Disease:
+            rows = await RiskPrediction.filter(
+                user_id=second.user_id, disease=disease, method=PredictionMethod.MODEL
+            ).order_by("created_at", "id")
+            first_age, last_age = explain_of(rows[0]).health_age, explain_of(rows[-1]).health_age
+            assert first_age is not None and last_age is not None
+            assert (first_age["decade"], last_age["decade"]) == (60, 50), (
+                f"{disease} 건강 나이 60대 → 50대가 데모 시나리오"
+            )
 
         steps = await HealthLog.filter(user_id=second.user_id, log_type=HealthLogType.STEPS).count()
         assert steps == 29  # 28일 전 ~ 오늘, 하루 1행

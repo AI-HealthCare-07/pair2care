@@ -84,6 +84,7 @@ def test_trend_last_model_row_per_week_with_criteria_level() -> None:
                 "prediction_id": 5,
                 "criteria_level": None,
                 "survey_kind": None,
+                "health_age": None,
             }
         ],
     }
@@ -238,3 +239,13 @@ def test_rate_matches_screen_percent_on_half() -> None:
             # 화면 계산 Math.round(filled * 100 / target)를 분수로 정확히: floor(x + 1/2)
             screen_percent = math.floor(Fraction(achieved * 100, total) + Fraction(1, 2))
             assert round(rate_two_decimals(achieved, total) * 100) == screen_percent
+
+
+def test_risk_trend_point_has_health_age_from_given_function() -> None:
+    # 점마다 그 MODEL 행의 건강 나이 (서비스가 5-2와 같은 explain_of를 넘김), 함수가 없으면 null
+    rows = [prediction(1, Disease.DIABETES, kst(17))]
+    with_age, _ = build_risk_trend(rows, managed_diseases=[], health_age_of=lambda row: {"decade": 60, "row": row.id})
+    without_age, _ = build_risk_trend(rows, managed_diseases=[])
+
+    assert with_age["points"][0]["health_age"] == {"decade": 60, "row": 1}
+    assert without_age["points"][0]["health_age"] is None
