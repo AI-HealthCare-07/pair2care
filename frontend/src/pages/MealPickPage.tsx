@@ -11,7 +11,7 @@ import TopBar from '../components/common/TopBar'
 import CandidateCard from '../components/meal/CandidateCard'
 import FoodSearch from '../components/meal/FoodSearch'
 import MealPhoto from '../components/meal/MealPhoto'
-import MedicalNotice from '../components/meal/MedicalNotice'
+import MedicalNotice from '../components/common/MedicalNotice'
 import PortionChips from '../components/meal/PortionChips'
 import { servingText } from '../components/meal/mealFormat'
 import { afterSavePath } from '../components/meal/mealSlots'
@@ -92,15 +92,20 @@ export default function MealPickPage() {
     }
   }, [mealId])
 
-  // 분석 중이면 2초마다 다시 조회.
-  // 임시 방식: api.md 10-2는 공통 SSE(12-6)의 task 이벤트를 받고 10-4를 다시 조회하라고 함.
-  // SSE 훅이 생기면 이 effect를 이벤트 수신으로 바꾸면 됨 (조회 함수 load는 그대로 사용).
+  // 분석 중이면 분류 완료 알림(api.md 10-2 → 12-6 task 이벤트)을 받고 10-4를 다시 조회.
+  // SSE 연결 전·끊긴 사이에 끝나면 이벤트를 놓칠 수 있어서, 10초마다 한 번은 직접 확인함.
   const waiting = meal?.status === 'PENDING' || meal?.status === 'PROCESSING'
   useEffect(() => {
     if (!waiting) return
-    const timer = setInterval(() => void load(), 2000)
-    return () => clearInterval(timer)
-  }, [waiting, load])
+    const off = mealsApi.subscribeTasks((event) => {
+      if (event.target_id === mealId) void load()
+    })
+    const timer = setInterval(() => void load(), 10_000) // SSE를 놓쳤을 때 예비 조회
+    return () => {
+      off()
+      clearInterval(timer)
+    }
+  }, [waiting, mealId, load])
 
   function goBack() {
     navigate('/records/meals')

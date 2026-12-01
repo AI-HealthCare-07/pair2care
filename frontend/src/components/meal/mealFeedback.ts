@@ -1,0 +1,73 @@
+// frontend/src/components/meal/mealFeedback.ts
+// S-23 영양 결과(Figma M11)에 보일 문구·순서 · api.md 10-9
+//  - 문구는 담담하게 "하루 기준치의 ○%예요" (NFR-007). "많아요"·"위험해요"는 쓰지 않음
+//  - 강조 카드는 level이 MEAL_HIGH·DAILY_OVER인 항목만, focus(진단 "예") 항목 먼저, 그다음 DAILY_OVER
+//  - 부족은 안내하지 않음
+
+import type { FeedbackItem, FeedbackKey, FeedbackLevel, MealFeedback } from '../../api/meals'
+
+export const NUTRIENT_LABEL: Record<FeedbackKey, string> = { sodium_mg: '나트륨', carbs_g: '탄수화물', sugar_g: '당류' }
+const SUBJECT: Record<FeedbackKey, string> = { sodium_mg: '나트륨이', carbs_g: '탄수화물이', sugar_g: '당류가' }
+const OBJECT: Record<FeedbackKey, string> = { sodium_mg: '나트륨을', carbs_g: '탄수화물을', sugar_g: '당류를' }
+export const NUTRIENT_UNIT: Record<FeedbackKey, string> = { sodium_mg: 'mg', carbs_g: 'g', sugar_g: 'g' }
+export const NUTRIENT_EMOJI: Record<FeedbackKey, string> = { sodium_mg: '🧂', carbs_g: '🍚', sugar_g: '🍬' }
+const DIAGNOSIS: Record<FeedbackKey, string> = { sodium_mg: '고혈압', carbs_g: '당뇨', sugar_g: '당뇨' }
+
+/** 영양소 카드 순서 (Figma M11: 나트륨 → 탄수화물 → 당류) */
+export const DISPLAY_ORDER: FeedbackKey[] = ['sodium_mg', 'carbs_g', 'sugar_g']
+
+/** 33.3 → "33.3", 47.0 → "47" (서버가 소수 첫째 자리로 보냄) */
+export function formatPercent(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(1)
+}
+
+/** 1266.3 → "1,266.3" */
+export function formatAmount(n: number): string {
+  return n.toLocaleString('ko-KR', { maximumFractionDigits: 1 })
+}
+
+/** 0.5 → "0.5인분", 1 → "1인분" */
+export function portionLabel(portion: number): string {
+  return `${Number(portion)}인분`
+}
+
+export function sortedItems(feedback: MealFeedback): FeedbackItem[] {
+  return DISPLAY_ORDER.map((key) => feedback.items.find((i) => i.key === key)).filter((i): i is FeedbackItem => !!i)
+}
+
+export interface Highlight {
+  key: FeedbackKey
+  level: Exclude<FeedbackLevel, 'OK'>
+  title: string
+  detail: string
+}
+
+const LEVEL_RANK: Record<Exclude<FeedbackLevel, 'OK'>, number> = { DAILY_OVER: 0, MEAL_HIGH: 1 }
+
+/** 강조 카드 목록: focus 먼저 → DAILY_OVER 먼저 → 화면 순서 */
+export function highlights(feedback: MealFeedback): Highlight[] {
+  const picked = sortedItems(feedback).filter(
+    (i): i is FeedbackItem & { level: 'MEAL_HIGH' | 'DAILY_OVER'; meal_percent: number; percent: number } =>
+      (i.level === 'MEAL_HIGH' || i.level === 'DAILY_OVER') && i.meal_percent != null && i.percent != null,
+  )
+  const isFocus = (k: FeedbackKey) => feedback.focus.includes(k)
+  picked.sort((a, b) => Number(isFocus(b.key)) - Number(isFocus(a.key)) || LEVEL_RANK[a.level] - LEVEL_RANK[b.level])
+
+  return picked.map((i) => {
+    const reason = isFocus(i.key) ? `${DIAGNOSIS[i.key]} 진단이 있어 ${OBJECT[i.key]} 먼저 봤어요. ` : ''
+    if (i.level === 'DAILY_OVER') {
+      return {
+        key: i.key,
+        level: i.level,
+        title: `오늘 ${SUBJECT[i.key]} 하루 기준치를 넘었어요`,
+        detail: `${reason}기록한 끼니까지 합치면 하루 기준치의 ${formatPercent(i.percent)}%예요. 이 한 끼는 ${formatPercent(i.meal_percent)}%예요.`,
+      }
+    }
+    return {
+      key: i.key,
+      level: i.level,
+      title: `${SUBJECT[i.key]} 하루 기준치의 ${formatPercent(i.meal_percent)}%예요`,
+      detail: `${reason}이 한 끼가 하루 기준치의 ${formatPercent(i.meal_percent)}%예요.`,
+    }
+  })
+}

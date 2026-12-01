@@ -11,7 +11,8 @@
     "action": "다음 식사에서 국물 음식이 있다면 국물을 조금 남겨 보는 건 어때요?",
     "signals": [
       "is_hypertension_diagnosed",
-      "sodium_mg"
+      "sodium_mg",
+      "is_hypertension_risk_elevated"
     ]
   },
   {
@@ -24,7 +25,8 @@
     "summary": "고혈압 예방·관리에 규칙적인 걷기 등 유산소 신체활동이 도움이 된다.",
     "action": "가능한 날에 가벼운 걷기 시간을 조금 만들어 보는 건 어때요?",
     "signals": [
-      "is_hypertension_diagnosed"
+      "is_hypertension_diagnosed",
+      "is_hypertension_risk_elevated"
     ]
   },
   {
@@ -39,7 +41,8 @@
     "action": "다음에 단 음료를 고를 때는 무가당 음료를 선택해 보는 건 어때요?",
     "signals": [
       "is_diabetes_diagnosed",
-      "sugar_g"
+      "sugar_g",
+      "is_diabetes_risk_elevated"
     ]
   },
   {
@@ -54,7 +57,99 @@
     "action": "다음 식사에 채소 반찬을 한 가지 곁들여 보는 건 어때요?",
     "signals": [
       "is_diabetes_diagnosed",
-      "carbs_g"
+      "carbs_g",
+      "is_diabetes_risk_elevated"
+    ]
+  },
+  {
+    "id": "prevention_walk",
+    "title": "질병관리청 국가건강정보포털 - 운동",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5293",
+    "topics": [
+      "DAILY_ACTION"
+    ],
+    "summary": "개인 상태에 맞춘 신체활동은 활동하지 않는 것보다 건강에 도움이 된다.",
+    "action": "몸 상태가 허락한다면 오늘 안전한 곳에서 편한 속도로 잠깐 걸어 보는 건 어때요?",
+    "signals": [
+      "has_zero_walk_days"
+    ]
+  },
+  {
+    "id": "prevention_tobacco_support",
+    "title": "금연길라잡이 - 금연상담전화",
+    "url": "https://www.nosmokeguide.go.kr/helpness/counsel",
+    "topics": [
+      "DAILY_ACTION"
+    ],
+    "summary": "전문 금연상담 서비스를 이용하여 금연 준비와 실천을 지원받을 수 있다.",
+    "action": "금연을 생각하고 있다면 오늘 이용할 수 있는 금연 상담 방법을 한 가지 찾아보는 건 어때요?",
+    "signals": [
+      "is_current_smoker"
+    ]
+  },
+  {
+    "id": "prevention_keep_walking",
+    "title": "질병관리청 국가건강정보포털 - 운동",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5293",
+    "topics": [
+      "DAILY_ACTION"
+    ],
+    "summary": "규칙적인 신체활동을 개인의 상태에 맞추어 이어가는 것이 건강 유지에 도움이 된다.",
+    "action": "몸 상태가 허락한다면 평소 걷던 습관을 오늘도 편한 속도로 이어가 보는 건 어때요?",
+    "signals": [
+      "has_walk_days"
+    ]
+  },
+  {
+    "id": "prevention_strength_plan",
+    "title": "질병관리청 국가건강정보포털 - 운동",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5293",
+    "topics": [
+      "DAILY_ACTION"
+    ],
+    "summary": "성인은 근력 강화 활동을 주 2일 이상 실천하고 개인의 상태에 맞게 강도를 조절하는 것이 권장된다.",
+    "action": "몸 상태에 맞는 가벼운 근력 운동을 할 날을 한 번 정해 보는 건 어때요?",
+    "signals": [
+      "has_fewer_strength_days"
+    ]
+  },
+  {
+    "id": "prevention_sleep_routine",
+    "title": "국가정신건강정보포털 - 건강한 수면 습관",
+    "url": "https://www.mentalhealth.go.kr/portal/bbs/bbsDetail.do?bbsId=BBSINIT_2&nttId=244",
+    "topics": [
+      "DAILY_ACTION"
+    ],
+    "summary": "규칙적인 기상 습관은 수면과 각성의 리듬을 유지하는 데 도움이 된다.",
+    "action": "오늘 내일 일정에 맞춰 충분히 잘 수 있는 기상 시간을 정해 보는 건 어때요?",
+    "signals": [
+      "has_short_weekday_sleep"
+    ]
+  },
+  {
+    "id": "prevention_alcohol_plan",
+    "title": "질병관리청 국가건강정보포털 - 위험음주",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5355",
+    "topics": [
+      "DAILY_ACTION"
+    ],
+    "summary": "음주 상황과 습관을 돌아보고 술을 권하는 상황에 대비하는 것은 음주를 줄이는 실천 방법이다.",
+    "action": "다음에 술을 권유받는 상황에 대비해 나에게 맞는 대처 방법을 한 가지 생각해 보는 건 어때요?",
+    "signals": [
+      "has_reported_alcohol"
+    ]
+  },
+  {
+    "id": "meal_less_salty_seasoning",
+    "title": "질병관리청 국가건강정보포털 - 고혈압 환자의 식이요법",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6855",
+    "topics": [
+      "MEAL_ALTERNATIVE"
+    ],
+    "summary": "식사에서 소금과 짠 양념을 줄이고 외식할 때 간을 약하게 요청하는 방법이 소개되어 있다.",
+    "action": "다음 식사에서는 가능하면 간을 조금 연하게 해 보는 건 어때요?",
+    "signals": [
+      "sodium_mg"
     ]
   }
 ]

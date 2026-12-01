@@ -89,6 +89,9 @@ services:
       REDIS_HOST: redis  # 컨테이너 안에서는 localhost가 아니라 redis 컨테이너 이름으로 접속
       REDIS_PORT: 6379
       DB_HOST: mysql
+    volumes:
+      - ./ml_models:/app/ml_models:ro  # 식단 분류 모델 파일 (MEAL_MODEL_PATH). S3로 정해지면 받아 오는 단계만 추가
+      - hf_cache:/app/.cache/huggingface  # HF_HOME, DINOv3 백본 캐시
     restart: always
     mem_limit: 4G
     networks:
@@ -116,6 +119,7 @@ services:
 volumes:
   mysql_data:
   static_volume:
+  hf_cache:
 
 networks:
   ws:

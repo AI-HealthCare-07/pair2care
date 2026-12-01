@@ -1,5 +1,7 @@
 import asyncio
 import json
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 from httpx import ASGITransport, AsyncClient
@@ -10,14 +12,18 @@ from tortoise.transactions import in_transaction
 
 from ai_worker.core import config
 from ai_worker.main import ensure_group, process_message
-from ai_worker.schemas.task import GROUP_NAME, RESULT_CHANNEL, STREAM_KEY, TaskMessage
+from ai_worker.tasks.daily_action_facts import gather_daily_action_facts, week_start
 from ai_worker.tasks.llm_recommendation import NO_EVIDENCE, ClaudeCallError
 from ai_worker.tasks.recommendation_runner import run_recommendation
 from app.main import app
+from app.models.foods import Food
+from app.models.health_logs import HealthLog, HealthLogType
 from app.models.llm_usage_logs import LlmUsageLog
+from app.models.meals import Meal
 from app.models.recommendations import Recommendation
-from app.models.users import User
+from app.models.users import Gender, User
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
+from shared.tasks import GROUP_NAME, KST, RESULT_CHANNEL, STREAM_KEY, TaskMessage
 
 DAILY = "/api/v1/recommendations/daily"
 EMAIL = "recommendation@example.com"
@@ -70,6 +76,73 @@ class TestRecommendations(TruncationTestCase):
         assert saved["sources"] == []
         assert not await LlmUsageLog.filter(recommendation_id=task.target_id).exists()
 
+    async def test_daily_prevention_from_weekly_record(self) -> None:
+        user = await User.get(email=EMAIL)
+        current = week_start(datetime.now(KST).date())
+        await HealthLog.create(
+            user_id=user.id, log_type=HealthLogType.WALK_DAYS, value=0, measured_at=current, memo="private memo"
+        )
+        selector = AsyncMock(return_value=("prevention_walk", {"input_tokens": 7, "output_tokens": 2}))
+        self.enterContext(patch("ai_worker.tasks.llm_recommendation.AnthropicSelector.choose", selector))
+        response = await self.client.post(DAILY)
+        assert response.status_code == 202
+        message_id, fields = await read_task(self.redis)
+        await process_message(self.redis, message_id, fields)
+        saved = (await self.client.get(DAILY)).json()
+        assert saved["status"] == "COMPLETED"
+        assert saved["content"] != NO_EVIDENCE
+        assert saved["sources"][0]["url"].endswith("cntnts_sn=5293")
+        selector.assert_awaited_once()
+        prompt, _ = selector.await_args.args
+        assert "private memo" not in prompt
+        assert "has_zero_walk_days" not in prompt
+        assert json.loads(prompt)["meal_facts"] == {}
+        assert await LlmUsageLog.filter(recommendation_id=saved["id"], is_success=True).count() == 1
+        assert (await self.client.post(DAILY)).status_code == 200
+        assert selector.await_count == 1
+
+    async def test_weekly_record_scope_and_fallback(self) -> None:
+        user = await User.get(email=EMAIL)
+        other_email = "other-recommendation@example.com"
+        signup = await self.client.post("/api/v1/auth/signup", json=make_signup_data(other_email))
+        assert signup.status_code == 201
+        other = await User.get(email=other_email)
+        today = datetime.now(KST).date()
+        current = week_start(today)
+        for owner, when in (
+            (other.id, current),
+            (user.id, current - timedelta(days=14)),
+            (user.id, current + timedelta(days=7)),
+        ):
+            await HealthLog.create(user_id=owner, log_type=HealthLogType.WALK_DAYS, value=0, measured_at=when)
+        assert await gather_daily_action_facts(user.id, today) == {}
+        await HealthLog.create(
+            user_id=user.id, log_type=HealthLogType.WALK_DAYS, value=0, measured_at=current - timedelta(days=7)
+        )
+        assert await gather_daily_action_facts(user.id, today) == {"has_zero_walk_days": True}
+        await HealthLog.create(user_id=user.id, log_type=HealthLogType.WALK_DAYS, value=3, measured_at=current)
+        # 이번 주 3일 → 지난주 0일로 돌아가지 않음, 이번 주 일수는 서버 전용 facts로 (정할 것 31)
+        assert await gather_daily_action_facts(user.id, today) == {
+            "walk_days_this_week": Decimal("3"),
+            "has_walk_days": True,
+        }
+
+    async def test_daily_prevention_keeps_existing_walking_habit(self) -> None:
+        user = await User.get(email=EMAIL)
+        current = week_start(datetime.now(KST).date())
+        await HealthLog.create(user_id=user.id, log_type=HealthLogType.WALK_DAYS, value=3, measured_at=current)
+        selector = AsyncMock(return_value=("prevention_keep_walking", {"input_tokens": 7}))
+        self.enterContext(patch("ai_worker.tasks.llm_recommendation.AnthropicSelector.choose", selector))
+        response = await self.client.post(DAILY)
+        assert response.status_code == 202
+        message_id, fields = await read_task(self.redis)
+        await process_message(self.redis, message_id, fields)
+        saved = (await self.client.get(DAILY)).json()
+        assert saved["status"] == "COMPLETED"
+        assert saved["content"] != NO_EVIDENCE
+        assert saved["sources"][0]["url"].endswith("cntnts_sn=5293")
+        selector.assert_awaited_once()
+
     async def test_queue_error_does_not_count_as_model_failure(self) -> None:
         client = self.client
         self.enterContext(patch.object(Redis, "xadd", AsyncMock(side_effect=RedisConnectionError())))
@@ -105,67 +178,93 @@ class TestRecommendations(TruncationTestCase):
     async def test_meal_ownership_selection_and_usage(self) -> None:
         client = self.client
         redis = self.redis
-        db = Recommendation._meta.db
         user = await User.get(email=EMAIL)
-        await db.execute_script(
-            """
-            CREATE TABLE foods (id BIGINT PRIMARY KEY, name VARCHAR(150) NOT NULL);
-            CREATE TABLE meals (
-                id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL, food_id BIGINT,
-                eaten_at DATETIME NOT NULL, category VARCHAR(10), portion DECIMAL(2,1), nutrients JSON
-            );
-            INSERT INTO foods VALUES (1, '국밥');
-            """
+        other = await User.create(
+            email="recommendation-other@example.com",
+            hashed_password="not-a-real-hash",
+            nickname="다른사용자",
+            gender=Gender.FEMALE,
+            birthday=date(1990, 1, 1),
         )
-        try:
-            await db.execute_query(
-                """INSERT INTO meals VALUES
-                    (1, %s, NULL, '2026-11-20 09:00:00', 'MEAL', 1.5, '{"sodium_mg": 900}'),
-                    (2, 0, 1, '2026-11-20 09:00:00', 'MEAL', 1.5, NULL)""",
-                [user.id],
-            )
-            assert (await client.get("/api/v1/meals/2/recommendation")).status_code == 404
-            assert (await client.post("/api/v1/meals/1/recommendation")).status_code == 409
-            await db.execute_query("UPDATE meals SET food_id=1 WHERE id=1")
-            assert (await client.post("/api/v1/meals/2/recommendation")).status_code == 404
+        food = await Food.create(name="육개장_간편조리세트_닭개장", mfds_code="FAKE-DAK", model_label="닭개장")
+        non_broth_food = await Food.create(name="게장_간장", mfds_code="FAKE-GEJANG", model_label="간장게장")
+        eaten_at = datetime(2026, 11, 20, 9, 0, tzinfo=KST)
+        meal = await Meal.create(
+            user=user,
+            image_url="https://example.com/fake/meal.jpg",
+            eaten_at=eaten_at,
+            portion=Decimal("1.5"),
+            nutrients={"sodium_mg": 900},
+        )
+        other_meal = await Meal.create(
+            user=other,
+            food=food,
+            image_url="https://example.com/fake/other.jpg",
+            eaten_at=eaten_at,
+            portion=Decimal("1.5"),
+        )
+        assert (await client.get(f"/api/v1/meals/{other_meal.id}/recommendation")).status_code == 404
+        assert (await client.post(f"/api/v1/meals/{meal.id}/recommendation")).status_code == 409
+        await Meal.filter(id=meal.id).update(food_id=food.id)
+        assert (await client.post(f"/api/v1/meals/{other_meal.id}/recommendation")).status_code == 404
 
-            started = asyncio.Event()
-            finish = asyncio.Event()
+        started = asyncio.Event()
+        finish = asyncio.Event()
 
-            async def choose(*args):
-                started.set()
-                await finish.wait()
-                return "htn_less_salt", {"input_tokens": 7, "output_tokens": 2}
+        async def choose(*args):
+            started.set()
+            await finish.wait()
+            return "htn_less_salt", {"input_tokens": 7, "output_tokens": 2}
 
-            selector = AsyncMock(side_effect=choose)
-            self.enterContext(patch("ai_worker.tasks.llm_recommendation.AnthropicSelector.choose", selector))
-            response = await client.post("/api/v1/meals/1/recommendation")
-            assert response.status_code == 202
-            message_id, fields = await read_task(redis)
-            task = TaskMessage.model_validate_json(fields["payload"])
-            async with asyncio.TaskGroup() as tasks:
-                tasks.create_task(run_recommendation(task))
-                try:
-                    async with asyncio.timeout(5):
-                        await started.wait()
-                        await run_recommendation(task)
-                        async with in_transaction(Recommendation._meta.default_connection) as conn:
-                            rec = (
-                                await Recommendation.filter(id=task.target_id).using_db(conn).select_for_update().get()
-                            )
-                            assert rec.status == "PROCESSING"
-                finally:
-                    finish.set()
-            await process_message(redis, message_id, fields)
-            selector.assert_awaited_once()
-            prompt, _ = selector.await_args.args
-            assert json.loads(prompt)["meal_facts"] == {"sodium_mg": 900, "portion": 1.5}
-            assert "국밥" not in prompt
-            result = (await client.get("/api/v1/meals/1/recommendation")).json()
-            assert result["status"] == "COMPLETED"
-            assert result["target_on"] == "2026-11-20"
-            assert result["sources"][0]["number"] == 1
-            usage = await LlmUsageLog.get(recommendation_id=result["id"])
-            assert (usage.meal_id, usage.input_tokens, usage.output_tokens, usage.is_success) == (1, 7, 2, True)
-        finally:
-            await db.execute_script("DROP TABLE meals; DROP TABLE foods;")
+        selector = AsyncMock(side_effect=choose)
+        self.enterContext(patch("ai_worker.tasks.llm_recommendation.AnthropicSelector.choose", selector))
+        response = await client.post(f"/api/v1/meals/{meal.id}/recommendation")
+        assert response.status_code == 202
+        message_id, fields = await read_task(redis)
+        task = TaskMessage.model_validate_json(fields["payload"])
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(run_recommendation(task))
+            try:
+                async with asyncio.timeout(5):
+                    await started.wait()
+                    await run_recommendation(task)
+                    async with in_transaction(Recommendation._meta.default_connection) as conn:
+                        rec = await Recommendation.filter(id=task.target_id).using_db(conn).select_for_update().get()
+                        assert rec.status == "PROCESSING"
+            finally:
+                finish.set()
+        await process_message(redis, message_id, fields)
+        selector.assert_awaited_once()
+        prompt, _ = selector.await_args.args
+        assert json.loads(prompt)["meal_facts"] == {"sodium_mg": 900, "portion": 1.5}
+        assert "육개장_간편조리세트_닭개장" not in prompt
+        assert "닭개장" not in prompt
+        assert "is_broth_dish" not in prompt
+        result = (await client.get(f"/api/v1/meals/{meal.id}/recommendation")).json()
+        assert result["status"] == "COMPLETED"
+        assert result["target_on"] == "2026-11-20"
+        assert result["sources"][0]["number"] == 1
+        usage = await LlmUsageLog.get(recommendation_id=result["id"])
+        assert (usage.meal_id, usage.input_tokens, usage.output_tokens, usage.is_success) == (meal.id, 7, 2, True)
+
+        non_broth_meal = await Meal.create(
+            user=user,
+            food=non_broth_food,
+            image_url="https://example.com/fake/non-broth.jpg",
+            eaten_at=datetime(2026, 11, 20, 12, 0, tzinfo=KST),
+            portion=Decimal("1.0"),
+            nutrients={"sodium_mg": 665},
+        )
+        selector.side_effect = None
+        selector.return_value = ("meal_less_salty_seasoning", {"input_tokens": 7})
+        assert (await client.post(f"/api/v1/meals/{non_broth_meal.id}/recommendation")).status_code == 202
+        await process_message(redis, *await read_task(redis))
+        non_broth = (await client.get(f"/api/v1/meals/{non_broth_meal.id}/recommendation")).json()
+        assert non_broth["status"] == "COMPLETED"
+        assert "연하게" in non_broth["content"]
+        prompt, ids = selector.await_args.args
+        assert ids == ["meal_less_salty_seasoning"]
+        assert "게장_간장" not in prompt
+        assert "간장게장" not in prompt
+        assert "is_non_broth_dish" not in prompt
+        assert json.loads(prompt)["meal_facts"] == {"sodium_mg": 665, "portion": 1.0}

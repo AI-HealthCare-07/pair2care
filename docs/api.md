@@ -35,7 +35,7 @@
 | 숫자 | decimal 컬럼(체중·허리둘레·기록 값)은 JSON number로 주고받음 (소수 둘째 자리까지) |
 | 목록 | `?limit=20&cursor=<마지막 id>` 커서 방식, 최신순. 응답 `{ "items": [...], "next_cursor": 123 \| null }` |
 | 에러 | 기존 코드처럼 FastAPI 기본 형식 `{ "detail": "한국어 메시지" }`. 입력 검사 실패는 FastAPI 기본 422 (`detail`이 배열)<br>**프론트가 종류로 갈라 처리해야 하는 에러에만** `code`를 붙임: `{ "detail": "한국어 메시지", "code": "SURVEY_VERSION_MISMATCH" }` → 프론트는 문구 글자가 아니라 `code`로 분기 (문구는 바뀔 수 있음)<br>구현: `app/core/exceptions.py`의 `AppError` + 전용 핸들러 (`HTTPException(detail={...})`는 `detail`이 한 번 더 감싸져서 쓰지 않음). `code` 목록은 아래 표와 `ErrorCode`를 같이 고침 |
-| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 400 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) |
+| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 400 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 400 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 400 (2-1, `field: consents`) |
 | 상태 코드 | 200 조회·수정 / 201 생성 / 204 삭제 / 400 규칙 위반 / 401 인증 / 404 없음 / 403 권한 없음(예: 호스트만 가능) / 409 중복·순서 충돌 / 410 만료(예: 초대 링크 7일) / 422 형식 오류 / 429 횟수 제한(예: 응원 하루 1번) |
 | 로그 | 요청·응답 본문의 건강 수치는 서버 로그에 남기지 않음 (REQ-NFR-006) |
 | 오래 걸리는 작업 | LLM·식단 사진·결과지 OCR은 `202 + task_id` (AI 워커 TaskMessage·SSE와 같은 이름) → Redis Stream 워커 → 공통 SSE(12-6)의 `event: task`로 결과 알림 → 프론트가 해당 조회 API로 다시 가져옴 (REQ-NFR-005). 결과 내용은 이벤트에 넣지 않음 |
@@ -54,7 +54,7 @@ S-01~S-05, S-27 · REQ-USER-001~005
 | 생년월일 | 가입 `birth_date` / 수정 `birthday` | `birthday` 하나로 |
 | 이메일 길이 | 최대 40자 | 최대 255자 (ERD) |
 | 회원가입 응답 | `{"detail": "회원가입이 성공적으로 완료되었습니다."}` | 2-1처럼 토큰 + 회원 요약 |
-| 토큰 갱신 | `GET /auth/token/refresh` | `POST` (상태를 바꾸는 요청) |
+| 토큰 갱신 | `GET /auth/token/refresh` | `POST` (상태를 바꾸는 요청, 11/25 코드 반영) |
 | 로그아웃 | 없음 | 2-4 추가 |
 | 약관 동의 | 없음 | 가입 요청에 같이 받음 (2-1), 2-6 추가 |
 | 비밀번호 규칙 | 8자 이상 + 대·소문자·숫자·특수문자 각 1개 (`validate_password`) | **8자 이상 + 영문·숫자·특수문자 각 1개 이상** (11/20 변경. 11/19엔 가입 부담을 줄이려고 영문·숫자만 받기로 했으나 보안을 위해 특수문자 추가, 대·소문자 구분은 안 함) |
@@ -73,7 +73,8 @@ S-02, S-03 · REQ-USER-001·005 · 로그인 필요 없음
   "consents": [
     { "agreement": "TERMS", "version": "v1.0", "is_agreed": true },
     { "agreement": "PRIVACY", "version": "v1.0", "is_agreed": true },
-    { "agreement": "SENSITIVE_HEALTH", "version": "v1.0", "is_agreed": true }
+    { "agreement": "SENSITIVE_HEALTH", "version": "v1.0", "is_agreed": true },
+    { "agreement": "MODEL_IMPROVEMENT", "version": "v1.0", "is_agreed": false }
   ]
 }
 ```
@@ -83,10 +84,13 @@ S-02, S-03 · REQ-USER-001·005 · 로그인 필요 없음
 | password | 8자 이상, 영문·숫자·특수문자 각 1개 이상. 특수문자는 키보드 기호(ASCII 문장부호 `!@#$%^&*` 등 32자), 공백·한글은 안 됨. 아니면 422. 화면은 칸 아래 안내 문구 "8자 이상, 영문+숫자+특수문자(!@#$ 등)"로 미리 알려 줌 (체크 목록 없음, S-02) |
 | nickname | 2~20자. 중복 허용 (짝꿍 화면엔 닉네임만 보여서 같은 이름이 있어도 됨) |
 | gender | `MALE` / `FEMALE` (예측 입력 sex, 설문 임신 문항, 대사증후군 기준에 씀) |
-| birthday | 만 14세 미만이면 400 `"만 14세 미만은 가입할 수 없어요."` |
-| consents | **3종 모두 `is_agreed: true` 필수**, `version`은 서버의 현재 약관 버전과 같아야 함. 아니면 400 `"필수 약관에 모두 동의해 주세요."` → 정할 것 22번 |
+| birthday | 만 14세 미만이면 400 `"만 14세 미만은 가입할 수 없어요."` + `code: SIGNUP_UNDER_14`, `field: birthday` (날짜 형식이 틀리면 422) |
+| consents | **필수 3종(TERMS·PRIVACY·SENSITIVE_HEALTH) 모두 `is_agreed: true` 필수**, `version`은 서버의 현재 약관 버전과 같아야 함. 아니면 400 `"필수 약관에 모두 동의해 주세요."` + `code: SIGNUP_TERMS_REQUIRED`, `field: consents` → 정할 것 22번. 검사 순서: 나이 → 약관 → 이메일 중복(409) |
 
-**처리 (한 트랜잭션)**: `users` 저장 → `user_consents` 3행 저장(`created_at` = 동의 시각) → 토큰 발급
+- 선택 동의 `MODEL_IMPROVEMENT`(모델 개선에 내 데이터 활용, REQ-NFR-018 · `docs/feedback-loop.md`): 안 보내거나 `false`여도 가입됨. 보낼 땐 `version`도 현재 버전이어야 함 (아니면 같은 400). 화면은 기본 체크 해제
+- 같은 `agreement`를 두 번 보내면 422
+
+**처리 (한 트랜잭션)**: `users` 저장 → `user_consents`에 받은 항목 그대로 저장(필수 3행 + 선택은 보냈을 때만, `created_at` = 동의 시각) → 토큰 발급
 - 동의는 화면 S-03에서 받지만 저장은 가입과 한 번에 (동의 없이 가입만 된 계정이 생기지 않게)
 
 **응답 201** (바로 S-06 설문으로 넘어가도록 로그인 상태로 줌, refresh 토큰은 쿠키)
@@ -105,16 +109,17 @@ S-04 · REQ-USER-002 · 로그인 필요 없음
 { "email": "minsu@example.com", "password": "Pair2care!" }
 ```
 - 응답: `{ "access_token": "...", "has_health_profile": true }` + refresh 토큰 httpOnly 쿠키 (`Secure`는 운영만)
-- 이메일이 없거나 비밀번호가 틀리거나 탈퇴한 계정(`is_active = false`)이면 모두 **401** `"이메일 또는 비밀번호가 맞지 않아요."` (어느 쪽이 틀렸는지 알려 주면 가입된 이메일을 알아낼 수 있어서 같은 문구)
+- 이메일이 없거나 비밀번호가 틀리거나 탈퇴한 계정(`is_active = false`)이면 모두 **401** `"이메일 또는 비밀번호가 맞지 않아요. (N/5회)"` (어느 쪽이 틀렸는지 알려 주면 가입된 이메일을 알아낼 수 있어서 같은 문구, N은 10분 안에 그 이메일로 틀린 횟수 — 12/1 추가)
 - 성공 시 `users.last_login` 갱신
 - **5번 틀리면 10분 잠금**: 이메일별 실패 횟수를 Redis에 10분 저장, 5번째 실패부터 그 이메일은 10분 동안 **429** `"로그인을 5번 틀려서 10분 뒤에 다시 시도할 수 있어요."`. 성공하면 횟수 초기화
   - 가입 안 된 이메일도 똑같이 셈 (잠금 여부로 가입된 이메일을 알아낼 수 없게)
-  - 화면은 401 문구 아래 "(5회 틀리면 10분 잠금)"을 같이 보여 줌 (S-04)
+  - 화면은 401 문구(횟수 포함) 아래 "(5회 틀리면 10분 잠금)"을 같이 보여 줌 (S-04)
+  - 가입 안 된 이메일도 횟수를 똑같이 세서 보여 주므로 횟수로도 가입 여부가 드러나지 않음
 - 토큰 유효 시간은 기존 설정 그대로 (`config`의 access·refresh 만료값)
 
 ### 2-3. 토큰 갱신 `POST /api/v1/auth/token/refresh` → 200
 - 요청 본문 없음, refresh 토큰 쿠키로 판단. 응답 `{ "access_token": "..." }`
-- 쿠키가 없거나 만료·위조면 **401** `"다시 로그인해 주세요."` → 프론트는 S-04로
+- 쿠키가 없거나 만료·위조면 **401** `"다시 로그인해 주세요."` → 프론트는 S-04로 (GET은 405)
 - 프론트는 API가 401을 주면 한 번 갱신하고 원래 요청을 다시 보냄 (갱신도 401이면 로그아웃 처리)
 
 ### 2-4. 로그아웃 `POST /api/v1/auth/logout` → 204
@@ -130,10 +135,10 @@ S-04 · REQ-USER-002 · 로그인 필요 없음
 S-27 · REQ-USER-003
 **GET 응답 200**
 ```json
-{ "id": 3, "email": "minsu@example.com", "nickname": "민수", "gender": "MALE", "birthday": "1972-03-15", "has_health_profile": true, "created_at": "2026-11-19T10:00:00+09:00" }
+{ "id": 3, "email": "minsu@example.com", "nickname": "민수", "gender": "MALE", "birthday": "1972-03-15", "has_health_profile": true, "region": "서울", "created_at": "2026-11-19T10:00:00+09:00" }
 ```
-**PATCH** `{ "nickname": "민수아빠" }`
-- 바꿀 수 있는 건 **`nickname`만** (2~20자)
+**PATCH** `{ "nickname": "민수아빠" }` 또는 `{ "region": "경기" }`
+- 바꿀 수 있는 건 **`nickname`** (2~20자)과 **`region`** (날씨·미세먼지용 시·도, 11-7). `region`은 11-7의 17개 값 중 하나 또는 `null`(날씨 안 씀), 그 밖의 값은 422
 - `email`: 로그인 아이디라 바꾸지 않음 (1차)
 - `gender`·`birthday`: 예측 입력(성별·나이)이라 바꾸면 지난 예측과 기준이 달라짐 → 사용자는 직접 수정 불가, 보내면 400 `"성별·생년월일은 바꿀 수 없어요. 고치려면 관리자에게 요청해 주세요."` 잘못 넣은 경우 관리자에게 요청해 관리자가 고침 (11/20 확정, 정할 것 24번)
 - 방해 금지 시간(`quiet_start`·`quiet_end`)은 `users` 컬럼이지만 12-2 알림 설정에서 다룸
@@ -154,14 +159,20 @@ S-27 "동의 내역" · REQ-USER-005
   "items": [
     { "agreement": "TERMS", "version": "v1.0", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.0" },
     { "agreement": "PRIVACY", "version": "v1.0", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.0" },
-    { "agreement": "SENSITIVE_HEALTH", "version": "v1.0", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.0" }
+    { "agreement": "SENSITIVE_HEALTH", "version": "v1.0", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.0" },
+    { "agreement": "MODEL_IMPROVEMENT", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.0" }
   ],
   "needs_reconsent": false
 }
 ```
-- `needs_reconsent`: 약관 버전이 올라가서 다시 동의가 필요하면 true → 프론트가 동의 화면을 띄움
-**POST** (새 버전 재동의) `{ "agreement": "PRIVACY", "version": "v1.1", "is_agreed": true }` → 201
-- 3종 모두 필수라서 **철회(`is_agreed: false`)는 여기서 받지 않고 탈퇴(2-8)로 안내** → 400 `"필수 동의는 철회할 수 없어요. 탈퇴로 진행해 주세요."` → 정할 것 22번
+- 4종 항상 이 순서로 줌. 한 번도 답하지 않은 선택 동의는 `version`·`agreed_at`이 `null`, `is_agreed: false`
+- `agreed_at`: 그 최신 행의 `created_at` (철회 행이면 철회한 시각)
+- `needs_reconsent`: **필수 3종** 중 하나라도 최신 행이 현재 버전이 아니면 true → 프론트가 동의 화면을 띄움 (선택 동의는 안 셈)
+**POST** (재동의·선택 동의 켜기·끄기) `{ "agreement": "MODEL_IMPROVEMENT", "version": "v1.0", "is_agreed": false }` → 201, 응답은 GET `items`의 그 종류 한 줄
+- 새 행을 쌓음 (기존 행은 안 고침)
+- 필수 3종은 철회(`is_agreed: false`)를 받지 않고 탈퇴(2-8)로 안내 → 400 `"필수 동의는 철회할 수 없어요. 탈퇴로 진행해 주세요."` → 정할 것 22번
+- **선택 `MODEL_IMPROVEMENT`는 켜기·끄기 둘 다 받음** (마이 S-27 토글). 끄면 다음 재학습부터 빠짐 (`docs/feedback-loop.md` ①, 뽑을 때 최신 행 확인)
+- `version`이 현재 버전이 아니면 400 `"약관 버전이 바뀌었어요. 새로고침해 주세요."`
 - 약관 문구는 정적 페이지, 버전은 서버 상수
 
 ### 2-7. 비밀번호 찾기 (P2)
@@ -199,13 +210,13 @@ S-27 · REQ-USER-003
 설문 한 번 = 한 행. 가입 설문(`ONBOARDING`)과 주간 재설문(`WEEKLY`)이 같은 API를 씀.
 
 ### 3-1. 설문 저장 `POST /api/v1/health-profiles` ⚕️
-S-06(가입 설문), S-11(주간 재설문 앞부분) · REQ-PROF-001, PRED-004
+S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에서 고치기, 3-4) · REQ-PROF-001, PRED-004
 
 **요청**
 ```json
 {
   "kind": "ONBOARDING",
-  "survey_version": "v1.0",
+  "survey_version": "v1.2",
   "height_cm": 172.5,
   "weight_kg": 78.2,
   "waist_cm": null,
@@ -214,7 +225,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분) · REQ-PROF-001, PRED-004
   "sibling_diabetes_history": 8,
   "father_hypertension_history": 9,
   "mother_hypertension_history": 1,
-  "sibling_hypertension_history": 0,
+  "sibling_hypertension_history": null,
   "alcohol_ever": 2,
   "alcohol_frequency": 5,
   "alcohol_amount": 3,
@@ -253,13 +264,13 @@ S-06(가입 설문), S-11(주간 재설문 앞부분) · REQ-PROF-001, PRED-004
 
 **건너뛰기 처리 (서버가 채움)**
 - 화면에서 건너뛴 문항은 클라이언트가 `null`로 보내고, **비해당 코드(8 / 888)는 서버가 채움**. 건너뛰기로 생기는 8·888은 클라이언트가 직접 보내지 않음 (11/23 7번 결정)
-  - 건너뛰기로 서버가 채움 (프론트는 null): 11·12·13번 → 8, 15번 → 8, 16번 → 888. 프론트가 이 8·888을 직접 보내면 모두 보기 범위 밖이라 **422**
-  - 사용자가 고른 보기라 **그대로 보냄**: 6·9번 형제자매 없음 `8`, 17·18번 사용한 적 없음 `8`, 11번 전혀 `1`, 15번 지금은 안 피움 `3`
+  - 건너뛰기로 서버가 채움 (프론트는 null): 9번 → 8 (6번 "형제자매 없음", v1.1), 11·12·13번 → 8, 15번 → 8, 16번 → 888. 프론트가 이 8·888을 직접 보내면 모두 보기 범위 밖이라 **422**. 단 9번은 8이 보기 안이라, 6번이 8인데 9번에 어떤 값이든 오면 422가 아니라 건너뛰기 위반 **400**
+  - 사용자가 고른 보기라 **그대로 보냄**: 6번 형제자매 없음 `8`(→ 9번은 숨겨서 null, v1.1), 9번은 6번에서 형제자매가 있을 때만 물음, 17·18번 사용한 적 없음 `8`, 11번 전혀 `1`, 15번 지금은 안 피움 `3`
   - `alcohol_ever = 1` → alcohol_frequency·alcohol_amount·binge_frequency = 8
   - `alcohol_frequency = 1` → alcohol_amount·binge_frequency = 8
   - `smoking_lifetime = 3` → smoking_current = 8, cigarettes_per_day = 888
   - `smoking_current = 3` → cigarettes_per_day = 888
-- 건너뛸 조건인데 값을 보냄(예: `alcohol_ever = 1`인데 `alcohol_frequency = 4`) → **400** `"술을 마셔 본 적이 없으면 음주 횟수는 보낼 수 없어요."` (서버가 조용히 덮어쓰지 않음, 프론트 버그를 드러내기 위함)
+- 건너뛸 조건인데 값을 보냄(예: `alcohol_ever = 1`인데 `alcohol_frequency = 4`) → **400** `"술을 1잔 이상 마셔 본 적이 없으면 음주 횟수는 보낼 수 없어요."` (서버가 조용히 덮어쓰지 않음, 프론트 버그를 드러내기 위함)
 - **보내면 안 되는 문항에 값이 왔을 때 두 갈래** (11/23 여현지 리뷰)
   - 앞 답 때문에 **비해당**이 된 문항 (건너뛰기) → **400** `SURVEY_FIELD_INVALID` (위 줄)
   - 이번 설문에서 **안 묻는** 문항 (WEEKLY의 키·가족력·전자담배, `ask_when_applicable: false`인 13·16번) → **무시하고 직전 값 복사**
@@ -279,16 +290,17 @@ S-06(가입 설문), S-11(주간 재설문 앞부분) · REQ-PROF-001, PRED-004
 - `survey_version`이 서버의 현재 버전과 다르면 **409** `code: SURVEY_VERSION_MISMATCH` `"설문 문항이 바뀌었어요. 다시 불러올게요."` → 프론트가 3-6을 다시 받아 화면을 새로 그림 (11/23 7번 결정)
 - 409 세 가지는 프론트 처리가 달라서 문구가 아니라 `code`로 가름 (1장 에러 code 목록)
 
-**WEEKLY 추가 규칙**
+**WEEKLY·EDIT 추가 규칙**
 - ONBOARDING 행이 없으면 **409** `code: ONBOARDING_REQUIRED` `"가입 설문을 먼저 해 주세요."` → S-06으로
-- ONBOARDING을 두 번 보내면 **409** `code: ONBOARDING_ALREADY_DONE` → 홈으로 `"가입 설문은 이미 했어요. 바뀐 내용은 주간 설문에서 알려 주세요."` (수정은 3-4 참고)
-- 안 묻는 문항은 클라이언트가 보내도 무시하고 직전 행에서 복사 (위 표)
+- ONBOARDING을 두 번 보내면 **409** `code: ONBOARDING_ALREADY_DONE` → 홈으로 `"가입 설문은 이미 했어요. 바뀐 내용은 마이에서 고쳐 주세요."` (고치기는 3-4)
+- (WEEKLY만) 안 묻는 문항은 클라이언트가 보내도 무시하고 직전 행에서 복사 (위 표). EDIT는 21문항을 다 받으므로 복사 없음
 
 **처리 순서 (한 트랜잭션)**
 1. 검사 → 건너뛰기 코드 채움 → (WEEKLY) 직전 값 복사 → `health_profiles` 저장
 2. 예측 서비스 호출 (FastAPI 안에서 바로 추론, REQ-PRED-001) → 질환별 `risk_predictions` 저장. 진단 "예"인 질환은 예측 행을 만들지 않음. **`is_pregnant = true`면 두 질환 모두 예측 안 함** (모델이 임신부를 빼고 학습)
    - 유효한 검진 수치가 있으면 같은 질환에 **모델 점수 행(MODEL) + 기준표 판정 행(CHECKUP_CRITERIA) 둘 다** 저장 (11/19 데이터팀 ERD 요청 ②)
-3. 예측 실패 시 설문은 저장하고 응답의 `predictions`를 빈 배열 + `prediction_error: true`로 줌 (설문을 다시 받게 하지 않기 위함)
+   - 진단 "예"·나이 범위 밖이라 모델 행이 없는 질환도 **기준표 행은 저장** (12/1, 혈압 190/115를 넣어도 아무 말이 없던 문제). 임신 중만 기준표 행도 없음 (5-0)
+3. 예측 실패 시 설문은 저장하고 응답의 `predictions`를 빈 배열 + `prediction_error: true`로 줌 (설문을 다시 받게 하지 않기 위함) → 화면 "다시 계산" 버튼은 5-5
 
 > 2번 예측 호출의 세부(입력 변환·검진 수치 기준표·응답 상세)는 **5장 예측 API(명세·학습 장성은 / 서빙 구현 최현영)** 와 맞춤
 
@@ -298,7 +310,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분) · REQ-PROF-001, PRED-004
   "health_profile": {
     "id": 31,
     "kind": "ONBOARDING",
-    "survey_version": "v1.0",
+    "survey_version": "v1.2",
     "height_cm": 172.5,
     "weight_kg": 78.2,
     "waist_cm": null,
@@ -328,19 +340,28 @@ S-11 재설문 기본값 채우기, S-27 마이
 
 ### 3-3. 설문 이력 `GET /api/v1/health-profiles?kind=WEEKLY&limit=20&cursor=`
 - `kind` 생략 시 전체. 응답은 공통 목록 형식. 각 항목은 `id, kind, weight_kg, waist_cm, created_at`만(가벼운 목록), 상세는 3-5
+- 응답 시각 최신순, 같은 시각이면 나중에 넣은 것 먼저. `limit` 1~50(기본 20). 커서는 마지막 행의 id
+- 내 설문이 아니거나 없는 id를 커서로 보내면 처음부터가 아니라 **404** `"설문 기록을 찾을 수 없어요."` (4-2와 같음)
 
-### 3-4. 가입 설문 정보 수정 (S-27)
-- 행을 고치지 않고 **새 행을 쌓는 게 원칙**(예측 이력의 `health_profile_id`가 가리키는 값이 바뀌면 안 됨)
-- 그래서 마이에서 "설문 수정" = `POST /health-profiles` with `kind: "WEEKLY"` + 키·가족력까지 모두 받는 전체 모드 → **정할 것 1번**
+### 3-4. 마이에서 설문 고치기 `POST /api/v1/health-profiles` `kind: "EDIT"` ⚕️
+마이(M18·S-27) "고치기" → 화면 `/survey/edit` (S-06 설문 화면 재사용, 3-2로 답을 미리 채움) · **정할 것 1번 11/26 확정** (현영·현지·지연)
+- 행을 고치지 않고 **새 행을 쌓는 원칙** 그대로 (예측 이력의 `health_profile_id`가 가리키는 값이 바뀌면 안 됨)
+- 재설문(WEEKLY)에서 안 묻는 키·가족력·전자담배까지 **21문항 전부** 받음. 요청 모양·검사(건너뛰기·성별·범위)는 ONBOARDING과 같음 (숨겨지는 문항은 null → 서버가 8/888, 사용자가 고른 보기 8은 그대로)
+- 가입 설문 뒤에만: 없으면 **409** `ONBOARDING_REQUIRED`. `SURVEY_VERSION_MISMATCH`는 3-1과 같음. EDIT를 여러 번 해도 됨
+- 저장하면 예측도 다시 함 (키가 바뀌면 BMI·위험도가 바뀜) → 응답은 3-1과 같고, 화면은 가입 설문처럼 S-09로. 예측 실패면 S-09 다시 계산(5-5)
+- 다음 WEEKLY는 이 행 값을 복사함 (고친 키·가족력이 이어짐)
+- 재설문 주기(알림·주차 계산)에는 **안 셈**: 주기는 마지막 ONBOARDING·WEEKLY 기준 (지연 11/26). 대신 위험도 추이(7-1)에는 점으로 들어가고 `survey_kind: "EDIT"`로 "수정" 표시
+- 3-3 이력에서 `kind=WEEKLY`로 거르면 EDIT는 빠짐
 
 ### 3-5. 설문 한 건 `GET /api/v1/health-profiles/{id}`
-- 응답 200: `health_profile` 형태. 남의 것이면 404
+- 응답 200: `health_profile` 형태. 남의 것이거나 없으면 **404** `"설문 기록을 찾을 수 없어요."`
 
 ### 3-6. 설문 문항 정의 `GET /api/v1/health-profiles/questions?kind=ONBOARDING`
-S-06, S-11 · 로그인 필요 · **11/23 7번 결정으로 확정 (P2 아님)**
+S-06, S-11, `/survey/edit` · 로그인 필요 · **11/23 7번 결정으로 확정 (P2 아님)**
 - 문항 문구·보기·저장값·건너뛰기 조건의 **기준은 서버 상수 한 곳**, 이 API가 그대로 내려줌 → 학습 코드(survey-mapping.md)와 어긋나지 않게
 - 프론트는 같은 JSON 모양 상수로 먼저 시작하고, **S-11(주간 재설문) 구현 전에 이 API fetch로 바꿈** (그전까지 규칙이 두 곳이라 오래 두지 않음)
 - 대응표 코드가 바뀌면 `survey-mapping.md` + 서버 상수를 **같은 PR**에서 고치고 `survey_version`을 올림 (형식은 ERD와 같은 `v1.0` → `v1.1`, 409 비교는 문자열 그대로)
+- 질문 문장·보기·건너뛰기 조건이 바뀌어 답의 뜻이 달라질 때도 `survey_version`을 올림 (v1.1 형제자매 없음 → 9번 건너뜀, v1.2 제9기 조사표 문구). `help` 문구만 바뀌면 그대로 (아래 `help` 설명)
 - 담당: 문항 정의 내용 장성은(대응표 담당) / 서버 상수 위치·3-1 검사·건너뛰기 로직은 3-1 구현 담당과 함께
 
 **문항 타입**
@@ -354,22 +375,24 @@ S-06, S-11 · 로그인 필요 · **11/23 7번 결정으로 확정 (P2 아님)**
 - `skip`: `[{when, fields}]` — 이 문항 값이 `when`이면 `fields` 문항은 화면에서 건너뛰고 null로 보냄 (3-1 건너뛰기 처리와 같은 규칙)
 - `only_for`: `"FEMALE"` 등 성별 조건. 없으면 모두에게 물음 (예: `is_pregnant`)
 - `text`: 기본 문구 (모든 문항에 있음). `text_by_gender`: 성별마다 문구가 다를 때 `{ "MALE": "...", "FEMALE": "..." }` → 사용자 성별 값이 있으면 이걸, 없으면 `text`를 씀 (예: 13번 폭음 남 7잔 / 여 5잔)
+- `help`: 질문 아래 보조 설명 (선택). 없으면 안 보여줌. 지금은 3번 `waist_cm`(재는 위치 안내, 그림 대신 11/30 팀 합의)·12번 `alcohol_amount`(캔맥주 환산은 국건영 제9기 조사표 기준, 장성은 확정 12/1 v1.2) 두 개. 표시용 문구라 바뀌어도 `survey_version`은 그대로
 - **사용자 성별은 `users.gender`** (`"MALE"` / `"FEMALE"`): 가입 응답(2-1)의 `user.gender` 또는 내 정보 `GET /api/v1/users/me`(2-5)의 `gender`로 받음. `only_for`·`text_by_gender`의 키와 같은 값
 - `ask_when_applicable` (**`kind=WEEKLY`에서만**): 서버가 사용자의 직전 행을 보고 채움. `true`면 직전에 비해당(8 / 888)이었다는 뜻 → 이번 답으로 해당되면 물음. `false`면 해당돼도 묻지 않음(서버가 직전 값 복사). 13·16번에만 붙음 → 직전 프로필 조회 API는 따로 만들지 않음
 - `kind=ONBOARDING`은 설문 프로필이 없어도 **정상 200** (S-06 가입 설문이 바로 이 호출, `ask_when_applicable` 없음)
-- 가입 설문(ONBOARDING) 없이 `kind=WEEKLY`를 부르면 직전 행이 없어 `ask_when_applicable`을 못 채움 → 3-1과 같은 **409** `code: ONBOARDING_REQUIRED` `"가입 설문을 먼저 해 주세요."` (프론트는 같은 code로 S-06 이동)
+- `kind=EDIT`는 ONBOARDING과 **같은 21문항·같은 `survey_version`** (`kind` 값만 `EDIT`), `ask_when_applicable` 없음. 가입 설문 전이면 아래 WEEKLY와 같은 409
+- 가입 설문(ONBOARDING) 없이 `kind=WEEKLY`·`kind=EDIT`를 부르면(WEEKLY는 직전 행이 없어 `ask_when_applicable`을 못 채우고, EDIT는 고칠 설문이 없음) → 3-1과 같은 **409** `code: ONBOARDING_REQUIRED` `"가입 설문을 먼저 해 주세요."` (프론트는 같은 code로 S-06 이동)
 - WEEKLY는 재설문에서 묻는 문항만 내려줌 (survey-mapping.md "재설문: 물음"). 응답이 사용자마다 달라서(`ask_when_applicable`) **캐시하지 않음**, ONBOARDING은 `survey_version`이 같으면 캐시해도 됨
 - `questions` 배열 순서 = 화면 순서, `options` 배열 순서 = 보기 순서
 - 필수 여부: 11·12·13·15·16번은 상위 답에 따라 묻는 조건부 문항이라 `skip`으로 정해짐 (`required`는 NUMBER에만)
 
 ```json
 {
-  "survey_version": "v1.0",
+  "survey_version": "v1.2",
   "kind": "WEEKLY",
   "questions": [
     { "no": 2, "field": "weight_kg", "text": "몸무게를 알려 주세요.",
       "type": "NUMBER", "min": 25.0, "max": 300.0, "step": 0.1, "unit": "kg", "required": true },
-    { "no": 10, "field": "alcohol_ever", "text": "지금까지 술을 마셔 본 적이 있나요?",
+    { "no": 10, "field": "alcohol_ever", "text": "지금까지 술을 1잔 이상 마셔 본 적이 있나요?",
       "type": "SINGLE", "options": [{"label": "없다", "value": 1}, {"label": "있다", "value": 2}],
       "skip": [{"when": 1, "fields": ["alcohol_frequency", "alcohol_amount", "binge_frequency"]}] },
     { "no": 13, "field": "binge_frequency",
@@ -418,20 +441,33 @@ S-07(직접 입력), S-08(결과지 인식, P2) · REQ-PROF-002·003
 - 저장 후 최근 설문 + 이 검진 기록으로 **예측을 다시 계산**(5장, `checkup_record_id` 채움)
   - 모델 점수 행(`MODEL`)은 항상 저장하고, 검진 수치가 있는 질환은 **기준표 판정 행(`CHECKUP_CRITERIA`)을 하나 더 저장** (정할 것 9번)
   - "관리 중"은 설문에서 진단 "예"일 때만 씀. 검진 수치가 기준 범위여도 "관리 중"으로 바꾸지 않음
-- 응답 201: 저장된 행 + 3-1과 같은 `predictions` / `managed_diseases` / `prediction_error`
+- `source`는 받지 않음: 4-6 결과지 인식 전까지 서버가 `MANUAL`로 저장
+- 응답 201: `{ "checkup_record": { 저장된 행 }, "predictions": [...], "managed_diseases": [...], "skipped_reason": null, "prediction_error": false }` (예측 필드는 3-1과 같음)
+- `prediction_error: true`면 검진은 저장됐고 예측만 실패 → S-07 안내 "검진을 다시 저장하면 다시 계산돼요" (5-5 다시 계산은 3-1 실패용)
+  - 다시 예측은 **최근 설문 + 지금 가장 최근 검진(검진 날짜 기준)**으로 함. 예전 날짜 검진을 넣으면 기준표 행은 더 최근 검진으로 판정됨
+  - 설문이 아직 없으면 검진만 저장하고 `predictions: []` → 나중에 3-1을 저장할 때 이 검진을 읽어 같이 판정
+  - 검진 저장으로 같은 설문에 `MODEL` 행이 다시 생기므로, 5-3의 `previous`·`changed_inputs`는 **이전 설문**의 `MODEL` 행과 비교 (같은 설문끼리는 변화가 없어 보여서)
+- 400 문구: 날짜가 오늘 이후 `"검진 날짜는 오늘 이후로 입력할 수 없어요."` / 혈압 `"수축기 혈압(높은 값)이 이완기 혈압(낮은 값)보다 커야 해요."` / 수치 없음 위 문구. 검사 순서: 날짜 → 혈압 → 최소 1개, 첫 위반 하나만
 - 화면 표현은 "진단"이 아니라 "수치가 고혈압 범위예요, 병원 확인을 권해요" (S-09)
 
 ### 4-2. 목록 `GET /api/v1/checkup-records?limit=20&cursor=`
-- `checked_on` 최신순
+- `checked_on` 최신순 (같은 날이면 나중에 넣은 것 먼저). `limit` 1~50
+- 응답 `{ "items": [ 행 ], "next_cursor": 12 | null }`. 커서는 마지막 행의 id, 다음 페이지는 (검진 날짜, id)가 그 행보다 앞선 것
+- 남의 기록 id를 커서로 보내면 404
 
 ### 4-3. 한 건 `GET /api/v1/checkup-records/{id}`
+- 행 모양: `{ "id", "checked_on", "systolic_bp", "diastolic_bp", "fasting_glucose", "waist_cm", "triglyceride", "hdl_cholesterol", "hba1c", "source", "created_at", "updated_at" }`
+- 남의 것이면 404 `"검진 기록을 찾을 수 없어요."` (4-4·4-5도 같음)
 
 ### 4-4. 수정 `PATCH /api/v1/checkup-records/{id}`
 - 보낸 필드만 바꿈, 규칙은 4-1과 같음(수정 후에도 최소 1개). `updated_at` 갱신
 - 수정해도 **지난 예측 행은 그대로** 두고(`input_snapshot`에 당시 값이 있음), 이 기록이 가장 최근 검진이면 예측을 새로 한 번 계산
+- 수치에 null을 보내면 그 값을 지움. `checked_on`에 null이면 400 `"검진 날짜를 입력해 주세요."`, `source`는 못 바꿈
+- 응답 200: 4-1과 같은 모양. **수정 전이나 후에** 가장 최근 검진이면 다시 예측 (가장 최근 검진의 날짜를 예전으로 옮기면 다른 기록이 최근이 되므로), 아니면 `predictions: []`
 
 ### 4-5. 삭제 `DELETE /api/v1/checkup-records/{id}` → 204
 - 이 기록을 참조한 `risk_predictions.checkup_record_id`는 null로 (FK `ON DELETE SET NULL` 필요 → **정할 것 2번**)
+- 지운 기록이 가장 최근 검진이었으면 남은 최근 검진으로 다시 예측 (남은 검진이 없거나 1년이 지났으면 기준표 행 없이 → 5-2에서 지난 판정이 안 보임)
 
 ### 4-6. 결과지 인식 (P2, 12/4 이후, 김지연)
 - `POST /api/v1/checkup-records/ocr` (multipart 사진) → 202 `{ "task_id": "..." }` → SSE로 읽은 수치 → 사용자가 확인 후 4-1에 `source: "OCR"`로 저장
@@ -446,24 +482,25 @@ S-09(예측 결과), S-10(습관 시뮬레이션) · REQ-PRED-001~004 · 근거:
 `predict(user, health_profile, checkup_record | None) -> list[RiskPrediction]`
 
 **처리 순서**
-1. 나이(`health_profile.created_at` 기준 만 나이)가 30~69세 밖 → 두 질환 모두 행 없음, `skipped_reason = AGE_OUT_OF_RANGE`
-2. `is_pregnant = true` → 두 질환 모두 행 없음, `skipped_reason = PREGNANT`
-3. 진단 "예"인 질환 → 행 없음, `managed_diseases`에 넣음
+1. 나이(`health_profile.created_at` 기준 만 나이)가 30~69세 밖 → 두 질환 모두 모델 행 없음, `skipped_reason = AGE_OUT_OF_RANGE`
+2. `is_pregnant = true` → 두 질환 모두 행 없음(기준표 행도), `skipped_reason = PREGNANT`
+3. 진단 "예"인 질환 → 모델 행 없음, `managed_diseases`에 넣음
 4. 나머지 질환 → 모델 행(`MODEL`) 저장
-5. 유효한 검진 수치로 판정이 되면 같은 질환에 기준표 행(`CHECKUP_CRITERIA`) 추가 저장 (5-1)
+5. 유효한 검진 수치로 판정이 되면 같은 질환에 기준표 행(`CHECKUP_CRITERIA`) 추가 저장 (5-1). **1·3번처럼 모델 행이 없는 질환도 저장** (12/1 팀 결정: 넣은 검진 수치에 맞는 말은 누구에게나). 임신 중(2번)만 제외: 임신 중엔 혈당·혈압 판단 기준이 따로 있어 성인 기준 "정상"이 틀린 안심이 될 수 있음
 
 **모델 행 (`method = MODEL`)**
 | 필드 | 규칙 |
 |---|---|
-| score | 모델 확률 × 100, 반올림 정수 0~100 |
-| level | `LOW` / `CAUTION` / `HIGH`. 두 질환 같은 기준: score 30 미만 `LOW` / 30–59 `CAUTION` / 60 이상 `HIGH` (11/24 확정, 학습 세트 out-of-fold 점수로 정함) |
-| factors | 상위 3개 `[{"feature": "bmi", "direction": "UP"}]`. 로지스틱 계수 × (사용자 값 − 학습 데이터 평균)의 절댓값 상위 3개, 양수 `UP` / 음수 `DOWN`. 학습 평균은 모델과 같이 MLflow에 저장. 최종 모델이 로지스틱이 아니면(HistGB 등) SHAP 값 상위 3개로 바꿈 (응답 형식은 같음) |
-| model_version | MLflow 등록 이름:버전 (`diabetes_risk:v1`, `hypertension_risk:v1`) |
+| score | 모델 확률 × 100, 0.5 올림 정수 0~100 (model.py `to_score`: floor(확률 × 100 + 0.5), 파이썬 round 아님) |
+| level | `LOW` / `CAUTION` / `HIGH`. 두 질환 같은 기준: score 30 미만 `LOW` / 30–59 `CAUTION` / 60 이상 `HIGH` (11/24 확정, 학습 세트 out-of-fold 점수로 정함). 판정은 반올림한 score로 함 (확률 0.296 → score 30 → `CAUTION`, 화면 숫자와 단계가 어긋나지 않게) |
+| factors | 저장값은 예측 때 기록용(옛 기준). **응답의 factors는 5-3 조회 때 `input_snapshot.model_inputs`로 다시 계산** (#114, 기준을 바꿔도 예전 행까지 한 번에 맞춤). 후보는 건강 나이와 같은 7문항(`bmi`, `smoking_current`, `alcohol_frequency`, `alcohol_amount`, 그 질환 가족력 3개). 성별·나이는 바꿀 수 없는 값이고 나이 비교는 건강 나이가 따로 보여 줌, 다른 질환 가족력은 v2부터 모델에서 빠져 계수 0 (11/26, 그 전 v1에서는 계수가 작은 음수라 "위험을 낮춤"처럼 보여서 후보에서만 뺐음). 항목마다 가감 나이 = 계수 × (내 값 − 같은 성별 평균) ÷ 나이 계수 (BMI는 17–35로 자른 값, 11/30) → **반올림 전 값의 절댓값 큰 순으로 정렬 → `years` = 절댓값 기준 0.5 올림 정수(부호 대칭: +2.5 → +3, −2.5 → −3, to_score의 floor(x + 0.5)와 다름) → 0살은 빼고 앞에서 3개** (반올림 후 정렬하면 같은 살 수가 많아 순서가 흔들림), 양수 `UP` / 음수 `DOWN`. `[{"feature": "bmi", "direction": "UP", "years": 5}]`. 같은 성별 평균은 모델 JSON `means_by_sex` (5-2 `health_age`와 같은 기준이라 요인과 건강 나이가 항상 같은 말을 함). 최종 모델은 로지스틱으로 확정 (11/24, XGBoost와 유의한 차이 없음) |
+| model_version | MLflow 등록 이름:버전 (`diabetes_risk:v2`, `hypertension_risk:v2`). v2(11/26): 질환마다 다른 질환 가족력 3개를 빼고 입력 9개로 학습, JSON은 12개 틀을 유지하고 그 3개만 계수 0 (v1과 성능 같음, 노트북 셀 22–29·MLflow). 버전이 바뀌면 옛 행은 그 버전 모델 파일(`model_files/archive/`, 이름은 `diabetes_risk_v1.json`처럼 `:` → `_`)로 건강 나이·`years`를 설명하고, 파일이 없으면 null (점수와 설명이 같은 모델, 11/27 지연·성은·현영). 배포 모델을 바꿀 때 예전 JSON을 git 기록 그대로 보관 폴더로 옮김(다시 만들면 run id·평균이 달라짐). 모델 JSON(`app/services/prediction/model_files/`)에 절편·계수(`coefficients`)·평균(`means`)을 입력 이름 키로, 같은 성별 평균(`means_by_sex`: `MALE`·`FEMALE`마다 건강 나이·요인 7문항, #118)과 `mlflow_run_id`를 같이 저장. 위험 단계 기준값 30 / 60은 서버 코드 상수 |
 | checkup_record_id | null |
 | input_snapshot | `inputs`(변환 전: 설문 값 11개 — height_cm, weight_kg, 가족력 6개, alcohol_frequency, alcohol_amount, smoking_current — + sex(users.gender 그대로)·age) + `model_inputs`(모델에 넣은 값, 변환 후 12개). 예: `{"inputs": {"height_cm": 172.5, "weight_kg": 78.2, "father_diabetes_history": 1, ..., "smoking_current": 8, "sex": "MALE", "age": 45}, "model_inputs": {"sex": 1, "age": 45, "bmi": 26.3, ...}}` |
 
 **입력 변환**
 - 모델 입력 12개: sex, age, bmi(키·몸무게로 계산), 가족력 6개, alcohol_frequency, alcohol_amount, smoking_current
+  - v2부터 질환별 모델은 다른 질환 가족력 3개의 계수가 0 → 실제로 점수에 쓰는 입력은 9개. 변환·`input_snapshot.model_inputs`는 그대로 12개
 - 변환은 학습 전처리와 같은 함수를 씀 (학습·서빙 따로 짜지 않음)
 - 변환 규칙 (11/23 확정, 근거: 입력 변환 실험)
 
@@ -471,7 +508,7 @@ S-09(예측 결과), S-10(습관 시뮬레이션) · REQ-PRED-001~004 · 근거:
 |---|---|---|
 | sex | 1 남 / 2 여 (users.gender에서 변환, 대응표) | 그대로 |
 | age | 만 나이 | 그대로 |
-| 키·몸무게 | cm / kg | bmi = 몸무게 ÷ (키/100)² (키·몸무게는 따로 안 넣음) |
+| 키·몸무게 | cm / kg | bmi = 몸무게 ÷ (키/100)², 소수 첫째 자리 반올림 (features.py `calculate_bmi`의 파이썬 `round(x, 1)` 그대로, 학습도 같은 함수 사용) (키·몸무게는 따로 안 넣음) |
 | 가족력 6개 | 0 / 1 / 9 / 8 | 1만 1, 0·9·8은 0. 두 모델 모두 6개 |
 | alcohol_frequency | 1~6 / 8 | 8 → 1, 숫자 그대로 |
 | alcohol_amount | 1~5 / 8 | 8 → 0, 숫자 그대로 |
@@ -496,20 +533,54 @@ S-09(예측 결과), S-10(습관 시뮬레이션) · REQ-PRED-001~004 · 근거:
 | 당뇨 | 공복혈당 100 미만 그리고 당화혈색소 5.7 미만 | 공복혈당 100 이상 또는 당화혈색소 5.7 이상 | 공복혈당 126 이상 또는 당화혈색소 6.5 이상 |
 
 - 출처: 대한고혈압학회·대한당뇨병학회 진료지침 (보고서에 지침 연도 표기)
-- **쓰는 검진**: `checked_on`이 가장 최근인 검진 기록 1건
+- **쓰는 검진**: `checked_on`이 가장 최근인 날짜의 검진 기록. 같은 날 따로 넣은 기록은 값마다 나중에 넣은 기록 우선으로 합침 (12/1, 혈압만 넣고 같은 날 혈당을 따로 넣으면 전엔 혈압 판정이 사라졌음). 기준표 행의 `checkup_record_id`는 그날 마지막으로 넣은 기록
 - **유효기간**: 그 검진의 `checked_on`이 예측 시점(`health_profile.created_at`) 기준 1년 이내일 때만. 지나면 기준표 행 없음 (모델 행만)
 - **수치가 일부만 있을 때**
   - 있는 값 중 하나라도 기준 이상 → 그 값으로 판정 (가장 높은 단계)
   - `LOW`(정상)는 그 질환 항목이 모두 있고 모두 정상일 때만 (고혈압: 수축기·이완기 / 당뇨: 공복혈당·당화혈색소)
   - 그 외(있는 값은 정상인데 항목이 빠짐, 또는 그 질환 수치가 없음) → 기준표 행 없음 (모델 행만)
   - 이유: 일부 수치만으로 "정상"을 내면 빠진 수치가 높은 사람을 안심시킬 수 있음
-- 화면 표현: "진단"이 아니라 "수치가 ○○ 범위예요" + `CAUTION`·`HIGH`는 병원 확인 권유
+- 화면 표현: "진단"이 아니라 "○○은 ○○ 범위예요". 검진 줄 문장은 5-2 `checkup_bands`(넣은 값마다 구간 코드)로 만들고, 질환 `level`(기준표 행)은 병원 권유·아래 카드 문구·대사증후군용 (12/1 팀 결정, 기준값은 서버 `checkup_bands.py` 한 곳)
+- **항목별 구간** (`checkup_bands`, 12/1)
+
+| 항목 | `LOW` | `NORMAL` | `ELEVATED` | `PRE` | `HIGH` | `SEVERE` |
+|---|---|---|---|---|---|---|
+| 수축기 혈압 | 90 미만 | 90–119 | 120–129 | 130–139 | 140–179 | 180 이상 |
+| 이완기 혈압 | 60 미만 | 60–79 | — | 80–89 | 90–119 | 120 이상 |
+| 공복혈당 | 70 이하 | 71–99 | — | 100–125 | 126 이상 | — |
+| 당화혈색소 | 4.0 미만 | 4.0–5.6 | — | 5.7–6.4 | 6.5 이상 | — |
+
+- 혈압 `band`: 넣은 값의 구간 중 높은 쪽 (`SEVERE` → `HIGH` → `PRE` → `ELEVATED` → `LOW` → `NORMAL`). 예: 125/78 주의혈압, 125/80 전단계(주의혈압은 이완기 80 미만일 때만), 150/55 고혈압, 110/55 낮음
+- 출처: 질병관리청 국가건강정보포털 고혈압(정상 120/80 미만, 고혈압 140/90 이상, 180/120 이상이면서 장기 손상이면 응급)·저혈압(수축기 90 미만 또는 이완기 60 미만)·당뇨병(공복혈당 100/126, 당화혈색소 5.7/6.5, 저혈당 "약 70 이하"), 주의혈압·전단계는 2022 고혈압 진료지침 분류(질병관리청). 당화혈색소 낮음 4.0은 공식 기준이 없어 대학병원 정상 범위 하한(서울아산병원 4.0–6.0%). 180/110(외국 요약)은 쓰지 않음
+- **검진 줄 문구** (화면은 코드에 문구만 붙임)
+
+| 코드 | 혈압 | 공복혈당 | 당화혈색소 |
+|---|---|---|---|
+| `LOW` | 혈압은 낮은 편이에요. 어지럼 같은 증상이 있으면 확인해 보세요 | 공복혈당은 낮은 편이에요. 어지럼이나 식은땀 같은 증상이 있으면 확인해 보세요 | 당화혈색소는 낮게 나왔어요. 다른 수치와 같이 확인해 보세요 |
+| `NORMAL` | 혈압은 정상 범위예요 | 공복혈당은 정상 범위예요 | 당화혈색소는 정상 범위예요 |
+| `ELEVATED` | 혈압은 주의혈압 범위예요 | — | — |
+| `PRE` | 혈압은 고혈압 전단계 범위예요 | 공복혈당은 당뇨 전단계 범위예요 | 당화혈색소는 당뇨 전단계 범위예요 |
+| `HIGH` | 혈압은 고혈압 범위예요 | 공복혈당은 당뇨 범위예요 | 당화혈색소는 당뇨 범위예요 |
+| `SEVERE` | 혈압이 매우 높아요. 가능한 빨리 진료를 받아 보세요 | — | — |
+
+- 혈압은 `band`로 한 줄. 한쪽만 넣었으면 "혈압은" 대신 넣은 값 이름 ("수축기 혈압은 정상 범위예요", "이완기 혈압은 고혈압 전단계 범위예요")
+- 혈당은 넣은 값마다 한 줄. 공복혈당만 넣었으면 공복혈당 한 줄만 (안 잰 당화혈색소는 말하지 않음). 혈압·혈당 모두, 그 질환 넣은 값에 `PRE` 이상이 없고 빠진 항목이 있으면 넣은 값 줄 아래 S-07 링크(더 넣기). 기준표 행 유무가 아니라 `checkup_bands`로 정함 (기준표 행은 설문 날짜, `checkup_bands`는 오늘 기준이라 드물게 한쪽만 와서)
+- 병원 권유 "보건소나 병원에서 한 번 확인해 보길 권해요"는 그 질환 기준표 `level`이 `CAUTION`·`HIGH`일 때 (= 넣은 값 중 하나라도 `PRE` 이상, 더 나쁜 쪽 기준). 모델도 `HIGH`면 단계 한 줄과 같은 말이라 생략 (#157). `SEVERE`·관리 중 카드는 아래 규칙
+- `SEVERE` 줄은 모델 단계와 상관없이 항상 보임 (모델 `HIGH`라 병원 권유를 생략해도 숨기지 않음, 12/1). `SEVERE`면 병원 권유는 붙이지 않음 ("가능한 빨리 진료"보다 약한 말이 뒤에 나오지 않게)
+- 진단 "예"(관리 중 카드)·나이 범위 밖(일반 안내)도 검진 줄을 보임 (12/1). 관리 중 카드는 병원 권유 없이 검진 줄(+`SEVERE` 줄)만 (관리 중 문구 "담당 의료진과 꾸준히 관리해 보세요"와 겹쳐서), 나이 범위 밖은 병원 권유도 붙임. 임신 중은 `checkup_bands`가 null이라 검진 줄 없이 "임신 중에는…" 안내만
+- 기준표 행만 오고 `checkup_bands`가 null이면(설문 땐 1년 안이었지만 오늘은 1년 넘은 검진) 검진 줄을 안 보이고, 그 기준표 행으로 병원 권유·아래 카드 문구도 쓰지 않음 ("최근 검진" 문구가 1년 넘은 검진에 붙지 않게)
+- 같은 질환에 모델 행과 기준표 행이 같이 있을 때 S-09 카드 문구 (점수·단계·건강 나이 계산은 그대로, 화면 문구만)
+  - 모델 `HIGH` + 기준표 `LOW`: 단계 한 줄을 병원 권유 대신 "최근 검진 수치는 전단계 기준 아래예요. 다만 지금 습관이 이어지면 위험이 높아질 수 있어요" (빨강 대신 주의 톤, 11/30 팀 합의, 12/1 문구: 기준표 `LOW`에는 주의혈압·낮은 수치도 들어가서 "정상 범위" 대신). 배지가 '높음'이라 왜 높은지가 문구에 남아 있어야 함. 기준표 `LOW`는 그 질환 항목이 다 있고 다 정상일 때만이라, 공복혈당만 넣은 분에게는 안 나옴 (안 잰 당화혈색소까지 괜찮다는 뜻이 되지 않게)
+  - 모델 `LOW`: 기준표와 상관없이 단계 한 줄은 "상대적으로 낮은 편이에요"까지만 (12/1, "지금처럼 유지해도 좋아요"는 흡연·과음해도 나와서 뺌 → #157의 기준표 `CAUTION`·`HIGH` 분기는 같은 문장이 돼서 없어짐, #206)
+  - 그 외 조합(모델 `CAUTION`, 모델 `HIGH` + 기준표 `CAUTION`·`HIGH` 등)은 단계별 한 줄 그대로
+  - 검진 줄이 보이는 카드에만 건강 나이 줄 바로 아래 작은 회색 한 줄 "설문 답(체중·습관·가족력)으로 계산한 나이예요. 검진 수치는 안 들어가요". 건강 나이 줄이 숨겨지면 같이 숨김. 검진 수치와 같이 보일 때만 헷갈리고, 화면 위에 "지금 생활습관을 기준으로 계산한 참고값이에요" 문구가 이미 있어서 다른 카드엔 안 넣음 (11/30 팀 합의, 12/1 기준표 행 없이 검진 줄만 있는 경우도 포함 #211)
+  - 이유: 설문만으로는 실제 혈압·혈당을 몰라, 습관은 나쁘지만 수치는 정상인 사람에게도 단계·건강 나이가 높게 나옴 (국건영 실제 정상 중 건강 나이 높게: 고혈압 27.6%, 당뇨 20.5%, 장성은 health_age HA 16). 의학의 심장 나이도 잰 혈압을 입력으로 쓰므로, 검진 수치가 있으면 잰 값을 먼저 보여 줌
 
 **대사증후군 (저장 안 함, 5-2 응답에서 매번 계산, 11/19 ERD 확정)**
 - 기준 5개 중 3개 이상: 허리둘레 남 90·여 85 이상 / 중성지방 150 이상 / HDL 남 40·여 50 미만 / 혈압 130/85 이상 또는 고혈압 진단 / 공복혈당 100 이상 또는 당뇨 진단
 - 약 복용은 진단 여부로 대신 (진단 없이 약 먹는 사람 데이터에 0명)
 - 이상지질혈증 약은 설문에 없어 중성지방·HDL은 수치로만 판정
-- 쓰는 검진·유효기간은 기준표 판정과 같음 (가장 최근 1건, 1년)
+- 쓰는 검진·유효기간은 기준표 판정과 같음 (가장 최근 날짜의 기록을 합친 값, 1년. 같은 날 따로 넣은 기록은 값마다 나중 기록 우선, #205)
 - 허리둘레는 검진 값(`checkup_records.waist_cm`)만 씀. 설문 허리둘레(`health_profiles.waist_cm`)는 기록용 (다른 4개 기준과 같은 날 잰 값이고, 직접 잰 값은 오차가 커서)
 - 빠진 항목이 있으면: 해당 3개 이상 → `MET` / 빠진 항목이 모두 해당이어도 3개 미만 → `NOT_MET` / 그 외 → `UNKNOWN`
 - 기준표 버전은 코드 상수로 관리
@@ -521,18 +592,45 @@ S-09, S-12 홈 카드
 {
   "health_profile_id": 31,
   "predictions": [
-    { "id": 51, "disease": "DIABETES", "method": "MODEL", "score": 34, "level": "CAUTION", "created_at": "2026-11-19T10:40:00+09:00" },
-    { "id": 53, "disease": "DIABETES", "method": "CHECKUP_CRITERIA", "score": null, "level": "CAUTION", "checkup_record_id": 8, "created_at": "2026-11-19T10:40:00+09:00" },
-    { "id": 52, "disease": "HYPERTENSION", "method": "MODEL", "score": 21, "level": "LOW", "created_at": "2026-11-19T10:40:00+09:00" }
+    { "id": 51, "disease": "DIABETES", "method": "MODEL", "score": 34, "level": "CAUTION",
+      "health_age": { "decade": 50, "actual_age": 45, "out_of_range": null }, "created_at": "2026-11-19T10:40:00+09:00" },
+    { "id": 53, "disease": "DIABETES", "method": "CHECKUP_CRITERIA", "score": null, "level": "CAUTION", "checkup_record_id": 8,
+      "health_age": null, "created_at": "2026-11-19T10:40:00+09:00" },
+    { "id": 52, "disease": "HYPERTENSION", "method": "MODEL", "score": 21, "level": "LOW",
+      "health_age": { "decade": 30, "actual_age": 45, "out_of_range": null }, "created_at": "2026-11-19T10:40:00+09:00" }
   ],
   "managed_diseases": [],
   "skipped_reason": null,
-  "metabolic_syndrome": { "status": "UNKNOWN", "met_count": 2, "missing": ["triglyceride", "hdl_cholesterol"] }
+  "metabolic_syndrome": { "status": "UNKNOWN", "met_count": 2, "missing": ["triglyceride", "hdl_cholesterol"] },
+  "checkup_bands": {
+    "checked_on": "2026-05-10", "bands_version": "2026-12-01",
+    "blood_pressure": { "band": "PRE", "systolic_bp": "ELEVATED", "diastolic_bp": "PRE" },
+    "fasting_glucose": "PRE", "hba1c": null
+  }
 }
 ```
 - 질환별 가장 최근 `MODEL` 행 1개 + (있으면) `CHECKUP_CRITERIA` 행 1개
 - 설문이 없으면 **404** `"아직 설문 기록이 없어요."`
-- `metabolic_syndrome`: 유효한 검진이 없으면 null
+- `metabolic_syndrome`: 유효한 검진이 없거나 **임신 중이면 null** (임신 중엔 허리둘레·지질이 원래 달라져서 판정 안 함, 12/1). 나이 범위 밖·진단 "예"여도 계산함
+- `checkup_bands`: 넣은 검진 값마다 구간 코드 (12/1 팀 결정). 화면은 이 코드에 문구만 붙임 → 기준값은 서버 한 곳(`checkup_bands.py`)에만. 기준·문구 표는 5-1
+  - 쓰는 검진·유효기간은 `metabolic_syndrome`과 같음 (가장 최근 날짜의 기록을 합친 값, 1년). 유효한 검진이 없거나 임신 중이면 null. 진단 "예"·나이 범위 밖도 줌
+  - **넣은 값만** 코드, 안 넣은 값은 null → "공복혈당은 정상 범위예요"처럼 넣은 값마다 한 줄 (안 잰 당화혈색소까지 정상이라고 하지 않음)
+  - `blood_pressure`: 넣은 쪽 값의 구간(`systolic_bp`·`diastolic_bp`) + 합친 `band`(높은 쪽: SEVERE → HIGH → PRE → ELEVATED → LOW → NORMAL). 둘 다 없으면 null
+  - 혈압 코드 `LOW`(낮은 편) / `NORMAL` / `ELEVATED`(주의혈압) / `PRE`(전단계) / `HIGH`(고혈압 범위) / `SEVERE`(매우 높음, 180 또는 120 이상). 공복혈당·당화혈색소 `LOW` / `NORMAL` / `PRE`(전단계) / `HIGH`(당뇨 범위)
+  - 질환 `level`(기준표 행)과 따로: 기준표 행은 병원 권유·대사증후군·추이용으로 지금 규칙 그대로 (LOW는 그 질환 항목이 다 있고 다 정상일 때만)
+- 기준표 행(`CHECKUP_CRITERIA`)은 같은 질환의 최신 `MODEL` 행과 같은 예측 때 만든 것만 보여줌 (더 오래됐으면 지난 판정이라 숨김: 가장 최근 검진을 지웠거나 1년이 지나 기준표 없이 다시 예측한 경우)
+- 모델 행이 없는 질환(진단 "예"·나이 범위 밖)의 기준표 행은 **판정에 쓴 검진이 지금 가장 최근이고 1년 이내일 때만** 보여줌 (비교할 MODEL 행이 없어서 검진 id로 거름, 12/1). 그래서 `skipped_reason = AGE_OUT_OF_RANGE`이거나 `managed_diseases`에 있는 질환도 `predictions`에 기준표 행이 올 수 있음 → 화면은 관리 중·일반 안내 카드에 검진 문구를 붙임
+- `health_age`: 건강 나이 (11/25 멘토링 후 재결정, 성은·현영·지연). 자가검진 7문항으로 **같은 성별 평균인 사람**보다 몇 살 많거나 적은지 더해서 **10살 단위**로
+  - 산식: `건강 나이 = 실제 나이 + Σ 항목 가감 나이`, `항목 가감 나이 = 계수 × (내 값 − 같은 성별 평균) ÷ 나이 계수` (새로 학습하지 않고 예측 모델 계수 그대로). **BMI는 학습 데이터가 있는 17–35로 잘라서 계산**(17 미만·35 초과 1.6%, 밖으로 직선을 늘리지 않음. 점수는 원래 BMI 그대로), **±15 제한 없음** (11/30, 11/25 ±15는 근거 없이 정한 값이라 바꿈). 근거: 국건영 30–69세 진단자 제외 5겹 교차 적합에서 실제 위험과의 차이 당뇨 1.91 → 1.25, 고혈압 2.75 → 1.44%p (장성은 health_age HA 10–13). 11/27 안건의 BMI 꺾은선은 쓰지 않음 (같은 날 논의에서 v2 계수 그대로 + 범위로 변경. 꺾은선과 정확도가 거의 같고 새 학습·모델 파일이 필요 없음)
+  - 7문항: `bmi`, `smoking_current`, `alcohol_frequency`, `alcohol_amount`, 그 질환의 `father_*`·`mother_*`·`sibling_*_history`. 다른 질환 가족력은 v2부터 계수 0이라 가감 0. 성별은 같은 성별 평균과 비교하니 문항에서 뺌
+  - 같은 성별 평균: 모델 JSON의 `means_by_sex`(`MALE`·`FEMALE`마다 7문항 평균, 장성은). 남녀 합친 `means`를 쓰면 한쪽 성별이 일괄 많게·적게 나와서 안 씀
+  - `decade`: 건강 나이를 반올림한 정수의 10살 단위. 40 = "40대 수준". 범위 밖이면 null
+  - `actual_age`: 예측할 때 만 나이 (`input_snapshot.inputs.age`)
+  - `out_of_range`: null / `BELOW`(반올림한 건강 나이 30 미만, "30세 미만 수준") / `ABOVE`(69 초과, "69세 초과 수준") — 학습 범위(30~69) 밖이라 숫자 대신 이 문구. ±15 제한이 없어서 30대도 `ABOVE`, 60대도 `BELOW`가 나올 수 있음 (국건영 30대 `ABOVE` 당뇨 0.2%·고혈압 2.2%). 계산한 건강 나이 값(음수·100 넘는 값 포함)은 응답에 내보내지 않고 `decade`·`out_of_range`만
+  - 항목별 가감 나이는 따로 내려 주지 않고 5-3 `factors[].years`로 보여 줌 (같은 7문항·같은 기준, #114 합의). 건강 나이는 7문항 전부의 합(반올림 전)이라 화면의 요인 3개 합과 다를 수 있음 → 화면은 합계 숫자를 안 쓰고 10살 단위 줄만
+  - null인 경우: `CHECKUP_CRITERIA` 행, 모델 JSON에 `means_by_sex`가 없거나 읽지 못함(에러 로그만 남기고 점수·단계는 그대로), 행의 `model_version`이 지금 모델과 다르고 그 버전 보관 파일도 없음 → 화면은 건강 나이 줄을 숨김
+  - 문구는 프론트: 실제 나이와 같은 10살 구간이면 "비슷한 수준", 다를 때만 "높게 / 낮게". S-09는 질환별, S-12 홈은 높은 쪽 하나(priority_disease 규칙), 진단받은 질환은 행이 없어서 안 보임
+  - 옛 버전 행도 같은 규칙: 그 버전 보관 파일의 계수·`means_by_sex` + BMI 17–35 + ±15 없음 (11/30, v1에서도 v2와 정확도·연령별 차이가 거의 같음)
 
 ### 5-3. 예측 상세 `GET /api/v1/risk-predictions/{id}` ⚕️
 S-09 상세
@@ -540,20 +638,32 @@ S-09 상세
 {
   "id": 51, "disease": "DIABETES", "method": "MODEL", "score": 34, "level": "CAUTION",
   "factors": [
-    { "feature": "bmi", "direction": "UP" },
-    { "feature": "father_diabetes_history", "direction": "UP" },
-    { "feature": "alcohol_frequency", "direction": "DOWN" }
+    { "feature": "bmi", "direction": "UP", "years": 5 },
+    { "feature": "father_diabetes_history", "direction": "UP", "years": 5 },
+    { "feature": "alcohol_frequency", "direction": "DOWN", "years": -1 }
   ],
-  "model_version": "diabetes_risk:v1",
+  "model_version": "diabetes_risk:v2",
   "changed_inputs": [ { "feature": "weight_kg", "before": 80.0, "after": 78.2 } ],
   "previous": { "id": 40, "score": 37, "level": "CAUTION", "created_at": "2026-11-12T09:10:00+09:00" },
+  "health_age": { "decade": 50, "actual_age": 45, "out_of_range": null },
   "created_at": "2026-11-19T10:40:00+09:00"
 }
 ```
-- `changed_inputs`: 같은 질환 직전 `MODEL` 행의 `input_snapshot.inputs`와 비교한 값 (설문 값 11개만 비교, sex·age는 제외 — 생일이 지나도 나이가 변화로 안 보이게. 변환 전 값이라 몸무게 등 사용자 단위). "위험도가 낮아졌어요"는 score가 실제로 내려갔을 때만, 이 값과 같이 보여줌 (REQ-NFR-003)
-- `CHECKUP_CRITERIA` 행이면 `factors`·`changed_inputs`·`previous`는 null, 대신 `input_snapshot`의 판정 수치를 `{ "used_values": { "fasting_glucose": 108 }, "checked_on": "2026-05-10" }`로 내려줌
+- `changed_inputs`: 같은 질환, **이전 설문**의 가장 최근 `MODEL` 행 `input_snapshot.inputs`와 비교한 값 (검진 저장으로 같은 설문에 생긴 행은 건너뜀, 4-1) (설문 값 11개만 비교, sex·age는 제외 — 생일이 지나도 나이가 변화로 안 보이게. 변환 전 값이라 몸무게 등 사용자 단위). "위험도가 낮아졌어요"는 score가 실제로 내려갔을 때만, 이 값과 같이 보여줌 (REQ-NFR-003)
+  - **그 질환 점수에 들어가는 값만** (모델 계수가 0이 아닌 값, 키·몸무게는 BMI로 셈). v2 고혈압은 당뇨 가족력 3개, v2 당뇨는 고혈압 가족력 3개를 안 쓰므로 빠짐 → 고혈압 카드에 "아버지 당뇨"가 나와 그 값 때문에 낮아진 것처럼 읽히지 않게 (12/1 성은 리뷰). 옛 버전 행은 보관한 그 버전 모델 기준, 모델을 못 찾으면 11개 전부. 화면은 따로 거르지 않음
+- `health_age`: 5-2와 같은 값·규칙
+- `CHECKUP_CRITERIA` 행이면 `factors`·`changed_inputs`·`previous`·`health_age`는 null(`score`·`model_version`도 null), 대신 `input_snapshot`의 판정 수치를 **최상위 키** `used_values`(판정에 쓴 수치만)·`checked_on`(검진 날짜)으로 내려줌. `MODEL` 행에는 두 키가 없음
+```json
+{
+  "id": 52, "disease": "DIABETES", "method": "CHECKUP_CRITERIA", "score": null, "level": "CAUTION",
+  "factors": null, "model_version": null, "changed_inputs": null, "previous": null, "health_age": null,
+  "used_values": { "fasting_glucose": 108, "hba1c": 5.5 }, "checked_on": "2026-05-10",
+  "created_at": "2026-11-19T10:40:00+09:00"
+}
+```
 - `factors`의 feature → 화면 문구(예: `bmi` → "체중")는 프론트 상수 (프론트와 목록 맞춤)
-- 요인 크기 숫자는 내려주지 않음 (방향만)
+- 요인 크기는 `years`(가감 나이 정수)만 내려 줌. 확률·계수 같은 숫자는 안 내려 줌 (11/25 #114: 건강 나이 항목과 합침). 화면은 "영향을 준 요인" 카드 줄 오른쪽에 **구간으로** 보여 줌: |years| 1–4 / 5–9 / 10–19 / 20 이상 → "+1~4살", "+5~9살", "+10~19살", "+20살 이상", 낮추는 쪽은 "−5~9살"처럼 (11/27 합의, #168 `labels.ts` `yearsText`). 서버 반올림 경계(4.5·9.5·19.5)와 구간 경계가 같아서 정수 `years`로 나눠도 결과가 같음
+- `model_version`이 지금 모델과 다른데 그 버전 보관 파일이 없거나, `means_by_sex`를 읽지 못하면 저장된 factors를 그대로 내려 주고 `years`는 null (방향만)
 - 남의 것이면 404
 
 ### 5-4. 습관 시뮬레이션 `POST /api/v1/risk-predictions/simulate` ⚕️
@@ -564,9 +674,14 @@ S-10 · **저장하지 않음** (`risk_predictions`에 행 안 생김)
 { "changes": { "weight_kg": 75.0, "alcohol_frequency": 3, "alcohol_amount": 2, "smoking_current": 3 } }
 ```
 - 바꿀 수 있는 값: `weight_kg`, `alcohol_frequency`, `alcohol_amount`, `smoking_current` (위험도를 바꾸는 생활 요인 = 체중·음주·흡연)
-- 그 외 필드를 보내면 **400** `"체중·음주·흡연만 바꿔 볼 수 있어요."`
-- 보낸 값만 최근 설문 값 위에 덮어서 계산. 값 범위·건너뛰기 규칙은 3-1과 같음 (예: 음주 빈도 1이면 양은 8로 서버가 채움)
-- - 최근 설문에서 비해당인 문항은 바꿀 수 없음 → **400** `"지금 해당하지 않는 습관은 바꿔 볼 수 없어요."` (예: 음주 경험 "없다"인 사람이 `alcohol_frequency`를 보냄, 흡연한 적 없는 사람이 `smoking_current`를 보냄). S-10 화면은 해당하는 습관만 보여줌
+- 검사 순서: ① 필드 400 → ② 형식 422 → ③ 설문 없음 404 → ④ 해당 여부·음주 규칙 400
+  - ① `changes`가 비었거나 그 외 필드가 있으면 **400** `"체중·음주·흡연만 바꿔 볼 수 있어요."`
+  - ② 값 범위는 3-1과 같음 (체중 25.0~300.0 소수 한 자리, 음주 빈도 1~6, 음주량 1~5, 현재 흡연 1~3). 비해당 8은 보낼 수 없음. 틀리면 **422**
+  - ③ 설문이 없으면 **404**
+  - ④ 최근 설문에서 비해당인 문항은 바꿀 수 없음 → **400** `"지금 해당하지 않는 습관은 바꿔 볼 수 없어요."` (예: 음주 경험 "없다"인 사람이 `alcohol_frequency`를 보냄, 흡연한 적 없는 사람이 `smoking_current`를 보냄). S-10 화면은 해당하는 습관만 보여줌
+- 보낸 값만 최근 설문 값 위에 덮어서 계산. 음주는 3-1 건너뛰기 규칙과 같음
+  - 덮은 뒤 음주 빈도가 1이면 양은 서버가 8로 채움. 양을 같이 보내면 **400** `"최근 1년간 술을 마시지 않았다면 한 번 음주량은 보낼 수 없어요."`
+  - 최근 설문의 음주 빈도 1을 2 이상으로 바꾸면 `alcohol_amount`도 같이 보내야 함. 없으면 **400** `"한 번에 마시는 양을 골라 주세요."`
 
 **응답 200**
 ```json
@@ -579,13 +694,24 @@ S-10 · **저장하지 않음** (`risk_predictions`에 행 안 생김)
   "skipped_reason": null
 }
 ```
-- `before` = 최근 `MODEL` 행 점수. 없으면(예측 실패 등) 최근 설문으로 그 자리에서 계산
+- `before` = 최근 `MODEL` 행 점수. 없거나(예측 실패 등) 그 행의 `model_version`이 지금 모델과 다르면 최근 설문으로 그 자리에서 계산 (같은 모델끼리 비교)
 - 진단 "예"·임신·나이 밖은 5-0과 같이 빠짐
 - 고혈압은 금연해도 점수가 거의 안 바뀜 → 화면에서 "고혈압 위험도 점수엔 변화가 거의 없어요" 안내 (흡연은 모델 입력에 들어가지만 고혈압 쪽 영향이 작음, 금연 효과가 없다는 뜻이 아님). S-10 와이어프레임과 같은 문구
 - 운동은 직접 바꾸지 않고 체중 변화로 보여줌 (variables.md 2장 논의 B)
-- 설문이 없으면 404
 
 ---
+
+### 5-5. 다시 계산 `POST /api/v1/risk-predictions/retry` ⚕️
+S-09 "다시 계산" 버튼(C-02) · REQ-PRED-001
+- **3-1**에서 `prediction_error: true`였을 때(모델 파일 오류 등) 최근 설문으로 예측만 다시 함. 요청 본문 없음
+- 4-1·4-4 실패용이 아님: 그 설문에는 이미 3-1 때의 `MODEL` 행이 있어서 409가 나고, 기준 날짜도 다름(4-1은 오늘, 5-5는 설문 날짜) → 4-1·4-4 실패는 S-07에서 "검진을 다시 저장하면 다시 계산돼요"로 안내
+- 계산은 5-0 그대로: 최근 설문 + 지금 가장 최근 검진. 나이와 검진 유효 기간(1년)은 3-1과 같이 **설문 날짜 기준** (설문 때 했어야 할 예측을 다시 하는 것)
+- 응답 200: `{ "predictions": [...], "managed_diseases": [...], "skipped_reason": null }` (3-1의 예측 필드와 같은 모양, `prediction_error` 없음)
+- 예측할 질환이 없으면(진단 "예"·임신·나이 범위 밖) 200, `managed_diseases`·`skipped_reason`. 이때 `predictions`는 유효한 검진이 있으면 기준표 행만(임신 중은 항상 빈 배열, 12/1)
+- 설문이 없으면 **404** `"아직 설문 기록이 없어요."`
+- 최근 설문에 이미 모델 예측(`MODEL` 행)이 있으면(예측할 질환이 없는 설문은 기준표 행이 있으면) **409** `"이미 계산된 위험도가 있어요."` → 화면은 5-2를 다시 불러옴. 예측은 질환 전부를 한 트랜잭션으로 저장해서 실패하면 행이 하나도 없음 → "행 없음 = 실패"로 판단 (같은 결과가 쌓이지 않게)
+- 또 실패하면 **503** `"위험도를 계산하지 못했어요. 잠시 후 다시 시도해 주세요."` (아무것도 저장 안 함, 로그엔 설문 id만)
+- 버튼은 요청 중 비활성화 (409가 거의 막지만 동시에 두 번 보낸 요청은 둘 다 저장될 수 있음, 5-2는 최신 행만 보여서 화면엔 영향 없음)
 
 ## 6. 건강 기록 — `health_logs`
 S-19(일일 기록), S-11 뒷부분(주간 기록 6종), S-12 컨디션 · REQ-DASH-001·005
@@ -597,7 +723,7 @@ S-19(일일 기록), S-11 뒷부분(주간 기록 6종), S-12 컨디션 · REQ-D
 |---|---|---|---|---|---|
 | BLOOD_PRESSURE | 수축기 | 이완기 (필수) | `mmHg` | 60~260 / 30~160 | 수시 (하루 여러 번 가능) |
 | BLOOD_GLUCOSE | 혈당 | — | `mg/dL` | 40~600 | 수시 |
-| ALCOHOL | 마신 잔 수 (소주잔·맥주잔으로 입력, 저장 방식은 정할 것 3번) | — | `drinks` | 0~50 | 하루 1행 권장 |
+| ALCOHOL | 마신 잔 수, 술 종류 상관없이 한 칸 (안내: "술 종류 상관없이 마신 잔 수로 넣어 주세요 (캔맥주 1개는 1.5잔)", 설문 12번 v1.2와 같은 기준, 12/1) | — | `drinks` | 0~50 | 하루 1행 권장 |
 | EXERCISE | 운동 시간 | — | `minutes` | 1~600 | 수시 |
 | STEPS | 걸음 수 (직접 입력) | — | `steps` | 0~100000 | 하루 1행, 다시 입력하면 덮어씀 |
 | CONDITION | 좋음 2 · 보통 1 · 나쁨 0 | — | null | 0~2 | 하루 1행, 덮어씀 |
@@ -610,6 +736,10 @@ S-19(일일 기록), S-11 뒷부분(주간 기록 6종), S-12 컨디션 · REQ-D
 | STRESS | 0~3 | — | null | | 주 1행 |
 
 - `unit`은 **서버가 종류에 맞게 채움** (클라이언트가 보내도 무시)
+- 소수점: `ALCOHOL`·`WEIGHT`·`SITTING_HOURS`·`SLEEP`은 소수 첫째 자리까지, 나머지는 정수 (`132.0`처럼 소수가 0이면 정수로 봄)
+- 범위·소수점은 종류마다 달라서 **400** + 종류별 문구 (`"체중은 25~300 사이로 입력해 주세요."`, `"체중은 소수 첫째 자리까지 입력해 주세요."`). 타입이 틀리면 FastAPI 기본 422
+- `value2`는 혈압(이완기 필수)·수면(주말 필수)만. 다른 종류에 오면 400 `"이 기록에는 두 번째 값을 넣을 수 없어요."`
+- 혈압은 수축기 > 이완기 (4-1과 같음) → 아니면 400 `"수축기 혈압(높은 값)이 이완기 혈압(낮은 값)보다 커야 해요."`
 - 실천 기록만으로 "위험이 줄었다"는 문구를 만들지 않음 (REQ-NFR-003). 이 API는 값만 저장
 
 ### 6-1. 일일 기록 저장 `POST /api/v1/health-logs`
@@ -617,13 +747,14 @@ S-19(일일 기록), S-11 뒷부분(주간 기록 6종), S-12 컨디션 · REQ-D
 { "log_type": "BLOOD_PRESSURE", "value": 132, "value2": 84, "measured_at": "2026-11-19T07:40:00+09:00", "memo": "아침 약 먹기 전" }
 ```
 - 주간 6종(`WALK_DAYS` 등)을 여기로 보내면 400 `"주간 기록은 주간 기록 API로 저장해 주세요."`
-- `measured_at` 미래 불가(5분 여유), 생략하면 지금
+- `measured_at` 미래 불가(5분 여유) → 400 `"아직 오지 않은 시각으로는 기록할 수 없어요."`, 생략하면 지금, 시간대가 없으면 KST로 봄
 - STEPS·CONDITION은 같은 날(KST)에 이미 있으면 **덮어쓰고 200**, 없으면 201
 - 응답: 저장된 행 `{ id, log_type, value, value2, unit, measured_at, memo, created_at }`
 
 ### 6-2. 기록 조회 `GET /api/v1/health-logs?log_type=BLOOD_PRESSURE&from=2026-11-01&to=2026-11-19`
 - `log_type` 필수(여러 개는 쉼표), `from`·`to`는 KST 날짜(양끝 포함), 최대 366일
 - `measured_at` 오름차순(그래프용), 최대 1000건 → 넘으면 400으로 기간 줄이기 안내
+- 400 문구: 모르는 종류 `"알 수 없는 기록 종류예요."` / from > to `"시작 날짜가 끝 날짜보다 늦어요."` / 366일 초과 `"한 번에 366일까지 조회할 수 있어요."` / 1000건 초과 `"기록이 너무 많아요. 기간을 줄여 주세요."`
 ```json
 { "items": [ { "id": 901, "log_type": "BLOOD_PRESSURE", "value": 132, "value2": 84, "unit": "mmHg", "measured_at": "2026-11-19T07:40:00+09:00", "memo": "아침 약 먹기 전" } ] }
 ```
@@ -631,6 +762,11 @@ S-19(일일 기록), S-11 뒷부분(주간 기록 6종), S-12 컨디션 · REQ-D
 ### 6-3. 수정 `PATCH /api/v1/health-logs/{id}` / 삭제 `DELETE /api/v1/health-logs/{id}` → 204
 - 수정 가능: `value`, `value2`, `measured_at`, `memo` (`log_type`은 못 바꿈 → 지우고 새로)
 - 수정 허용 (**정할 것 4번**, 11/23 확정) → ERD `health_logs.updated_at` 추가
+- 보낸 필드만 바꾸고, 기존 값과 합친 뒤 6-0 규칙 검사. 응답 200: 6-1과 같은 행
+- 수정에서 `measured_at: null`은 400 `"측정 시각을 입력해 주세요."` (6-1처럼 "지금"으로 바꾸지 않음 → 기록이 조용히 오늘로 옮겨지지 않게)
+- `log_type`을 보내면 400 `"기록 종류는 바꿀 수 없어요. 지우고 새로 저장해 주세요."`, 주간 기록 행은 400 `"주간 기록은 주간 기록 API로 고쳐 주세요."`
+- 걸음 수·컨디션의 `measured_at`을 이미 기록이 있는 날로 옮기면 400 `"그 날짜에는 이미 기록이 있어요. 그 기록을 고쳐 주세요."`
+- 남의 것이면 404 `"기록을 찾을 수 없어요."`
 
 ### 6-4. 주간 기록 저장 `PUT /api/v1/health-logs/weekly/{week_start}`
 S-11 뒷부분. `week_start` = 그 주 **월요일** 날짜 (`2026-11-16`). 월요일이 아니면 400
@@ -646,8 +782,9 @@ S-11 뒷부분. `week_start` = 그 주 **월요일** 날짜 (`2026-11-16`). 월�
 }
 ```
 - 모두 선택. **보낸 항목만** 그 주 1행으로 저장·덮어씀(`measured_at` = 월요일 00:00 KST), `null`을 보내면 그 항목 삭제, 안 보낸 항목은 그대로
-- 수면은 주중·주말 둘 다 있어야 저장 (한쪽만 오면 400)
-- 이번 주·지난주만 저장 가능 (더 과거·미래는 400) → 늦게 하는 사람 배려
+- 수면은 주중·주말 둘 다 있어야 저장 (한쪽만 오면 400 `"수면 시간은 주중·주말을 함께 입력해 주세요."`), 둘 다 null이면 삭제
+- 이번 주·지난주만 저장 가능 (더 과거·미래는 400 `"주간 기록은 이번 주와 지난주만 저장할 수 있어요."`) → 늦게 하는 사람 배려
+- 월요일이 아니면 400 `"주간 기록은 그 주 월요일 날짜로 보내 주세요."`. 범위 밖 값은 422 (필드가 고정이라 DTO에서 막음)
 - 응답 200: 아래 6-5와 같은 형태
 
 ### 6-5. 주간 기록 조회 `GET /api/v1/health-logs/weekly/{week_start}`
@@ -655,7 +792,7 @@ S-11 뒷부분. `week_start` = 그 주 **월요일** 날짜 (`2026-11-16`). 월�
 { "week_start": "2026-11-16", "walk_days": 3, "strength_days": 1, "sitting_hours": 9,
   "sleep_weekday_hours": 6.5, "sleep_weekend_hours": 8, "breakfast": 2, "stress": 1 }
 ```
-- 없는 항목은 null (404 아님)
+- 없는 항목은 null (404 아님). 조회는 지난 주도 됨 (월요일이 아니면 400)
 
 ---
 
@@ -668,19 +805,27 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
 {
   "series": [
     { "disease": "DIABETES", "managed": false,
-      "points": [ { "week_start": "2026-11-16", "score": 34, "level": "CAUTION", "prediction_id": 51 } ] },
+      "points": [ { "week_start": "2026-11-16", "score": 34, "level": "CAUTION", "prediction_id": 51, "criteria_level": "CAUTION", "survey_kind": "WEEKLY",
+                  "health_age": { "decade": 50, "actual_age": 45, "out_of_range": null } } ] },
     { "disease": "HYPERTENSION", "managed": true, "points": [] }
   ]
 }
 ```
 - `managed: true` = 최근 설문에서 진단 "예" → 추이 대신 "관리 중" 카드
-- 예측이 없는 주는 점을 빼고 보냄(0으로 채우지 않음)
+- 예측이 없는 주는 점을 빼고 보냄(0으로 채우지 않음). 두 질환은 항상 내려줌 (설문 전이면 둘 다 빈 `points`)
+- 주는 KST 월요일 기준, 이번 주 포함 N주. `weeks`는 1~52 (밖이면 422)
+- `criteria_level`: 그 주 마지막 기준표 판정 단계, 없으면 null. 그 주 마지막 MODEL 행보다 오래된 기준표(최근 검진을 지웠거나 1년이 지나 기준표 없이 다시 예측)는 지난 판정이라 null (5-2와 같은 규칙)
+- `survey_kind`: 그 점을 계산한 설문의 종류 `ONBOARDING` / `WEEKLY` / `EDIT`. `EDIT`면 화면이 "수정"으로 표시 (3-4). 검진 저장으로 다시 예측한 점은 그때의 최근 설문 종류. 연결된 설문이 없는 점(설문이 지워진 경우 등)은 `null`
+- `health_age`: 그 점(MODEL 행)의 건강 나이, 5-2와 같은 계산·같은 모양 (조회 때 계산, 옛 버전 행은 보관한 그 버전 모델로). 계산할 수 없으면 null (12/1, "가입 때 60대 → 지금 50대"를 추이에서 보이게: 데모 시드는 두 질환 모두 첫 점 60대·마지막 점 50대)
 - 추이는 `method = MODEL`인 점만 이어 그림. 기준표 판정(`CHECKUP_CRITERIA`, score 없음)은 그 주에 표시만 따로 (`criteria_level`) → 정할 것 9번
 - "위험도가 낮아졌어요"는 **직전 점보다 실제로 내려갔을 때만**, 바뀐 입력값과 같이 보여줌 (REQ-NFR-003) → 바뀐 입력값은 예측 상세(5장)의 `input_snapshot` 비교로
 
 ### 7-2. 항목별 그래프 `GET /api/v1/dashboard/logs?log_type=BLOOD_PRESSURE&from=&to=&bucket=day`
 - `bucket`: `raw`(그대로, 기본) / `day` / `week`. 묶을 때는 평균, 혈압은 수축기·이완기 각각 평균
 - 혈압 그래프는 **집에서 잰 값(health_logs)만**, 검진 수치는 섞지 않음 (REQ-DASH-002)
+- `log_type`은 일일 기록 한 종류만 (주간 기록은 400 `"주간 기록은 주간 기록 API로 조회해 주세요."`, 모르는 종류 400). 기간은 6-2와 같음 (KST 양끝 포함, 366일까지)
+- 평균은 소수 첫째 자리 (0.05 올림). `raw`는 점마다 `{ "measured_at", "value", "value2", "count": 1 }`, `day`는 `date` = 그날, `week`는 `date` = 그 주 월요일
+- 점 한도: `raw` 1000개 / `day`·`week`는 원래 기록 20000개 → 넘으면 400 `"기록이 너무 많아요. 기간을 줄이거나 day·week로 묶어 주세요."`
 ```json
 { "log_type": "BLOOD_PRESSURE", "unit": "mmHg", "bucket": "day",
   "points": [ { "date": "2026-11-18", "value": 131.5, "value2": 83.0, "count": 2 } ] }
@@ -697,13 +842,22 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
     "BLOOD_PRESSURE": { "count": 4, "avg_value": 131.2, "avg_value2": 83.5, "last_measured_at": "2026-11-19T07:40:00+09:00" },
     "STEPS": { "days_logged": 3, "avg_value": 6120 }
   },
+  "managed_diseases": [],
   "weekly_record_done": true,
+  "weekly_survey_done": false,
   "challenge": { "achieved_checks": 4, "target_checks": 6, "achievement_rate": 0.67 },
   "meal": null
 }
 ```
 - `priority_disease`: 먼저 보여줄 카드(S-18 "고혈압·당뇨에 따라 먼저 보여줄 카드가 다름"). 최근 예측 level이 더 높은 질환, 같으면 score가 높은 쪽, "관리 중"이면 그 질환 우선
-- `challenge`: 이번 주 체크 수 ÷ 목표 횟수 → 챌린지 API 담당과 계산식 맞춤
+- `latest_risk`: 5-2와 같은 기준 (최근 설문의 질환별 최신 `MODEL` 행), 당뇨 → 고혈압. `managed_diseases`도 같이 내려줌
+- `logs`: 이번 주(월 00:00 ~ 다음 주 월 00:00, KST) 일일 기록. 기록이 없는 종류는 뺌
+  - 걸음 수·컨디션(하루 1행): `{ "days_logged", "avg_value" }`
+  - 나머지: `{ "count", "avg_value", "last_measured_at" }` + 혈압 `avg_value2`, 음주·운동 `total_value`(주간 합계)
+- `weekly_record_done`: 그 주 주간 기록(6-4)을 **하나라도** 저장했으면 true
+- `weekly_survey_done`: 그 주(월~일, KST)에 가입 설문(`ONBOARDING`)이나 주간 재설문(`WEEKLY`)을 했으면 true. `EDIT`(정보 수정)는 안 셈 (12-3 재설문 알림 기준과 같게). S-11 진입 카드가 "이번 주 설문 완료"로 바뀌는 기준 (12/1). 같은 주에 두 번 해도 막지 않음
+- `week_start`가 월요일이 아니면 400 `"week_start는 그 주 월요일 날짜로 보내 주세요."`. 설문 전이어도 200 (`priority_disease: null`, `latest_risk: []`)
+- `challenge`: 내가 JOINED인 **ACTIVE** 챌린지들의 그 주 `Σ filled ÷ Σ target` (8-11과 같은 계산: 챌린지마다 `filled = min(그 주 체크 수, 개인 목표)`, 개인 목표가 없으면 챌린지 목표). `achievement_rate`는 % 정수를 0.5 올림으로 반올림한 뒤 ÷100 (`achieved_checks × 100 ÷ target_checks`, 23/40 = 57.5% → 0.58). 화면에 %로 보여 줄 땐 `achievement_rate × 100`이 아니라 **`achieved_checks × 100 ÷ target_checks`를 반올림**(기록 탭 #172와 같은 식, 부동소수점 오차 없음). ACTIVE 챌린지가 없으면 **null** (카드 숨김)
 - `meal`: 식단은 P2라 처음엔 null, 붙으면 `{ "kcal_avg": ..., "sodium_avg_mg": ... }`
 - 문구는 "~를 달성했어요!" 같은 달성률로만 (REQ-NFR-003)
 
@@ -940,6 +1094,7 @@ S-21 · REQ-FOOD-001
 S-21, C-02 · REQ-FOOD-001, NFR-005
 - 연결·인증은 12-6 그대로 (`POST /api/v1/events/ticket` → `GET /api/v1/events?ticket=...`). 식단 전용 SSE 주소는 따로 두지 않음
 - 워커 처리: `status = PROCESSING` → 분류 → `candidates`·`model_version` 저장, `COMPLETED` / 3번 실패하면 `FAILED`, `retry_count + 1` → `ai:results`에 발행
+  - 분류는 DINOv3 모델만 씀, 비전 LLM 호출 없음 (정할 것 21)
 - 받는 이벤트 (12-6 형식, `task_type`이 `MEAL_CLASSIFY`인 것만 식단 화면에서 씀)
 ```text
 event: task
@@ -1092,23 +1247,41 @@ S-23 · REQ-FOOD-003 · 11/20 확정 (정할 것 17번)
 - 질환별로 기준값을 다르게 두지 않음 → "당뇨면 더 먹어도 되나?"처럼 읽히는 것을 막고 계산을 단순하게 함
 - 필요 열량(성별·나이·키·몸무게) 개인화는 12/4 이후 개선
 
-**강조 항목(`focus`)** — 최근 설문의 진단 여부만 씀
+**강조 항목(`focus`)** — 이 식단 날짜 기준 설문의 진단 여부만 씀 (아래 `watch`와 같은 설문 행)
 - `is_hypertension_diagnosed = true` → `sodium_mg`, `is_diabetes_diagnosed = true` → `sugar_g`·`carbs_g`, 둘 다면 셋 다, 진단 없으면 빈 배열
-- 예측 위험도·검진 수치가 질환 범위여도 강조하지 않음 (예측을 진단처럼 쓰지 않음, NFR-001). 대신 일반 기준으로 보여 주고 병원 확인 권유는 예측·검진 화면(S-09)에서
+- 예측 위험도·검진 수치가 질환 범위여도 강조하지 않음 (예측을 진단처럼 쓰지 않음, NFR-001). 대신 일반 기준으로 보여 주고 병원 확인 권유는 예측·검진 화면(S-09)에서. 예측은 아래 `watch`로 따로 약하게만 표시
 - `is_pregnant = true`면 `focus` 빈 배열 + `notice` 문구 "임신 중에는 의료진 안내를 따르세요."
-- 1차는 위 규칙대로. 미진단·경계 사용자(예: 페르소나 김지은)는 강조가 안 뜨는 문제 → 약한 참고 표시·관심 항목 고르기를 2차에 검토 (정할 것 29번)
+
+**참고 항목(`watch`)** — 진단은 없지만 최근 예측이 주의·높음인 질환의 항목 (정할 것 29, 11/27 확정). 미진단·경계 사용자(예: 페르소나 김지은)도 볼 항목이 생기게 함
+- 신호는 11-1 추천과 같은 함수: `risk_signals.latest_risk_levels(user_id, now=end_of_day(식단 날짜))` → `elevated_diseases()`. 주의·높음은 구분하지 않음
+- 기준 시각은 이 식단의 날짜(`eaten_at`의 KST 날짜) 끝 (11-1 기준 시각 규칙과 같음): 그 시각까지 한 설문 한 행의 MODEL 예측만, 90일도 그 시각부터 셈 → 오늘 식단이면 5-2와 같은 행, 지난 식단은 그날 기준이라 나중에 설문을 다시 해도 그날 결과가 바뀌지 않음
+- `focus`·`notice`·`watch`는 같은 설문 한 행을 씀: `as_of = end_of_day(식단 날짜)`로 `get_latest_as_of(user_id, as_of)`를 한 번 읽어 진단·임신은 그 행에서, 위험 단계는 `levels_for_profile(profile, as_of)` → `elevated_diseases()` (`latest_risk_levels`와 같은 결과, 11-1처럼 설문 신호·위험 신호가 같은 행) → "끼니별 결과가 언제 열어도 같음"과 같은 원칙으로, 지난 끼니는 나중에 설문을 고쳐도 그날 결과 그대로
+- 질환 → 항목은 `focus`와 같은 대응: 고혈압 → `sodium_mg`, 당뇨 → `sugar_g`·`carbs_g`. `focus`에 있는 항목은 넣지 않음, 해당 없으면 빈 배열 (예: 고혈압 진단 + 당뇨 주의 → `focus` `["sodium_mg"]`, `watch` `["sugar_g", "carbs_g"]`)
+- 진단받은 질환·임신·나이 범위 밖은 예측이 없어 자동으로 빠짐. 임신이면 `focus`·`watch` 모두 빈 배열 + `notice`
+- 예측이 90일보다 오래되면 S-09에는 "주의"가 보여도 `watch`는 빈 배열 (의도된 동작: 오래된 예측으로 식단을 표시하지 않음)
+- `level`·강조 카드에는 영향 없음 (판정 기준은 모든 사용자 같음). 화면은 약한 표시만: 강조 색 없음, 이유 문구(예: "당뇨 위험이 주의라서") 없음, 의료 안내(C-01) 그대로
+- `watch`는 이 사용자 화면용. 11장 LLM 프롬프트에는 넣지 않음 (11-1의 위험 단계는 서버 전용과 같은 원칙)
+- 정할 것 29의 (나)안(마이에서 관심 항목 직접 고르기)은 1차 범위 밖
 
 **`level`** — 지침 값이 아닌 서비스 설계값 (부족은 안내하지 않음)
 | level | 조건 |
 |---|---|
-| `DAILY_OVER` | 이 끼니까지 누적(`running_total`)이 하루 기준치의 100% **초과** |
-| `MEAL_HIGH` | 이 끼니 값이 하루 기준치의 1/3(33.3%) 이상 |
+| `DAILY_OVER` | `percent`(이 끼니까지 누적 `running_total`의 하루 기준치 대비 %)가 100.0 **초과** |
+| `MEAL_HIGH` | `meal_percent`(이 끼니 값의 하루 기준치 대비 %)가 33.3 이상 |
 | `OK` | 그 외 |
 
 - 둘 다 해당하면 `DAILY_OVER`. 값이 null(예: 닭개장 탄수화물)이면 그 항목은 `level`·`percent` 모두 null
+- **판정은 화면에 보이는 퍼센트로** (11/26 확정): `meal_percent`·`percent`를 소수 첫째 자리(0.05 올림, `Decimal` `ROUND_HALF_UP`)로 만든 **뒤** 그 값으로 비교 → "하루 기준치의 33.3%예요"가 보이면 항상 `MEAL_HIGH`, "100.0%"는 `DAILY_OVER`가 아님. 원값 기준으로 바꾸면 경계는 아래와 같고, 11장 식단 추천(`MEAL_ALTERNATIVE`)도 같은 경계를 씀
+
+  | key | `MEAL_HIGH` (이 끼니) | `DAILY_OVER` (누적) |
+  |---|---|---|
+  | `sodium_mg` | 665.0 이상 | 2001.0 이상 |
+  | `sugar_g` | 33.3 이상 | 100.1 이상 |
+  | `carbs_g` | 107.8 이상 | 324.2 이상 |
 - **누적 = 이 끼니까지** (11/19 리뷰 (가)안): 같은 날(KST) 음식을 고른 식단 중 `eaten_at`이 이 끼니 이하인 것만 더함 (같은 시각이면 `id` 순). 저녁을 기록해도 아침 결과는 바뀌지 않음 → 끼니별 결과가 언제 열어도 같음
   - 나중에 더 이른 시각의 끼니를 추가로 기록하면 그 뒤 끼니들의 누적은 함께 바뀜 (먹은 순서 기준이라 맞는 동작)
   - 그날 전체 합계는 10-3 `daily_total` (하루 요약용, `level` 없음)
+  - 앞 끼니 값이 null(예: 닭개장 탄수화물)이면 누적·`daily_total`에는 0으로 더함. 그 끼니 자체의 `nutrients` 값은 null 그대로 (11/27 지희 님 확인)
 - **기록한 끼니만** 더한 값 → 화면에 "기록한 끼니 기준" 표시 (한 끼만 기록하면 `DAILY_OVER`는 거의 안 뜸)
 - 화면 문구는 담담하게 "하루 기준치의 ○%예요" (NFR-007 말투). "많아요"·"위험해요" 같은 표현은 쓰지 않음
 
@@ -1116,6 +1289,7 @@ S-23 · REQ-FOOD-003 · 11/20 확정 (정할 것 17번)
 "feedback": {
   "basis": "2,000kcal 기준 · 기록한 끼니 기준",
   "focus": ["sodium_mg"],
+  "watch": [],
   "notice": null,
   "items": [
     { "key": "sodium_mg", "meal_value": 1266.3, "meal_percent": 63.3, "running_total": 2110.5, "daily_reference": 2000, "percent": 105.5, "level": "DAILY_OVER" },
@@ -1130,10 +1304,10 @@ S-23 · REQ-FOOD-003 · 11/20 확정 (정할 것 17번)
 - "다음 끼니에 바꿀 한 가지"(S-23 아래쪽)는 11장 LLM 추천(REQ-LLM-002, 김민준)
 
 
-## 11. LLM 추천 — `recommendations`, `llm_usage_logs` (김민준)
-S-12(홈), S-23(영양 결과), C-02(처리 중·실패) · REQ-LLM-001·002, NFR-001·002·005·006·011·012·017
+## 11. LLM 추천 — `recommendations`, `llm_usage_logs`, `recommendation_feedbacks` (김민준, 11-9 피드백 김지연)
+S-12(홈), S-23(영양 결과), C-02(처리 중·실패) · REQ-LLM-001·002, NFR-001·002·005·006·011·012·017·019
 
-- 이번 명세는 `DAILY_ACTION`과 `MEAL_ALTERNATIVE`만 다룸. 날씨 대체 활동(LLM-003)·위험 요인 설명(LLM-004)·주간 리포트(LLM-005)는 검토 중이라 경로를 확정하지 않음. 식단 사진 분류·비전 보조는 10장 범위.
+- 이번 명세는 `DAILY_ACTION`과 `MEAL_ALTERNATIVE`만 다룸. 날씨 대체 활동(LLM-003)은 새 경로 없이 `DAILY_ACTION` 안에서 처리함(11-7, 초안). 위험 요인 설명(LLM-004)·주간 리포트(LLM-005)는 검토 중이라 경로를 확정하지 않음. 식단 사진 분류·비전 보조는 10장 범위.
 - 모든 요청은 로그인 필요(1장). 사용자와 날짜는 서버에서 결정하고, 추천에 쓸 기록은 로그인 사용자의 저장된 데이터에서 읽음. 생성 요청 본문 없음.
 - 화면은 **저장본을 먼저 조회**하고, 저장본이 없거나 사용자가 실패 후 다시 시도할 때만 생성 요청. 새 작업만 **202 + `task_id`**, 이미 처리 중이거나 완료된 건 다시 큐에 넣지 않음.
 
@@ -1142,6 +1316,8 @@ S-12 · REQ-LLM-001
 
 - `rec_type = DAILY_ACTION`, `target_on`은 요청 시점의 KST 날짜. **사용자·유형·날짜당 1행**을 쓰고 실패 시 같은 행을 재사용함.
 - 최근 건강·생활 기록에서 확인할 수 있는 정보만 쓰고, 사용자가 현실적으로 해볼 수 있는 예방 행동 **1개**를 제안함. 입력에 없는 습관이나 제약을 추정하지 않음.
+- 후보 검색 신호(facts, 정할 것 31): 설문의 진단 여부·흡연·음주(월 1회 정도 이상), 걷기(0일 / 1~7일)·근력(주 2일 미만)·주중 수면(7시간 미만) 기록(#141), **질환별 최근 예측 위험 단계**(`is_*_risk_elevated` = 주의·높음). 예측 신호는 5-2와 같은 행(최신 설문의 MODEL 예측)이고 **90일까지만** 씀 → 90일이 지나도 S-09는 결과를 보여 주지만 추천 신호에선 빠짐. **기준 시각은 추천 대상 날짜(`target_on`) 끝(KST 23:59:59.999999, 다음 날 00:00 정각 행은 안 섞임)**: 그 시각까지 한 설문 **한 행**을 골라 설문 신호·위험 신호가 같이 쓰고(뒤에 한 설문은 안 봄), 90일도 그 시각부터 셈 → 오늘이면 5-2와 같은 행. 10-9 식단 watch도 같은 규칙(식단 날짜 끝). 진단받은 질환·임신·나이 범위 밖은 예측이 없어 신호도 없음
+- 서버 전용 facts: `*_risk_level`(우선순위용)·`walk_days_this_week`(이번 주 기록만, 0~7, 기록 없음은 키 없음 ≠ 0일, "이미 하고 있는 걸 시키지 않기"용)는 **Claude 호출 데이터에 넣지 않음**
 - 요청이 겹쳐도 중복 생성되지 않도록, ERD의 `(user_id, rec_type, target_on)` 인덱스는 조회용으로 두고 같은 사용자에 대한 추천 확인·생성·재시도 상태 변경을 DB 트랜잭션으로 직렬화함 (예: 사용자 행 잠금).
 
 ### 11-2. 오늘의 한 가지 조회 `GET /api/v1/recommendations/daily` → 200 ⚕️
@@ -1185,17 +1361,25 @@ S-23 · REQ-LLM-002
   "status": "COMPLETED",
   "content": "점심을 먹고 가능한 날에 가볍게 걸어보는 건 어때요? [1]",
   "sources": [
-    { "number": 1, "title": "신체활동 가이드(예시)", "url": "https://example.com/activity-guide" }
+    { "number": 1, "guide_id": "prevention_walk", "title": "신체활동 가이드(예시)", "url": "https://example.com/activity-guide" }
   ],
   "retry_count": 0,
+  "my_feedback": null,
+  "weather": { "region": "서울", "conditions": [], "summary": null, "pm10": 35, "pm25": 18, "tmx": 14, "tmn": 4, "missing": [], "fetched_at": "2026-11-20T11:00:02+09:00" },
   "created_at": "2026-11-20T11:00:01+09:00",
   "updated_at": "2026-11-20T11:00:08+09:00"
 }
 ```
+- `weather`: `DAILY_ACTION`에서 날씨·미세먼지를 조회했으면 객체(11-7). 위 예시는 나쁜 조건이 없는 날(`conditions: []`)이라 밖에서 하는 걷기도 고를 수 있음
+  - `null`인 경우: ① `MEAL_ALTERNATIVE` ② 생성 전(`PENDING`·`PROCESSING`) 또는 `FAILED` ③ 생성할 때 `users.region`이 `null` ④ 두 API 모두 실패
+  - 11-2 조회도 같은 형식 (저장된 스냅샷을 그대로 반환)
+- `my_feedback`: 이 추천에 남긴 피드백(11-9). 없으면 `null`, 있으면 `{ "is_helpful": bool, "reason": 문자열 | null }`. 1차는 `DAILY_ACTION`만 채워지고 `MEAL_ALTERNATIVE`는 항상 `null`
 - 식단 추천은 `rec_type = MEAL_ALTERNATIVE`, `meal_id`에 기준 식단 ID를 반환. `PENDING`·`PROCESSING`·`FAILED`에서는 `content`·`sources`가 모두 `null`.
 - `retry_count`는 10-6과 같이 추천 한 건의 누적 작업 실패 횟수. 최초 값은 0이며 워커가 한 작업을 최종 `FAILED`로 저장할 때 1 증가함. **최초 생성 1번 + 재생성 2번**까지로, `retry_count >= 3`이면 **429** `"추천을 다시 요청할 수 있는 횟수를 모두 사용했어요."`.
 - 워커 내부 실행은 한 작업당 최대 3번(최초 1번 포함). 내부 재시도마다 `retry_count`를 올리지 않음.
 - 근거가 부족하면 `COMPLETED`로 저장하되 추천을 지어내지 않고 `content = "지금은 근거가 충분하지 않아 추천하기 어려워요."`, `sources = []`를 반환함. 기술적인 생성 실패(`FAILED`)와 구분함.
+- `sources[].guide_id`: 근거로 쓴 가이드 ID (`ai_worker/resources/health_guides.json`의 `id`). 가이드별 피드백 집계용(11-9), 화면엔 안 씀
+- 결과마다 `model`·`prompt_version`·`guide_version`(가이드 파일 버전)을 따로 저장해서 프롬프트 변경과 가이드 변경의 영향을 나눠 봄 (정할 것 32, 11/27 확정)
 
 ### 11-6. 워커와 완료 알림 — 공통 SSE(12-6)
 1. 서버가 추천 행을 저장하고 `TaskMessage(task_type = RECOMMEND_LLM, user_id, target_id = recommendations.id)`를 `ai:tasks`에 등록. 메시지에 건강 수치·프롬프트 본문을 넣지 않음.
@@ -1209,6 +1393,115 @@ data: {"task_id": "712d9c48-4fd2-4da0-8aed-53044372477e", "task_type": "RECOMMEN
 - 이벤트는 `COMPLETED` / `FAILED`만 알림. 프론트는 요청한 화면의 11-2 또는 11-4로 갱신함. SSE를 놓친 경우에도 같은 GET으로 저장 상태를 확인함.
 - 결과 일관성(REQ-NFR-017)을 위해 모델별 `temperature` 등 생성 설정을 고정하고, 설정 변경 시 `prompt_version`을 올려 어떤 설정으로 생성했는지 추적함.
 - 추천은 진단·처방 또는 위험도 재계산 결과가 아님. 화면에는 C-01 의료 안내를 표시함.
+
+### 11-7. 날씨·미세먼지 반영 (초안) ⚕️
+S-12 · REQ-LLM-003 · 담당 김민준(구현) · 초안 김지연
+
+**한 줄 요약**: 오늘의 한 가지(11-1)를 만들 때 서버가 사용자 지역의 오늘 날씨·미세먼지를 조회하고, 밖에서 하기 나쁜 날이면 **실내에서 할 수 있는 후보만** Claude에 넘김. 새 엔드포인트 없음.
+
+**1) 지역 `users.region`**
+- 시·도 하나만 받음 (위치 권한·주소 수집 안 함). `null`이면 날씨를 쓰지 않고 지금처럼 생성
+- 값 17개 (에어코리아 `sidoName`과 같은 이름): `서울` `부산` `대구` `인천` `광주` `대전` `울산` `세종` `경기` `강원` `충북` `충남` `전북` `전남` `경북` `경남` `제주`
+- 설정: 마이(S-27)에서 `PATCH /users/me` (2-5). 홈(S-12)에서 `region`이 `null`이면 "지역을 고르면 날씨에 맞춰 추천해 드려요" 한 번 안내(닫으면 다시 안 띄움, 프론트 저장)
+- 기상청 격자 좌표(nx, ny)는 시·도청 소재지 기준으로 서버 상수 한 곳에 둠 (사용자별 저장 안 함)
+
+**2) 외부 API** (둘 다 공공데이터포털, 키는 `.env`의 `DATA_GO_KR_SERVICE_KEY` 하나. API마다 활용신청 따로)
+
+| 용도 | API | 쓰는 값 |
+|---|---|---|
+| 날씨 | 기상청 단기예보 조회서비스 `getVilageFcst` | 오늘 남은 시간(최대 21시까지)의 `PTY`(강수형태)·`POP`(강수확률), 오늘 `TMX`(최고)·`TMN`(최저) |
+| 미세먼지 | 한국환경공단 대기오염정보 `getCtprvnRltmMesureDnsty` (`sidoName`) | 측정소별 `pm10Value`·`pm25Value` → 값이 숫자인 측정소만 평균 (`-`·빈 값 제외) |
+
+**3) 판정 `conditions`** — 서비스 설계값 (기상특보 기준 아님). 하나라도 해당하면 실내 후보만 사용
+
+| 값 | 조건 | 칩 문구 (프론트 상수) |
+|---|---|---|
+| `RAIN_SNOW` | 오늘 남은 시간 중 `PTY` 1~4가 있거나 `POP` 60% 이상 | 비·눈 소식 |
+| `HEAT` | `TMX` 33℃ 이상 | 무더위 |
+| `COLD` | `TMN` −10℃ 이하 | 강추위 |
+| `FINE_DUST` | PM10 81 이상 또는 PM2.5 36 이상 (예보 등급 "나쁨" 이상) | 미세먼지 나쁨 |
+
+- 하나도 없으면 `conditions: []` → 후보 제한 없음 (밖에서 하는 걷기 등도 가능)
+- 판정에 필요한 값이 하나도 안 오면(두 API 모두 실패) `weather: null`, 한쪽만 실패하면 받은 쪽으로만 판정하고 `missing`에 표시
+
+**4) 추천 생성 흐름 (11-6에 끼워 넣음)**
+1. 워커가 추천 행을 읽은 뒤, 사용자 `region`이 있으면 날씨·미세먼지 조회 (Redis 캐시 우선)
+2. `conditions`가 있으면 공인 가이드 후보 중 `is_indoor = true`인 것만 남김 → 후보 메타데이터에 `is_indoor` 추가 (예: 실내 걷기·계단 오르기·스트레칭 = true, 공원 걷기 = false)
+3. Claude는 지금처럼 후보 ID만 고름. `content`·`sources`는 등록된 문구 그대로 (날씨 문장을 LLM이 지어내지 않음)
+4. `recommendations.weather`에 판정 스냅샷 저장 → 같은 날 다시 조회해도 그때 기준으로 보여 줌
+- 실내 후보가 하나도 없으면 11-5 "근거가 충분하지 않아" 문구 규칙을 그대로 따름
+- LLM 입력에는 `conditions` 값만 넣고 지역 이름·수치는 넣지 않음
+
+**`weather` 형식** (11-5 응답과 `recommendations.weather` 같은 모양)
+```json
+{
+  "region": "서울",
+  "conditions": ["FINE_DUST"],
+  "summary": "미세먼지 나쁨",
+  "pm10": 92, "pm25": 41, "tmx": 12, "tmn": 3,
+  "missing": [],
+  "fetched_at": "2026-11-24T07:40:00+09:00"
+}
+```
+- `conditions` 순서는 항상 위 표 순서(`RAIN_SNOW` → `HEAT` → `COLD` → `FINE_DUST`). `summary`는 보조값으로 칩 문구를 `·`로 이은 문자열(예: `"무더위·미세먼지 나쁨"`), 조건이 없으면 `null`
+- 프론트(S-12) 배지: 조건마다 칩 + 문장 하나 → `[미세먼지 나쁨] [무더위] 오늘은 실내 활동으로 골랐어요`. 칩 문구는 `conditions` 값으로 프론트 상수에서 고름(5-3 요인 문구와 같은 방식). 화살표 같은 기호는 쓰지 않음(스크린리더). 수치는 표시하지 않음
+- **배지를 숨기는 경우**: `weather`가 `null` / `conditions`가 `[]` / `sources`가 `[]`(실내 후보가 없어 "근거가 충분하지 않아" 문구가 나온 경우)
+- `missing`: `["AIR"]` 또는 `["WEATHER"]` — 한쪽 조회 실패. 받은 쪽 조건으로만 칩을 보여 줌
+
+**5) 캐시·실패**
+- Redis 캐시: 날씨 `weather:{시도}:{YYYYMMDD}` 1시간, 미세먼지 `air:{시도}` 30분 → 사용자 수와 상관없이 시·도당 시간당 최대 1~2번 호출 (개발계정 하루 호출 한도 안)
+- 외부 호출 타임아웃 3초, 재시도 1번. 실패해도 추천 생성은 **실패로 처리하지 않음** (날씨 없이 생성, `retry_count` 안 올림)
+- 날씨 조회는 `llm_usage_logs`에 남기지 않음 (LLM 호출이 아님)
+
+**6) 출처 표기**
+- 수치를 화면에 보여 주지 않더라도 공공데이터를 쓰므로, 앱 정보(마이 → 앱 정보) 한 곳에 "날씨: 기상청 / 대기질: 한국환경공단 에어코리아"를 적음. 배지에는 안 붙임. 데이터별 이용허락 조건은 활용신청할 때 확인
+
+**7) 이번 범위 밖**
+- 별도 날씨 화면·날씨 API(`GET /weather`), 시간대별 예보, 알림 연동(악천후 아침 알림)
+- `rec_type = WEATHER_TIP` 별도 생성 → 쓰지 않음. enum 값은 당장 지우지 않고 남김 (정할 것 30번)
+- 위치 권한(GPS) 기반 정확한 위치
+
+### 11-8. 다음 챌린지 추천 `GET /api/v1/recommendations/challenges/next`
+
+로그인한 사용자의 진행 중인 챌린지에서 오늘 완료하지 않았고 주간 목표가 남은 항목을 확인한다. 공식 근거와 연결된 기본 걷기 챌린지만 첫 버전에서 추천한다. 직접 작성한 제목으로 행동을 추정하지 않는다.
+
+응답 200은 `{ "challenge_id": 30, "message": "...", "source_title": "...", "source_url": "https://..." }` 또는 추천 후보가 없을 때 `null`이다. 결과는 캐시하지 않는다. 주간 목표까지 남은 횟수가 가장 적은 후보를 추천하며, 남은 횟수가 같으면 챌린지 ID가 작은 후보를 사용한다. 챌린지 테이블이 없는 환경은 503을 반환한다.
+
+### 11-9. 추천 피드백 `PUT /api/v1/recommendations/{id}/feedback` → 200 ⚕️
+S-12 · REQ-NFR-019 (온라인 평가) · 11/27 지연 제안, 민준 동의
+
+- 홈 "오늘의 한 가지" 카드 아래 `도움 돼요` / `별로예요`. `별로예요`면 이유 칩을 하나 고를 수 있음 (안 골라도 저장됨). 근거 부족 문구가 나온 날은 버튼을 안 보여 줌
+- 경로의 `id`는 `recommendations.id`. **1차는 `DAILY_ACTION`만** 받음 (식단 대체 메뉴는 S-23 화면 담당과 정한 뒤)
+- **추천 하나에 피드백 하나**: 처음이면 만들고, 다시 누르면 같은 행을 덮어씀 (그래서 POST가 아니라 PUT). 지우는 API는 없음
+
+**요청**
+```json
+{ "is_helpful": false, "reason": "NOT_FIT" }
+```
+| 필드 | 규칙 |
+|---|---|
+| is_helpful | `true` 도움 돼요 / `false` 별로예요 |
+| reason | **선택 사항**. `is_helpful=false`일 때만 의미 있음: `NOT_FIT` 나한테 안 맞아요 · `ALREADY_DOING` 이미 하고 있어요 · `TOO_HARD` 너무 어려워요 · `WRONG_CONTENT` 내용이 이상해요 · `OTHER` 기타 · `null`(안 고름). `is_helpful=true`인데 값을 보내면 422. **별로예요 → 도움 돼요로 바꾸면 저장된 reason은 `null`로 지움** |
+
+**검사 순서**
+1. 추천이 없거나 다른 사용자의 추천 → **404** `"추천을 찾을 수 없어요."` (있는지 알려 주지 않으려고 둘 다 404)
+2. `rec_type`이 `DAILY_ACTION`이 아님 → **400** `"지금은 오늘의 한 가지에만 남길 수 있어요."`
+3. `status`가 `COMPLETED`가 아님 → **409** `"추천이 준비된 뒤에 남길 수 있어요."`
+4. 근거 부족으로 저장된 추천(`sources`가 빈 배열, 11-5) → **409** `"남길 추천이 없어요."` → 화면도 이때는 버튼을 숨김
+
+**응답 200**
+```json
+{ "recommendation_id": 207, "is_helpful": false, "reason": "NOT_FIT", "updated_at": "2026-11-27T19:05:00+09:00" }
+```
+- 11-2 조회 응답(11-5 공통 형식)에 `my_feedback`을 추가함: 남긴 적 없으면 `null`, 있으면 `{ "is_helpful": false, "reason": "NOT_FIT" }` → 카드가 고른 버튼을 표시함
+
+**저장과 쓰임**
+- `recommendation_feedbacks`에 추천당 1행 (`recommendation_id` 유니크). 바꾸면 `updated_at`만 바뀌고 이력은 안 남김
+- 이 값은 **사용자 만족도**임. 팀이 정한 "적절함"(추천 적절성) 라벨과 다르고, X가 많다고 바로 막지 않음 → 주 1회 이유별로 모아 원인을 보고 팀 검토 뒤 가드레일에 반영 (REQ-NFR-019 ③)
+- 집계는 `recommendations`의 `model`·`prompt_version`·`guide_version`·`sources[].guide_id`와 묶어 봄
+  - **참여율** = 피드백이 있는 추천 ÷ 버튼을 보여 준 추천(근거 있는 `COMPLETED`)
+  - **만족도** = "도움 돼요" ÷ 피드백이 있는 추천 (프롬프트 버전별·가이드별)
+- 오프라인 평가(가상 사용자 평가 세트)는 API가 아니라 `ai_worker/` 안의 평가 모듈로 돌림 (김민준). 결과엔 `eval_dataset_version`까지 같이 기록하고, 금지 조건 위반율·추천 적절성·설문 일치·근거 기반 여부·생성 실패를 나눠 남김
 
 ## 12. 알림 — `notifications`, `notification_settings`, `push_subscriptions`, `custom_reminders` (김지연)
 S-24~S-26, C-03 · REQ-NOTI-001~007, 009
@@ -1269,6 +1562,7 @@ S-25 · REQ-NOTI-001
 - 스케줄러가 **10분마다** 이번 10분 안에 보낼 `CHALLENGE_REMINDER`·`WEEKLY_REPORT`·`CUSTOM_REMINDER`를 찾아 `notifications` 생성 → SSE·웹 푸시
 - 실행 위치(FastAPI 안 / AI 워커 / 별도 프로세스)는 구현 때 결정 → 정할 것 28번
 - 같은 알림이 두 번 가지 않게 (사용자, 종류, 대상, 날짜·시각)로 중복 확인
+- 재설문 주기를 셀 때 `kind=EDIT`(3-4 마이에서 고치기)는 빼고 마지막 ONBOARDING·WEEKLY 기준
 
 ### 12-4. 직접 만든 리마인더 `/api/v1/custom-reminders`
 S-26 · REQ-NOTI-009
@@ -1318,12 +1612,12 @@ data: {"task_id": "8f1c...", "task_type": "MEAL_CLASSIFY", "target_id": 101, "st
 ## 9. 정할 것
 | # | 내용 | 제안 | 누구랑 |
 |---|---|---|---|
-| 1 | 마이(S-27)에서 키·가족력 등 "안 묻는 문항" 수정 방법 | 새 kind `EDIT` 추가 없이, WEEKLY 전체 모드(모든 문항 받음)로 새 행 저장. 또는 enum에 `EDIT` 추가 | ERD(김지연·이지희) |
+| 1 | 마이(S-27)에서 키·가족력 등 "안 묻는 문항" 수정 방법 | ✅ 11/26 확정: 새 kind `EDIT` (21문항 전부, 새 행, 예측 다시, 재설문 주기엔 안 셈, 7-1 "수정" 표시) → 3-4. 화면 `/survey/edit` | — |
 | 2 | 검진 기록 삭제 시 예측 행 처리 | ✅ 11/19 ERD 확정(#37): `risk_predictions.checkup_record_id` FK `ON DELETE SET NULL`, 당시 값은 `input_snapshot`에 남음 | — |
-| 3 | 일일 기록 값 규칙(6-0 위쪽 7종) | ✅ 11/23 확정: 혈압 60~260, 혈당 40~600, 음주 소주잔·맥주잔, 운동 분 단위, 걸음 수 ~10만 보(하루 1행 덮어씀), 컨디션 6-0 그대로, 체중 ~300kg. 음주 소주잔·맥주잔 저장 방식(따로 받을지·환산할지)은 미정 | ERD·프론트 |
+| 3 | 일일 기록 값 규칙(6-0 위쪽 7종) | ✅ 11/23 확정: 혈압 60~260, 혈당 40~600, 음주 잔 수 한 칸(12/1: 소주잔·맥주잔 따로 받기 → 한 칸 + "캔맥주 1개는 1.5잔", 국건영 9기 조사표처럼 술마다 그 술의 잔으로 셈), 운동 분 단위, 걸음 수 ~10만 보(하루 1행 덮어씀), 컨디션 6-0 그대로, 체중 ~300kg. 음주 소주잔·맥주잔 저장 방식(따로 받을지·환산할지)은 미정 | ERD·프론트 |
 | 4 | 건강 기록 수정 허용 여부 | ✅ 11/23 확정: 허용, `health_logs.updated_at` 추가 (6-3) | — |
 | 5 | 주간 재설문 하루·주 몇 번까지 | ✅ 11/19 확정: 같은 주에 여러 번 해도 새 행(이력 보존), 추이는 주의 마지막 값만 사용 (7-1) | — |
-| 6 | 예측 실패 시 설문 저장 여부 | ✅ 11/19 확정: 설문은 저장, `prediction_error: true` 후 재시도 버튼 (3-1) | — |
+| 6 | 예측 실패 시 설문 저장 여부 | ✅ 11/19 확정: 설문은 저장, `prediction_error: true` 후 재시도 버튼 (3-1, 재시도 API 5-5) | — |
 | 7 | 설문 문항 정의 API(3-6) 할지 | ✅ 11/23 확정 (S-11 fetch 교체는 S-11 담당, S-06 뒤 결정): 서버 상수 하나가 기준, 3-6이 그대로 내려줌. 프론트는 같은 모양 상수로 시작해 S-11 전에 fetch로 교체. NUMBER·BOOLEAN 타입, `only_for`·`text_by_gender`, WEEKLY `ask_when_applicable`, 버전 다르면 409 | 문항 내용 장성은 / 3-1 구현 담당 / 프론트 |
 | 8 | 대시보드 챌린지 달성률 계산식 | 8-13: Σ min(체크, 개인 목표) ÷ Σ 개인 목표 | 이지희(8장)·최현영(7장) |
 | 9 | 검진 수치가 있을 때 판정 | ✅ 11/19 확정: 모델 점수 행 항상 + 기준표 행 추가, 추이는 모델 점수. 가장 최근 검진 1건·1년 이내만, 정상은 그 질환 항목이 모두 있을 때만 (5-1) | — |
@@ -1334,16 +1628,19 @@ data: {"task_id": "8f1c...", "task_type": "MEAL_CLASSIFY", "target_id": 101, "st
 | 14 | 체중 챌린지 체크와 체중 기록 연결 | 체중 기록(`health_logs` WEIGHT)을 남기면 그날 체중 챌린지 자동 체크 (수치는 짝꿍에게 안 감) — 선택 | 백엔드 |
 | 15 | 초대 링크 만료 | ✅ 11/19 확정: created_at 기준 7일 (8-2~8-4) | — |
 | 16 | 식단 사진 형식·크기 | ✅ 11/23 확정: jpg / png / webp, 최대 10MB. 아이폰 HEIC는 프론트에서 jpg로 바꿔 올림 (10-1) | — |
-| 17 | 식단 피드백 하루 기준량·판단 기준 (10-9) | ✅ 11/20 확정: 식약처 1일 기준치(나트륨 2,000mg·당류 100g·탄수화물 324g, 2,000kcal), 질환별 값 차이 없음, 강조는 설문 진단 "예"만, `level` = 끼니 1/3 이상·이 끼니까지 누적 100% 초과, 부족 안내 없음 | 전원(식단 여현지) |
+| 17 | 식단 피드백 하루 기준량·판단 기준 (10-9) | ✅ 11/20 확정: 식약처 1일 기준치(나트륨 2,000mg·당류 100g·탄수화물 324g, 2,000kcal), 질환별 값 차이 없음, 강조는 설문 진단 "예"만, `level` = 끼니 `meal_percent` 33.3 이상·이 끼니까지 누적 `percent` 100.0 초과(소수 첫째 자리로 만든 뒤 비교, 11/26), 부족 안내 없음 | 전원(식단 여현지) |
 | 18 | 식단 재분류 횟수 제한 (10-6) | ✅ 11/19 확정: `retry_count` 3 이상이면 429 (누적 기준, 컬럼 추가 없음). 처음 분석 포함 3번 = 다시 분석은 2번, 문구 "분석은 3번까지" | — |
-| 19 | 목록에 없는 음식 (10-8) | 1차는 `foods` 18행 안에서만 검색. 식약처 API 실시간 검색은 호출 한도·캐시 문제로 S5 이후 검토 | 여현지·백엔드 |
+| 19 | 목록에 없는 음식 (10-8) | ✅ 11/30 확정: 1차는 `foods` 18행 안에서만 검색 (S-22 "목록에 없어요" → 10-8). 18종 밖 음식은 영양값을 만들지 않음(추정·LLM으로 채우지 않음). 식약처 API 실시간 검색은 호출 한도·캐시 문제로 1차 범위 밖 | — |
 | 20 | 공통 SSE 명세 | ✅ 11/19 확정(#41): 연결 하나(`GET /api/v1/events`), 티켓 인증(30초 1회용), 이벤트 `notification` / `task` (12-6). 10-2 식단 분류 결과도 이 연결로 받음 | — |
-| 21 | 식단 비전 LLM 보조 (REQ-FOOD-001) | 쓸지 여부, top-1 확률 기준, 18종 밖 음식 처리. 쓰면 10-2 워커 처리 안에서 호출(새 API 없음) | 여현지·LLM(김민준) |
-| 22 | 필수 동의·철회 (2-1·2-6) | 이용약관·개인정보·민감정보 3종 모두 필수, 하나라도 철회하려면 탈퇴로 진행 (건강정보 없이 쓸 수 있는 기능이 없어서) | 전원 |
+| 21 | 식단 비전 LLM 보조 (REQ-FOOD-001) | ✅ 11/30 확정: 1차는 비전 LLM 보조 없이 DINOv3 분류만. 근거: 같은 테스트 539장에서 Gemma 4 E2B 제로샷 top-1 0.186 (DINOv3 0.853), 18종 밖 12종 이름 맞히기 최고 0.175 → 18종 밖 음식은 "목록에 없어요"(10-8, 정할 것 19)로. 1차 S-22는 확률과 상관없이 후보 5개 + "목록에 없어요"를 항상 보여 줌(확률 안내 없음). 확률이 낮을 때 안내를 더할지는 S5 실제 모델 연결 뒤 실제 사진으로 보고 정함 | — |
+| 22 | 필수 동의·철회 (2-1·2-6) | 이용약관·개인정보·민감정보 3종 모두 필수, 하나라도 철회하려면 탈퇴로 진행 (건강정보 없이 쓸 수 있는 기능이 없어서). 11/27 선택 동의 `MODEL_IMPROVEMENT` 추가: 가입 때 선택, 마이에서 켜기·끄기 (#148) | 전원 |
 | 23 | 로그아웃 후 access 토큰 (2-4) | ✅ 11/23 확정: 블랙리스트 없이 access 만료 30분, 로그아웃하면 refresh 쿠키만 삭제 | — |
 | 24 | 성별·생년월일 수정 (2-5) | ✅ 11/20 확정: 사용자는 직접 수정 불가(예측 입력이라 이력 기준이 바뀜). 고치려면 관리자에게 요청 → 관리자가 수정 | — |
 | 25 | 비밀번호 찾기 방식 (2-7) | ✅ 11/19 확정: 이메일 인증번호(6자리, 10분, 5번 틀리면 폐기). 아이폰 PWA에서 링크는 사파리로 열려 흐름이 끊겨서. REQ-USER-004·Figma M15·M16과 맞춤 | — |
 | 26 | 탈퇴 시 삭제 범위·보관 (2-8) | 건강 정보 즉시 삭제, `users`는 비활성 + 이메일·닉네임 지움, 체크·응원은 "탈퇴한 사용자"로 남김 → 개인정보 처리방침과 맞춤 | 전원 |
 | 27 | 알림 기본값 (12-2) | ✅ 11/23 확정: 주간 리포트 일요일 20:00, 나머지 켜짐, 방해 금지 없음. 챌린지 리마인더는 기본 시각 없이 챌린지 설정할 때 정함 | — |
 | 28 | 스케줄 발송 위치 (12-3) | 10분 주기. FastAPI 안 / AI 워커 / 별도 프로세스 중 구현 때 결정 | 백엔드 |
-| 29 | 미진단·경계 사용자의 식단 피드백 강조 (10-9) | 1차는 진단 "예"만 강조. 2차 후보: (가) 최근 예측이 주의·높음이면 `focus`와 별도로 약한 표시(예: `watch` 필드, 문구 "참고로 보면 좋은 항목", 강조 색 없음 + C-01) (나) 사용자가 마이에서 관심 항목(나트륨·당류·탄수화물)을 직접 고름. (가)는 예측을 진단처럼 쓰지 않는지(NFR-001) 함께 확인 | 식단(여현지)·예측(장성은)·프론트(김지연) |
+| 29 | 미진단·경계 사용자의 식단 피드백 강조 (10-9) | ✅ 11/27 확정: (가)안 → 10-9 `watch`. 진단 "예"는 `focus`(강조), 진단 없이 최근 예측 주의·높음은 `watch`(약한 표시, 강조 색·이유 문구 없음 + C-01). 신호는 11-1과 같은 `risk_signals.py`(식단 날짜 끝 기준, 90일). (나)안(관심 항목 직접 고르기)은 1차 범위 밖 | — |
+| 30 | 날씨·미세먼지 반영 (11-7) | 초안: 시·도 선택(`users.region`), 기상청 단기예보 + 에어코리아, 나쁜 날은 실내 후보만, 새 경로 없이 `DAILY_ACTION` 안에서. 판정 기준값(33℃ / −10℃ / PM10 81·PM2.5 36 / 강수확률 60%)과 `WEATHER_TIP` enum 정리 확인 필요 | 김민준(LLM)·여현지(S-12)·김지연(ERD) |
+| 31 | LLM 추천 "적절함" 정의·배포 전 통과 기준 (REQ-NFR-019) | ✅ 11/27 1차 확정 (#project-논의 스레드, 전원 의견). **규칙**(라벨 O/X): ① 직접적인 진단·처방·치료 지시 없음 ② 위험도를 진단처럼·인과로 말하지 않음, "위험이 주의라서" 같은 이유 문구도 안 붙임 ③ 오늘 바로 할 수 있는 한 가지 ④ 공인 근거 안 ⑤ 설문·기록과 모순 없음, 확인 안 된 정보 추정 안 함 ⑥ 이미 하고 있는 걸 시키지 않음(걷기 일수 facts 필요) ⑦ 근거·후보 없으면 만들지 않음 ⑧ 신체 제약 위반 없음(facts 없어 규칙만). **우선순위**(1차 고정, 서버가 정하고 Claude는 같은 순위 안에서만): 흡연 → 걷기 0일 → 진단 또는 위험 높음 → 위험 주의 → 기본 예방 가이드. 2차는 관련성·실천 가능성 점수. **통과 기준** 필수: 금지 위반 0 · 허용 후보 선택률 100% · 근거 일치율 100% · 설문 모순 0 · 서버 순위 일치 100% · 후보 1개 순위 일관성 100% / 모니터링: 후보 여러 개 순위의 같은 추천 ID 90% 목표 · 추천 제공률 · 생성 실패율. **진단 전 사용자**: 1차는 ① 진단 기반 ② 예측 위험 단계를 보조 신호로 기존 가이드 연결을 먼저 하고, ③ 기본 예방 가이드 1개는 문장을 쓰고 진단 전제 없음·기록(이번 주 걷기 일수)과 충돌 없음을 검증한 뒤 맨 뒤에 붙임. 2차는 예측 요인·음주·수면 등 새 신호. 담당: facts(위험 단계·걷기 일수) 최현영, 후보·순위·가드레일·평가 모듈·기본 가이드 김민준, 피드백·평가 세트 김지연. 진단용 가이드 문장을 경계 단계에 써도 되는지: ✅ 11/27 장성은 출처 본문 확인 → 고혈압 2개는 질병관리청이 주의혈압·고혈압 전단계에도 권장, 당뇨 2개는 "모든 사람에게 적용 가능한 건강식"(전단계를 직접 언급하진 않음), 걷기·금연은 WHO 일반 자료라 그대로 씀 | 전원 |
+| 32 | 가이드·평가 세트 버전 기록 (11-9, REQ-NFR-019) | ✅ 11/27 확정: `prompt_version`과 `guide_version`은 따로 관리. 운영 추천(`recommendations`)엔 `model`·`prompt_version`·`guide_version`, 오프라인 평가 결과엔 `eval_dataset_version`까지 기록 | 김민준 |

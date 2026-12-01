@@ -10,8 +10,18 @@ TORTOISE_APP_MODELS = [
     "app.models.user_consents",
     "app.models.health_profiles",
     "app.models.checkup_records",
+    "app.models.risk_predictions",
+    "app.models.health_logs",
     "app.models.recommendations",
     "app.models.llm_usage_logs",
+    "app.models.recommendation_feedbacks",
+    "app.models.challenge_templates",
+    "app.models.pairs",
+    "app.models.challenges",
+    "app.models.challenge_participants",
+    "app.models.challenge_checks",
+    "app.models.foods",
+    "app.models.meals",
 ]
 
 TORTOISE_ORM = {

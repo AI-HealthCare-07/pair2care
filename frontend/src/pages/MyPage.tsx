@@ -1,3 +1,160 @@
-export default function HomePage() {
-  return <h1>마이</h1>
+// frontend/src/pages/MyPage.tsx
+// S-27 마이 (Figma M18). 건강 정보(검진 수치 입력·설문 고치기)·데이터 활용(선택 동의 켜기·끄기, 2-6)·알림(아이폰이면 C-03 홈 화면 추가 안내, 크롬이 설치 조건을 주면 앱 설치 버튼)·계정(내 정보 + 로그아웃). 짝꿍 묶음은 화면이 생기면 붙임
+
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Link } from 'react-router-dom'
+import { logout } from '../api/auth'
+import { ApiError } from '../api/client'
+import { getConsents, saveConsent } from '../api/consents'
+import { useAuth } from '../auth/useAuth'
+import Button from '../components/common/Button'
+import Checkbox from '../components/common/Checkbox'
+import HomeScreenGuide from '../components/common/HomeScreenGuide'
+import { needsHomeScreenHere, needsSafariFirst } from '../notifications/homeScreen'
+import { canInstall, promptInstall, subscribeInstall } from '../notifications/install'
+import '../components/home/home.css'
+
+export default function MyPage() {
+  const { state, clear } = useAuth()
+  const [loggingOut, setLoggingOut] = useState(false)
+  const me = state.status === 'authed' ? state.me : null
+  const [modelImprovement, setModelImprovement] = useState<boolean | null>(null) // null = 불러오는 중·실패
+  const [consentSaving, setConsentSaving] = useState(false)
+  const [consentError, setConsentError] = useState<string | null>(null)
+  const [consentSaved, setConsentSaved] = useState<boolean | null>(null) // 방금 저장한 값 (켬·끔 확인 문구용, 다시 누르면 지움)
+  const [pushNotice, setPushNotice] = useState<'guide' | 'soon' | null>(null)
+  const pushButtonRef = useRef<HTMLButtonElement>(null) // 안내를 닫으면 포커스를 이 버튼으로 돌려줌 (#184 리뷰)
+  const installable = useSyncExternalStore(subscribeInstall, canInstall) // 크롬이 설치 조건을 줬을 때만 true
+
+  useEffect(() => {
+    let alive = true
+    getConsents()
+      .then((items) => {
+        if (alive) setModelImprovement(items.find((i) => i.agreement === 'MODEL_IMPROVEMENT')?.is_agreed ?? false)
+      })
+      .catch(() => {
+        if (alive) setConsentError('동의 상태를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.')
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  async function toggleModelImprovement() {
+    if (modelImprovement === null) return
+    const next = !modelImprovement
+    setConsentSaving(true)
+    setConsentError(null)
+    setConsentSaved(null)
+    try {
+      const saved = await saveConsent('MODEL_IMPROVEMENT', next)
+      setModelImprovement(saved.is_agreed)
+      setConsentSaved(saved.is_agreed)
+    } catch (err) {
+      setConsentError(err instanceof ApiError ? err.message : '저장하지 못했어요. 다시 시도해 주세요.')
+    } finally {
+      setConsentSaving(false)
+    }
+  }
+
+  async function handleLogout() {
+    setLoggingOut(true)
+    try {
+      await logout() // 서버가 refresh 쿠키를 지움 (2-4, 로그인 없이도 204)
+    } catch {
+      // 서버가 안 받아도 이 기기에서는 로그아웃 (메모리 토큰은 logout()이 비움)
+    } finally {
+      clear() // 가드가 /login으로 보냄 (직접 로그아웃이라 "로그인 뒤 돌아올 주소"는 안 붙음)
+    }
+  }
+
+  return (
+    <section className="home-page" aria-labelledby="my-title">
+      <h1 id="my-title" className="home-header__title">
+        마이
+      </h1>
+      <section className="home-card" aria-labelledby="my-health-title">
+        <h2 id="my-health-title" className="home-section-title">
+          건강 정보
+        </h2>
+        <p className="home-muted">검진 결과를 넣으면 수치로도 확인할 수 있어요.</p>
+        <Link className="ui-btn ui-btn--secondary" to="/checkup">
+          검진 수치 입력하기
+        </Link>
+        <p className="home-muted">키·몸무게·가족력이 바뀌었으면 설문을 고쳐 주세요. 위험도를 다시 계산해요.</p>
+        <Link className="ui-btn ui-btn--secondary" to="/survey/edit">
+          설문 고치기
+        </Link>
+      </section>
+      <section className="home-card" aria-labelledby="my-data-title">
+        <h2 id="my-data-title" className="home-section-title">
+          데이터 활용
+        </h2>
+        <Checkbox
+          checked={modelImprovement === true}
+          disabled={modelImprovement === null || consentSaving}
+          onChange={() => void toggleModelImprovement()}
+        >
+          예측 모델 개선에 내 데이터 활용
+        </Checkbox>
+        <p className="home-muted">
+          동의한 뒤의 설문·검진만 이름 없이 학습에 사용해요. 체크를 해제하면 다음 학습부터 사용하지 않아요.
+        </p>
+        {/* status 문단은 항상 두고 글자만 바꿈: 문단이 글자와 같이 새로 생기면 VoiceOver가 안 읽을 때가 있음 (#193 현지 리뷰) */}
+        <p className="home-muted home-live" role="status">
+          {consentSaved === null ? '' : `✓ ${consentSaved ? '저장했어요. 이제부터 학습에 사용해요.' : '저장했어요. 다음 학습부터 사용하지 않아요.'}`}
+        </p>
+        {consentError && (
+          <p className="ui-field__note is-error" role="alert">
+            {consentError}
+          </p>
+        )}
+      </section>
+      <section className="home-card" aria-labelledby="my-notify-title">
+        <h2 id="my-notify-title" className="home-section-title">
+          알림
+        </h2>
+        <p className="home-muted">앱을 닫아 두어도 챌린지·짝꿍 소식을 알려 드려요.</p>
+        <Button ref={pushButtonRef} variant="secondary" onClick={() => setPushNotice(needsHomeScreenHere() ? 'guide' : 'soon')}>
+          알림 켜기
+        </Button>
+        {pushNotice === 'guide' && (
+          <HomeScreenGuide
+            openInSafariFirst={needsSafariFirst(navigator.userAgent)}
+            onClose={() => {
+              setPushNotice(null)
+              pushButtonRef.current?.focus()
+            }}
+          />
+        )}
+        {/* shortcut: 웹 푸시 구독(12-5)·서비스 워커 push가 생기기 전까지 안내만, 그때 이 자리에서 권한 요청 */}
+        <p className="home-muted home-live" role="status">
+          {pushNotice === 'soon' ? '알림 켜기는 준비 중이에요. 곧 이 버튼으로 켤 수 있어요.' : ''}
+        </p>
+        {installable && (
+          <>
+            <p className="home-muted">홈 화면에 앱으로 설치하면 바로 열 수 있어요.</p>
+            <Button variant="secondary" onClick={() => void promptInstall()}>
+              홈 화면에 앱 설치
+            </Button>
+          </>
+        )}
+      </section>
+      <section className="home-card" aria-labelledby="my-account-title">
+        <h2 id="my-account-title" className="home-section-title">
+          계정
+        </h2>
+        {me && (
+          <p>
+            <strong>{me.nickname}</strong>
+            <br />
+            <span className="home-muted">{me.email}</span>
+          </p>
+        )}
+        <Button variant="secondary" loading={loggingOut} onClick={() => void handleLogout()}>
+          {loggingOut ? '로그아웃하고 있어요' : '로그아웃'}
+        </Button>
+      </section>
+    </section>
+  )
 }

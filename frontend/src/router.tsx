@@ -3,33 +3,61 @@ import TabLayout from './layouts/TabLayout'
 import StartPage from './pages/StartPage'
 import SignupPage from './pages/SignupPage'
 import LoginPage from './pages/LoginPage'
-import HomePage from './pages/HomePage'
+import SurveyPage from './pages/SurveyPage'
+import WeeklyRecordPage from './pages/WeeklyRecordPage'
+import PredictionPage from './pages/PredictionPage'
+import CheckupPage from './pages/CheckupPage'
 import GamesPage from './pages/GamesPage'
+import HomePage from './pages/HomePage'
 import ChallengesPage from './pages/ChallengesPage'
+import ChallengeDetailPage from './pages/ChallengeDetailPage'
 import PairsPage from './pages/PairsPage'
 import RecordsPage from './pages/RecordsPage'
+import RecordFormPage from './pages/RecordFormPage'
 import MealsPage from './pages/MealsPage'
 import MealPickPage from './pages/MealPickPage'
+import MealResultPage from './pages/MealResultPage'
 import MyPage from './pages/MyPage'
 import NotFoundPage from './pages/NotFoundPage'
+import RequireAuth from './auth/RequireAuth'
+import GuestOnly from './auth/GuestOnly'
 
 
 export const router = createBrowserRouter([
-  { path: '/', element: <StartPage /> },
-  { path: '/signup', element: <SignupPage /> },
-  { path: '/login', element: <LoginPage /> },
   {
-    element: <TabLayout />,
+    element: <GuestOnly />,                           // 이미 로그인했으면 홈(설문 전이면 설문)으로
     children: [
-      { path: '/home', element: <HomePage /> },
-      { path: '/games/:gameId?', element: <GamesPage /> },
-      { path: '/challenges', element: <ChallengesPage /> },
-      { path: '/pairs', element: <PairsPage /> },
-      { path: '/records', element: <RecordsPage /> },
-      { path: '/records/meals', element: <MealsPage /> },
-      { path: '/my', element: <MyPage /> },
+      { path: '/', element: <StartPage /> },
+      { path: '/signup', element: <SignupPage /> },
+      { path: '/login', element: <LoginPage /> },
     ],
   },
-  { path: '/records/meals/:id', element: <MealPickPage /> },
+  {
+    element: <RequireAuth />,                         // 아래 children은 로그인해야 들어감
+    children: [
+      { path: '/onboarding', element: <SurveyPage /> },   // S-06 가입 설문 (설문 전이면 가드가 여기로 보냄)
+      { path: '/survey/edit', element: <SurveyPage kind="EDIT" /> },   // 마이에서 설문 고치기 (api.md 3-4, 하단 탭 없음)
+      { path: '/survey/weekly', element: <SurveyPage kind="WEEKLY" /> },   // S-11 주간 재설문 (기록 탭 카드에서, 하단 탭 없음)
+      { path: '/survey/weekly/records', element: <WeeklyRecordPage /> },   // S-11 뒷부분 주간 기록 6종 → S-09
+      { path: '/prediction', element: <PredictionPage /> },   // S-09 예측 결과 (설문 저장 뒤, 하단 탭 없음)
+      { path: '/checkup', element: <CheckupPage /> },   // S-07 검진 수치 입력 (?focus=칸 이름, 하단 탭 없음)
+      { element: <TabLayout />,
+        children: [
+          { path: '/home', element: <HomePage /> },
+          { path: '/games/:gameId?', element: <GamesPage /> },
+          { path: '/challenges', element: <ChallengesPage /> },
+          { path: '/challenges/:id', element: <ChallengeDetailPage /> },
+          { path: '/pairs', element: <PairsPage /> },
+          { path: '/records', element: <RecordsPage /> },
+          { path: '/records/:kind', element: <RecordsPage /> },        // S-19 항목별 탭 (식단은 아래 /records/meals가 먼저 잡음)
+          { path: '/records/meals', element: <MealsPage /> },
+          { path: '/my', element: <MyPage /> },
+        ],
+      },
+      { path: '/records/meals/:id', element: <MealPickPage /> },
+      { path: '/records/meals/:id/result', element: <MealResultPage /> },   // S-23 영양 결과 (M11, 하단 탭 없음)
+      { path: '/records/:kind/new', element: <RecordFormPage /> },   // 기록 입력 (M07-c, 하단 탭 없음)
+    ],
+  },
   { path: '*', element: <NotFoundPage /> },   // 위에 없는 "모든 주소"
 ])

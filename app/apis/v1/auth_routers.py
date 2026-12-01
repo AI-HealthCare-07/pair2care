@@ -51,21 +51,31 @@ async def login(
 ) -> Response:
     user = await auth_service.authenticate(request)
     tokens = await auth_service.login(user)
-    resp = Response(
-        content=LoginResponse(access_token=str(tokens["access_token"])).model_dump(), status_code=status.HTTP_200_OK
-    )
+    content = LoginResponse(
+        access_token=str(tokens["access_token"]),
+        has_health_profile=await auth_service.has_health_profile(user),
+    ).model_dump()
+    resp = Response(content=content, status_code=status.HTTP_200_OK)
     set_refresh_cookie(resp, tokens)
     return resp
 
 
-@auth_router.get("/token/refresh", response_model=TokenRefreshResponse, status_code=status.HTTP_200_OK)
+REFRESH_FAILED_DETAIL = "다시 로그인해 주세요."
+
+
+@auth_router.post("/token/refresh", response_model=TokenRefreshResponse, status_code=status.HTTP_200_OK)
 async def token_refresh(
     jwt_service: Annotated[JwtService, Depends(JwtService)],
     refresh_token: Annotated[str | None, Cookie()] = None,
 ) -> Response:
+    """2-3. 상태를 바꾸는 요청이라 POST. 쿠키가 없거나·만료·위조면 모두 401 → 프론트는 로그인 화면으로."""
     if not refresh_token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token is missing.")
-    access_token = jwt_service.refresh_jwt(refresh_token)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=REFRESH_FAILED_DETAIL)
+    try:
+        access_token = jwt_service.refresh_jwt(refresh_token)
+    except HTTPException:
+        # 만료("refresh token has expired.")·위조 모두 같은 문구 "다시 로그인"으로 (api.md 2-3)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=REFRESH_FAILED_DETAIL) from None
     return Response(
         content=TokenRefreshResponse(access_token=str(access_token)).model_dump(), status_code=status.HTTP_200_OK
     )

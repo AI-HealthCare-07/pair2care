@@ -26,9 +26,9 @@
 ### 회원·건강 프로필 — 김지연
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
 |---|---|---|---|
-| `users` | 회원 (템플릿 있음, `phone_number` 제거, 실명 대신 닉네임) | email, hashed_password, nickname, gender, birthday, quiet_start·quiet_end(방해 금지 시간, null이면 안 씀), is_active, is_admin, last_login | USER-001~004, NOTI-001 |
-| `user_consents` | 약관·개인정보·민감정보 동의 기록. 동의·철회할 때마다 행을 쌓고, 현재 상태는 종류별 최신 행 | user_id, agreement(TERMS/PRIVACY/SENSITIVE_HEALTH), version, is_agreed, created_at | USER-005 |
-| `health_profiles` | 생활습관 설문 응답. 재설문마다 새 행으로 쌓음 | user_id, kind, 신체·가족력·음주·흡연·진단 여부 20문항 (코드는 `survey-mapping.md`), is_pregnant(여성만, 예면 예측 안 함), created_at. 재설문에서 안 묻는 항목은 직전 값 복사(허리둘레는 빈칸), 상위 답이 바뀌면 하위 문항만 다시 물음 | PROF-001, PRED-004 |
+| `users` | 회원 (템플릿 있음, `phone_number` 제거, 실명 대신 닉네임) | email, hashed_password, nickname, gender, birthday, quiet_start·quiet_end(방해 금지 시간, null이면 안 씀), region(날씨·미세먼지용 시·도 17개 중 하나, null이면 안 씀 — api.md 11-7 초안), is_active, is_admin, last_login | USER-001~004, NOTI-001 |
+| `user_consents` | 약관·개인정보·민감정보(필수)·모델 개선 활용(선택) 동의 기록. 동의·철회할 때마다 행을 쌓고, 현재 상태는 종류별 최신 행 | user_id, agreement(TERMS/PRIVACY/SENSITIVE_HEALTH 필수, MODEL_IMPROVEMENT 선택), version, is_agreed, created_at | USER-005 |
+| `health_profiles` | 생활습관 설문 응답. 재설문마다 새 행으로 쌓음 | user_id, kind(ONBOARDING/WEEKLY/EDIT), 신체·가족력·음주·흡연·진단 여부 20문항 (코드는 `survey-mapping.md`), is_pregnant(여성만, 예면 예측 안 함), created_at. 재설문에서 안 묻는 항목은 직전 값 복사(허리둘레는 빈칸), 상위 답이 바뀌면 하위 문항만 다시 물음 | PROF-001, PRED-004 |
 | `checkup_records` | 검진 수치. 집에서 잰 기록과 따로 둠 | user_id, systolic_bp, diastolic_bp, fasting_glucose, waist_cm, triglyceride, hdl_cholesterol, hba1c(선택), checked_on, source(MANUAL/OCR) | PROF-002, PROF-003 |
 
 ### 예측 — 김지연
@@ -54,7 +54,7 @@
 ### 식단 — 이지희 (여현지 확인)
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
 |---|---|---|---|
-| `foods` | 식약처 영양 DB에서 가져온 음식. 1차 학습 한식 18종과 1:1, 18종 값을 한 번 조회해서 넣음 (API 매번 호출 안 함) | name, serving_size, serving_unit(G/ML), kcal, carbs_g, sugar_g, sodium_mg, protein_g, fat_g(영양값은 null 허용), mfds_code(출처, unique), model_label(모델 클래스명, unique) | FOOD-002 |
+| `foods` | 식약처 영양 DB에서 가져온 음식. 1차 학습 한식 18종과 1:1, 18종 값을 한 번 조회해서 넣음 (API 매번 호출 안 함) | name, serving_size, serving_unit(G/ML), kcal, carbs_g, sugar_g, sodium_mg, protein_g, fat_g(영양값은 null 허용), mfds_code(출처, not null·unique), model_label(모델 클래스명, not null·unique) | FOOD-002 |
 | `meals` | 식단 사진 기록. 분류는 워커가 비동기로 채움 | user_id, image_url, eaten_at, category, status, retry_count, candidates(JSON), food_id(사용자 선택, null 가능), portion, nutrients(JSON), model_version | FOOD-001~003 |
 
 > 식단 값 (11/18 여현지 의견 반영)  
@@ -71,7 +71,7 @@
 >
 > | 음식 | 1인분 | kcal | 나트륨(mg) | 근거 (식약처 행 · 식품기원) |
 > |---|---|---|---|---|
-> | 갈비탕 | 797mL | 390.5 | 518.0 | 갈비탕 · 외식(재료량) |
+> | 갈비탕 | 797mL | 390.5 | 518.1 | 갈비탕 · 외식(재료량) |
 > | 감자탕 | 650mL | 175.5 | 708.5 | 감자탕 · 외식(재료량) |
 > | 김치찌개 | 400g | 244.0 | 1964.0 | 김치찌개 · 외식(분석) |
 > | 냉면 | 780mL | 748.8 | 1536.6 | 냉면_물냉면 · 외식(재료량) |
@@ -93,8 +93,9 @@
 ### LLM — 김지연 (김민준 확인)
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
 |---|---|---|---|
-| `recommendations` | LLM 결과 저장. 하루 1번 생성하고 화면은 저장본을 보여줌 (대체 메뉴는 식단마다 1개, 요인 설명은 예측마다 1개) | user_id, rec_type(DAILY_ACTION/MEAL_ALTERNATIVE/WEATHER_TIP/RISK_EXPLANATION/WEEKLY_REPORT), target_on, status, task_id(UUID, null 가능, 현재 Redis 작업 ID), content, sources(JSON), risk_prediction_id(unique, null 가능), meal_id(unique, null 가능), model, prompt_version, retry_count | LLM-001~005, NFR-002 |
+| `recommendations` | LLM 결과 저장. 하루 1번 생성하고 화면은 저장본을 보여줌 (대체 메뉴는 식단마다 1개, 요인 설명은 예측마다 1개) | user_id, rec_type(DAILY_ACTION/MEAL_ALTERNATIVE/WEATHER_TIP/RISK_EXPLANATION/WEEKLY_REPORT), target_on, status, task_id(UUID, null 가능, 현재 Redis 작업 ID), content, sources(JSON), risk_prediction_id(unique, null 가능), meal_id(unique, null 가능), model, prompt_version, guide_version(가이드 파일 버전, 11/27), retry_count, weather(JSON, null 가능 — 생성 때 날씨·미세먼지 판정 스냅샷, api.md 11-7 초안) | LLM-001~005, NFR-002 |
 | `llm_usage_logs` | 기능별 토큰 사용량 | user_id(null 가능), recommendation_id(null 가능), meal_id(null 가능), feature(rec_type 5종 + MEAL_VISION·RAG_EMBEDDING), model, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, estimated_cost_usd, is_success | NFR-012 |
+| `recommendation_feedbacks` | 추천에 대한 사용자 반응 (도움 돼요 / 별로예요). 추천당 1행, 다시 누르면 덮어씀. 사용자 만족도이지 팀의 "적절함" 라벨이 아님 (api.md 11-9) | recommendation_id(유니크), user_id, is_helpful, reason(NOT_FIT/ALREADY_DOING/TOO_HARD/WRONG_CONTENT/OTHER, null 가능), created_at, updated_at | NFR-019 |
 
 ### 알림 — 김지연
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
@@ -104,7 +105,7 @@
 | `custom_reminders` | 사용자가 직접 만든 리마인더 (영양제·혈압 재기 등). 약 정보는 저장 안 함, `title`은 짝꿍에게 비공개 | user_id, title, days(쉼표 구분 문자열, API는 배열), remind_at, is_enabled | NOTI-009 |
 | `notifications` | 보낸 알림 기록 (앱 안 알림 목록·읽음 표시) | user_id, noti_type, title, body, link(바로 이동할 화면), is_read, read_at, is_push_sent, created_at(보낸 시각) | NOTI-002, NOTI-004~007 |
 
-> 총 20개 (김지연 11 · 이지희 9, 김지연은 공통 규칙·합치기 추가). 비동기 작업 상태는 별도 테이블 없이 `meals.status`, `recommendations.status`로 관리하는 안
+> 총 21개 (김지연 12 · 이지희 9, 11/27 `recommendation_feedbacks` 추가, 김지연은 공통 규칙·합치기 추가). 비동기 작업 상태는 별도 테이블 없이 `meals.status`, `recommendations.status`로 관리하는 안
 
 ## 3. 관계 한눈에 보기
 
@@ -136,6 +137,8 @@ erDiagram
   meals |o--o| recommendations : "대체 메뉴"
   users |o--o{ llm_usage_logs : "사용량"
   recommendations |o--o{ llm_usage_logs : "호출"
+  recommendations ||--o| recommendation_feedbacks : "피드백"
+  users ||--o{ recommendation_feedbacks : "남김"
   meals |o--o{ llm_usage_logs : "사진 분석"
   users ||--o{ notification_settings : "설정"
   users ||--o{ push_subscriptions : "구독"
@@ -196,3 +199,4 @@ erDiagram
 - [x] 1인분 단위 — `serving_size_g` → `serving_size decimal(10,2)` + `serving_unit` enum(`G`/`ML`). S-22에 g·mL를 표시해야 해서 단위를 저장함
 - [x] 닭개장 — 일반 음식 행이 없어 간편조리세트 제품 행 사용. 탄수화물·지방은 null → S-23에서 "정보 없음"으로 표시. 1인분은 육개장 외식(재료량) 3행 중앙값 420g (11/20, 임시값 440g 대체)
 - [x] 순두부찌개 1인분 — 초등학교급식 `순두부찌개_해물`(190mL) 대신 외식 `김치순두부_해물` 270mL로 영양값·1인분을 같은 행에서 가져옴 (11/20, 노트북 v0.7)
+- [ ] `foods.mfds_code`·`model_label` NOT NULL + UNIQUE, `meals.food_id` 삭제 정책 ON DELETE RESTRICT (11/30 이지희 백엔드 제안, 여현지 리뷰 예정) — 18행 모두 두 값이 있고 매칭 1:1이라 NOT NULL. 고른 기록이 있는 음식은 지우지 못하게 해서 스냅샷과 음식 이름 연결을 지킴. 직접 검색(정할 것 19)으로 모델 클래스 없는 음식을 넣게 되면 `model_label` null 허용을 다시 검토

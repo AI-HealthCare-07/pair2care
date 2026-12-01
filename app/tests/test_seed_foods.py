@@ -1,0 +1,318 @@
+"""scripts/seed_foods.py: 음식 18종 시드 검증·등록·갱신 (REQ-FOOD-002).
+
+모든 값은 가상 데이터 (가짜 식품코드·음식명·영양값). 실제 식약처 CSV는 쓰지 않음.
+"""
+
+import csv
+import tempfile
+from collections.abc import Callable
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from tortoise.contrib.test import TruncationTestCase
+
+from app.core.config import Env
+from app.models.foods import Food, ServingUnit
+from scripts.seed_foods import (
+    EXPECTED_MODEL_LABELS,
+    FoodSeedError,
+    check_seed_allowed,
+    load_food_rows,
+    upsert_foods,
+)
+
+HEADER = [
+    "model_label",
+    "variant_name",
+    "is_default",
+    "name",
+    "mfds_code",
+    "category",
+    "origin_cd",
+    "data_date",
+    "serving_size",
+    "serving_unit",
+    "serving_source",
+    "kcal",
+    "protein_g",
+    "fat_g",
+    "carbs_g",
+    "sugar_g",
+    "sodium_mg",
+    "check",
+]
+LABELS = sorted(EXPECTED_MODEL_LABELS)
+
+
+def fake_rows() -> list[dict[str, str]]:
+    """18종 라벨 + 가짜 식품코드·값. 0번 행은 탄수화물·지방 빈 칸(null), 당류 0.0(0)."""
+    rows = []
+    for index, label in enumerate(LABELS):
+        rows.append(
+            {
+                "model_label": label,
+                "variant_name": "",
+                "is_default": "True",
+                "name": f"가짜_{label}",
+                "mfds_code": f"FAKE-{index:04d}",
+                "category": "MEAL",
+                "origin_cd": "4",
+                "data_date": "2026-01-01",
+                "serving_size": "500.0",
+                "serving_unit": "ML" if index % 2 else "G",
+                "serving_source": "가상 근거",
+                "kcal": f"{100 + index}.5",
+                "protein_g": "10.0",
+                "fat_g": "5.0",
+                "carbs_g": "20.0",
+                "sugar_g": "1.0",
+                "sodium_mg": "800.0",
+                "check": "",
+            }
+        )
+    rows[0].update({"carbs_g": "", "fat_g": "", "sugar_g": "0.0"})
+    return rows
+
+
+def write_csv(directory: Path, rows: list[dict[str, str]], header: list[str] | None = None) -> Path:
+    path = directory / "fake_foods.csv"
+    # 실제 파일처럼 BOM 포함 (utf-8-sig)
+    with path.open("w", encoding="utf-8-sig", newline="") as csv_file:
+        writer = csv.DictWriter(csv_file, fieldnames=header or HEADER, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+    return path
+
+
+def write_raw_csv(directory: Path, lines: list[list[str]]) -> Path:
+    """열 개수가 헤더와 다른 행을 그대로 쓰기 위해 DictWriter 대신 csv.writer 사용."""
+    path = directory / "fake_foods_raw.csv"
+    with path.open("w", encoding="utf-8-sig", newline="") as csv_file:
+        writer = csv.writer(csv_file)
+        writer.writerow(HEADER)
+        writer.writerows(lines)
+    return path
+
+
+def rows_as_lists(rows: list[dict[str, str]]) -> list[list[str]]:
+    return [[row[column] for column in HEADER] for row in rows]
+
+
+def load_with(tmp_path: Path, mutate: Callable[[list[dict[str, str]]], None]) -> None:
+    rows = fake_rows()
+    mutate(rows)
+    load_food_rows(write_csv(tmp_path, rows))
+
+
+# ---------- CSV 검증 (DB 접근 전) ----------
+
+
+def test_load_keeps_null_and_zero_apart_without_rescaling(tmp_path: Path) -> None:
+    rows = load_food_rows(write_csv(tmp_path, fake_rows()))
+
+    assert len(rows) == 18
+    first = rows[0]
+    assert first.carbs_g is None and first.fat_g is None  # 빈 칸 → 정보 없음
+    assert first.sugar_g == Decimal("0.0") and first.sugar_g is not None  # 0은 0
+    assert first.serving_size == Decimal("500.0")  # CSV 값 그대로 (재환산 없음)
+    assert first.kcal == Decimal("100.5")
+    assert rows[1].serving_unit is ServingUnit.ML
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda rows: rows.pop(), "행 수가 18개가 아님"),
+        (lambda rows: rows[1].update(mfds_code=rows[0]["mfds_code"]), "mfds_code: 2행과 중복"),
+        (lambda rows: rows[1].update(model_label=rows[0]["model_label"]), "model_label: 2행과 중복"),
+        (lambda rows: rows[0].update(model_label="가짜음식"), "18종에 없는 라벨"),
+        (lambda rows: rows[0].update(name=""), "name: 필수 값이 비어 있음"),
+        (lambda rows: rows[0].update(mfds_code=" "), "mfds_code: 필수 값이 비어 있음"),
+        (lambda rows: rows[0].update(serving_unit="KG"), "serving_unit: G 또는 ML"),
+        (lambda rows: rows[0].update(serving_unit="g"), "serving_unit: G 또는 ML"),
+        (lambda rows: rows[0].update(serving_size=""), "serving_size: 필수 값이 비어 있음"),
+        (lambda rows: rows[0].update(serving_size="0"), "serving_size: 0보다 커야 함"),
+        (lambda rows: rows[0].update(kcal="abc"), "kcal: 숫자가 아님"),
+        (lambda rows: rows[0].update(kcal="NaN"), "kcal: 유한한 숫자가 아님"),
+        (lambda rows: rows[0].update(sodium_mg="-1"), "sodium_mg: 음수"),
+        (lambda rows: rows[0].update(protein_g="1.234"), "protein_g: 소수 2자리를 넘음"),
+        (lambda rows: rows[0].update(kcal="100000000"), "kcal: 값이 너무 큼"),
+        (lambda rows: rows[0].update(is_default="False"), "is_default: True만 받음"),
+    ],
+)
+def test_load_rejects_invalid_rows(
+    tmp_path: Path, mutate: Callable[[list[dict[str, str]]], None], message: str
+) -> None:
+    with pytest.raises(FoodSeedError, match=message):
+        load_with(tmp_path, mutate)
+
+
+def test_load_collects_all_errors_at_once(tmp_path: Path) -> None:
+    def break_two_rows(rows: list[dict[str, str]]) -> None:
+        rows[0]["kcal"] = "abc"
+        rows[5]["serving_unit"] = "L"
+
+    with pytest.raises(FoodSeedError) as error_info:
+        load_with(tmp_path, break_two_rows)
+    assert len(error_info.value.errors) == 2
+
+
+def test_load_rejects_missing_column(tmp_path: Path) -> None:
+    header = [column for column in HEADER if column != "sodium_mg"]
+    with pytest.raises(FoodSeedError, match="CSV 열 누락: sodium_mg"):
+        load_food_rows(write_csv(tmp_path, fake_rows(), header))
+
+
+def test_load_rejects_row_with_missing_columns(tmp_path: Path) -> None:
+    lines = rows_as_lists(fake_rows())
+    lines[2] = lines[2][: HEADER.index("sugar_g")]  # sugar_g 뒤 열이 빠짐 → 빈 영양값(null)으로 받으면 안 됨
+
+    with pytest.raises(FoodSeedError) as error_info:
+        load_food_rows(write_raw_csv(tmp_path, lines))
+
+    assert error_info.value.errors == [f"4행: 열 개수가 헤더({len(HEADER)}개)보다 적음 ({HEADER.index('sugar_g')}개)"]
+
+
+def test_load_rejects_row_with_extra_columns(tmp_path: Path) -> None:
+    lines = rows_as_lists(fake_rows())
+    lines[0] = [*lines[0], "남는값1", "남는값2"]
+
+    with pytest.raises(FoodSeedError) as error_info:
+        load_food_rows(write_raw_csv(tmp_path, lines))
+
+    assert error_info.value.errors == [f"2행: 열 개수가 헤더({len(HEADER)}개)보다 많음 ({len(HEADER) + 2}개)"]
+
+
+def test_load_accepts_rows_matching_header(tmp_path: Path) -> None:
+    rows = load_food_rows(write_raw_csv(tmp_path, rows_as_lists(fake_rows())))
+
+    assert len(rows) == 18
+
+
+def test_check_seed_allowed_blocks_prod_without_flag() -> None:
+    with pytest.raises(SystemExit, match="--allow-prod"):
+        check_seed_allowed(Env.PROD, is_prod_allowed=False)
+    check_seed_allowed(Env.PROD, is_prod_allowed=True)
+    check_seed_allowed(Env.LOCAL, is_prod_allowed=False)
+
+
+# ---------- DB 등록·갱신 (테스트 DB, 실제 트랜잭션이라 TruncationTestCase) ----------
+
+
+class TestSeedFoods(TruncationTestCase):
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self._tmp_dir = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp_dir.name)
+
+    async def asyncTearDown(self) -> None:
+        self._tmp_dir.cleanup()
+        await super().asyncTearDown()
+
+    def load(self, rows: list[dict[str, str]]) -> Any:
+        return load_food_rows(write_csv(self.tmp_path, rows))
+
+    async def test_first_run_creates_18_foods_with_null_and_zero(self) -> None:
+        summary = await upsert_foods(self.load(fake_rows()))
+
+        assert len(summary.created) == 18 and not summary.updated
+        assert await Food.all().count() == 18
+        first = await Food.get(mfds_code="FAKE-0000")
+        assert (first.carbs_g, first.fat_g) == (None, None)
+        assert first.sugar_g == Decimal("0.00")
+        assert first.serving_size == Decimal("500.00") and first.serving_unit is ServingUnit.G
+
+    async def test_rerun_does_not_duplicate(self) -> None:
+        rows = self.load(fake_rows())
+        await upsert_foods(rows)
+        ids_before = dict(await Food.all().values_list("mfds_code", "id"))
+
+        summary = await upsert_foods(rows)
+
+        assert len(summary.unchanged) == 18 and not summary.created and not summary.updated
+        assert dict(await Food.all().values_list("mfds_code", "id")) == ids_before
+
+    async def test_update_keeps_food_id(self) -> None:
+        await upsert_foods(self.load(fake_rows()))
+        before = await Food.get(mfds_code="FAKE-0003")
+
+        changed_rows = fake_rows()
+        changed_rows[3].update(kcal="999.9", sodium_mg="", name="가짜_새이름")
+        summary = await upsert_foods(self.load(changed_rows))
+
+        after = await Food.get(mfds_code="FAKE-0003")
+        assert after.id == before.id
+        assert (after.kcal, after.sodium_mg, after.name) == (Decimal("999.90"), None, "가짜_새이름")
+        assert len(summary.updated) == 1 and len(summary.unchanged) == 17
+        assert await Food.all().count() == 18
+
+    async def test_null_to_zero_is_an_update(self) -> None:
+        await upsert_foods(self.load(fake_rows()))
+
+        changed_rows = fake_rows()
+        changed_rows[0]["carbs_g"] = "0"  # null → 0은 다른 값
+        summary = await upsert_foods(self.load(changed_rows))
+
+        assert len(summary.updated) == 1
+        assert (await Food.get(mfds_code="FAKE-0000")).carbs_g == Decimal("0.00")
+
+    async def test_label_taken_by_other_code_stops_without_changes(self) -> None:
+        await Food.create(
+            name="기존 행",
+            mfds_code="OTHER-CODE",
+            model_label=LABELS[0],
+            serving_size=Decimal("1.00"),
+            serving_unit=ServingUnit.G,
+        )
+
+        with pytest.raises(FoodSeedError, match="OTHER-CODE"):
+            await upsert_foods(self.load(fake_rows()))
+
+        assert await Food.all().count() == 1  # 나머지 17행도 들어가지 않음
+        existing = await Food.get(mfds_code="OTHER-CODE")
+        assert existing.model_label == LABELS[0] and existing.name == "기존 행"
+
+    async def test_code_linked_to_other_label_stops_without_changes(self) -> None:
+        # 같은 식품코드가 DB에서 18종 밖의 다른 라벨에 붙어 있음 → 갱신하면 기존 Food ID가 다른 음식이 됨
+        existing = await Food.create(
+            name="기존 행",
+            mfds_code="FAKE-0000",
+            model_label="예전라벨",
+            serving_size=Decimal("1.00"),
+            serving_unit=ServingUnit.G,
+        )
+
+        with pytest.raises(FoodSeedError) as error_info:
+            await upsert_foods(self.load(fake_rows()))
+
+        assert len(error_info.value.errors) == 1
+        assert "mfds_code 'FAKE-0000'" in error_info.value.errors[0] and "'예전라벨'" in error_info.value.errors[0]
+        assert await Food.all().count() == 1  # 나머지 17행도 들어가지 않음
+        after = await Food.get(id=existing.id)
+        assert (after.mfds_code, after.model_label, after.name) == ("FAKE-0000", "예전라벨", "기존 행")
+
+    async def test_failure_midway_rolls_back_everything(self) -> None:
+        await upsert_foods(self.load(fake_rows()))
+        await Food.filter(mfds_code__in=[f"FAKE-{i:04d}" for i in range(10, 18)]).delete()  # 10행만 남김
+        kcal_before = (await Food.get(mfds_code="FAKE-0001")).kcal
+
+        changed_rows = fake_rows()
+        changed_rows[1]["kcal"] = "555.5"  # 갱신 대상 (먼저 처리됨)
+        original_create = Food.create
+        call_count = 0
+
+        async def failing_create(*args: Any, **kwargs: Any) -> Food:
+            nonlocal call_count
+            call_count += 1
+            if call_count == 3:
+                raise RuntimeError("가상 저장 실패")
+            return await original_create(*args, **kwargs)
+
+        with patch.object(Food, "create", side_effect=failing_create), pytest.raises(RuntimeError):
+            await upsert_foods(self.load(changed_rows))
+
+        assert await Food.all().count() == 10  # 새로 만든 2행도 되돌림
+        assert (await Food.get(mfds_code="FAKE-0001")).kcal == kcal_before  # 갱신도 되돌림
