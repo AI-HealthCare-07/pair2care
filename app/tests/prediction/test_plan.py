@@ -10,8 +10,20 @@ def plan(**overrides: object) -> PredictionPlan:
     return plan_predictions(**kwargs)
 
 
+BOTH = [Disease.DIABETES, Disease.HYPERTENSION]
+
+
 def test_predicts_both_in_order() -> None:
-    assert plan() == PredictionPlan(diseases=[Disease.DIABETES, Disease.HYPERTENSION])
+    assert plan() == PredictionPlan(diseases=BOTH, criteria_diseases=BOTH)
+
+
+def test_checkup_criteria_for_managed_and_age_out_but_not_pregnant() -> None:
+    # 12/1: 진단 "예"·나이 범위 밖도 넣은 검진 수치는 판정 (190/115에 아무 말 없던 문제), 임신 중만 제외
+    assert plan(is_hypertension_diagnosed=True, is_diabetes_diagnosed=True).criteria_diseases == BOTH
+    assert plan(age=29).criteria_diseases == BOTH
+    assert plan(age=70, is_diabetes_diagnosed=True).criteria_diseases == BOTH
+    assert plan(is_pregnant=True).criteria_diseases == []
+    assert plan(age=25, is_pregnant=True).criteria_diseases == []
 
 
 def test_diagnosed_disease_is_managed_not_predicted() -> None:

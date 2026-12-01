@@ -1,11 +1,13 @@
 """5-5 다시 계산 API."""
 
+from datetime import date
 from unittest.mock import patch
 
 from httpx import AsyncClient
 from starlette import status
 from tortoise.contrib.test import TestCase
 
+from app.models.checkup_records import CheckupRecord
 from app.models.risk_predictions import RiskPrediction
 from app.models.users import User
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
@@ -94,3 +96,18 @@ class TestRetryAPI(TestCase):
             "managed_diseases": ["DIABETES", "HYPERTENSION"],
             "skipped_reason": None,
         }
+
+    async def test_managed_with_criteria_rows_is_409(self) -> None:
+        # 예측할 질환이 없는 설문도 기준표 행이 있으면 이미 계산된 것 (12/1, 같은 판정이 쌓이지 않게)
+        email = "retry-managed-checkup@example.com"
+        async with new_client() as client:
+            await self.login(client, email)
+            user = await User.get(email=email)
+            await CheckupRecord.create(user=user, checked_on=date.today(), systolic_bp=190, diastolic_bp=115)
+            await client.post(
+                SURVEY_URL, json=onboarding_body(is_hypertension_diagnosed=True, is_diabetes_diagnosed=True)
+            )
+            response = await client.post(RETRY_URL)
+
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert await RiskPrediction.filter(user_id=user.id).count() == 1  # 고혈압 기준표 1개만

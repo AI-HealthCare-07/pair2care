@@ -27,10 +27,11 @@ from app.services.prediction.health_age import (
     load_sex_means,
 )
 from app.services.prediction.model import LogisticModel, load_archived_model, load_model, to_level, to_score
-from app.services.prediction.plan import PredictionPlan, plan_predictions
+from app.services.prediction.plan import DISEASE_ORDER, PredictionPlan, plan_predictions
 from app.services.prediction.simulation import SimulationChanges, apply_changes, check_simulatable_keys
 from app.services.prediction.views import (
     build_detail,
+    drop_stale_criteria_without_model,
     metabolic_to_response,
     pick_latest_rows,
     summarize_row,
@@ -46,11 +47,16 @@ class PredictionService:
     async def predict(
         self, user: User, profile: HealthProfile, plan: PredictionPlan, age: int, surveyed_on: date
     ) -> list[RiskPrediction]:
-        """plan.diseases마다 MODEL 행, 유효한 검진이 있으면 같은 질환에 CHECKUP_CRITERIA 행도 저장."""
-        if not plan.diseases:
+        """plan.diseases마다 MODEL 행, plan.criteria_diseases 중 유효한 검진으로 판정되는 질환은 CHECKUP_CRITERIA 행.
+
+        진단 "예"·나이 범위 밖은 MODEL 없이 기준표 행만 (12/1), 임신 중은 둘 다 없음. 질환마다 MODEL → 기준표 순서로 저장.
+        """
+        if not plan.diseases and not plan.criteria_diseases:
             return []
 
-        snapshot = build_input_snapshot(user.gender.value, age, to_answer_values(profile))
+        snapshot = None
+        if plan.diseases:
+            snapshot = build_input_snapshot(user.gender.value, age, to_answer_values(profile))
 
         async with in_transaction() as conn:
             checkup = await self.prediction_repo.get_latest_checkup(user.id, using_db=conn)
@@ -60,25 +66,26 @@ class PredictionService:
             }
 
             rows: list[RiskPrediction] = []
-            for disease in plan.diseases:
-                model = load_model(disease)
-                score = to_score(model.probability(snapshot["model_inputs"]))
-                rows.append(
-                    await self.prediction_repo.create(
-                        using_db=conn,
-                        user_id=user.id,
-                        health_profile_id=profile.id,
-                        disease=disease,
-                        method=PredictionMethod.MODEL,
-                        score=score,
-                        level=to_level(score),
-                        factors=model.factors(snapshot["model_inputs"]),
-                        model_version=model.model_version,
-                        input_snapshot=snapshot,
+            for disease in DISEASE_ORDER:
+                if disease in plan.diseases and snapshot is not None:
+                    model = load_model(disease)
+                    score = to_score(model.probability(snapshot["model_inputs"]))
+                    rows.append(
+                        await self.prediction_repo.create(
+                            using_db=conn,
+                            user_id=user.id,
+                            health_profile_id=profile.id,
+                            disease=disease,
+                            method=PredictionMethod.MODEL,
+                            score=score,
+                            level=to_level(score),
+                            factors=model.factors(snapshot["model_inputs"]),
+                            model_version=model.model_version,
+                            input_snapshot=snapshot,
+                        )
                     )
-                )
                 judgement = judgements.get(disease)
-                if judgement is not None and checkup is not None:
+                if disease in plan.criteria_diseases and judgement is not None and checkup is not None:
                     rows.append(
                         await self.prediction_repo.create(
                             using_db=conn,
@@ -108,7 +115,7 @@ class PredictionService:
             is_diabetes_diagnosed=profile.is_diabetes_diagnosed,
         )
         existing = await self.prediction_repo.list_for_profile(profile.id)
-        if plan.diseases and any(row.method == PredictionMethod.MODEL for row in existing):
+        if is_already_predicted(plan, existing):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ALREADY_PREDICTED_DETAIL)
 
         try:
@@ -153,6 +160,12 @@ class PredictionService:
             "skipped_reason": plan.skipped_reason.value if plan.skipped_reason else None,
             "prediction_error": prediction_error,
         }
+
+
+def is_already_predicted(plan: PredictionPlan, existing: list[RiskPrediction]) -> bool:
+    """5-5 다시 계산 409 여부. 예측할 질환이 있으면 MODEL 행, 없으면(관리 중·나이 범위 밖) 기준표 행이 이미 있는지."""
+    target = PredictionMethod.MODEL if plan.diseases else PredictionMethod.CHECKUP_CRITERIA
+    return any(row.method == target for row in existing)
 
 
 def model_for_row(row: RiskPrediction) -> tuple[LogisticModel | None, SexMeans | None]:
@@ -236,12 +249,17 @@ class PredictionQueryService:
             is_hypertension_diagnosed=profile.is_hypertension_diagnosed,
             is_diabetes_diagnosed=profile.is_diabetes_diagnosed,
         )
-        rows = pick_latest_rows(await self.prediction_repo.list_for_profile(profile.id))
-
         checkup = await self.prediction_repo.get_latest_checkup(user.id)
         today = datetime.now(KST).date()
+        is_valid_checkup = checkup is not None and is_checkup_valid(checkup.checked_on, today)
+        rows = drop_stale_criteria_without_model(
+            pick_latest_rows(await self.prediction_repo.list_for_profile(profile.id)),
+            current_checkup_id=checkup.id if checkup is not None and is_valid_checkup else None,
+        )
+
         metabolic = None
-        if checkup is not None and is_checkup_valid(checkup.checked_on, today):
+        # 임신 중엔 허리둘레·지질이 원래 달라져서 대사증후군을 판정하지 않음 (12/1 팀 결정)
+        if checkup is not None and is_valid_checkup and not profile.is_pregnant:
             metabolic = judge_metabolic_syndrome(
                 to_checkup_values(checkup),
                 user.gender,

@@ -6,7 +6,12 @@ from typing import Any
 
 from app.models.risk_predictions import Disease, PredictionMethod
 from app.services.prediction.criteria import MetabolicSyndromeResult, MetabolicSyndromeStatus
-from app.services.prediction.views import find_changed_inputs, metabolic_to_response, pick_latest_rows
+from app.services.prediction.views import (
+    drop_stale_criteria_without_model,
+    find_changed_inputs,
+    metabolic_to_response,
+    pick_latest_rows,
+)
 
 
 def fake_row(row_id: int, disease: Disease, method: PredictionMethod, minute: int) -> Any:
@@ -66,3 +71,26 @@ def test_criteria_row_older_than_latest_model_row_is_hidden() -> None:
     ]
 
     assert [row.id for row in pick_latest_rows(rows)] == [3]
+
+
+def criteria_row(row_id: int, disease: Disease, checkup_record_id: int | None) -> Any:
+    row = fake_row(row_id, disease, PredictionMethod.CHECKUP_CRITERIA, row_id)
+    row.checkup_record_id = checkup_record_id
+    return row
+
+
+def test_criteria_without_model_row_needs_current_checkup() -> None:
+    # 관리 중·나이 범위 밖(MODEL 없음, 12/1): 지금 가장 최근이고 유효한 검진으로 만든 판정만
+    managed_current = criteria_row(1, Disease.HYPERTENSION, 7)
+    assert drop_stale_criteria_without_model([managed_current], current_checkup_id=7) == [managed_current]
+    assert drop_stale_criteria_without_model([managed_current], current_checkup_id=8) == []  # 더 최근 검진이 생김
+    assert drop_stale_criteria_without_model([managed_current], current_checkup_id=None) == []  # 검진 없음·1년 지남
+    deleted = criteria_row(2, Disease.HYPERTENSION, None)  # 판정에 쓴 검진을 지움 → SET NULL
+    assert drop_stale_criteria_without_model([deleted], current_checkup_id=None) == []
+
+
+def test_criteria_with_model_row_keeps_pick_latest_rule() -> None:
+    # MODEL 행이 있는 질환은 기존 규칙(pick_latest_rows) 그대로라 여기서 안 거름
+    model = fake_row(1, Disease.DIABETES, PredictionMethod.MODEL, 0)
+    criteria = criteria_row(2, Disease.DIABETES, 5)
+    assert drop_stale_criteria_without_model([model, criteria], current_checkup_id=None) == [model, criteria]
