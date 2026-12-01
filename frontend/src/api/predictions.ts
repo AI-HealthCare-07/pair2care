@@ -12,8 +12,8 @@ export type SkippedReason = 'PREGNANT' | 'AGE_OUT_OF_RANGE'
 
 /**
  * 건강 나이 (5-2·5-3, #102). decade와 out_of_range는 둘 중 하나만 값이 있음.
- * 행 자체가 null인 경우: 기준표 행, 모델 JSON에 곡선 없음, 곡선 읽기 실패, model_version 다름
- * (#110부터 진짜 모델 JSON에 곡선이 있어서 모델 행은 보통 값이 옴)
+ * 행 자체가 null인 경우(api.md 5-2): 기준표 행, 모델 JSON의 means_by_sex를 못 읽음,
+ * model_version이 지금 모델과 다르고 그 버전 보관 파일(model_files/archive/)도 없음
  */
 export interface HealthAge {
   decade: number | null // 40 = "40대 수준"
@@ -39,13 +39,36 @@ export interface MetabolicSyndrome {
   missing: string[] // 값이 없어 판단 못 한 기준 (예: triglyceride, hdl_cholesterol)
 }
 
+/** 혈압 구간 (api.md 5-1, 서버 checkup_bands.py). ELEVATED = 주의혈압, PRE = 고혈압 전단계, SEVERE = 180 또는 120 이상 */
+export type BloodPressureBand = 'LOW' | 'NORMAL' | 'ELEVATED' | 'PRE' | 'HIGH' | 'SEVERE'
+/** 공복혈당·당화혈색소 구간. PRE = 당뇨 전단계, HIGH = 당뇨 범위 */
+export type GlucoseBand = 'LOW' | 'NORMAL' | 'PRE' | 'HIGH'
+
+/**
+ * 5-2 checkup_bands (12/1 팀 결정, #205). 넣은 검진 값마다 구간 코드, 안 넣은 값은 null.
+ * 기준값은 서버 한 곳에만 있고 화면은 코드에 문구만 붙임 (labels.ts).
+ * 유효한 검진이 없거나(오늘 기준 1년) 임신 중이면 null. 진단 "예"·나이 범위 밖도 줌
+ */
+export interface CheckupBands {
+  checked_on: string // 가장 최근 검진 날짜 (같은 날 기록은 서버가 합침)
+  bands_version: string
+  blood_pressure: {
+    band: BloodPressureBand // 넣은 쪽 값의 구간 중 높은 쪽
+    systolic_bp: BloodPressureBand | null
+    diastolic_bp: BloodPressureBand | null
+  } | null
+  fasting_glucose: GlucoseBand | null
+  hba1c: GlucoseBand | null
+}
+
 /** 5-2 응답 */
 export interface LatestPredictionsResponse {
   health_profile_id: number
   predictions: LatestPrediction[]
   managed_diseases: Disease[] // 진단 "예" → 예측 안 함
   skipped_reason: SkippedReason | null
-  metabolic_syndrome: MetabolicSyndrome | null // 유효한 검진이 없으면 null
+  metabolic_syndrome: MetabolicSyndrome | null // 유효한 검진이 없거나 임신 중이면 null
+  checkup_bands?: CheckupBands | null // #205 전 서버 응답엔 키가 없음 → null과 같게
 }
 
 /**
