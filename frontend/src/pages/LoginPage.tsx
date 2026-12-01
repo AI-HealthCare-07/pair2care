@@ -6,6 +6,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import AuthLayout from '../components/auth/AuthLayout'
 import Button from '../components/common/Button'
 import Input from '../components/common/Input'
+import PasswordToggle from '../components/common/PasswordToggle'
 import { login } from '../api/auth'
 import { ApiError } from '../api/client'
 import { afterLoginPath, fromState } from '../auth/redirect'
@@ -18,6 +19,7 @@ export default function LoginPage() {
   const [forgotOpen, setForgotOpen] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [alert, setAlert] = useState<string[] | null>(null) // 오류 문구 줄들
   const [loading, setLoading] = useState(false)
 
@@ -78,12 +80,13 @@ export default function LoginPage() {
       />
       <Input
         label="비밀번호"
-        type="password"
+        type={showPassword ? 'text' : 'password'}
         name="password"
         autoComplete="current-password"
         placeholder="비밀번호 입력"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
+        trailing={<PasswordToggle shown={showPassword} onToggle={() => setShowPassword((v) => !v)} />}
       />
       {alert && (
         <p className="auth__alert" role="alert">
@@ -100,7 +103,7 @@ export default function LoginPage() {
   )
 }
 
-/** 서버 오류를 화면 문구로. 401은 잠금 규칙을 같이 알려 줌 (S-04) */
+/** 서버 오류를 화면 문구로. 401 문구에 몇 번째 실패인지 들어 있고(예: (2/5회)), 아래에 잠금 규칙을 같이 알려 줌 (S-04) */
 function toAlert(err: unknown): string[] {
   if (err instanceof ApiError) {
     if (err.status === 401) return [err.message, '(5회 틀리면 10분 잠금)']
