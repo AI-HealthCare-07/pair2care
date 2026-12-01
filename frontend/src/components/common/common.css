@@ -110,6 +110,23 @@
 }
 
 .ui-field__input::placeholder { color: var(--color-muted); }
+.ui-field__control { position: relative; }
+.ui-field__input.has-trailing { padding-right: 56px; } /* 오른쪽 버튼 자리 */
+.ui-field__trailing { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); display: flex; }
+.ui-field__toggle {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px; /* 터치 영역 */
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+.ui-field__toggle[aria-pressed='true'] { color: var(--color-primary); }
+.ui-field__toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .ui-field__input.has-error { border-color: var(--ui-error, #b3261e); }
 .ui-field__note { margin: 6px 0 0; font-size: 15px; line-height: 22px; color: var(--color-muted); }
 .ui-field__note.is-error { color: var(--ui-error, #b3261e); }

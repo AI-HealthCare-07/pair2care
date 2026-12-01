@@ -78,7 +78,8 @@ class AuthService:
                 if fails >= LOGIN_FAIL_LIMIT:
                     raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=LOGIN_LOCKED_DETAIL)
                 raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED, detail="이메일 또는 비밀번호가 맞지 않아요."
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail=f"이메일 또는 비밀번호가 맞지 않아요. ({fails}/{LOGIN_FAIL_LIMIT}회)",
                 )
 
             await redis.delete(fail_key)  # 성공하면 횟수 초기화

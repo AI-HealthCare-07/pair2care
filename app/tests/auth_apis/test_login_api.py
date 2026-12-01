@@ -53,7 +53,7 @@ class TestLoginAPI(TestCase):
             response = await client.post("/api/v1/auth/login", json=login_data)
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
-        assert response.json()["detail"] == "이메일 또는 비밀번호가 맞지 않아요."
+        assert response.json()["detail"] == "이메일 또는 비밀번호가 맞지 않아요. (1/5회)"
 
     async def test_login_locked_after_5_failures(self):
         signup = make_signup_data("lock@example.com", nickname="잠금테스터")
@@ -62,11 +62,14 @@ class TestLoginAPI(TestCase):
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             await client.post("/api/v1/auth/signup", json=signup)
-            codes = [(await client.post("/api/v1/auth/login", json=wrong)).status_code for _ in range(5)]
+            responses = [await client.post("/api/v1/auth/login", json=wrong) for _ in range(5)]
+            codes = [r.status_code for r in responses]
             # 잠긴 뒤엔 맞는 비밀번호도 429
             locked = await client.post("/api/v1/auth/login", json=right)
 
         assert codes == [401, 401, 401, 401, 429]
+        # 몇 번째 실패인지 문구에 같이 보여 줌 (S-04)
+        assert [r.json()["detail"][-6:] for r in responses[:4]] == ["(1/5회)", "(2/5회)", "(3/5회)", "(4/5회)"]
         assert locked.status_code == status.HTTP_429_TOO_MANY_REQUESTS
         assert locked.json()["detail"] == "로그인을 5번 틀려서 10분 뒤에 다시 시도할 수 있어요."
 
