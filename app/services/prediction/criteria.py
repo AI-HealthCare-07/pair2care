@@ -19,7 +19,7 @@ from app.models.risk_predictions import Disease, RiskLevel
 from app.models.users import Gender
 
 # 기준표가 바뀌면 올림 → 판정 행의 input_snapshot에 같이 남겨 어느 기준으로 판정했는지 추적
-CRITERIA_VERSION = "2026-11-19"
+CRITERIA_VERSION = "2026-12-01"  # 12/1: 같은 날 따로 넣은 검진을 합쳐서 판정
 
 # 검진 수치는 예측 시점 기준 이 기간 안의 것만 씀 (api.md 5-1 유효기간)
 CHECKUP_VALID_PERIOD = relativedelta(years=1)
@@ -63,7 +63,7 @@ class MetabolicSyndromeResult:
     criteria: dict[str, bool | None]  # 기준별 해당 여부 (None = 값이 없어 모름)
 
 
-def _to_decimal(value: Number | None) -> Decimal | None:
+def to_decimal(value: Number | None) -> Decimal | None:
     # float 5.7과 Decimal("5.7")을 그대로 비교하면 5.7이 기준 미만으로 나옴 → 문자열을 거쳐 Decimal로 맞춤
     if value is None:
         return None
@@ -102,12 +102,13 @@ def judge_disease(disease: Disease, checkup: CheckupValues) -> RiskLevel | None:
     """한 질환을 기준표로 판정. 판정할 수 없으면 None.
 
     - 있는 값 중 하나라도 기준 이상이면 그 값으로 판정 (가장 높은 단계)
-    - LOW는 그 질환 항목이 모두 있고 모두 정상일 때만
+    - LOW는 그 질환 항목이 모두 있고 모두 정상일 때만 (11/20, 12/1 재확인)
     - 그 외(있는 값은 정상인데 빠진 항목이 있거나, 값이 하나도 없음)는 None
-      → 일부 수치만으로 "정상"을 내면 빠진 수치가 높은 사람을 안심시킬 수 있어서
+      → 일부 수치만으로 "정상"을 내면 빠진 수치가 높은 사람을 안심시킬 수 있어서.
+        넣은 값 하나하나의 구간은 checkup_bands.py (5-2 checkup_bands)가 따로 알려 줌
     """
     thresholds = _THRESHOLDS[disease]
-    values = [_to_decimal(getattr(checkup, t.field)) for t in thresholds]
+    values = [to_decimal(getattr(checkup, t.field)) for t in thresholds]
 
     if any(v is not None and v >= t.high for v, t in zip(values, thresholds, strict=True)):
         return RiskLevel.HIGH
@@ -116,6 +117,23 @@ def judge_disease(disease: Disease, checkup: CheckupValues) -> RiskLevel | None:
     if all(v is not None for v in values):
         return RiskLevel.LOW
     return None
+
+
+def merge_same_day(records: list[CheckupValues]) -> CheckupValues | None:
+    """같은 검진 날짜에 따로 넣은 기록을 하나로 (12/1 팀 결정). 값마다 나중에 넣은 기록 우선.
+
+    records는 나중에 넣은 순서대로(최신 먼저). 혈압만 넣고 같은 날 혈당을 따로 넣어도 둘 다 판정에 씀.
+    """
+    if not records:
+        return None
+    merged: dict[str, Any] = {}
+    for field_name in CheckupValues.__dataclass_fields__:
+        if field_name == "checked_on":
+            continue
+        merged[field_name] = next(
+            (getattr(record, field_name) for record in records if getattr(record, field_name) is not None), None
+        )
+    return CheckupValues(checked_on=records[0].checked_on, **merged)
 
 
 def build_criteria_snapshot(disease: Disease, checkup: CheckupValues) -> dict[str, Any]:
@@ -151,12 +169,12 @@ def judge_checkup(checkup: CheckupValues | None, reference_on: date) -> list[Cri
 
 
 def _at_least(value: Number | None, threshold: Decimal) -> bool | None:
-    v = _to_decimal(value)
+    v = to_decimal(value)
     return None if v is None else v >= threshold
 
 
 def _below(value: Number | None, threshold: Decimal) -> bool | None:
-    v = _to_decimal(value)
+    v = to_decimal(value)
     return None if v is None else v < threshold
 
 

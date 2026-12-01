@@ -21,6 +21,18 @@ class RiskPredictionRepository:
             query = query.using_db(using_db)
         return await query.first()
 
+    async def list_latest_day_checkups(
+        self, user_id: int, using_db: BaseDBAsyncClient | None = None
+    ) -> list[CheckupRecord]:
+        """가장 최근 검진 날짜에 넣은 기록 전부, 나중에 넣은 순 (같은 날 따로 넣은 기록 합치기용, 12/1)."""
+        latest = await self.get_latest_checkup(user_id, using_db=using_db)
+        if latest is None:
+            return []
+        query = CheckupRecord.filter(user_id=user_id, checked_on=latest.checked_on).order_by("-id")
+        if using_db is not None:
+            query = query.using_db(using_db)
+        return list(await query)
+
     async def list_for_profile(self, health_profile_id: int) -> list[RiskPrediction]:
         return await self._model.filter(health_profile_id=health_profile_id).all()
 

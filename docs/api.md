@@ -531,7 +531,7 @@ S-09(예측 결과), S-10(습관 시뮬레이션) · REQ-PRED-001~004 · 근거:
 | 당뇨 | 공복혈당 100 미만 그리고 당화혈색소 5.7 미만 | 공복혈당 100 이상 또는 당화혈색소 5.7 이상 | 공복혈당 126 이상 또는 당화혈색소 6.5 이상 |
 
 - 출처: 대한고혈압학회·대한당뇨병학회 진료지침 (보고서에 지침 연도 표기)
-- **쓰는 검진**: `checked_on`이 가장 최근인 검진 기록 1건
+- **쓰는 검진**: `checked_on`이 가장 최근인 날짜의 검진 기록. 같은 날 따로 넣은 기록은 값마다 나중에 넣은 기록 우선으로 합침 (12/1, 혈압만 넣고 같은 날 혈당을 따로 넣으면 전엔 혈압 판정이 사라졌음). 기준표 행의 `checkup_record_id`는 그날 마지막으로 넣은 기록
 - **유효기간**: 그 검진의 `checked_on`이 예측 시점(`health_profile.created_at`) 기준 1년 이내일 때만. 지나면 기준표 행 없음 (모델 행만)
 - **수치가 일부만 있을 때**
   - 있는 값 중 하나라도 기준 이상 → 그 값으로 판정 (가장 높은 단계)
@@ -571,12 +571,23 @@ S-09, S-12 홈 카드
   ],
   "managed_diseases": [],
   "skipped_reason": null,
-  "metabolic_syndrome": { "status": "UNKNOWN", "met_count": 2, "missing": ["triglyceride", "hdl_cholesterol"] }
+  "metabolic_syndrome": { "status": "UNKNOWN", "met_count": 2, "missing": ["triglyceride", "hdl_cholesterol"] },
+  "checkup_bands": {
+    "checked_on": "2026-05-10", "bands_version": "2026-12-01",
+    "blood_pressure": { "band": "PRE", "systolic_bp": "ELEVATED", "diastolic_bp": "PRE" },
+    "fasting_glucose": "PRE", "hba1c": null
+  }
 }
 ```
 - 질환별 가장 최근 `MODEL` 행 1개 + (있으면) `CHECKUP_CRITERIA` 행 1개
 - 설문이 없으면 **404** `"아직 설문 기록이 없어요."`
 - `metabolic_syndrome`: 유효한 검진이 없거나 **임신 중이면 null** (임신 중엔 허리둘레·지질이 원래 달라져서 판정 안 함, 12/1). 나이 범위 밖·진단 "예"여도 계산함
+- `checkup_bands`: 넣은 검진 값마다 구간 코드 (12/1 팀 결정). 화면은 이 코드에 문구만 붙임 → 기준값은 서버 한 곳(`checkup_bands.py`)에만. 기준·문구 표는 5-1
+  - 쓰는 검진·유효기간은 `metabolic_syndrome`과 같음 (가장 최근 날짜의 기록을 합친 값, 1년). 유효한 검진이 없거나 임신 중이면 null. 진단 "예"·나이 범위 밖도 줌
+  - **넣은 값만** 코드, 안 넣은 값은 null → "공복혈당은 정상 범위예요"처럼 넣은 값마다 한 줄 (안 잰 당화혈색소까지 정상이라고 하지 않음)
+  - `blood_pressure`: 넣은 쪽 값의 구간(`systolic_bp`·`diastolic_bp`) + 합친 `band`(높은 쪽: SEVERE → HIGH → PRE → ELEVATED → LOW → NORMAL). 둘 다 없으면 null
+  - 혈압 코드 `LOW`(낮은 편) / `NORMAL` / `ELEVATED`(주의혈압) / `PRE`(전단계) / `HIGH`(고혈압 범위) / `SEVERE`(매우 높음, 180 또는 120 이상). 공복혈당·당화혈색소 `LOW` / `NORMAL` / `PRE`(전단계) / `HIGH`(당뇨 범위)
+  - 질환 `level`(기준표 행)과 따로: 기준표 행은 병원 권유·대사증후군·추이용으로 지금 규칙 그대로 (LOW는 그 질환 항목이 다 있고 다 정상일 때만)
 - 기준표 행(`CHECKUP_CRITERIA`)은 같은 질환의 최신 `MODEL` 행과 같은 예측 때 만든 것만 보여줌 (더 오래됐으면 지난 판정이라 숨김: 가장 최근 검진을 지웠거나 1년이 지나 기준표 없이 다시 예측한 경우)
 - 모델 행이 없는 질환(진단 "예"·나이 범위 밖)의 기준표 행은 **판정에 쓴 검진이 지금 가장 최근이고 1년 이내일 때만** 보여줌 (비교할 MODEL 행이 없어서 검진 id로 거름, 12/1). 그래서 `skipped_reason = AGE_OUT_OF_RANGE`이거나 `managed_diseases`에 있는 질환도 `predictions`에 기준표 행이 올 수 있음 → 화면은 관리 중·일반 안내 카드에 검진 문구를 붙임
 - `health_age`: 건강 나이 (11/25 멘토링 후 재결정, 성은·현영·지연). 자가검진 7문항으로 **같은 성별 평균인 사람**보다 몇 살 많거나 적은지 더해서 **10살 단위**로
