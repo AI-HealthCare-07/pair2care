@@ -25,6 +25,7 @@ from app.core import config
 from app.core import default_logger as logger
 from app.core.config import Env
 from app.core.db.databases import TORTOISE_ORM
+from app.core.validators.user_validators import validate_password
 from app.dtos.auth import ConsentItem, SignUpRequest
 from app.dtos.checkup_records import CheckupRecordCreateRequest
 from app.dtos.health_profiles import HealthProfileCreateRequest
@@ -299,6 +300,11 @@ def read_demo_password() -> str:
     password = os.environ.get("DEMO_PASSWORD")
     if not password:
         raise SystemExit("DEMO_PASSWORD 환경 변수가 없어요. 데모 계정 비밀번호를 정해서 같이 넘겨 주세요.")
+    # seed()가 옛 데모 계정부터 지우므로 DB에 닿기 전에 가입 규칙을 확인함 (에러에 비밀번호 값이 찍히지 않게)
+    try:
+        validate_password(password)
+    except ValueError as error:
+        raise SystemExit(f"DEMO_PASSWORD가 가입 규칙에 안 맞아요: {error}") from None
     return password
 
 
