@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { LatestPrediction, LatestPredictionsResponse } from '../api/predictions'
-import { homeDateLabel, pickHomeHealthAge, usedSources } from './homeView'
+import { hasSevereBloodPressure, homeDateLabel, pickHomeHealthAge, usedSources } from './homeView'
 
 function row(overrides: Partial<LatestPrediction>): LatestPrediction {
   return {
@@ -75,5 +75,27 @@ describe('usedSources', () => {
     ]
     expect(usedSources('계단으로 올라가 볼까요? [2]', sources)).toEqual([{ number: 2, title: 'B' }])
     expect(usedSources('근거가 충분하지 않아요.', sources)).toEqual([])
+  })
+})
+
+describe('hasSevereBloodPressure (홈 혈압 매우 높음 한 줄)', () => {
+  const bp = (band: 'HIGH' | 'SEVERE') => ({
+    checked_on: '2026-12-01',
+    bands_version: '2026-12-01',
+    blood_pressure: { band, systolic_bp: band, diastolic_bp: 'HIGH' as const },
+    fasting_glucose: 'NORMAL' as const,
+    hba1c: null,
+  })
+
+  it('두 질환 다 관리 중(건강 나이 없음)이어도 SEVERE면 true', () => {
+    const managed: LatestPredictionsResponse = { ...latest([]), managed_diseases: ['HYPERTENSION', 'DIABETES'], checkup_bands: bp('SEVERE') }
+    expect(pickHomeHealthAge(managed)).toBeNull()
+    expect(hasSevereBloodPressure(managed)).toBe(true)
+  })
+
+  it('HIGH·혈압 없음·checkup_bands 없음(옛 서버)은 false', () => {
+    expect(hasSevereBloodPressure({ ...latest([]), checkup_bands: bp('HIGH') })).toBe(false)
+    expect(hasSevereBloodPressure({ ...latest([]), checkup_bands: { ...bp('HIGH'), blood_pressure: null } })).toBe(false)
+    expect(hasSevereBloodPressure(latest([]))).toBe(false)
   })
 })

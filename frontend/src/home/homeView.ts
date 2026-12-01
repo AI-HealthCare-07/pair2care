@@ -31,6 +31,14 @@ export function pickHomeHealthAge(latest: LatestPredictionsResponse): HomeHealth
   return top && line ? { disease: top.disease, line } : null
 }
 
+/**
+ * 혈압 SEVERE(180 또는 120 이상)면 홈에도 한 줄 (12/1 현영 v1.4.1 확인).
+ * 진단받은 질환은 건강 나이 행이 없어 카드가 숨는데, 안전 문구까지 숨으면 안 돼서 5-2 checkup_bands만 따로 봄
+ */
+export function hasSevereBloodPressure(latest: LatestPredictionsResponse): boolean {
+  return latest.checkup_bands?.blood_pressure?.band === 'SEVERE'
+}
+
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 
 /** "11월 25일 수요일" (서울 기준 날짜) */
