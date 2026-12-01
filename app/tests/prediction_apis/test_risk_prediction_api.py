@@ -85,6 +85,7 @@ class TestRiskPredictionAPI(TestCase):
         assert body["managed_diseases"] == ["HYPERTENSION"]
         assert body["skipped_reason"] is None
         assert body["metabolic_syndrome"] is None  # 검진 없음
+        assert body["checkup_bands"] is None
         assert body["predictions"][0]["health_age"] is None  # 고정 모델엔 means_by_sex가 없어 null → 화면은 줄을 숨김
 
     async def test_latest_with_checkup_has_criteria_and_metabolic(self) -> None:
@@ -287,6 +288,11 @@ class TestCheckupCriteriaWithoutModel(TestCase):
         ]
         assert body["managed_diseases"] == ["DIABETES", "HYPERTENSION"]
         assert body["skipped_reason"] is None
+        assert body["checkup_bands"]["blood_pressure"] == {
+            "band": "SEVERE",
+            "systolic_bp": "SEVERE",
+            "diastolic_bp": "HIGH",
+        }
 
     async def test_age_out_of_range_sees_checkup_criteria_and_metabolic(self) -> None:
         body = await self.survey_with_checkup("crit-young@example.com", {"birthday": f"{date.today().year - 25}-01-01"})
@@ -305,6 +311,7 @@ class TestCheckupCriteriaWithoutModel(TestCase):
         assert body["predictions"] == []
         assert body["skipped_reason"] == "PREGNANT"
         assert body["metabolic_syndrome"] is None
+        assert body["checkup_bands"] is None
 
     async def test_criteria_without_model_hidden_when_newer_checkup_exists(self) -> None:
         email = "crit-stale@example.com"

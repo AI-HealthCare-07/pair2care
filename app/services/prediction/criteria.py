@@ -19,7 +19,7 @@ from app.models.risk_predictions import Disease, RiskLevel
 from app.models.users import Gender
 
 # 기준표가 바뀌면 올림 → 판정 행의 input_snapshot에 같이 남겨 어느 기준으로 판정했는지 추적
-CRITERIA_VERSION = "2026-12-01"  # 12/1: 한쪽 값만으로도 판정, 같은 날 검진 합침
+CRITERIA_VERSION = "2026-12-01"  # 12/1: 같은 날 따로 넣은 검진을 합쳐서 판정
 
 # 검진 수치는 예측 시점 기준 이 기간 안의 것만 씀 (api.md 5-1 유효기간)
 CHECKUP_VALID_PERIOD = relativedelta(years=1)
@@ -63,7 +63,7 @@ class MetabolicSyndromeResult:
     criteria: dict[str, bool | None]  # 기준별 해당 여부 (None = 값이 없어 모름)
 
 
-def _to_decimal(value: Number | None) -> Decimal | None:
+def to_decimal(value: Number | None) -> Decimal | None:
     # float 5.7과 Decimal("5.7")을 그대로 비교하면 5.7이 기준 미만으로 나옴 → 문자열을 거쳐 Decimal로 맞춤
     if value is None:
         return None
@@ -99,23 +99,24 @@ def is_checkup_valid(checked_on: date, reference_on: date) -> bool:
 
 
 def judge_disease(disease: Disease, checkup: CheckupValues) -> RiskLevel | None:
-    """한 질환을 기준표로 판정. 값이 하나도 없으면 None.
+    """한 질환을 기준표로 판정. 판정할 수 없으면 None.
 
     - 있는 값 중 하나라도 기준 이상이면 그 값으로 판정 (가장 높은 단계)
-    - 있는 값이 모두 정상이면 LOW: 한쪽 값만 넣어도 판정 (12/1 팀 결정, 국가검진은 공복혈당만 재는 경우가 많음)
-      → 화면은 넣은 값마다 한 줄씩 말함 ("공복혈당은 정상 범위예요"). 안 잰 값까지 정상이라고 하지 않게
-        input_snapshot에는 넣은 값만 담김 (5-3 used_values)
+    - LOW는 그 질환 항목이 모두 있고 모두 정상일 때만 (11/20, 12/1 재확인)
+    - 그 외(있는 값은 정상인데 빠진 항목이 있거나, 값이 하나도 없음)는 None
+      → 일부 수치만으로 "정상"을 내면 빠진 수치가 높은 사람을 안심시킬 수 있어서.
+        넣은 값 하나하나의 구간은 checkup_bands.py (5-2 checkup_bands)가 따로 알려 줌
     """
     thresholds = _THRESHOLDS[disease]
-    values = [_to_decimal(getattr(checkup, t.field)) for t in thresholds]
+    values = [to_decimal(getattr(checkup, t.field)) for t in thresholds]
 
-    if all(v is None for v in values):
-        return None
     if any(v is not None and v >= t.high for v, t in zip(values, thresholds, strict=True)):
         return RiskLevel.HIGH
     if any(v is not None and v >= t.caution for v, t in zip(values, thresholds, strict=True)):
         return RiskLevel.CAUTION
-    return RiskLevel.LOW
+    if all(v is not None for v in values):
+        return RiskLevel.LOW
+    return None
 
 
 def merge_same_day(records: list[CheckupValues]) -> CheckupValues | None:
@@ -168,12 +169,12 @@ def judge_checkup(checkup: CheckupValues | None, reference_on: date) -> list[Cri
 
 
 def _at_least(value: Number | None, threshold: Decimal) -> bool | None:
-    v = _to_decimal(value)
+    v = to_decimal(value)
     return None if v is None else v >= threshold
 
 
 def _below(value: Number | None, threshold: Decimal) -> bool | None:
-    v = _to_decimal(value)
+    v = to_decimal(value)
     return None if v is None else v < threshold
 
 

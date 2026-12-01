@@ -17,6 +17,7 @@ from app.models.risk_predictions import PredictionMethod, RiskPrediction
 from app.models.users import User
 from app.repositories.health_profile_repository import HealthProfileRepository, to_answer_values
 from app.repositories.risk_prediction_repository import RiskPredictionRepository
+from app.services.prediction.checkup_bands import build_checkup_bands
 from app.services.prediction.criteria import (
     CheckupValues,
     is_checkup_valid,
@@ -286,12 +287,18 @@ class PredictionQueryService:
                 is_diabetes_diagnosed=profile.is_diabetes_diagnosed,
             )
 
+        # 넣은 값마다 구간 (12/1). 대사증후군과 같은 검진·같은 유효기간, 임신 중은 null (성인 기준이 안 맞음)
+        checkup_bands = None
+        if checkup_values is not None and is_valid_checkup and not profile.is_pregnant:
+            checkup_bands = build_checkup_bands(checkup_values)
+
         return {
             "health_profile_id": profile.id,
             "predictions": [summarize_row(row, explain_of(row).health_age) for row in rows],
             "managed_diseases": [disease.value for disease in plan.managed_diseases],
             "skipped_reason": plan.skipped_reason.value if plan.skipped_reason else None,
             "metabolic_syndrome": metabolic_to_response(metabolic),
+            "checkup_bands": checkup_bands,
         }
 
     async def get_detail(self, user: User, prediction_id: int) -> dict[str, Any]:
