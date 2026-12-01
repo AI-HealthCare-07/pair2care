@@ -89,6 +89,22 @@ class TestCheckupRecordsAPI(TestCase):
         assert {p["checkup_record_id"] for p in criteria} == {created.json()["checkup_record"]["id"]}
         assert body["metabolic_syndrome"]["status"] in {"MET", "NOT_MET", "UNKNOWN"}
 
+    async def test_same_day_checkups_are_merged(self) -> None:
+        # 같은 날 혈압만, 공복혈당만 따로 넣음 → 둘 다 판정 (전엔 나중 기록만 봐서 혈압 판정이 사라짐, 12/1)
+        checked_on = (date.today() - timedelta(days=3)).isoformat()
+        async with new_client() as client:
+            await self.login(client, "ck-same-day@example.com")
+            await client.post(SURVEY_URL, json=onboarding_body())
+            first = await client.post(URL, json={"checked_on": checked_on, "systolic_bp": 150, "diastolic_bp": 95})
+            second = await client.post(URL, json={"checked_on": checked_on, "fasting_glucose": 92})
+            latest = await client.get(LATEST_URL)
+
+        assert first.status_code == second.status_code == status.HTTP_201_CREATED
+        criteria = {p["disease"]: p for p in latest.json()["predictions"] if p["method"] == "CHECKUP_CRITERIA"}
+        assert criteria["HYPERTENSION"]["level"] == "HIGH"
+        assert criteria["DIABETES"]["level"] == "LOW"  # 공복혈당만으로도 판정 (넣은 값만 snapshot에)
+        assert {p["checkup_record_id"] for p in criteria.values()} == {second.json()["checkup_record"]["id"]}
+
     async def test_detail_previous_skips_same_survey_rows(self) -> None:
         # 검진 저장으로 같은 설문에 MODEL 행이 또 생겨도, 5-3 비교는 지난 설문과 함
         async with new_client() as client:

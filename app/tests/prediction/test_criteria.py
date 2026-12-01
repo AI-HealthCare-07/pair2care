@@ -15,6 +15,7 @@ from app.services.prediction.criteria import (
     judge_checkup,
     judge_disease,
     judge_metabolic_syndrome,
+    merge_same_day,
 )
 
 CHECKED_ON = date(2026, 5, 10)
@@ -46,8 +47,8 @@ def test_hypertension_partial_values() -> None:
     # 있는 값이 기준 이상이면 그 값으로 판정
     assert judge_disease(Disease.HYPERTENSION, checkup(systolic_bp=135)) == RiskLevel.CAUTION
     assert judge_disease(Disease.HYPERTENSION, checkup(diastolic_bp=95)) == RiskLevel.HIGH
-    # 있는 값이 정상이어도 하나가 빠졌으면 "정상"을 내지 않음
-    assert judge_disease(Disease.HYPERTENSION, checkup(systolic_bp=120)) is None
+    # 한쪽 값만 넣어도 정상이면 LOW (12/1). 화면은 넣은 값만 말함 (snapshot엔 넣은 값만)
+    assert judge_disease(Disease.HYPERTENSION, checkup(systolic_bp=120)) == RiskLevel.LOW
     # 값이 하나도 없으면 판정 없음
     assert judge_disease(Disease.HYPERTENSION, checkup()) is None
 
@@ -69,8 +70,9 @@ def test_diabetes_levels(fasting_glucose: int, hba1c: Decimal, expected: RiskLev
 
 
 def test_diabetes_without_hba1c() -> None:
-    # 일반 국가검진엔 당화혈색소가 없는 경우가 많음 → 공복혈당이 정상이면 판정하지 않음
-    assert judge_disease(Disease.DIABETES, checkup(fasting_glucose=95)) is None
+    # 일반 국가검진엔 당화혈색소가 없는 경우가 많음 → 공복혈당만으로 판정 (12/1, 전엔 정상이면 아무 말 없었음)
+    assert judge_disease(Disease.DIABETES, checkup(fasting_glucose=95)) == RiskLevel.LOW
+    assert judge_disease(Disease.DIABETES, checkup(hba1c=Decimal("5.3"))) == RiskLevel.LOW
     assert judge_disease(Disease.DIABETES, checkup(fasting_glucose=110)) == RiskLevel.CAUTION
 
 
@@ -93,8 +95,8 @@ def test_checkup_valid_period() -> None:
 
 # ── 검진 1건 → 기준표 행 목록 ──
 def test_judge_checkup_makes_rows_only_for_judgeable_diseases() -> None:
-    # 혈압은 판정 가능, 당뇨는 공복혈당만 정상이라 판정 없음
-    result = judge_checkup(checkup(systolic_bp=134, diastolic_bp=86, fasting_glucose=95), REFERENCE_ON)
+    # 혈압만 있으면 혈압만 판정 (당뇨 값이 하나도 없음)
+    result = judge_checkup(checkup(systolic_bp=134, diastolic_bp=86), REFERENCE_ON)
 
     assert [j.disease for j in result] == [Disease.HYPERTENSION]
     assert result[0].level == RiskLevel.CAUTION
@@ -210,3 +212,25 @@ def test_metabolic_without_checkup() -> None:
     assert no_dx.status == MetabolicSyndromeStatus.UNKNOWN
     assert both_dx.met_count == 2
     assert both_dx.status == MetabolicSyndromeStatus.UNKNOWN
+
+
+def test_partial_snapshot_has_only_given_values() -> None:
+    # 공복혈당만 넣으면 snapshot에도 공복혈당만 → 화면이 안 잰 당화혈색소까지 정상이라고 하지 않음
+    [diabetes] = judge_checkup(checkup(fasting_glucose=95), REFERENCE_ON)
+    assert diabetes.level == RiskLevel.LOW
+    assert diabetes.input_snapshot == {
+        "checked_on": "2026-05-10",
+        "criteria_version": CRITERIA_VERSION,
+        "fasting_glucose": 95,
+    }
+
+
+def test_merge_same_day_prefers_later_record_per_value() -> None:
+    # 같은 날 혈압 먼저, 혈당 나중에 따로 넣음 → 둘 다 판정에 (12/1)
+    later = checkup(fasting_glucose=130, systolic_bp=None, diastolic_bp=None)
+    earlier = checkup(systolic_bp=150, diastolic_bp=95, fasting_glucose=90)
+    merged = merge_same_day([later, earlier])
+
+    assert merged is not None
+    assert (merged.systolic_bp, merged.diastolic_bp, merged.fasting_glucose) == (150, 95, 130)
+    assert merge_same_day([]) is None
