@@ -8,6 +8,7 @@ import Button from '../components/common/Button'
 import Checkbox from '../components/common/Checkbox'
 import Chip from '../components/common/Chip'
 import Input from '../components/common/Input'
+import PasswordToggle from '../components/common/PasswordToggle'
 import Select from '../components/common/Select'
 import { moveRadioFocus } from '../components/common/radioKeys'
 import { signup, TERMS_VERSION, type Agreement, type Gender } from '../api/auth'
@@ -57,6 +58,7 @@ export default function SignupPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [passwordTouched, setPasswordTouched] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
   const [nickname, setNickname] = useState('')
   const [gender, setGender] = useState<Gender | null>(null)
   const [year, setYear] = useState('')
@@ -209,7 +211,7 @@ export default function SignupPage() {
         <Input
           id="signup-password"
           label="비밀번호"
-          type="password"
+          type={showPassword ? 'text' : 'password'}
           name="new-password"
           autoComplete="new-password"
           placeholder="비밀번호 입력"
@@ -222,6 +224,7 @@ export default function SignupPage() {
           aria-describedby="password-rule"
           aria-invalid={passwordBad || !!errors.password || undefined}
           className={passwordBad ? 'is-invalid' : undefined}
+          trailing={<PasswordToggle shown={showPassword} onToggle={() => setShowPassword((v) => !v)} />}
         />
         <p id="password-rule" className={`auth__hint${passwordBad || errors.password ? ' is-error' : ''}`}>
           {PASSWORD_HINT}

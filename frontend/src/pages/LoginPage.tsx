@@ -6,6 +6,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import AuthLayout from '../components/auth/AuthLayout'
 import Button from '../components/common/Button'
 import Input from '../components/common/Input'
+import PasswordToggle from '../components/common/PasswordToggle'
 import { login } from '../api/auth'
 import { ApiError } from '../api/client'
 import { afterLoginPath, fromState } from '../auth/redirect'
@@ -85,17 +86,7 @@ export default function LoginPage() {
         placeholder="비밀번호 입력"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        trailing={
-          <button
-            type="button"
-            className="ui-field__toggle"
-            aria-pressed={showPassword}
-            aria-label={showPassword ? '비밀번호 숨기기' : '비밀번호 보기'}
-            onClick={() => setShowPassword((v) => !v)}
-          >
-            <EyeIcon off={!showPassword} />
-          </button>
-        }
+        trailing={<PasswordToggle shown={showPassword} onToggle={() => setShowPassword((v) => !v)} />}
       />
       {alert && (
         <p className="auth__alert" role="alert">
@@ -120,23 +111,4 @@ function toAlert(err: unknown): string[] {
     if (err.status === 422) return ['이메일 형식과 비밀번호(8자 이상)를 확인해 주세요.']
   }
   return ['로그인하지 못했어요. 잠시 후 다시 시도해 주세요.']
-}
-
-/** 비밀번호 보기 버튼 아이콘 (Feather eye / eye-off). 지금 상태를 보여 줌: 숨김이면 사선 눈, 보이면 눈 */
-function EyeIcon({ off }: { off: boolean }) {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {off ? (
-        <>
-          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-          <line x1="1" y1="1" x2="23" y2="23" />
-        </>
-      ) : (
-        <>
-          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-          <circle cx="12" cy="12" r="3" />
-        </>
-      )}
-    </svg>
-  )
 }
