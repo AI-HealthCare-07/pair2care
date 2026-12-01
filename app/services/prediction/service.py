@@ -43,6 +43,7 @@ from app.services.prediction.views import (
     metabolic_to_response,
     pick_latest_rows,
     summarize_row,
+    used_survey_fields,
 )
 
 KST = ZoneInfo("Asia/Seoul")
@@ -204,6 +205,17 @@ def explain_of(row: RiskPrediction) -> RowExplanation:
         return NOT_EXPLAINED
 
 
+def used_fields_of(row: RiskPrediction) -> frozenset[str] | None:
+    """5-3 changed_inputs용: 이 행을 계산한 모델(옛 버전이면 보관 모델)이 쓰는 설문 값. 모델을 못 찾으면 None(전부)."""
+    if row.method != PredictionMethod.MODEL:
+        return None
+    try:
+        model, _ = model_for_row(row)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return used_survey_fields(model.coefficients) if model is not None else None
+
+
 def to_checkup_values(checkup: CheckupRecord | None) -> CheckupValues | None:
     if checkup is None:
         return None
@@ -310,7 +322,7 @@ class PredictionQueryService:
         if row.method == PredictionMethod.MODEL:
             previous = await self.prediction_repo.get_previous_model_row(row)
         explanation = explain_of(row)
-        return build_detail(row, previous, explanation.health_age, explanation.factors)
+        return build_detail(row, previous, explanation.health_age, explanation.factors, used_fields_of(row))
 
     async def simulate(self, user: User, raw_changes: dict[str, Any]) -> dict[str, Any]:
         """5-4. 최근 설문에 바꾼 습관만 덮어 다시 계산 (저장 안 함). 검사 순서: 필드 400 → 형식 422 → 해당 여부 400."""

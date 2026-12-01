@@ -649,6 +649,7 @@ S-09 상세
 }
 ```
 - `changed_inputs`: 같은 질환, **이전 설문**의 가장 최근 `MODEL` 행 `input_snapshot.inputs`와 비교한 값 (검진 저장으로 같은 설문에 생긴 행은 건너뜀, 4-1) (설문 값 11개만 비교, sex·age는 제외 — 생일이 지나도 나이가 변화로 안 보이게. 변환 전 값이라 몸무게 등 사용자 단위). "위험도가 낮아졌어요"는 score가 실제로 내려갔을 때만, 이 값과 같이 보여줌 (REQ-NFR-003)
+  - **그 질환 점수에 들어가는 값만** (모델 계수가 0이 아닌 값, 키·몸무게는 BMI로 셈). v2 고혈압은 당뇨 가족력 3개, v2 당뇨는 고혈압 가족력 3개를 안 쓰므로 빠짐 → 고혈압 카드에 "아버지 당뇨"가 나와 그 값 때문에 낮아진 것처럼 읽히지 않게 (12/1 성은 리뷰). 옛 버전 행은 보관한 그 버전 모델 기준, 모델을 못 찾으면 11개 전부. 화면은 따로 거르지 않음
 - `health_age`: 5-2와 같은 값·규칙
 - `CHECKUP_CRITERIA` 행이면 `factors`·`changed_inputs`·`previous`·`health_age`는 null(`score`·`model_version`도 null), 대신 `input_snapshot`의 판정 수치를 **최상위 키** `used_values`(판정에 쓴 수치만)·`checked_on`(검진 날짜)으로 내려줌. `MODEL` 행에는 두 키가 없음
 ```json
