@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 
 from ai_worker.evaluation.evaluator import evaluate
@@ -20,8 +21,12 @@ def main() -> None:
     try:
         dataset = load_dataset(args.dataset)
         report = asyncio.run(evaluate(dataset, mode=args.mode, repeats=args.repeats))
+        report["code_revision"] = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        report["code_dirty"] = bool(
+            subprocess.check_output(["git", "diff", "HEAD", "--", "ai_worker", "shared"], text=True)
+        )
         report["dataset_sha256"] = hashlib.sha256(args.dataset.read_bytes()).hexdigest()
-    except (ValueError, OSError):
+    except (ValueError, OSError, subprocess.CalledProcessError):
         parser.exit(2, "Evaluation failed: check dataset schema, guide IDs, input path and repeats.\n")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")

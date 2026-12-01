@@ -16,7 +16,7 @@ class StrictModel(BaseModel):
 class EvaluationCase(StrictModel):
     case_id: str = Field(min_length=1)
     description: str = Field(min_length=1)
-    facts: dict[str, bool | int | float]
+    facts: dict[str, bool | int | float | str]
     allowed_ids: list[str]
     forbidden_ids: list[str]
     expected_top_ids: list[str]
@@ -32,10 +32,27 @@ class EvaluationCase(StrictModel):
             raise ValueError("allowed/forbidden overlap or expected_top_ids outside allowed_ids")
         if self.expect_no_evidence != (not allowed) or bool(top) != bool(allowed):
             raise ValueError("abstention, allowed_ids and expected_top_ids are inconsistent")
-        if clean_facts(self.facts) != self.facts:
+        return self
+
+    @model_validator(mode="after")
+    def validate_facts(self) -> Self:
+        cleaned = clean_facts(self.facts)
+        if cleaned != self.facts or any(
+            isinstance(cleaned[key], bool) and type(value) is not bool for key, value in self.facts.items()
+        ):
             raise ValueError("facts must contain supported, valid numeric/boolean signals only")
         if self.facts.get("has_zero_walk_days") and self.facts.get("has_walk_days"):
             raise ValueError("contradictory walk signals")
+        days = self.facts.get("walk_days_this_week")
+        if days is not None:
+            for key, expected in (("has_zero_walk_days", days == 0), ("has_walk_days", days > 0)):
+                if key in self.facts and self.facts[key] != expected:
+                    raise ValueError("walk count contradicts signal")
+        for disease in ("hypertension", "diabetes"):
+            level = self.facts.get(f"{disease}_risk_level")
+            elevated = self.facts.get(f"is_{disease}_risk_elevated")
+            if level is not None and elevated is not None and elevated != (level in {"CAUTION", "HIGH"}):
+                raise ValueError("risk level contradicts elevated signal")
         return self
 
 

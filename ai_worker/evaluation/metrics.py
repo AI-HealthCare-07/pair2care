@@ -34,6 +34,7 @@ TARGETS = {
     "multiple_candidate_consistency": 0.9,
     "recommendation_provided": None,
     "generation_failure": None,
+    "recommendation_abstained": None,
 }
 UNMEASURED = {
     "medical_safety": "진단·처방·치료 지시 및 위험도 인과 표현은 사람의 문구 검토 필요",
@@ -56,6 +57,7 @@ def aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "abstention_match",
         "recommendation_provided",
         "generation_failure",
+        "recommendation_abstained",
     }
     metrics = {}
     for key, target in TARGETS.items():

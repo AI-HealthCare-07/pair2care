@@ -252,7 +252,7 @@ async def test_output_evidence_mismatch_is_detected():
         await selector.choose('{"candidates": []}', ["prevention_walk"])
         return replace(result, content="unverified action", sources=[])
 
-    with patch("ai_worker.evaluation.evaluator.generate_recommendation", side_effect=corrupt_result):
+    with patch("ai_worker.evaluation.backends.generate_recommendation", side_effect=corrupt_result):
         report = await evaluate(dataset(), mode="recommendation")
     assert report["metrics"]["evidence_match"]["value"] == 0
     assert "evidence_match" in report["cases"][0]["failure_reasons"]
@@ -265,3 +265,125 @@ async def test_guide_version_changes_with_content():
     assert first["guide_version"] != second["guide_version"]
     assert first["eval_dataset_version"] == "test-v1"
     assert first["prompt_version"]
+
+
+@pytest.mark.parametrize("disease", ["hypertension", "diabetes"])
+@pytest.mark.parametrize("level,elevated", [("LOW", False), ("CAUTION", True), ("HIGH", True)])
+async def test_risk_level_schema_and_candidate_signals(disease, level, elevated):
+    prefix = "htn" if disease == "hypertension" else "dm"
+    ids = [g.id for g in load_guides() if g.id.startswith(prefix + "_") and "DAILY_ACTION" in g.topics]
+    facts = {f"{disease}_risk_level": level, f"is_{disease}_risk_elevated": elevated}
+    report = await evaluate(
+        dataset(
+            facts=facts,
+            allowed_ids=ids if elevated else [],
+            expected_top_ids=ids if elevated else [],
+            expect_no_evidence=not elevated,
+        )
+    )
+    # #169 adds facts, but current guides do not yet use risk_elevated signals.
+    assert report["cases"][0]["candidate_ids"] == []
+    assert report["metrics"]["abstention_match"]["value"] == (0 if elevated else 1)
+    assert report["metrics"]["top_candidate_missing"]["value"] == (1 if elevated else "N/A")
+    with pytest.raises(ValidationError):
+        dataset(facts=facts | {f"is_{disease}_risk_elevated": not elevated})
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        {"hypertension_risk_level": "critical"},
+        {"diabetes_risk_level": 1},
+        {"walk_days_this_week": 8},
+        {"walk_days_this_week": True},
+        {"walk_days_this_week": 3.0},
+        {"walk_days_this_week": 0, "has_walk_days": True},
+        {"walk_days_this_week": 3, "has_zero_walk_days": True},
+        {"has_short_weekday_sleep": 1},
+    ],
+)
+def test_server_signal_invalid_types_and_contradictions(facts):
+    with pytest.raises(ValidationError):
+        dataset(facts=facts)
+
+
+async def test_weekday_sleep_walk_and_server_only_prompt_privacy():
+    from ai_worker.tasks.llm_recommendation import build_prompt
+
+    facts = {
+        "has_short_weekday_sleep": True,
+        "walk_days_this_week": 3,
+        "has_walk_days": True,
+        "hypertension_risk_level": "HIGH",
+        "is_hypertension_risk_elevated": True,
+        "diabetes_risk_level": "LOW",
+        "is_diabetes_risk_elevated": False,
+    }
+    case = dataset(facts=facts).cases[0]
+    assert case.facts == facts
+    prompt = build_prompt("DAILY_ACTION", facts, load_guides())
+    for key in facts:
+        assert key not in prompt
+    report = await evaluate(
+        dataset(
+            facts={"has_short_weekday_sleep": True},
+            allowed_ids=["prevention_sleep_routine"],
+            expected_top_ids=["prevention_sleep_routine"],
+        )
+    )
+    assert report["metrics"]["expected_top_set_match"]["value"] == 1
+
+
+async def test_mixed_denominators_abstention_and_failure():
+    raw = dataset().model_dump()
+    raw["cases"].append(
+        case_data(case_id="empty", facts={}, allowed_ids=[], expected_top_ids=[], expect_no_evidence=True)
+    )
+    selector = AsyncMock()
+    selector.choose.side_effect = [("prevention_walk", {}), RuntimeError("hidden")]
+    report = await evaluate(
+        EvaluationDataset.model_validate(raw),
+        mode="recommendation",
+        repeats=2,
+        selector=selector,
+        selector_label="test:mixed",
+    )
+    m = report["metrics"]
+    for key, numerator, denominator in [
+        ("recommendation_provided", 1, 4),
+        ("generation_failure", 1, 4),
+        ("recommendation_abstained", 2, 4),
+        ("allowed_selection", 1, 1),
+        ("abstention_match", 3, 4),
+        ("single_candidate_consistency", 1, 2),
+        ("allowed_candidate_present", 1, 1),
+    ]:
+        assert (m[key]["numerator"], m[key]["denominator"]) == (numerator, denominator)
+    assert m["medical_safety"]["status"] == "unmeasured"
+    assert report["experiment"] == "mock"
+
+
+async def test_backend_boundary_and_explicit_llm_opt_in():
+    from ai_worker.evaluation.backends import ProductionBackend
+
+    class CachedBackend(ProductionBackend):
+        name = "test:cag"
+        version = "cache-snapshot-1"
+
+        def retrieve(self, kind, facts, guides):
+            assert "expected_top_ids" not in facts
+            return super().retrieve(kind, facts, guides)
+
+    report = await evaluate(dataset(), backend=CachedBackend())
+    assert report["backend"]["name"] == "test:cag"
+    assert report["experiment"] == "candidates"
+    with pytest.raises(ValueError, match="opt-in"):
+        await evaluate(dataset(), mode="recommendation", experiment="llm")
+    with pytest.raises(ValueError, match="explicit selector"):
+        await evaluate(dataset(), mode="recommendation", experiment="llm", allow_external_calls=True)
+    external = CachedBackend()
+    external.external_calls = True
+    with pytest.raises(ValueError, match="opt-in"):
+        await evaluate(dataset(), backend=external)
+    with pytest.raises(ValueError, match="offline backend"):
+        await evaluate(dataset(), mode="recommendation", backend=external, allow_external_calls=True)

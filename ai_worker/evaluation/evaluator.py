@@ -6,6 +6,7 @@ from collections import Counter
 from dataclasses import asdict
 from typing import Any, Literal
 
+from ai_worker.evaluation.backends import EvaluationBackend, ProductionBackend
 from ai_worker.evaluation.metrics import aggregate
 from ai_worker.evaluation.schema import EvaluationCase, EvaluationDataset
 from ai_worker.tasks.llm_recommendation import (
@@ -14,10 +15,7 @@ from ai_worker.tasks.llm_recommendation import (
     PROMPT_VERSION,
     Evidence,
     Selector,
-    clean_facts,
-    generate_recommendation,
     load_guides,
-    retrieve_guides,
 )
 
 
@@ -87,16 +85,16 @@ def candidate_observation(case: EvaluationCase, ids: list[str]) -> dict[str, Any
 
 
 async def recommendation_observation(
-    case: EvaluationCase, guides: list[Evidence], selector: Selector, repeats: int
+    case: EvaluationCase, guides: list[Evidence], selector: Selector, repeats: int, backend: EvaluationBackend
 ) -> dict[str, Any]:
-    ids = [g.id for g in retrieve_guides("DAILY_ACTION", clean_facts(case.facts), guides)]
+    ids = [g.id for g in backend.retrieve("DAILY_ACTION", case.facts, guides)]
     row = candidate_observation(case, ids)
     # Candidate diagnostics remain available, but output violations use generated output only.
     attempts = []
     for index in range(repeats):
         recording = RecordingSelector(selector, rotation=index)
         try:
-            result = await generate_recommendation("DAILY_ACTION", case.facts, selector=recording, guides=guides)
+            result = await backend.generate("DAILY_ACTION", case.facts, selector=recording, guides=guides)
             abstained = result.content == NO_EVIDENCE and result.sources == [] and not result.called_model
             selected = recording.selected_id
             guide = next((guide for guide in guides if guide.id == selected), None)
@@ -136,6 +134,7 @@ async def recommendation_observation(
             "abstention_match": not failed and (attempt["status"] == "abstained") == case.expect_no_evidence,
             "recommendation_provided": provided,
             "generation_failure": failed,
+            "recommendation_abstained": attempt["status"] == "abstained",
         }
         for key in ("forbidden_violation", "generation_failure"):
             if attempt["checks"][key]:
@@ -159,6 +158,23 @@ async def recommendation_observation(
     return row
 
 
+def validate_configuration(mode, repeats, selector, selector_label, experiment, backend, allow_external_calls):
+    if mode not in {"candidates", "recommendation"} or repeats < 1:
+        raise ValueError("invalid evaluation mode or repeats")
+    if selector is not None and selector_label == "mock:first-candidate":
+        raise ValueError("custom selectors require an explicit selector_label")
+    experiment = experiment or ("candidates" if mode == "candidates" else "mock")
+    if experiment not in {"candidates", "mock", "llm"} or (experiment == "candidates") != (mode == "candidates"):
+        raise ValueError("experiment must match evaluation mode")
+    if (experiment == "llm" or backend.external_calls) and not allow_external_calls:
+        raise ValueError("external evaluation requires explicit opt-in")
+    if experiment == "llm" and selector is None:
+        raise ValueError("LLM evaluation requires an explicit selector")
+    if experiment == "mock" and backend.external_calls:
+        raise ValueError("mock evaluation requires an offline backend")
+    return experiment
+
+
 async def evaluate(
     dataset: EvaluationDataset,
     *,
@@ -167,11 +183,14 @@ async def evaluate(
     selector_label: str = "mock:first-candidate",
     guides: list[Evidence] | None = None,
     repeats: int = 3,
+    backend: EvaluationBackend | None = None,
+    experiment: Literal["candidates", "mock", "llm"] | None = None,
+    allow_external_calls: bool = False,
 ) -> dict[str, Any]:
-    if mode not in {"candidates", "recommendation"} or repeats < 1:
-        raise ValueError("invalid evaluation mode or repeats")
-    if selector is not None and selector_label == "mock:first-candidate":
-        raise ValueError("custom selectors require an explicit selector_label")
+    backend = backend or ProductionBackend()
+    experiment = validate_configuration(
+        mode, repeats, selector, selector_label, experiment, backend, allow_external_calls
+    )
     guides = guides if guides is not None else load_guides()
     known = {guide.id for guide in guides}
     for case in dataset.cases:
@@ -180,14 +199,16 @@ async def evaluate(
     rows = []
     for case in dataset.cases:
         if mode == "candidates":
-            ids = [g.id for g in retrieve_guides(dataset.kind, clean_facts(case.facts), guides)]
+            ids = [g.id for g in backend.retrieve(dataset.kind, case.facts, guides)]
             rows.append(candidate_observation(case, ids))
         else:
-            rows.append(await recommendation_observation(case, guides, selector or MockSelector(), repeats))
+            rows.append(await recommendation_observation(case, guides, selector or MockSelector(), repeats, backend))
     guide_bytes = json.dumps([asdict(g) for g in guides], sort_keys=True, ensure_ascii=False).encode()
     return {
         "eval_dataset_version": dataset.dataset_version,
         "mode": mode,
+        "experiment": experiment,
+        "backend": {"name": backend.name, "version": backend.version, "external_calls": backend.external_calls},
         "model": None if mode == "candidates" else selector_label,
         "configured_model": MODEL,
         "performance_scope": "server_retrieval" if mode == "candidates" else "injected_selector_pipeline",
