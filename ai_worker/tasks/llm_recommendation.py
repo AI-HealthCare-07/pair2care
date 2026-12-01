@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 MODEL = os.getenv("CLAUDE_MODEL", "claude-haiku-5-5")
-PROMPT_VERSION = "llm_verified_actions_v5"
+PROMPT_VERSION = "llm_verified_actions_v6"
 NO_EVIDENCE = "지금은 근거가 충분하지 않아 추천하기 어려워요."
 GUIDES_PATH = Path(__file__).resolve().parent.parent / "resources" / "health_guides.json"
 # 동시 Claude 요청 상한 (프로세스별); 워커의 3회 재시도는 별도 처리한다.
@@ -105,6 +105,37 @@ def load_guides(path: Path = GUIDES_PATH) -> list[Evidence]:
     return [Evidence(**{**item, "topics": tuple(item["topics"]), "signals": tuple(item["signals"])}) for item in items]
 
 
+_DAILY_DISEASE_GUIDES = {
+    "htn_less_salt": "hypertension",
+    "htn_movement": "hypertension",
+    "dm_reduce_added_sugar": "diabetes",
+    "dm_more_fiber": "diabetes",
+}
+_DAILY_FIXED_PRIORITIES = {
+    "prevention_tobacco_support": 0,
+    "prevention_walk": 1,
+    "prevention_alcohol_plan": 4,
+    "prevention_strength_plan": 5,
+    "prevention_sleep_routine": 6,
+    "prevention_keep_walking": 7,
+}
+_ELEVATED_SIGNALS = {
+    "is_hypertension_risk_elevated": "hypertension",
+    "is_diabetes_risk_elevated": "diabetes",
+}
+
+
+def _signal_matches(kind: str, facts: dict[str, Any], signal: str) -> bool:
+    disease = _ELEVATED_SIGNALS.get(signal)
+    if disease is not None:
+        return (
+            kind == "DAILY_ACTION"
+            and facts.get(signal) is True
+            and facts.get(f"{disease}_risk_level") in ("HIGH", "CAUTION")
+        )
+    return bool(facts.get(signal))
+
+
 def retrieve_guides(kind: str, facts: dict[str, Any], guides: list[Evidence], limit: int = 5) -> list[Evidence]:
     """추천 유형과 양성 신호가 일치하는 근거만 순위화한다."""
     if kind not in {"DAILY_ACTION", "MEAL_ALTERNATIVE"}:
@@ -120,10 +151,52 @@ def retrieve_guides(kind: str, facts: dict[str, Any], guides: list[Evidence], li
                 continue
             if guide.id == "dm_more_fiber" and facts.get("is_drink"):
                 continue
-        score = sum(bool(facts.get(signal)) for signal in guide.signals)
+        score = sum(_signal_matches(kind, facts, signal) for signal in guide.signals)
         if score:
             found.append((score, guide))
     return [guide for _, guide in sorted(found, key=lambda item: (-item[0], item[1].id))[:limit]]
+
+
+def _walking_candidate_allowed(guide_id: str, facts: dict[str, Any]) -> bool:
+    days = facts.get("walk_days_this_week")
+    if guide_id in {"prevention_walk", "htn_movement"} and days is not None and days > 0:
+        return False
+    if guide_id == "prevention_keep_walking" and days == 0:
+        return False
+    if days is None and facts.get("has_zero_walk_days") and facts.get("has_walk_days"):
+        return guide_id not in {"prevention_walk", "prevention_keep_walking", "htn_movement"}
+    return True
+
+
+def _daily_priority(guide: Evidence, facts: dict[str, Any]) -> int | None:
+    if not _walking_candidate_allowed(guide.id, facts):
+        return None
+    disease = _DAILY_DISEASE_GUIDES.get(guide.id)
+    if disease is None:
+        return _DAILY_FIXED_PRIORITIES.get(guide.id)
+    if facts.get(f"is_{disease}_diagnosed") is True:
+        return 2
+    if not _signal_matches("DAILY_ACTION", facts, f"is_{disease}_risk_elevated"):
+        return None
+    return 2 if facts[f"{disease}_risk_level"] == "HIGH" else 3
+
+
+def select_recommendation_candidates(
+    kind: str, facts: dict[str, Any], guides: list[Evidence], limit: int = 5
+) -> list[Evidence]:
+    """검색 전체 집합에서 서버 최상위 순위를 먼저 정한 뒤 Claude 후보를 제한한다.
+
+    retrieve_guides는 전체 허용 검색 후보를 평가하는 기존 인터페이스로 유지한다.
+    식단 추천에는 일일 행동 우선순위가 적용되지 않는다.
+    """
+    if kind != "DAILY_ACTION":
+        return retrieve_guides(kind, facts, guides, limit=limit)
+    matched = retrieve_guides(kind, facts, guides, limit=len(guides))
+    ranked = [(rank, guide) for guide in matched if (rank := _daily_priority(guide, facts)) is not None]
+    if not ranked:
+        return []
+    best = min(rank for rank, _ in ranked)
+    return [guide for rank, guide in ranked if rank == best][: max(0, limit)]
 
 
 def build_prompt(kind: str, facts: dict[str, Any], candidates: list[Evidence]) -> str:
@@ -194,7 +267,7 @@ async def generate_recommendation(
     guides: list[Evidence] | None = None,
 ) -> RecommendationResult:
     sanitized = clean_facts(facts)
-    candidates = retrieve_guides(kind, sanitized, guides if guides is not None else load_guides())
+    candidates = select_recommendation_candidates(kind, sanitized, guides if guides is not None else load_guides())
     if not sanitized or not candidates:
         return RecommendationResult(NO_EVIDENCE, [], None, PROMPT_VERSION)
     chooser = selector or AnthropicSelector()
