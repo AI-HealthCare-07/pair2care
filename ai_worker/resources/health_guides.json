@@ -11,7 +11,8 @@
     "action": "다음 식사에서 국물 음식이 있다면 국물을 조금 남겨 보는 건 어때요?",
     "signals": [
       "is_hypertension_diagnosed",
-      "sodium_mg"
+      "sodium_mg",
+      "is_hypertension_risk_elevated"
     ]
   },
   {
@@ -24,7 +25,8 @@
     "summary": "고혈압 예방·관리에 규칙적인 걷기 등 유산소 신체활동이 도움이 된다.",
     "action": "가능한 날에 가벼운 걷기 시간을 조금 만들어 보는 건 어때요?",
     "signals": [
-      "is_hypertension_diagnosed"
+      "is_hypertension_diagnosed",
+      "is_hypertension_risk_elevated"
     ]
   },
   {
@@ -39,7 +41,8 @@
     "action": "다음에 단 음료를 고를 때는 무가당 음료를 선택해 보는 건 어때요?",
     "signals": [
       "is_diabetes_diagnosed",
-      "sugar_g"
+      "sugar_g",
+      "is_diabetes_risk_elevated"
     ]
   },
   {
@@ -54,7 +57,8 @@
     "action": "다음 식사에 채소 반찬을 한 가지 곁들여 보는 건 어때요?",
     "signals": [
       "is_diabetes_diagnosed",
-      "carbs_g"
+      "carbs_g",
+      "is_diabetes_risk_elevated"
     ]
   },
   {

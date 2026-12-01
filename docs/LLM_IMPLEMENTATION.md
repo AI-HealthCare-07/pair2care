@@ -117,3 +117,21 @@ Ruff check 및 format --check(200개 파일), git diff --check 통과.
 워커 35 passed (11 subtests passed), 추천 API 19 passed,
 전체 467 passed, 2 skipped (11 subtests passed, 126.21초).
 명시적 live 파일은 RUN_LIVE_LLM_TESTS=0으로 4 skipped. 실제 Claude API 호출은 수행하지 않았다.
+
+## 서버 추천 우선순위 (v6, #169 후속)
+
+DAILY_ACTION의 서버 선택 순위는 흡연 → 걷기 0일 → 진단 또는 HIGH → CAUTION →
+음주 → 근력 → 주중 수면 → 걷기 유지 순이다. 모든 검색 후보를 구한 뒤 같은 최상위
+순위만 남기고 최대 5개로 제한한다. 기존 `retrieve_guides`는 전체 허용 후보를 평가하는
+인터페이스로 남기며 실제 LLM 입력은 `select_recommendation_candidates`를 사용한다.
+#187의 허용 후보 라벨과 최상위 후보 라벨을 각각 이 두 인터페이스로 평가해야 한다.
+
+기존 고혈압·당뇨 가이드 4개에 #169 위험 신호를 연결한다. HIGH/CAUTION 단계와
+elevated 불리언이 일치할 때만 위험 기반 일일 후보를 열며, MEAL_ALTERNATIVE의
+검색과 영양소 필터에는 해당 신호를 적용하지 않는다. 이번 주 걷기 기록이 양성이면
+새로 걷기를 시작하라는 후보를 제외하고, 0일인데 걷기 유지 신호가 있으면 제외한다.
+미기록은 0일로 간주하지 않는다. 위험 수준·내부 facts는 프롬프트에 전달하지 않는다.
+
+기본 예방 가이드 신규 문장은 근거 및 미기록 정책 합의 후 별도 작업으로 남긴다.
+현재 근거가 없는 경우 기존 보류 동작을 유지한다. 프롬프트 후보 구성 변경을
+`llm_verified_actions_v6`로 구분한다. #204 이후를 기준으로 하며 실제 API 성능은 미측정이다.

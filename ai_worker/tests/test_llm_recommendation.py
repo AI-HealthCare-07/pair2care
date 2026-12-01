@@ -292,7 +292,7 @@ class SelectorResponseTests(unittest.IsolatedAsyncioTestCase):
         signature = inspect.signature(AsyncMessages.create)
         cases = [
             ("DAILY_ACTION", {"has_zero_walk_days": True}, 1),
-            ("DAILY_ACTION", {"has_zero_walk_days": True, "is_current_smoker": True}, 2),
+            ("DAILY_ACTION", {"is_hypertension_diagnosed": True}, 2),
             ("MEAL_ALTERNATIVE", {"sodium_mg": 900, "is_broth_dish": True}, 1),
             ("MEAL_ALTERNATIVE", {"sodium_mg": 900, "carbs_g": 80, "is_broth_dish": True}, 2),
         ]
@@ -329,7 +329,7 @@ class SelectorResponseTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(result.called_model)
                     self.assertEqual(result.input_tokens, 12)
                     self.assertEqual(result.output_tokens, 20)
-                    self.assertEqual(result.prompt_version, "llm_verified_actions_v5")
+                    self.assertEqual(result.prompt_version, "llm_verified_actions_v6")
                     self.assertEqual(len(result.sources), 1)
             self.assertEqual(create.call_count, 4)
 

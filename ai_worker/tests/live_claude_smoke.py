@@ -19,7 +19,7 @@ pytestmark = pytest.mark.skipif(
     ("kind", "facts"),
     [
         ("DAILY_ACTION", {"has_zero_walk_days": True}),
-        ("DAILY_ACTION", {"has_zero_walk_days": True, "is_current_smoker": True}),
+        ("DAILY_ACTION", {"is_hypertension_diagnosed": True}),
         ("MEAL_ALTERNATIVE", {"sodium_mg": 900, "is_broth_dish": True}),
         ("MEAL_ALTERNATIVE", {"sodium_mg": 900, "carbs_g": 80, "is_broth_dish": True}),
     ],
@@ -32,4 +32,4 @@ async def test_live_selector(kind, facts):
     assert result.content.endswith(" [1]")
     assert result.input_tokens > 0
     assert result.output_tokens > 0
-    assert result.prompt_version == "llm_verified_actions_v5"
+    assert result.prompt_version == "llm_verified_actions_v6"
