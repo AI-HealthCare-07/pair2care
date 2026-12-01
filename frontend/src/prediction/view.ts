@@ -30,8 +30,8 @@ import {
 
 /**
  * 질환 카드의 S-07 링크. focus = S-07에서 바로 갈 입력칸 (#153 ?focus=)
- *  - NONE: 유효한 검진이 없음(checkup_bands null = 검진 없음 또는 오늘 기준 1년 지남) → 그 질환 첫 칸
- *  - MORE: 그 질환 넣은 값에 PRE 이상이 없고 빠진 항목이 있음 (api.md 5-1, ①)
+ *  - NONE: 유효한 검진이 없음(checkup_bands null = 검진 없음 또는 오늘 기준 1년 지남), 또는 그 질환 값을 하나도 안 넣음 → 그 질환 첫 칸
+ *  - MORE: 그 질환 값을 일부 넣었고, PRE 이상이 없고 빠진 항목이 있음 (api.md 5-1, ①)
  */
 export interface CheckupPrompt {
   kind: 'NONE' | 'MORE'
@@ -176,6 +176,7 @@ const PRE_OR_ABOVE: ReadonlySet<string> = new Set(['PRE', 'HIGH', 'SEVERE'])
 /**
  * 결과 카드의 S-07 링크 (api.md 5-1, #208 e986838). 기준표 행 유무가 아니라 checkup_bands로 정함
  *  - bands null → 유효한 검진 없음 → NONE (고혈압 수축기 / 당뇨 공복혈당)
+ *  - 그 질환 값이 하나도 없음(예: 혈당만 넣은 분의 고혈압 카드) → NONE, 같은 첫 칸
  *  - 그 질환 넣은 값에 PRE 이상이 없고 빠진 항목이 있으면 → MORE, 빠진 칸으로 (혈압·혈당 모두)
  *    고혈압: 수축기가 없으면 수축기, 아니면 이완기 / 당뇨: 공복혈당이 없으면 공복혈당, 아니면 당화혈색소
  *  - 그 외(다 넣음, 또는 PRE 이상이 있어 판정됨) → 링크 없음
@@ -186,6 +187,8 @@ export function checkupPrompt(disease: Disease, bands: CheckupBands | null): Che
     disease === 'HYPERTENSION'
       ? [bands.blood_pressure?.systolic_bp ?? null, bands.blood_pressure?.diastolic_bp ?? null]
       : [bands.fasting_glucose, bands.hba1c]
+  // 그 질환 값을 하나도 안 넣었으면 "더 입력"보다 "넣으면"이 맞음 (#211 지연 님 리뷰: 혈당만 넣은 분의 고혈압 카드)
+  if (first === null && second === null) return { kind: 'NONE', focus: disease === 'HYPERTENSION' ? 'systolic_bp' : 'fasting_glucose' }
   const missing = first === null || second === null
   const preOrAbove = [first, second].some((band) => band !== null && PRE_OR_ABOVE.has(band))
   if (!missing || preOrAbove) return null

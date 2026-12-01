@@ -424,8 +424,13 @@ describe('검진 기준표 줄 · S-07 링크 (12/4, api.md 5-1)', () => {
     expect(checkupPrompt('DIABETES', null)).toEqual({ kind: 'NONE', focus: 'fasting_glucose' })
   })
 
-  it('검진은 있는데 판정 없음 → MORE, 빠진 칸으로 (넣은 값은 bands로 앎)', () => {
-    expect(checkupPrompt('HYPERTENSION', bands({ fasting_glucose: 'NORMAL' }))).toEqual({ kind: 'MORE', focus: 'systolic_bp' })
+  it('검진은 있는데 판정 없음 → 그 질환 값이 있으면 MORE(빠진 칸), 하나도 없으면 NONE', () => {
+    // 그 질환 값이 하나도 없으면 NONE (#211 지연 님 리뷰)
+    expect(checkupPrompt('HYPERTENSION', bands({ fasting_glucose: 'NORMAL' }))).toEqual({ kind: 'NONE', focus: 'systolic_bp' })
+    expect(checkupPrompt('DIABETES', bands({ blood_pressure: { band: 'NORMAL', systolic_bp: 'NORMAL', diastolic_bp: 'NORMAL' } }))).toEqual({
+      kind: 'NONE',
+      focus: 'fasting_glucose',
+    })
     const systolicOnly = bands({ blood_pressure: { band: 'NORMAL', systolic_bp: 'NORMAL', diastolic_bp: null } })
     expect(checkupPrompt('HYPERTENSION', systolicOnly)).toEqual({ kind: 'MORE', focus: 'diastolic_bp' })
     const diastolicOnly = bands({ blood_pressure: { band: 'NORMAL', systolic_bp: null, diastolic_bp: 'NORMAL' } })
