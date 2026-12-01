@@ -23,6 +23,12 @@ class HealthProfileRepository:
         """그 시각까지의 최신 설문 행 (지난 날짜 추천·식단 신호용, 그 뒤에 한 설문은 안 봄)."""
         return await self._model.filter(user_id=user_id, created_at__lte=as_of).order_by("-created_at", "-id").first()
 
+    async def has_kind_in_range(self, user_id: int, kinds: list[SurveyKind], start: datetime, end: datetime) -> bool:
+        """[start, end)에 그 종류 설문을 한 번이라도 했는지 (7-3 weekly_survey_done)."""
+        return await HealthProfile.filter(
+            user_id=user_id, kind__in=kinds, created_at__gte=start, created_at__lt=end
+        ).exists()
+
     async def get_for_user(self, user_id: int, profile_id: int) -> HealthProfile | None:
         """내 설문 한 건. 남의 것이면 None (있는지 드러내지 않게 404로)."""
         return await self._model.filter(id=profile_id, user_id=user_id).first()

@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Final
 
 from app.models.health_logs import HealthLogType
-from app.models.health_profiles import HealthProfile
+from app.models.health_profiles import HealthProfile, SurveyKind
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
 from app.models.users import User
 from app.repositories.challenge_repository import ChallengeRepository
@@ -106,6 +106,11 @@ class DashboardService:
             "managed_diseases": [disease.value for disease in managed],
             "logs": summarize_week_logs(week_logs),
             "weekly_record_done": bool(weekly_rows),
+            # 그 주(월~일)에 가입 설문·주간 재설문을 했는지 → S-11 진입 카드 "이번 주 설문 완료" (12/1 현지 질문)
+            # EDIT(정보 수정)는 빼고 12-3 재설문 알림 기준(ONBOARDING·WEEKLY)과 같게
+            "weekly_survey_done": await self.profile_repo.has_kind_in_range(
+                user.id, [SurveyKind.ONBOARDING, SurveyKind.WEEKLY], week_from, week_from + timedelta(days=7)
+            ),
             "challenge": await self.week_challenge(user.id, week_start),
             "meal": None,  # 식단(P2)이 붙으면 { kcal_avg, sodium_avg_mg }
         }
