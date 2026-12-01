@@ -14,9 +14,11 @@ interface Props {
   options: QuestionOption[]
   value: AnswerValue | null | undefined
   onChange: (value: AnswerValue) => void
+  /** 보기 줄 모양을 바꿀 때 (주간 기록: 짧은 보기를 가로로 줄바꿈) */
+  className?: string
 }
 
-export default function OptionList({ labelledBy, options, value, onChange }: Props) {
+export default function OptionList({ labelledBy, options, value, onChange, className }: Props) {
   const selectedIndex = options.findIndex((o) => o.value === value)
   const tabbableIndex = selectedIndex >= 0 ? selectedIndex : 0
 
@@ -26,7 +28,7 @@ export default function OptionList({ labelledBy, options, value, onChange }: Pro
   }
 
   return (
-    <div className="survey-options" role="radiogroup" aria-labelledby={labelledBy} onKeyDown={handleKeyDown}>
+    <div className={className ? `survey-options ${className}` : 'survey-options'} role="radiogroup" aria-labelledby={labelledBy} onKeyDown={handleKeyDown}>
       {options.map((option, i) => (
         <Chip
           key={String(option.value)}
