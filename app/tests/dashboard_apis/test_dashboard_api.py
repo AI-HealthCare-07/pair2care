@@ -9,6 +9,8 @@ from starlette import status
 from tortoise.contrib.test import TestCase
 
 from app.main import app
+from app.models.health_profiles import HealthProfile
+from app.models.users import User
 from app.services.health_log_rules import KST
 from app.services.survey.questions import SURVEY_VERSION
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
@@ -162,7 +164,32 @@ class TestDashboardAPI(TestCase):
         assert body["logs"]["WEIGHT"]["avg_value"] == 70.4
         assert "WALK_DAYS" not in body["logs"]  # 주간 기록은 weekly_record_done으로만
         assert body["weekly_record_done"] is True
+        assert body["weekly_survey_done"] is True  # 이번 주 가입 설문도 "이번 주 설문 완료"
         assert body["challenge"] is None and body["meal"] is None
+
+    async def test_summary_weekly_survey_done_by_week(self) -> None:
+        # S-11 진입 카드 (12/1): 그 주(월~일)에 ONBOARDING·WEEKLY를 했는지. EDIT는 안 셈 (12-3 재설문 기준과 같게)
+        monday = this_monday()
+        email = "db-summary-survey@example.com"
+        async with new_client() as client:
+            await self.login(client, email)
+            before = await client.get(f"{URL}/summary")
+            await client.post(SURVEY_URL, json=onboarding_body())
+            user = await User.get(email=email)
+            # 가입 설문을 지난주로 옮기고 이번 주엔 EDIT만 → 이번 주 미완료, 지난주 완료
+            await HealthProfile.filter(user_id=user.id).update(
+                created_at=datetime.combine(monday - timedelta(days=3), datetime.min.time(), tzinfo=KST)
+            )
+            await client.post(SURVEY_URL, json={**onboarding_body(), "kind": "EDIT"})
+            edit_only = await client.get(f"{URL}/summary")
+            last_week = await client.get(f"{URL}/summary", params={"week_start": str(monday - timedelta(days=7))})
+            await client.post(SURVEY_URL, json={**onboarding_body(), "kind": "WEEKLY"})
+            weekly = await client.get(f"{URL}/summary")
+
+        assert before.json()["weekly_survey_done"] is False
+        assert edit_only.json()["weekly_survey_done"] is False
+        assert last_week.json()["weekly_survey_done"] is True
+        assert weekly.json()["weekly_survey_done"] is True
 
     async def test_summary_challenge_counts_my_active_challenges(self) -> None:
         today = today_kst()
