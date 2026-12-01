@@ -803,7 +803,8 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
 {
   "series": [
     { "disease": "DIABETES", "managed": false,
-      "points": [ { "week_start": "2026-11-16", "score": 34, "level": "CAUTION", "prediction_id": 51, "criteria_level": "CAUTION", "survey_kind": "WEEKLY" } ] },
+      "points": [ { "week_start": "2026-11-16", "score": 34, "level": "CAUTION", "prediction_id": 51, "criteria_level": "CAUTION", "survey_kind": "WEEKLY",
+                  "health_age": { "decade": 50, "actual_age": 45, "out_of_range": null } } ] },
     { "disease": "HYPERTENSION", "managed": true, "points": [] }
   ]
 }
@@ -813,6 +814,7 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
 - 주는 KST 월요일 기준, 이번 주 포함 N주. `weeks`는 1~52 (밖이면 422)
 - `criteria_level`: 그 주 마지막 기준표 판정 단계, 없으면 null. 그 주 마지막 MODEL 행보다 오래된 기준표(최근 검진을 지웠거나 1년이 지나 기준표 없이 다시 예측)는 지난 판정이라 null (5-2와 같은 규칙)
 - `survey_kind`: 그 점을 계산한 설문의 종류 `ONBOARDING` / `WEEKLY` / `EDIT`. `EDIT`면 화면이 "수정"으로 표시 (3-4). 검진 저장으로 다시 예측한 점은 그때의 최근 설문 종류. 연결된 설문이 없는 점(설문이 지워진 경우 등)은 `null`
+- `health_age`: 그 점(MODEL 행)의 건강 나이, 5-2와 같은 계산·같은 모양 (조회 때 계산, 옛 버전 행은 보관한 그 버전 모델로). 계산할 수 없으면 null (12/1, "가입 때 60대 → 지금 50대"를 추이에서 보이게: 데모 시드는 두 질환 모두 첫 점 60대·마지막 점 50대)
 - 추이는 `method = MODEL`인 점만 이어 그림. 기준표 판정(`CHECKUP_CRITERIA`, score 없음)은 그 주에 표시만 따로 (`criteria_level`) → 정할 것 9번
 - "위험도가 낮아졌어요"는 **직전 점보다 실제로 내려갔을 때만**, 바뀐 입력값과 같이 보여줌 (REQ-NFR-003) → 바뀐 입력값은 예측 상세(5장)의 `input_snapshot` 비교로
 
