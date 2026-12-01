@@ -77,7 +77,7 @@ export default function MyPage() {
         <h2 id="my-health-title" className="home-section-title">
           건강 정보
         </h2>
-        <p className="home-muted">검진 결과를 넣으면 위험도가 더 정확해져요.</p>
+        <p className="home-muted">검진 결과를 넣으면 수치로도 확인할 수 있어요.</p>
         <Link className="ui-btn ui-btn--secondary" to="/checkup">
           검진 수치 입력하기
         </Link>
