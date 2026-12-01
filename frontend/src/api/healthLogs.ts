@@ -1,5 +1,5 @@
 // frontend/src/api/healthLogs.ts
-// 6장 건강 기록 (api.md 6-0~6-2)
+// 6장 건강 기록 (api.md 6-0~6-2, 6-4·6-5 주간 기록)
 //  - 홈(S-12) 컨디션: 좋음 2 · 보통 1 · 나쁨 0, 같은 날(KST) 다시 저장하면 서버가 덮어씀
 //  - 기록 탭(S-19): 일일 기록 6종 조회·저장 (값 범위·소수점은 서버가 검사하고 400 문구를 줌)
 
@@ -77,4 +77,56 @@ export async function createHealthLog(body: NewHealthLog): Promise<void> {
   }
   const res = await apiFetch('/health-logs', { method: 'POST', body: JSON.stringify(body) })
   if (!res.ok) throw await toApiError(res)
+}
+
+// ─────────────────────────────────────────────
+// 6-4·6-5 주간 기록 6종 (S-11 뒷부분). 그 주 월요일 1행, 모두 선택
+// ─────────────────────────────────────────────
+
+/** 6-5 응답 = 6-4 응답. 없는 항목은 null */
+export interface WeeklyLog {
+  week_start: string // 그 주 월요일 "2026-11-30"
+  walk_days: number | null // 0~7
+  strength_days: number | null // 0~5 (5 = 5일 이상)
+  sitting_hours: number | null // 0~24, 소수 첫째 자리
+  sleep_weekday_hours: number | null
+  sleep_weekend_hours: number | null
+  breakfast: number | null // 0 거의 안 함 ~ 3 주 5~7회
+  stress: number | null // 0 거의 안 느낌 ~ 3 대단히 많이
+}
+
+export type WeeklyLogField = Exclude<keyof WeeklyLog, 'week_start'>
+
+/** 6-4 요청: 보낸 항목만 저장·덮어씀, null이면 그 항목 삭제, 안 보낸 항목은 그대로. 수면은 주중·주말을 같이 */
+export type WeeklyLogBody = Partial<Record<WeeklyLogField, number | null>>
+
+const EMPTY_WEEKLY: Omit<WeeklyLog, 'week_start'> = {
+  walk_days: null,
+  strength_days: null,
+  sitting_hours: null,
+  sleep_weekday_hours: null,
+  sleep_weekend_hours: null,
+  breakfast: null,
+  stress: null,
+}
+const mockWeekly = new Map<string, WeeklyLog>()
+
+/** 6-5. 그 주 기록이 없어도 200 (항목이 전부 null) */
+export async function getWeeklyLog(weekStart: string, signal?: AbortSignal): Promise<WeeklyLog> {
+  if (useMock) return mockWeekly.get(weekStart) ?? { week_start: weekStart, ...EMPTY_WEEKLY }
+  const res = await apiFetch(`/health-logs/weekly/${weekStart}`, { signal, cache: 'no-store' })
+  if (!res.ok) throw await toApiError(res)
+  return (await res.json()) as WeeklyLog
+}
+
+/** 6-4. 응답은 저장 뒤 그 주 전체 (6-5와 같은 모양) */
+export async function saveWeeklyLog(weekStart: string, body: WeeklyLogBody): Promise<WeeklyLog> {
+  if (useMock) {
+    const saved = { ...(mockWeekly.get(weekStart) ?? { week_start: weekStart, ...EMPTY_WEEKLY }), ...body }
+    mockWeekly.set(weekStart, saved)
+    return saved
+  }
+  const res = await apiFetch(`/health-logs/weekly/${weekStart}`, { method: 'PUT', body: JSON.stringify(body) })
+  if (!res.ok) throw await toApiError(res)
+  return (await res.json()) as WeeklyLog
 }

@@ -117,3 +117,14 @@
   gap: 8px;
   margin-top: 40px;
 }
+
+/* S-11 주간 기록 6종 (/survey/weekly/records). 한 화면에 여러 문항이라 제목을 작게, 짧은 보기는 가로로 줄바꿈 */
+.weekly-title { font-size: 24px; }
+.weekly-item { margin-top: 32px; }
+.weekly-item__title { margin: 0; font-size: 18px; line-height: 1.45; font-weight: 700; }
+.weekly-options { flex-direction: row; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.weekly-options .survey-option { width: auto; padding: 0 16px; }
+.weekly-item .survey-number { margin-top: 12px; }
+.weekly-sleep { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.weekly-sleep__label { margin: 12px 0 0; font-size: 15px; color: var(--color-muted); }
+.weekly-sleep .survey-number { margin-top: 6px; }

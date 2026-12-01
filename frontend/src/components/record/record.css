@@ -117,3 +117,6 @@
 .challenge-rate__percent { font-size: 22px; font-weight: 700; color: var(--color-primary); }
 .challenge-rate__track { height: 10px; border-radius: 999px; background: #eceefa; overflow: hidden; }
 .challenge-rate__bar { display: block; height: 100%; border-radius: 999px; background: var(--color-primary); }
+
+/* 기록 탭 "이번 주 설문" 카드 (S-11 진입) */
+.weekly-survey__done { font-size: 14px; font-weight: 700; color: var(--color-primary); }

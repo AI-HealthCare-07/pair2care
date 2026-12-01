@@ -3,6 +3,7 @@
 // 응답 모양은 api.md 3-1 예시와 같고, 예측 점수는 고정값(가짜). 진단 "예"·임신 규칙은 서버 규칙을 흉내 냄.
 
 import { ApiError } from './client'
+import { setMockWeeklySurveyDone } from './dashboard'
 import type { CreateHealthProfileResponse, Disease, HealthProfile, Prediction } from './healthProfiles'
 import { SURVEY_DEFINITION_ONBOARDING } from '../survey/definition'
 import type { HealthProfileRequest, SurveyDefinition, SurveyKind } from '../survey/types'
@@ -47,7 +48,10 @@ export async function postHealthProfile(body: HealthProfileRequest): Promise<Cre
   }
 
   // 서버가 채우는 값(건너뛰기 코드)을 흉내: alcohol → 8, smoking → 8 / 888
-  const profile = { ...body }
+  // WEEKLY는 안 묻는 문항(키·가족력·전자담배, ask_when_applicable false)을 직전 행에서 복사 (허리둘레는 복사 안 함)
+  const previous: Record<string, unknown> = body.kind === 'WEEKLY' ? { ...(await getLatestHealthProfile()) } : {}
+  const sent = Object.fromEntries(Object.entries(body).filter(([field, value]) => value !== null || field === 'waist_cm'))
+  const profile = body.kind === 'WEEKLY' ? ({ ...previous, ...sent } as HealthProfileRequest) : { ...body }
   if (body.alcohol_ever === 1) {
     profile.alcohol_frequency = 8
     profile.alcohol_amount = 8
@@ -73,6 +77,7 @@ export async function postHealthProfile(body: HealthProfileRequest): Promise<Cre
     { id: 52, disease: 'HYPERTENSION', method: 'MODEL', score: 21, level: 'LOW' },
   ]
   lastProfile = { ...profile, id: 31, created_at: new Date().toISOString() }
+  if (body.kind === 'WEEKLY' || body.kind === 'ONBOARDING') setMockWeeklySurveyDone(true) // 7-3 weekly_survey_done 흉내 (EDIT는 안 셈)
   return {
     health_profile: lastProfile,
     predictions: pregnant ? [] : all.filter((p) => !managed.includes(p.disease)),

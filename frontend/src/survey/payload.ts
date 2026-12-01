@@ -90,3 +90,24 @@ export function answersFromProfile(
   }
   return pruneHiddenAnswers(def, answers, gender)
 }
+
+/**
+ * 3-2 최근 설문 → 주간 재설문(WEEKLY) 화면 답 (api.md 3-2 "S-11 재설문 기본값 채우기").
+ * answersFromProfile에 더해 세 가지는 비워 둠
+ *  - 허리둘레: WEEKLY는 "복사 안 함"(안 보내면 null). 미리 채우면 이번 주에 안 잰 값이 이번 주 값으로 저장됨
+ *  - ask_when_applicable: true 문항(13·16번): 직전에 비해당(8·888)이었다는 뜻이라 채울 답이 없음
+ *  - 보기에 없는 값: 서버가 채운 8·888이 보이는 문항에 남는 경우 (예: 직전 금주 → 이번에 다시 보임)
+ */
+export function weeklyAnswersFromProfile(
+  def: SurveyDefinition,
+  profile: Record<string, unknown>,
+  gender?: Gender,
+): SurveyAnswers {
+  const answers = answersFromProfile(def, profile, gender)
+  for (const q of def.questions) {
+    const value = answers[q.field]
+    const notAnOption = q.options !== undefined && value !== undefined && value !== null && !q.options.some((o) => o.value === value)
+    if (q.field === 'waist_cm' || q.ask_when_applicable === true || notAnOption) delete answers[q.field]
+  }
+  return answers
+}
