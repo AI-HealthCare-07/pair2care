@@ -67,6 +67,14 @@ def test_read_demo_password_returns_env_value() -> None:
         assert read_demo_password() == "virtual-pass-1"
 
 
+def test_read_demo_password_stops_on_rule_violation_without_echoing_value() -> None:
+    # seed()가 옛 데모 계정을 먼저 지우므로 규칙 위반은 DB에 닿기 전에 멈춰야 함
+    with patch.dict(os.environ, {"DEMO_PASSWORD": "virtualpass1"}):
+        with pytest.raises(SystemExit, match="가입 규칙") as exc_info:
+            read_demo_password()
+    assert "virtualpass1" not in str(exc_info.value)
+
+
 def test_check_seed_allowed_blocks_prod_without_flag() -> None:
     with patch.dict(os.environ, {}, clear=False):
         os.environ.pop("ALLOW_DEMO_SEED", None)

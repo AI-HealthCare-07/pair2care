@@ -38,7 +38,7 @@ ssh_key=~/.ssh/${ssh_key_file}
 
 echo "${COLOR_BLUE}1) 시드 파일을 EC2로 복사${COLOR_NC}"
 ssh -i "${ssh_key}" "${ssh_target}" "mkdir -p ~/project/seed/scripts"
-scp -i "${ssh_key}" scripts/__init__.py scripts/seed_demo.py "${ssh_target}":~/project/seed/scripts/
+scp -i "${ssh_key}" scripts/__init__.py scripts/seed_demo.py scripts/seed_challenge_templates.py "${ssh_target}":~/project/seed/scripts/
 scp -i "${ssh_key}" scripts/seed_demo_on_server.sh "${ssh_target}":~/project/seed/
 
 echo "${COLOR_BLUE}2~4) 컨테이너에 넣고 실행한 뒤 지움${COLOR_NC}"
