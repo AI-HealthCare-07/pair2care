@@ -58,8 +58,8 @@ def weekly_same_habits(weight_kg: float) -> dict[str, Any]:
 
 @patch(LOAD_MODEL_TARGET, new=fixed_model)  # 모델 파일과 상관없이 당뇨 34 / 고혈압 21
 class TestRiskPredictionAPI(TestCase):
-    async def login(self, client: AsyncClient, email: str) -> None:
-        await client.post("/api/v1/auth/signup", json=make_signup_data(email))
+    async def login(self, client: AsyncClient, email: str, **signup: Any) -> None:
+        await client.post("/api/v1/auth/signup", json=make_signup_data(email, **signup))
         login = await client.post("/api/v1/auth/login", json={"email": email, "password": DEFAULT_PASSWORD})
         client.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
 
@@ -246,3 +246,76 @@ class TestRiskPredictionAPI(TestCase):
 
         criteria = [p for p in response.json()["predictions"] if p["method"] == "CHECKUP_CRITERIA"]
         assert criteria and all(p["health_age"] is None for p in criteria)
+
+
+@patch(LOAD_MODEL_TARGET, new=fixed_model)
+class TestCheckupCriteriaWithoutModel(TestCase):
+    """12/1: 진단 "예"·나이 범위 밖도 넣은 검진 수치는 기준표로 판정, 임신 중만 제외 (api.md 5-1·5-2)."""
+
+    async def login(self, client: AsyncClient, email: str, **signup: Any) -> None:
+        await client.post("/api/v1/auth/signup", json=make_signup_data(email, **signup))
+        login = await client.post("/api/v1/auth/login", json={"email": email, "password": DEFAULT_PASSWORD})
+        client.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
+
+    async def survey_with_checkup(self, email: str, signup: dict[str, Any], **answers: Any) -> dict[str, Any]:
+        async with new_client() as client:
+            await self.login(client, email, **signup)
+            user = await User.get(email=email)
+            await CheckupRecord.create(
+                user=user,
+                checked_on=date.today(),
+                systolic_bp=190,
+                diastolic_bp=115,
+                fasting_glucose=90,
+                hba1c=5.3,
+                waist_cm=95,
+            )
+            created = await client.post(SURVEY_URL, json=onboarding_body(**answers))
+            assert created.status_code == status.HTTP_201_CREATED
+            response = await client.get(LATEST_URL)
+        return dict(response.json())
+
+    async def test_managed_user_sees_checkup_criteria(self) -> None:
+        # 고혈압·당뇨 둘 다 진단 + 190/115 → 예측은 없어도 기준표 판정은 나옴 (전엔 아무 말 없었음)
+        body = await self.survey_with_checkup(
+            "crit-managed@example.com", {}, is_hypertension_diagnosed=True, is_diabetes_diagnosed=True
+        )
+
+        assert [(p["disease"], p["method"], p["level"]) for p in body["predictions"]] == [
+            ("DIABETES", "CHECKUP_CRITERIA", "LOW"),
+            ("HYPERTENSION", "CHECKUP_CRITERIA", "HIGH"),
+        ]
+        assert body["managed_diseases"] == ["DIABETES", "HYPERTENSION"]
+        assert body["skipped_reason"] is None
+
+    async def test_age_out_of_range_sees_checkup_criteria_and_metabolic(self) -> None:
+        body = await self.survey_with_checkup("crit-young@example.com", {"birthday": f"{date.today().year - 25}-01-01"})
+
+        assert body["skipped_reason"] == "AGE_OUT_OF_RANGE"
+        assert [(p["disease"], p["method"]) for p in body["predictions"]] == [
+            ("DIABETES", "CHECKUP_CRITERIA"),
+            ("HYPERTENSION", "CHECKUP_CRITERIA"),
+        ]
+        assert body["metabolic_syndrome"] is not None
+
+    async def test_pregnant_has_no_criteria_and_no_metabolic(self) -> None:
+        # 임신 중엔 혈당·혈압 판단 기준이 따로 있고 허리둘레·지질도 달라져서 둘 다 안 함 (12/1 팀 결정)
+        body = await self.survey_with_checkup("crit-pregnant@example.com", {"gender": "FEMALE"}, is_pregnant=True)
+
+        assert body["predictions"] == []
+        assert body["skipped_reason"] == "PREGNANT"
+        assert body["metabolic_syndrome"] is None
+
+    async def test_criteria_without_model_hidden_when_newer_checkup_exists(self) -> None:
+        email = "crit-stale@example.com"
+        await self.survey_with_checkup(email, {}, is_hypertension_diagnosed=True, is_diabetes_diagnosed=True)
+        user = await User.get(email=email)
+        # 다시 예측 없이 더 최근 검진이 생긴 상태 → 지난 검진으로 한 판정은 숨김 (MODEL 행이 없어 검진 id로 거름)
+        await CheckupRecord.create(user=user, checked_on=date.today() + timedelta(days=1), systolic_bp=118)
+        async with new_client() as client:
+            login = await client.post("/api/v1/auth/login", json={"email": email, "password": DEFAULT_PASSWORD})
+            client.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
+            body = (await client.get(LATEST_URL)).json()
+
+        assert body["predictions"] == []
+        assert body["managed_diseases"] == ["DIABETES", "HYPERTENSION"]
