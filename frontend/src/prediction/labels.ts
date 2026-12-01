@@ -21,11 +21,12 @@ export const LEVEL_LABEL: Record<RiskLevel, string> = {
 
 /**
  * 모델 행 카드의 단계별 한 줄.
- * LOW: 정답이 "전단계 이상"이라 LOW에도 실제 위험한 분이 섞여 있어서 "상대적으로 낮은 편" (성은 님 11/25)
+ * LOW: 정답이 "전단계 이상"이라 LOW에도 실제 위험한 분이 섞여 있어서 "상대적으로 낮은 편" (성은 님 11/25).
+ *   "지금처럼 유지해도 좋아요"는 뺌 — 흡연·과음해도 낮음이 나올 수 있어서 (12/1 검진 문구 안건 1-⑦)
  * CAUTION·HIGH: #111 리뷰에서 성은 님 확정
  */
 export const LEVEL_MESSAGE: Record<RiskLevel, string> = {
-  LOW: '상대적으로 낮은 편이에요. 지금처럼 유지해도 좋아요',
+  LOW: '상대적으로 낮은 편이에요',
   CAUTION: '생활습관을 조금씩 바꿔 보면 좋아요',
   HIGH: '보건소나 병원에서 한 번 확인해 보길 권해요',
 }
@@ -36,9 +37,9 @@ export const AGE_IN_SCORE_NOTICE = '점수에는 나이도 반영돼요. 나이�
 /** 요인 줄의 "+5~9살"이 무슨 숫자인지 (#123 성은 님 제안, 11/27 범위 표시로 "정도" 추가). 숫자가 하나라도 보일 때만 ℹ️ 맨 위에 */
 export const YEARS_NOTICE = '숫자는 같은 성별 평균인 사람보다 건강 나이를 몇 살 정도 높이거나 낮추는지예요'
 
-/** 관리 중 카드 (진단 "예" → 예측 안 함, api.md 5-0 managed_diseases) */
+/** 관리 중 카드 (진단 "예" → 예측 안 함, api.md 5-0 managed_diseases). 진단만 받고 치료는 안 받는 분도 있어서 "진료를 이어 가세요" 대신 (12/1 1-⑧) */
 export const MANAGED_TITLE = '관리 중'
-export const MANAGED_MESSAGE = '진단받은 질환은 위험도를 계산하지 않아요. 지금처럼 진료를 이어 가세요'
+export const MANAGED_MESSAGE = '진단받은 질환은 위험도를 계산하지 않아요. 담당 의료진과 꾸준히 관리해 보세요'
 
 /** 질환 하나만 계산이 안 됐을 때 그 카드에 보이는 문구 */
 export const MISSING_MESSAGE = '이번에는 위험도를 계산하지 못했어요'
@@ -135,17 +136,12 @@ export const CHECKUP_RANGE_TEXT: Record<Disease, Record<RiskLevel, string>> = {
 export const CHECKUP_ADVICE = '보건소나 병원에서 한 번 확인해 보길 권해요'
 
 /**
- * 모델은 LOW인데 검진 기준표가 CAUTION·HIGH일 때 단계 한 줄. "지금처럼 유지해도 좋아요"가
- * 바로 아래 병원 권유와 부딪혀서 앞부분만 (#157 성은 님)
- */
-export const LOW_MESSAGE_WITH_CHECKUP = '상대적으로 낮은 편이에요'
-
-/**
  * 모델은 HIGH인데 그 질환 검진 기준표가 LOW(정상)일 때 단계 한 줄 (11/30 팀장님 확정, 현영 님 안).
  * 설문만으로는 실제 혈압·혈당을 몰라서 습관이 나쁘면 수치가 정상이어도 높게 나옴 → 병원 권유 대신 이 문장,
- * 배지가 '높음'이라 왜 높은지는 남김. 글자색은 빨강 대신 주의 톤 (view.ts levelMessageTone)
+ * 배지가 '높음'이라 왜 높은지는 남김. 글자색은 빨강 대신 주의 톤 (view.ts levelMessageTone).
+ * 기준표 LOW에는 주의혈압(120–129)·낮은 수치도 들어가서 "정상 범위" 대신 "전단계 기준 아래" (12/1 1-⑥)
  */
-export const HIGH_MESSAGE_WITH_NORMAL_CHECKUP = '최근 검진 수치는 정상 범위예요. 다만 지금 습관이 이어지면 위험이 높아질 수 있어요'
+export const HIGH_MESSAGE_WITH_NORMAL_CHECKUP = '최근 검진 수치는 전단계 기준 아래예요. 다만 지금 습관이 이어지면 위험이 높아질 수 있어요'
 
 /** 검진 기준표 행이 있는 카드에만 건강 나이 줄 아래 작은 회색 한 줄 (11/30 팀장님 확정, 건강 나이 7문항엔 가족력도 있음) */
 export const HEALTH_AGE_SURVEY_ONLY_NOTE = '설문 답(체중·습관·가족력)으로 계산한 나이예요. 검진 수치는 안 들어가요'

@@ -25,6 +25,7 @@ import {
   FAILED_MESSAGE,
   factorText,
   LEVEL_LABEL,
+  MANAGED_MESSAGE,
   metabolicMessage,
   yearsSpoken,
   yearsText,
@@ -424,12 +425,16 @@ describe('검진 기준표 줄 · S-07 링크 (12/4, api.md 5-1)', () => {
     }
   })
 
-  it('모델 낮음 + 기준표 주의·높음이면 단계 한 줄에서 "유지해도 좋아요"를 뺌 (#157 성은 님)', () => {
-    expect(levelMessage('LOW', 'HIGH')).toBe('상대적으로 낮은 편이에요')
-    expect(levelMessage('LOW', 'CAUTION')).toBe('상대적으로 낮은 편이에요')
-    expect(levelMessage('LOW', 'LOW')).toBe(LEVEL_MESSAGE.LOW)
-    expect(levelMessage('LOW', null)).toBe(LEVEL_MESSAGE.LOW)
+  it('모델 낮음은 검진과 상관없이 "상대적으로 낮은 편이에요"까지만 (12/1 1-⑦, #157 분기는 같은 문장이라 없앰)', () => {
+    for (const checkup of ['LOW', 'CAUTION', 'HIGH', null] as const) {
+      expect(levelMessage('LOW', checkup)).toBe('상대적으로 낮은 편이에요')
+    }
+    expect(LEVEL_MESSAGE.LOW).not.toContain('유지')
     expect(levelMessage('CAUTION', 'HIGH')).toBe(LEVEL_MESSAGE.CAUTION)
+  })
+
+  it('관리 중 문구는 진료를 전제하지 않음 (12/1 1-⑧)', () => {
+    expect(MANAGED_MESSAGE).toBe('진단받은 질환은 위험도를 계산하지 않아요. 담당 의료진과 꾸준히 관리해 보세요')
   })
 
   it('모델 높음 + 기준표 정상이면 병원 권유 대신 검진 정상 문장, 글자색은 주의 톤 (11/30 팀장님)', () => {
@@ -446,7 +451,8 @@ describe('검진 기준표 줄 · S-07 링크 (12/4, api.md 5-1)', () => {
   })
 
   it('검진 정상 문장·건강 나이 설명에 진단·병원 권유가 없고 "최근"·가족력이 들어 있음', () => {
-    expect(HIGH_MESSAGE_WITH_NORMAL_CHECKUP).toMatch(/^최근 검진/)
+    expect(HIGH_MESSAGE_WITH_NORMAL_CHECKUP).toBe('최근 검진 수치는 전단계 기준 아래예요. 다만 지금 습관이 이어지면 위험이 높아질 수 있어요')
+    expect(HIGH_MESSAGE_WITH_NORMAL_CHECKUP).not.toContain('정상')
     expect(HIGH_MESSAGE_WITH_NORMAL_CHECKUP).not.toContain('병원')
     expect(HEALTH_AGE_SURVEY_ONLY_NOTE).toContain('가족력')
     for (const text of [HIGH_MESSAGE_WITH_NORMAL_CHECKUP, HEALTH_AGE_SURVEY_ONLY_NOTE]) expect(text).not.toContain('진단')
