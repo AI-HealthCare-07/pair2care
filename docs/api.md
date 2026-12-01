@@ -216,7 +216,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
 ```json
 {
   "kind": "ONBOARDING",
-  "survey_version": "v1.1",
+  "survey_version": "v1.2",
   "height_cm": 172.5,
   "weight_kg": 78.2,
   "waist_cm": null,
@@ -270,7 +270,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
   - `alcohol_frequency = 1` → alcohol_amount·binge_frequency = 8
   - `smoking_lifetime = 3` → smoking_current = 8, cigarettes_per_day = 888
   - `smoking_current = 3` → cigarettes_per_day = 888
-- 건너뛸 조건인데 값을 보냄(예: `alcohol_ever = 1`인데 `alcohol_frequency = 4`) → **400** `"술을 마셔 본 적이 없으면 음주 횟수는 보낼 수 없어요."` (서버가 조용히 덮어쓰지 않음, 프론트 버그를 드러내기 위함)
+- 건너뛸 조건인데 값을 보냄(예: `alcohol_ever = 1`인데 `alcohol_frequency = 4`) → **400** `"술을 1잔 이상 마셔 본 적이 없으면 음주 횟수는 보낼 수 없어요."` (서버가 조용히 덮어쓰지 않음, 프론트 버그를 드러내기 위함)
 - **보내면 안 되는 문항에 값이 왔을 때 두 갈래** (11/23 여현지 리뷰)
   - 앞 답 때문에 **비해당**이 된 문항 (건너뛰기) → **400** `SURVEY_FIELD_INVALID` (위 줄)
   - 이번 설문에서 **안 묻는** 문항 (WEEKLY의 키·가족력·전자담배, `ask_when_applicable: false`인 13·16번) → **무시하고 직전 값 복사**
@@ -391,7 +391,7 @@ S-06, S-11, `/survey/edit` · 로그인 필요 · **11/23 7번 결정으로 확�
   "questions": [
     { "no": 2, "field": "weight_kg", "text": "몸무게를 알려 주세요.",
       "type": "NUMBER", "min": 25.0, "max": 300.0, "step": 0.1, "unit": "kg", "required": true },
-    { "no": 10, "field": "alcohol_ever", "text": "지금까지 술을 마셔 본 적이 있나요?",
+    { "no": 10, "field": "alcohol_ever", "text": "지금까지 술을 1잔 이상 마셔 본 적이 있나요?",
       "type": "SINGLE", "options": [{"label": "없다", "value": 1}, {"label": "있다", "value": 2}],
       "skip": [{"when": 1, "fields": ["alcohol_frequency", "alcohol_amount", "binge_frequency"]}] },
     { "no": 13, "field": "binge_frequency",

@@ -49,7 +49,7 @@ const questions: Question[] = [
   { no: 9, field: 'sibling_hypertension_history', text: '형제자매 중 고혈압 진단을 받은 사람이 있나요?', type: 'SINGLE', options: YES_NO_UNKNOWN_NO_SIBLING },
 
   {
-    no: 10, field: 'alcohol_ever', text: '지금까지 술을 마셔 본 적이 있나요?', type: 'SINGLE',
+    no: 10, field: 'alcohol_ever', text: '지금까지 술을 1잔 이상 마셔 본 적이 있나요?', type: 'SINGLE',
     options: [{ label: '없다', value: 1 }, { label: '있다', value: 2 }],
     skip: [{ when: 1, fields: ['alcohol_frequency', 'alcohol_amount', 'binge_frequency'] }],
   },
@@ -67,7 +67,7 @@ const questions: Question[] = [
   },
   {
     no: 12, field: 'alcohol_amount', text: '술 마시는 날 한 번에 몇 잔 정도 마시나요?', type: 'SINGLE',
-    help: '술 종류 상관없이 마신 잔 수로 골라 주세요 (캔맥주 1개는 1.6잔)', // 장성은(국건영 조사표 기준 캔맥주 환산) 확정 문구
+    help: '술 종류 상관없이 마신 잔 수로 골라 주세요 (캔맥주 1개는 1.5잔)', // 장성은(국건영 9기 조사표 기준 캔맥주 환산) 확정 문구
     options: [
       { label: '1~2잔', value: 1 },
       { label: '3~4잔', value: 2 },
@@ -112,7 +112,7 @@ const questions: Question[] = [
     ],
     skip: [{ when: 3, fields: ['cigarettes_per_day'] }],
   },
-  { no: 16, field: 'cigarettes_per_day', text: '하루 평균 몇 개비 피우나요?', type: 'NUMBER', min: 1, max: 60, step: 1, unit: '개비', required: true },
+  { no: 16, field: 'cigarettes_per_day', text: '피우는 날 하루 평균 몇 개비 피우나요?', type: 'NUMBER', min: 1, max: 60, step: 1, unit: '개비', required: true },
 
   {
     no: 17, field: 'heated_tobacco', text: '궐련형 전자담배를 사용하나요?', type: 'SINGLE',
@@ -127,8 +127,8 @@ const questions: Question[] = [
     no: 18, field: 'liquid_ecig', text: '액상형 전자담배를 사용하나요?', type: 'SINGLE',
     options: [
       { label: '사용한 적 없음', value: 8 },
-      { label: '지금 사용함', value: 1 },
-      { label: '지금은 안 씀', value: 2 },
+      { label: '최근 1달 안에 사용함', value: 1 },
+      { label: '최근 1달은 안 씀', value: 2 },
     ],
   },
 
@@ -138,7 +138,7 @@ const questions: Question[] = [
 ]
 
 export const SURVEY_DEFINITION_ONBOARDING: SurveyDefinition = {
-  survey_version: 'v1.1',
+  survey_version: 'v1.2',
   kind: 'ONBOARDING',
   questions,
 }

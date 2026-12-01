@@ -10,7 +10,8 @@ from typing import Any, Final
 
 from app.models.health_profiles import SurveyKind
 
-SURVEY_VERSION: Final = "v1.1"  # v1.1 (11/30): 6번 "형제자매 없음" → 9번 건너뜀
+# v1.2 (12/1): 10·16·18번 문구를 9기 조사표에 맞춤 / v1.1 (11/30): 6번 "형제자매 없음" → 9번 건너뜀
+SURVEY_VERSION: Final = "v1.2"
 
 # 3-6 ONBOARDING 응답의 questions 그대로. 배열 순서 = 화면 순서, options 순서 = 보기 순서
 QUESTIONS: Final[list[dict[str, Any]]] = [
@@ -106,7 +107,7 @@ QUESTIONS: Final[list[dict[str, Any]]] = [
     {
         "no": 10,
         "field": "alcohol_ever",
-        "text": "지금까지 술을 마셔 본 적이 있나요?",
+        "text": "지금까지 술을 1잔 이상 마셔 본 적이 있나요?",
         "type": "SINGLE",
         "options": [{"label": "없다", "value": 1}, {"label": "있다", "value": 2}],
         "skip": [{"when": 1, "fields": ["alcohol_frequency", "alcohol_amount", "binge_frequency"]}],
@@ -130,7 +131,7 @@ QUESTIONS: Final[list[dict[str, Any]]] = [
         "no": 12,
         "field": "alcohol_amount",
         "text": "술 마시는 날 한 번에 몇 잔 정도 마시나요?",
-        "help": "술 종류 상관없이 마신 잔 수로 골라 주세요 (캔맥주 1개는 1.6잔)",
+        "help": "술 종류 상관없이 마신 잔 수로 골라 주세요 (캔맥주 1개는 1.5잔)",
         "type": "SINGLE",
         "options": [
             {"label": "1~2잔", "value": 1},
@@ -184,7 +185,7 @@ QUESTIONS: Final[list[dict[str, Any]]] = [
     {
         "no": 16,
         "field": "cigarettes_per_day",
-        "text": "하루 평균 몇 개비 피우나요?",
+        "text": "피우는 날 하루 평균 몇 개비 피우나요?",
         "type": "NUMBER",
         "min": 1,
         "max": 60,
@@ -211,8 +212,8 @@ QUESTIONS: Final[list[dict[str, Any]]] = [
         "type": "SINGLE",
         "options": [
             {"label": "사용한 적 없음", "value": 8},
-            {"label": "지금 사용함", "value": 1},
-            {"label": "지금은 안 씀", "value": 2},
+            {"label": "최근 1달 안에 사용함", "value": 1},
+            {"label": "최근 1달은 안 씀", "value": 2},
         ],
     },
     {

@@ -111,7 +111,7 @@ class TestCreateHealthProfileAPI(TestCase):
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert response.json() == {
-            "detail": "술을 마셔 본 적이 없으면 음주 횟수는 보낼 수 없어요.",
+            "detail": "술을 1잔 이상 마셔 본 적이 없으면 음주 횟수는 보낼 수 없어요.",
             "code": "SURVEY_FIELD_INVALID",
             "field": "alcohol_frequency",
         }

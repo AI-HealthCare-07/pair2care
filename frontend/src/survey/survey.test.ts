@@ -21,8 +21,8 @@ const byField = (field: string) => {
 }
 
 describe('문항 정의 (3-6과 같은 모양)', () => {
-  it('v1.1, 가입 설문, 21문항이 1~21번 순서', () => {
-    expect(DEF.survey_version).toBe('v1.1')
+  it('v1.2, 가입 설문, 21문항이 1~21번 순서', () => {
+    expect(DEF.survey_version).toBe('v1.2')
     expect(DEF.kind).toBe('ONBOARDING')
     expect(DEF.questions.map((q) => q.no)).toEqual(Array.from({ length: 21 }, (_, i) => i + 1))
   })
@@ -220,7 +220,7 @@ describe('buildSurveyRequest (3-1 요청 본문)', () => {
   it('kind·survey_version + 21문항 키를 모두 보냄', () => {
     const body = buildSurveyRequest(DEF, drinkerSmokerAnswers(), 'MALE')
     expect(body.kind).toBe('ONBOARDING')
-    expect(body.survey_version).toBe('v1.1')
+    expect(body.survey_version).toBe('v1.2')
     expect(Object.keys(body)).toHaveLength(23)
   })
 

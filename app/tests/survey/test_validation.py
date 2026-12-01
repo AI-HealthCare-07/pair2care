@@ -111,7 +111,7 @@ def test_skip_violation_is_400_not_overwritten() -> None:
     with pytest.raises(SurveyFieldError) as exc:
         resolve_answers(SurveyKind.ONBOARDING, Gender.MALE, answers)
 
-    assert_field_error(exc, "alcohol_frequency", "술을 마셔 본 적이 없으면 음주 횟수는 보낼 수 없어요.")
+    assert_field_error(exc, "alcohol_frequency", "술을 1잔 이상 마셔 본 적이 없으면 음주 횟수는 보낼 수 없어요.")
 
 
 def test_no_siblings_skips_sibling_hypertension() -> None:
