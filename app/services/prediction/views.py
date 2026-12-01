@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Mapping
 from datetime import datetime
-from typing import Any
+from typing import Any, Final
 from zoneinfo import ZoneInfo
 
 from app.models.risk_predictions import PredictionMethod, RiskPrediction
@@ -90,11 +90,29 @@ def metabolic_to_response(result: MetabolicSyndromeResult | None) -> dict[str, A
     }
 
 
-def find_changed_inputs(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """설문 값 11개만 비교 (sex·age 제외 — 생일이 지나도 변화로 안 보이게). 변환 전 값 그대로."""
+# 설문 값 → 모델 변수 (키·몸무게는 BMI로 들어감)
+_MODEL_FEATURE_OF: Final = {"height_cm": "bmi", "weight_kg": "bmi"}
+
+
+def used_survey_fields(coefficients: Mapping[str, float]) -> frozenset[str]:
+    """그 모델 점수에 실제로 들어가는(계수가 0이 아닌) 설문 값. 예: v2 고혈압은 당뇨 가족력 3개를 안 씀 (계수 0)."""
+    return frozenset(
+        field for field in SURVEY_INPUT_FIELDS if coefficients.get(_MODEL_FEATURE_OF.get(field, field), 0.0) != 0.0
+    )
+
+
+def find_changed_inputs(
+    before: Mapping[str, Any], after: Mapping[str, Any], used_fields: frozenset[str] | None = None
+) -> list[dict[str, Any]]:
+    """설문 값 11개만 비교 (sex·age 제외 — 생일이 지나도 변화로 안 보이게). 변환 전 값 그대로.
+
+    used_fields가 있으면 그 질환 점수에 들어가는 값만 (12/1 성은 리뷰: 고혈압 카드에 "아버지 당뇨"가 나와
+    그 값 때문에 낮아진 것처럼 읽히지 않게). 기준은 서버의 모델 계수 한 곳 → 화면은 거르지 않아도 됨.
+    """
+    fields = SURVEY_INPUT_FIELDS if used_fields is None else [f for f in SURVEY_INPUT_FIELDS if f in used_fields]
     return [
         {"feature": field, "before": before.get(field), "after": after.get(field)}
-        for field in SURVEY_INPUT_FIELDS
+        for field in fields
         if before.get(field) != after.get(field)
     ]
 
@@ -109,8 +127,11 @@ def build_detail(
     previous: RiskPrediction | None,
     health_age: dict[str, Any] | None = None,
     factors: list[dict[str, Any]] | None = None,
+    used_fields: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """5-3 예측 상세. 기준표 행은 factors·changed_inputs·previous 대신 판정 수치.
+
+    used_fields: 이 행 모델이 실제로 쓰는 설문 값 (changed_inputs를 그 질환 것만). None이면 11개 전부.
 
     factors: 조회 때 계산한 가감 나이 요인 (#114). None이면 저장된 factors를 years: null로 (방향만).
     """
@@ -134,7 +155,7 @@ def build_detail(
         body["factors"] = factors if factors is not None else stored_factors(row)
         if previous is not None:
             body["changed_inputs"] = find_changed_inputs(
-                previous.input_snapshot.get("inputs", {}), row.input_snapshot.get("inputs", {})
+                previous.input_snapshot.get("inputs", {}), row.input_snapshot.get("inputs", {}), used_fields
             )
             body["previous"] = {
                 "id": previous.id,

@@ -110,6 +110,8 @@ class TestRiskPredictionAPI(TestCase):
             "missing": ["triglyceride", "hdl_cholesterol", "fasting_glucose"],
         }
 
+    # 고정 모델은 계수가 모두 0이라 "그 질환이 쓰는 값만" 거르기를 끔 (거르기는 test_views에서 실제 모델로 확인)
+    @patch("app.services.prediction.service.used_fields_of", new=lambda row: None)
     async def test_detail_compares_with_previous_model_row(self) -> None:
         async with new_client() as client:
             await self.login(client, "rp-detail@example.com")

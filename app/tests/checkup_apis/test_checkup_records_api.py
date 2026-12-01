@@ -110,6 +110,8 @@ class TestCheckupRecordsAPI(TestCase):
         assert body["checkup_bands"]["fasting_glucose"] == "NORMAL"
         assert body["checkup_bands"]["hba1c"] is None
 
+    # 고정 모델은 계수가 모두 0이라 "그 질환이 쓰는 값만" 거르기를 끔 (거르기는 test_views에서 실제 모델로 확인)
+    @patch("app.services.prediction.service.used_fields_of", new=lambda row: None)
     async def test_detail_previous_skips_same_survey_rows(self) -> None:
         # 검진 저장으로 같은 설문에 MODEL 행이 또 생겨도, 5-3 비교는 지난 설문과 함
         async with new_client() as client:

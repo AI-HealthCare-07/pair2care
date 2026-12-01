@@ -6,11 +6,13 @@ from typing import Any
 
 from app.models.risk_predictions import Disease, PredictionMethod
 from app.services.prediction.criteria import MetabolicSyndromeResult, MetabolicSyndromeStatus
+from app.services.prediction.model import load_model
 from app.services.prediction.views import (
     drop_stale_criteria_without_model,
     find_changed_inputs,
     metabolic_to_response,
     pick_latest_rows,
+    used_survey_fields,
 )
 
 
@@ -94,3 +96,26 @@ def test_criteria_with_model_row_keeps_pick_latest_rule() -> None:
     model = fake_row(1, Disease.DIABETES, PredictionMethod.MODEL, 0)
     criteria = criteria_row(2, Disease.DIABETES, 5)
     assert drop_stale_criteria_without_model([model, criteria], current_checkup_id=None) == [model, criteria]
+
+
+def test_changed_inputs_only_fields_the_disease_model_uses() -> None:
+    # 12/1 성은 리뷰: 고혈압 카드에 "아버지 당뇨"가 나오면 그 값 때문에 낮아진 것처럼 읽힘 → 서버가 걸러서 줌
+    hypertension = used_survey_fields(load_model(Disease.HYPERTENSION).coefficients)
+    diabetes = used_survey_fields(load_model(Disease.DIABETES).coefficients)
+    assert "father_diabetes_history" not in hypertension and "father_hypertension_history" in hypertension
+    assert "father_hypertension_history" not in diabetes and "father_diabetes_history" in diabetes
+    assert {
+        "height_cm",
+        "weight_kg",
+        "alcohol_frequency",
+        "smoking_current",
+    } <= hypertension & diabetes  # 키·몸무게는 BMI로
+
+    before = {"father_diabetes_history": 0, "weight_kg": 80.0}
+    after = {"father_diabetes_history": 1, "weight_kg": 78.2}
+    assert find_changed_inputs(before, after, hypertension) == [{"feature": "weight_kg", "before": 80.0, "after": 78.2}]
+    assert [c["feature"] for c in find_changed_inputs(before, after, diabetes)] == [
+        "weight_kg",
+        "father_diabetes_history",
+    ]
+    assert len(find_changed_inputs(before, after)) == 2  # used_fields 없으면 11개 전부 (모델을 못 찾은 옛 행)
