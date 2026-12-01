@@ -1,0 +1,374 @@
+"""음식 18종 영양 초기 데이터 등록·갱신 (REQ-FOOD-002, docs/erd.md 식단 메모).
+
+식약처 통합식품영양성분정보(음식)에서 뽑아 1인분으로 환산해 둔 CSV(여현지 검증)를 `foods`에 넣음.
+CSV 값은 이미 1인분 값이라 여기서 다시 환산하지 않음. CSV 원본은 레포에 커밋하지 않음.
+
+- 전체 행을 먼저 검증하고, 하나라도 틀리면 DB에 손대지 않고 멈춤
+- 데이터 행의 열 개수가 헤더와 다르면 오류 (모자란 열을 빈 영양값 null로 받지 않음)
+- `mfds_code`(식약처 식품코드) 기준으로 있으면 갱신, 없으면 등록 → 기존 Food ID 유지 (meals.food_id가 가리킴)
+- DELETE 후 INSERT 안 함. CSV에 없는 기존 행도 지우지 않고 경고만 남김
+- 다른 식품코드 행이 이미 같은 `model_label`을 쓰고 있으면 고치지 않고 오류로 멈춤
+- 같은 식품코드 행이 DB에서 다른 `model_label`을 쓰고 있어도 오류로 멈춤 (기존 Food ID가 다른 음식이 되는 것 방지)
+- 등록·갱신은 한 트랜잭션 → 중간에 실패하면 전부 되돌림
+
+실행 (대상 DB를 로그로 먼저 보여 줌):
+    uv run python -m scripts.seed_foods /path/to/foods_seed.csv --dry-run   # 검증만
+    uv run python -m scripts.seed_foods /path/to/foods_seed.csv
+ENV=prod에서는 `--allow-prod`를 같이 줄 때만 실행함.
+"""
+
+import argparse
+import asyncio
+import csv
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any, Final
+
+from tortoise import Tortoise
+from tortoise.transactions import in_transaction
+
+from app.core import config
+from app.core import default_logger as logger
+from app.core.config import Env
+from app.core.db.databases import TORTOISE_ORM
+from app.models.foods import Food, ServingUnit
+
+# 분류 모델 클래스 18종 (docs/erd.md, label_map.json과 같음)
+EXPECTED_MODEL_LABELS: Final[frozenset[str]] = frozenset(
+    {
+        "간장게장",
+        "갈비탕",
+        "감자탕",
+        "김치찌개",
+        "냉면",
+        "닭개장",
+        "닭볶음탕",
+        "된장찌개",
+        "떡만두국",
+        "삼계탕",
+        "설렁탕",
+        "수제비",
+        "순두부찌개",
+        "육개장",
+        "잔치국수",
+        "짬뽕",
+        "칼국수",
+        "콩나물국",
+    }
+)
+
+NUTRIENT_FIELDS: Final[tuple[str, ...]] = ("kcal", "carbs_g", "sugar_g", "sodium_mg", "protein_g", "fat_g")
+REQUIRED_TEXT_FIELDS: Final[tuple[str, ...]] = ("name", "mfds_code", "model_label")
+# CSV에 꼭 있어야 하는 열 (variant_name·category·serving_source 등 나머지 열은 Food 모델에 없어 읽지 않음)
+REQUIRED_COLUMNS: Final[tuple[str, ...]] = (
+    *REQUIRED_TEXT_FIELDS,
+    "is_default",
+    "serving_size",
+    "serving_unit",
+    *NUTRIENT_FIELDS,
+)
+TEXT_MAX_LENGTHS: Final[dict[str, int]] = {"name": 150, "mfds_code": 100, "model_label": 100}
+# Food의 DecimalField(max_digits=10, decimal_places=2)
+DECIMAL_PLACES: Final[int] = 2
+MAX_INTEGER_DIGITS: Final[int] = 8
+CSV_ENCODING: Final[str] = "utf-8-sig"  # 엑셀에서 저장한 BOM 포함 파일
+# csv.DictReader는 헤더보다 긴 행의 남는 값을 restkey 키 아래 리스트로 모음
+EXTRA_VALUES_KEY: Final[str] = "__extra_values__"
+
+
+class FoodSeedError(Exception):
+    """CSV 검증 또는 DB 충돌로 시드를 멈춤. 메시지에 문제를 모두 모아 보여 줌."""
+
+    def __init__(self, errors: list[str]) -> None:
+        self.errors = errors
+        super().__init__("\n".join(errors))
+
+
+@dataclass(frozen=True)
+class FoodSeedRow:
+    """Food 모델에 저장하는 필드만 담은 1행 (CSV 원문 행 번호는 오류 안내용)."""
+
+    line_no: int
+    name: str
+    mfds_code: str
+    model_label: str
+    serving_size: Decimal
+    serving_unit: ServingUnit
+    kcal: Decimal | None
+    carbs_g: Decimal | None
+    sugar_g: Decimal | None
+    sodium_mg: Decimal | None
+    protein_g: Decimal | None
+    fat_g: Decimal | None
+
+    def to_food_values(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "serving_size": self.serving_size,
+            "serving_unit": self.serving_unit,
+            "mfds_code": self.mfds_code,
+            "model_label": self.model_label,
+            **{nutrient: getattr(self, nutrient) for nutrient in NUTRIENT_FIELDS},
+        }
+
+
+@dataclass
+class SeedSummary:
+    created: list[str] = field(default_factory=list)
+    updated: list[str] = field(default_factory=list)
+    unchanged: list[str] = field(default_factory=list)
+
+
+def parse_decimal(raw: str, column: str, line_no: int, errors: list[str]) -> Decimal | None:
+    """빈 칸은 None(값 없음), "0"은 Decimal 0으로 구분. 환산·반올림하지 않고 형식만 확인."""
+    text = raw.strip()
+    if text == "":
+        return None
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        errors.append(f"{line_no}행 {column}: 숫자가 아님 ({text!r})")
+        return None
+    if not value.is_finite():
+        errors.append(f"{line_no}행 {column}: 유한한 숫자가 아님 ({text!r})")
+        return None
+    if value < 0:
+        errors.append(f"{line_no}행 {column}: 음수 ({text})")
+        return None
+    exponent = value.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -DECIMAL_PLACES and value != value.quantize(Decimal("0.01")):
+        errors.append(f"{line_no}행 {column}: 소수 {DECIMAL_PLACES}자리를 넘음 ({text}) — 임의로 반올림하지 않음")
+        return None
+    if value >= Decimal(10) ** MAX_INTEGER_DIGITS:
+        errors.append(f"{line_no}행 {column}: 값이 너무 큼 ({text})")
+        return None
+    return value
+
+
+def parse_row(raw_row: dict[str, str], line_no: int, errors: list[str]) -> FoodSeedRow | None:
+    row_errors: list[str] = []
+    texts: dict[str, str] = {}
+    for column in REQUIRED_TEXT_FIELDS:
+        text = (raw_row.get(column) or "").strip()
+        if not text:
+            row_errors.append(f"{line_no}행 {column}: 필수 값이 비어 있음")
+        elif len(text) > TEXT_MAX_LENGTHS[column]:
+            row_errors.append(f"{line_no}행 {column}: {TEXT_MAX_LENGTHS[column]}자를 넘음")
+        texts[column] = text
+
+    # Food는 음식당 1행이라 기본 변형(is_default=True) 행만 받음 (docs/erd.md 정할 것: variant는 1차 범위 밖)
+    is_default = (raw_row.get("is_default") or "").strip()
+    if is_default.lower() != "true":
+        row_errors.append(f"{line_no}행 is_default: True만 받음 ({is_default!r})")
+
+    if texts["model_label"] and texts["model_label"] not in EXPECTED_MODEL_LABELS:
+        row_errors.append(f"{line_no}행 model_label: 분류 모델 18종에 없는 라벨 ({texts['model_label']!r})")
+
+    unit_text = (raw_row.get("serving_unit") or "").strip()
+    serving_unit: ServingUnit | None = None
+    if unit_text not in {unit.value for unit in ServingUnit}:
+        row_errors.append(f"{line_no}행 serving_unit: G 또는 ML이어야 함 ({unit_text!r})")
+    else:
+        serving_unit = ServingUnit(unit_text)
+
+    serving_size_text = (raw_row.get("serving_size") or "").strip()
+    serving_size = parse_decimal(serving_size_text, "serving_size", line_no, row_errors)
+    if not serving_size_text:
+        row_errors.append(f"{line_no}행 serving_size: 필수 값이 비어 있음")
+    elif serving_size is not None and serving_size == 0:
+        row_errors.append(f"{line_no}행 serving_size: 0보다 커야 함")
+
+    nutrients = {
+        nutrient: parse_decimal(raw_row.get(nutrient) or "", nutrient, line_no, row_errors)
+        for nutrient in NUTRIENT_FIELDS
+    }
+
+    if row_errors:
+        errors.extend(row_errors)
+        return None
+    assert serving_size is not None and serving_unit is not None  # row_errors가 비면 둘 다 채워짐
+    return FoodSeedRow(
+        line_no=line_no,
+        name=texts["name"],
+        mfds_code=texts["mfds_code"],
+        model_label=texts["model_label"],
+        serving_size=serving_size,
+        serving_unit=serving_unit,
+        **nutrients,
+    )
+
+
+def check_column_count(raw_row: dict[str, Any], header_size: int, line_no: int, errors: list[str]) -> bool:
+    """행의 열 개수가 헤더와 같은지 확인. DictReader는 모자란 열을 None, 남는 열을 restkey로 채우므로 그걸로 판단."""
+    extra_values = raw_row.get(EXTRA_VALUES_KEY)
+    if extra_values is not None:
+        errors.append(f"{line_no}행: 열 개수가 헤더({header_size}개)보다 많음 ({header_size + len(extra_values)}개)")
+        return False
+    filled_count = sum(1 for value in raw_row.values() if value is not None)
+    if filled_count != header_size:
+        errors.append(f"{line_no}행: 열 개수가 헤더({header_size}개)보다 적음 ({filled_count}개)")
+        return False
+    return True
+
+
+def check_duplicates(rows: list[FoodSeedRow], errors: list[str]) -> None:
+    for key in ("mfds_code", "model_label"):
+        seen: dict[str, int] = {}
+        for row in rows:
+            value = getattr(row, key)
+            if value in seen:
+                errors.append(f"{row.line_no}행 {key}: {seen[value]}행과 중복 ({value!r})")
+            else:
+                seen[value] = row.line_no
+
+
+def check_label_coverage(rows: list[FoodSeedRow], errors: list[str]) -> None:
+    labels = {row.model_label for row in rows}
+    missing = sorted(EXPECTED_MODEL_LABELS - labels)
+    if missing:
+        errors.append(f"model_label 누락: {', '.join(missing)}")
+
+
+def load_food_rows(csv_path: Path) -> list[FoodSeedRow]:
+    """CSV 전체를 읽고 검증. 하나라도 틀리면 FoodSeedError (DB 접근 전)."""
+    with csv_path.open(encoding=CSV_ENCODING, newline="") as csv_file:
+        reader = csv.DictReader(csv_file, restkey=EXTRA_VALUES_KEY)
+        header = list(reader.fieldnames or [])
+        missing_columns = [column for column in REQUIRED_COLUMNS if column not in header]
+        if missing_columns:
+            raise FoodSeedError([f"CSV 열 누락: {', '.join(missing_columns)}"])
+        raw_rows: list[dict[str, Any]] = list(reader)
+
+    errors: list[str] = []
+    if len(raw_rows) != len(EXPECTED_MODEL_LABELS):
+        errors.append(f"행 수가 {len(EXPECTED_MODEL_LABELS)}개가 아님 ({len(raw_rows)}개)")
+
+    rows: list[FoodSeedRow] = []
+    for line_no, raw_row in enumerate(raw_rows, start=2):  # 1행은 헤더
+        if not check_column_count(raw_row, len(header), line_no, errors):
+            continue  # 열이 밀린 행은 값 검증 없이 오류만 남김
+        parsed = parse_row(raw_row, line_no, errors)
+        if parsed is not None:
+            rows.append(parsed)
+
+    check_duplicates(rows, errors)
+    if not errors:
+        check_label_coverage(rows, errors)
+    if errors:
+        raise FoodSeedError(errors)
+    return rows
+
+
+async def check_db_conflicts(rows: list[FoodSeedRow]) -> None:
+    """식품코드·라벨 짝이 DB와 어긋나면 멈춤 (라벨을 임의로 옮기거나 고치지 않음).
+
+    - 다른 식품코드 행이 같은 model_label을 이미 씀
+    - 같은 식품코드 행이 다른 model_label을 씀 → 갱신하면 기존 Food ID가 다른 음식이 됨
+    """
+    existing_by_label = await Food.filter(model_label__in=[row.model_label for row in rows])
+    code_by_label = {food.model_label: food.mfds_code for food in existing_by_label}
+    existing_by_code = await Food.filter(mfds_code__in=[row.mfds_code for row in rows])
+    label_by_code = {food.mfds_code: food.model_label for food in existing_by_code}
+    errors: list[str] = []
+    for row in rows:
+        if row.model_label in code_by_label and code_by_label[row.model_label] != row.mfds_code:
+            errors.append(
+                f"{row.line_no}행 model_label {row.model_label!r}: DB의 다른 식품코드 {code_by_label[row.model_label]!r}가 "
+                f"이미 사용 중 (CSV 식품코드 {row.mfds_code!r}) — 담당자와 확인 후 직접 정리해 주세요"
+            )
+        if row.mfds_code in label_by_code and label_by_code[row.mfds_code] != row.model_label:
+            errors.append(
+                f"{row.line_no}행 mfds_code {row.mfds_code!r}: DB에서 다른 model_label {label_by_code[row.mfds_code]!r}에 "
+                f"연결됨 (CSV model_label {row.model_label!r}) — 담당자와 확인 후 직접 정리해 주세요"
+            )
+    if errors:
+        raise FoodSeedError(errors)
+
+
+async def upsert_foods(rows: list[FoodSeedRow]) -> SeedSummary:
+    """mfds_code 기준 등록·갱신. 한 트랜잭션이라 중간 실패 시 전부 되돌림."""
+    summary = SeedSummary()
+    async with in_transaction():
+        await check_db_conflicts(rows)
+        foods_by_code = {food.mfds_code: food for food in await Food.filter(mfds_code__in=[r.mfds_code for r in rows])}
+        for row in rows:
+            values = row.to_food_values()
+            food = foods_by_code.get(row.mfds_code)
+            if food is None:
+                await Food.create(**values)
+                summary.created.append(row.model_label)
+                continue
+            changed = [name for name, value in values.items() if getattr(food, name) != value]
+            if not changed:
+                summary.unchanged.append(row.model_label)
+                continue
+            for name in changed:
+                setattr(food, name, values[name])
+            await food.save(update_fields=changed)
+            summary.updated.append(f"{row.model_label}({', '.join(changed)})")
+    return summary
+
+
+async def warn_foods_not_in_csv(rows: list[FoodSeedRow]) -> None:
+    codes = [row.mfds_code for row in rows]
+    extra = await Food.exclude(mfds_code__in=codes).values_list("model_label", "mfds_code")
+    if extra:
+        logger.warning("CSV에 없는 기존 foods 행 %d개 (지우지 않음): %s", len(extra), extra)
+
+
+def check_seed_allowed(env: Env, is_prod_allowed: bool) -> None:
+    if env == Env.PROD and not is_prod_allowed:
+        raise SystemExit("ENV=prod에서는 --allow-prod를 같이 줄 때만 음식 시드를 넣어요.")
+
+
+def describe_target_db() -> str:
+    return f"ENV={config.ENV.value} DB={config.DB_USER}@{config.DB_HOST}:{config.DB_PORT}/{config.DB_NAME}"
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="음식 18종 영양 시드(foods) 등록·갱신")
+    parser.add_argument("csv_path", type=Path, help="식약처 기반 1인분 환산 CSV 경로 (레포 밖 파일)")
+    parser.add_argument("--dry-run", action="store_true", help="CSV와 DB 충돌만 확인하고 저장하지 않음")
+    parser.add_argument("--allow-prod", action="store_true", help="ENV=prod에서 실행할 때 필요")
+    return parser
+
+
+async def run(csv_path: Path, is_dry_run: bool) -> None:
+    rows = load_food_rows(csv_path)
+    logger.info("CSV 검증 통과: %d행 (%s)", len(rows), csv_path.name)
+    await Tortoise.init(config=TORTOISE_ORM)
+    try:
+        if is_dry_run:
+            await check_db_conflicts(rows)
+            logger.info("--dry-run: DB 충돌 없음, 저장하지 않음")
+            return
+        summary = await upsert_foods(rows)
+        await warn_foods_not_in_csv(rows)
+    finally:
+        await Tortoise.close_connections()
+    logger.info(
+        "foods 시드 완료: 등록 %d, 갱신 %d, 그대로 %d",
+        len(summary.created),
+        len(summary.updated),
+        len(summary.unchanged),
+    )
+    if summary.updated:
+        logger.info("갱신: %s", "; ".join(summary.updated))
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    logger.info("대상 %s", describe_target_db())
+    check_seed_allowed(config.ENV, args.allow_prod)
+    if not args.csv_path.is_file():
+        raise SystemExit(f"CSV 파일이 없어요: {args.csv_path}")
+    try:
+        asyncio.run(run(args.csv_path, args.dry_run))
+    except FoodSeedError as error:
+        logger.error("foods 시드 중단 (저장 안 함):\n%s", error)
+        raise SystemExit(1) from error
+
+
+if __name__ == "__main__":
+    main()
