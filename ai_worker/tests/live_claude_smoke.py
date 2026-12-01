@@ -32,4 +32,7 @@ async def test_live_selector(kind, facts):
     assert result.content.endswith(" [1]")
     assert result.input_tokens > 0
     assert result.output_tokens > 0
-    assert result.prompt_version == "llm_verified_actions_v6"
+    if kind == "MEAL_ALTERNATIVE":
+        assert result.prompt_version == "llm_meal_verified_actions_v6"
+    else:
+        assert result.prompt_version == "llm_verified_actions_v6"

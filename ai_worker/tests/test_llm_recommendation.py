@@ -329,7 +329,10 @@ class SelectorResponseTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(result.called_model)
                     self.assertEqual(result.input_tokens, 12)
                     self.assertEqual(result.output_tokens, 20)
-                    self.assertEqual(result.prompt_version, "llm_verified_actions_v6")
+                    if kind == "MEAL_ALTERNATIVE":
+                        self.assertEqual(result.prompt_version, "llm_meal_verified_actions_v6")
+                    else:
+                        self.assertEqual(result.prompt_version, "llm_verified_actions_v6")
                     self.assertEqual(len(result.sources), 1)
             self.assertEqual(create.call_count, 4)
 

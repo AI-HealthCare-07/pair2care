@@ -11,7 +11,8 @@ DATASET = Path(__file__).resolve().parents[1] / "evaluation" / "datasets" / "dai
 def test_eval_dataset_matches_guides_and_retrieval() -> None:
     data = json.loads(DATASET.read_text(encoding="utf-8"))
     guides = load_guides()
-    all_ids = {guide.id for guide in guides}
+    # DAILY_ACTION 평가의 지식 범위는 해당 추천 유형의 가이드로 한정한다.
+    all_ids = {guide.id for guide in guides if "DAILY_ACTION" in guide.topics}
     assert set(data["based_on"]["guide_ids"]) == all_ids
 
     for case in data["cases"]:
