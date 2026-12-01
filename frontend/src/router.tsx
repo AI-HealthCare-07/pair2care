@@ -4,6 +4,7 @@ import StartPage from './pages/StartPage'
 import SignupPage from './pages/SignupPage'
 import LoginPage from './pages/LoginPage'
 import HomePage from './pages/HomePage'
+import GamesPage from './pages/GamesPage'
 import ChallengesPage from './pages/ChallengesPage'
 import PairsPage from './pages/PairsPage'
 import RecordsPage from './pages/RecordsPage'
@@ -21,6 +22,7 @@ export const router = createBrowserRouter([
     element: <TabLayout />,
     children: [
       { path: '/home', element: <HomePage /> },
+      { path: '/games/:gameId?', element: <GamesPage /> },
       { path: '/challenges', element: <ChallengesPage /> },
       { path: '/pairs', element: <PairsPage /> },
       { path: '/records', element: <RecordsPage /> },

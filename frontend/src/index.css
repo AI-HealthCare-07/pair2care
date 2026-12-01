@@ -13,3 +13,10 @@
 }
 
 body{margin: 0;}
+
+.tab-layout-content {
+  max-width: 375px;
+  margin: 0 auto;
+  min-height: 100vh;
+  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+}

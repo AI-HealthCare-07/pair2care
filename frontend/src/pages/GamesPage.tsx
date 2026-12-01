@@ -1,0 +1,196 @@
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import TopBar from '../components/common/TopBar'
+import CatMemoryGame, { CatArt } from '../components/games/CatMemoryGame'
+import MemoryGame from '../components/games/MemoryGame'
+import DifferenceGame from '../components/games/DifferenceGame'
+import SudokuGame from '../components/games/SudokuGame'
+import { maxGameLevel } from '../components/games/GameRound'
+import { usePreviewRewards } from '../components/games/previewRewards'
+import './games.css'
+
+const games = [
+  { id: 'cats', title: '고양이 찾기', rule: '고양이들이 숨기 전에 위치를 기억하고 다시 찾아요.', Board: CatMemoryGame },
+  { id: 'memory', title: '카드 뒤집기', rule: '카드 두 장을 뒤집어 같은 과일끼리 짝을 맞춰요.', Board: MemoryGame },
+  { id: 'differences', title: '틀린 그림 찾기', rule: '두 그림을 비교하고 다른 곳 다섯 군데를 눌러요.', Board: DifferenceGame },
+  { id: 'sudoku', title: '스도쿠', rule: '가로줄, 세로줄, 2×2 칸마다 1부터 4까지 한 번씩 넣어요.', Board: SudokuGame },
+] as const
+
+type GameId = (typeof games)[number]['id']
+
+const confettiColors = ['#fa6687', '#ffc83f', '#6e78ff', '#43d4a4', '#ff8a48', '#43b8fa']
+const confetti = Array.from({ length: 36 }, (_, index) => {
+  const angle = index * 2.399963
+  const distance = 95 + (index % 9) * 16
+  return {
+    '--burst-x': `clamp(-45vw, ${Math.cos(angle) * distance}px, 45vw)`,
+    '--burst-y': `${Math.sin(angle) * distance - 34}px`,
+    '--spin': `${(index % 2 ? 1 : -1) * (200 + index * 29)}deg`,
+    '--delay': `${index % 6 * 32}ms`,
+    backgroundColor: confettiColors[index % confettiColors.length],
+  } as CSSProperties
+})
+
+function GameThumbnail({ game }: { game: GameId }) {
+  const artwork = {
+    cats: <><span className="game-thumb-cat game-thumb-cat--back"><CatArt coat={3} /></span><span className="game-thumb-cat game-thumb-cat--front"><CatArt coat={0} /></span></>,
+    memory: <><i className="game-thumb-card game-thumb-card--back">✦</i><i className="game-thumb-card game-thumb-card--front">♥</i></>,
+    differences: <><i className="game-thumb-picture" /><i className="game-thumb-picture game-thumb-picture--changed" /></>,
+    sudoku: <span className="game-thumb-grid">{['1', '', '', '4', '', '4', '', '', '', '', '4', '', '4', '', '', '1'].map((digit, index) => <i key={index}>{digit}</i>)}</span>,
+  }
+  return <span className="game-thumb" data-game={game} aria-hidden="true">{artwork[game]}</span>
+}
+
+export default function GamesPage() {
+  const { gameId } = useParams()
+  const navigate = useNavigate()
+  const rewards = usePreviewRewards()
+  const [rewardMessage, setRewardMessage] = useState('')
+  const game = games.find(({ id }) => id === gameId)
+
+  if (game) return <GameScreen key={game.id} game={game} balance={rewards.balance} spendDrop={rewards.spendDrop} />
+
+  return (
+    <>
+      <TopBar title="미니게임" onBack={() => navigate('/home')} />
+      <div className="games-content">
+        {gameId && <p role="status">게임을 찾을 수 없어요. 아래에서 선택해 주세요.</p>}
+        <section className="games-rewards" aria-labelledby="games-rewards-title">
+          <div className="games-wallet">
+            <h2 id="games-rewards-title">내 물방울</h2>
+            <strong><span aria-hidden="true">💧</span> {rewards.balance}개</strong>
+          </div>
+          <p>게임에 다시 들어와 시작할 때 물방울 1개를 써요. 이어서 플레이하는 동안은 무료예요.</p>
+          <div className="games-reward-actions">
+            <button type="button" disabled={rewards.checkedIn}
+              onClick={() => { if (rewards.checkIn()) setRewardMessage('출석으로 물방울 1개를 받았어요.') }}>
+              {rewards.checkedIn ? '오늘 출석 완료' : '오늘 출석하기 · +1'}
+            </button>
+          </div>
+          {rewardMessage && <p className="games-reward-status" role="status">{rewardMessage}</p>}
+        </section>
+        <ul className="games-list">
+          {games.map(({ id, title, rule }) => (
+            <li key={id}>
+              <Link className="games-link" to={`/games/${id}`}>
+                <GameThumbnail game={id} />
+                <span><strong>{title}</strong><small>{rule}</small></span>
+                <span aria-hidden="true">›</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  )
+}
+
+function GameScreen({ game, balance, spendDrop }: {
+  game: (typeof games)[number]
+  balance: number
+  spendDrop: () => boolean
+}) {
+  const navigate = useNavigate()
+  const [round, setRound] = useState(0)
+  const [started, setStarted] = useState(false)
+  const [noDrops, setNoDrops] = useState(false)
+  const [level, setLevel] = useState(1)
+  const [success, setSuccess] = useState(false)
+  const [showResult, setShowResult] = useState(false)
+  const [revealed, setRevealed] = useState(false)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const sessionPaid = useRef(false)
+  const { Board, title, rule } = game
+
+  useEffect(() => {
+    const layer = dialog.current
+    if (showResult && layer && !layer.open) layer.showModal()
+  }, [showResult])
+
+  function finish(completed: boolean) {
+    if (!completed) return
+    setSuccess(true)
+    setShowResult(true)
+  }
+
+  function startRound(nextLevel: number) {
+    if (!started) {
+      if (sessionPaid.current) return
+      if (!spendDrop()) {
+        setNoDrops(true)
+        return
+      }
+      sessionPaid.current = true
+      setStarted(true)
+      setNoDrops(false)
+    }
+    setLevel(nextLevel)
+    setSuccess(false)
+    setRevealed(false)
+    setShowResult(false)
+    setRound((previous) => previous + 1)
+  }
+
+  return (
+    <>
+      <TopBar title={title} onBack={() => navigate('/games')} />
+      <div className="games-content">
+        <p>{rule}</p>
+        <p className="games-balance"><span aria-hidden="true">💧</span> 남은 물방울 {balance}개</p>
+        {balance === 0 && !started && (
+          <p className="games-no-drops" role="status">
+            {noDrops ? '물방울이 부족해 게임을 시작할 수 없어요. ' : ''}
+            <Link to="/games">물방울 받으러 가기</Link>
+          </p>
+        )}
+        {!started ? (
+          <button className="games-primary-action games-result-trigger" type="button"
+            disabled={balance === 0} onClick={() => startRound(level)}>게임 시작 · 물방울 1개</button>
+        ) : <>
+          <p className="games-level">레벨 {level}</p>
+          {!success && (
+            <div className="games-answer-controls">
+              {revealed ? <p role="status">정답을 표시했어요.</p> : (
+                <button type="button" onClick={() => setRevealed(true)}>정답 보기</button>
+              )}
+            </div>
+          )}
+          <Board key={round} round={round} level={level} revealed={revealed} onFinish={finish} />
+          {success ? (
+            <button className="games-primary-action games-result-trigger" type="button"
+              onClick={() => setShowResult(true)}>성공 결과 보기</button>
+          ) : (
+            <button className="games-result-trigger" type="button" onClick={() => startRound(level)}>같은 레벨 다시 하기</button>
+          )}
+          {showResult && (
+            <dialog className="games-success-dialog" ref={dialog} aria-labelledby="games-success-title"
+              aria-describedby="games-success-message" onClose={() => setShowResult(false)}>
+              <div className="games-confetti" aria-hidden="true">
+                {confetti.map((style, index) => <i key={index} style={style} />)}
+              </div>
+              <div className="games-success-panel">
+                <button className="games-success-close" type="button" aria-label="성공 결과 닫기"
+                  onClick={() => dialog.current?.close()}>×</button>
+                <div className="games-success-icon" aria-hidden="true">🏆</div>
+                <h2 id="games-success-title">성공~!</h2>
+                <p id="games-success-message">{level === maxGameLevel ? '최고 레벨을 완료했어요!' : `레벨 ${level}을 완료했어요.`}</p>
+                <p className="games-balance"><span aria-hidden="true">💧</span> 남은 물방울 {balance}개</p>
+                <div className="games-choices">
+                  <button type="button" onClick={() => startRound(level)}>
+                    같은 레벨로 계속하기
+                  </button>
+                  {level < maxGameLevel && (
+                    <button className="games-primary-action" type="button" onClick={() => startRound(level + 1)}>
+                      레벨 업 해서 계속하기
+                    </button>
+                  )}
+                </div>
+              </div>
+            </dialog>
+          )}
+        </>}
+      </div>
+    </>
+  )
+}
