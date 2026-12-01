@@ -3,7 +3,7 @@
 //  - 7-1 위험도 추이: 질환별로 주마다 마지막 예측 1개 (예측이 없는 주는 점이 빠짐)
 //  - 7-2 항목별 그래프: bucket=day면 서버가 하루 평균으로 묶어 줌 (혈압은 수축기·이완기 각각)
 
-import type { Disease, RiskLevel } from './predictions'
+import type { Disease, HealthAge, RiskLevel } from './predictions'
 import type { DailyLogType } from './healthLogs'
 import { apiFetch, toApiError } from './client'
 
@@ -13,6 +13,7 @@ export interface TrendPoint {
   level: RiskLevel
   prediction_id: number // 5-3 상세(바뀐 응답)를 볼 때 씀
   criteria_level: RiskLevel | null
+  health_age?: HealthAge | null // 그 점의 건강 나이 (5-2와 같은 계산, #214). 계산 못 하면 null, #214 전 서버엔 키 없음
 }
 
 export interface TrendSeries {

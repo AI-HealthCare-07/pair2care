@@ -6,6 +6,7 @@
 import type { ChangedInput, ModelPredictionDetail, CheckupPredictionDetail } from '../api/predictions'
 import type { TrendPoint } from '../api/dashboard'
 import { SURVEY_DEFINITION_ONBOARDING } from '../survey/definition'
+import { healthAgeLine } from '../prediction/healthAge'
 
 export const TREND_WEEKS = 4 // Figma M07: 1주차~4주차
 
@@ -76,4 +77,20 @@ export function changedInputText(changes: ChangedInput[]): string {
       return `${INPUT_NAME[change.feature]} ${shortBefore} → ${after}`
     })
     .join(' · ')
+}
+
+/**
+ * 추이 카드 아래 건강 나이 한 줄 (11/30 데모 점검 4, api.md 7-1 health_age).
+ * 보이는 막대 중 건강 나이가 있는 첫 점 → 마지막 점. 평가 말 없이 사실만 ("좋아졌어요" X, REQ-NFR-003).
+ *  - 다르면 "건강 나이 60대 → 50대 수준", 같으면 "건강 나이 50대 수준 그대로"
+ *  - 마지막 점에 건강 나이가 없거나, 건강 나이가 있는 점이 하나뿐이면 숨김 (한 점은 S-09에 이미 있음)
+ */
+export function healthAgeTrendText(points: TrendPoint[]): string | null {
+  const known = points.filter((p) => healthAgeLine(p.health_age ?? null))
+  const last = points[points.length - 1]
+  if (known.length < 2 || known[known.length - 1] !== last) return null
+  const first = healthAgeLine(known[0].health_age ?? null)!.level
+  const now = healthAgeLine(last.health_age ?? null)!.level
+  if (first === now) return `건강 나이 ${now} 그대로`
+  return `건강 나이 ${first.replace(' 수준', '')} → ${now}`
 }

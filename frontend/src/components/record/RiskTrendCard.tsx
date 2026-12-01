@@ -3,6 +3,7 @@
 //  - 최근 4주, 주마다 마지막 예측 1개를 막대로 (예측 없는 주는 막대 없음)
 //  - 마지막 점이 직전 막대보다, 그리고 5-3 previous보다도 낮을 때만 "낮아졌어요" + 달라진 응답 (REQ-NFR-003)
 //  - 5-3 상세를 못 불러오면 문구만 빼고 막대는 보여 줌
+//  - 막대 아래 건강 나이 첫 점 → 마지막 점 한 줄 (7-1 health_age, #214). 사실만, 평가 말 없음
 //  - 진단받은 질환(managed)이거나 예측이 하나도 없으면 카드를 숨김 (관리 중 안내는 S-09·홈 몫)
 
 import { useEffect, useState } from 'react'
@@ -10,7 +11,7 @@ import { getRiskTrend, type TrendPoint } from '../../api/dashboard'
 import { predictionsApi } from '../../api/predictionsApi'
 import type { Disease } from '../../api/predictions'
 import { DISEASE_LABEL, LEVEL_LABEL } from '../../prediction/labels'
-import { barPercent, dropNote, droppedPrediction, TREND_WEEKS, weekLabel } from '../../records/riskTrend'
+import { barPercent, dropNote, droppedPrediction, healthAgeTrendText, TREND_WEEKS, weekLabel } from '../../records/riskTrend'
 
 interface Trend {
   points: TrendPoint[]
@@ -51,6 +52,7 @@ export default function RiskTrendCard({ disease }: { disease: Disease }) {
   if (!trend) return null
   const titleId = `trend-${disease}-title`
   const last = trend.points[trend.points.length - 1]
+  const ageText = healthAgeTrendText(trend.points)
 
   return (
     <section className="record-card" aria-labelledby={titleId}>
@@ -73,6 +75,7 @@ export default function RiskTrendCard({ disease }: { disease: Disease }) {
           </li>
         ))}
       </ol>
+      {ageText && <p className="trend-age">{ageText}</p>}
       {trend.dropNote && (
         <p className="trend-note">
           지난번보다 위험도가 낮아졌어요.

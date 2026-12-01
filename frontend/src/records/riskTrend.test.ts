@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TrendPoint } from '../api/dashboard'
 import type { ModelPredictionDetail } from '../api/predictions'
-import { barPercent, changedInputText, dropNote, droppedPrediction, weekLabel } from './riskTrend'
+import { barPercent, changedInputText, dropNote, droppedPrediction, healthAgeTrendText, weekLabel } from './riskTrend'
 
 const point = (score: number, id: number): TrendPoint => ({
   week_start: '2026-11-16',
@@ -78,5 +78,28 @@ describe('dropNote (#147 리뷰: 문구와 달라진 응답의 기준을 맞춤)
     expect(dropNote(detail(55, null))).toBeNull()
     expect(dropNote(detail(55, 55))).toBeNull()
     expect(dropNote(detail(55, 60, []))).toBeNull()
+  })
+})
+
+describe('healthAgeTrendText (7-1 health_age, #214)', () => {
+  const aged = (id: number, decade: number | null, out: 'BELOW' | 'ABOVE' | null = null): TrendPoint => ({
+    ...point(50, id),
+    health_age: { decade, actual_age: 52, out_of_range: out },
+  })
+
+  it('첫 점과 마지막 점이 다르면 "60대 → 50대 수준"', () => {
+    expect(healthAgeTrendText([aged(1, 60), aged(2, 60), aged(3, 50)])).toBe('건강 나이 60대 → 50대 수준')
+  })
+
+  it('같으면 "그대로", 범위 밖 문구도 씀', () => {
+    expect(healthAgeTrendText([aged(1, 50), aged(2, 50)])).toBe('건강 나이 50대 수준 그대로')
+    expect(healthAgeTrendText([aged(1, null, 'ABOVE'), aged(2, 60)])).toBe('건강 나이 69세 초과 → 60대 수준')
+  })
+
+  it('건강 나이 없는 앞 점은 건너뛰고, 마지막 점이 없거나 한 점뿐이면 숨김', () => {
+    expect(healthAgeTrendText([point(50, 1), aged(2, 60), aged(3, 50)])).toBe('건강 나이 60대 → 50대 수준')
+    expect(healthAgeTrendText([aged(1, 60), point(50, 2)])).toBeNull() // 마지막 점 null
+    expect(healthAgeTrendText([point(50, 1), aged(2, 50)])).toBeNull() // 한 점뿐
+    expect(healthAgeTrendText([point(50, 1), point(50, 2)])).toBeNull() // #214 전 서버
   })
 })

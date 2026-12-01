@@ -110,6 +110,7 @@
 .trend-bars__bar--CAUTION { background: #8a96ea; }
 .trend-bars__bar--HIGH { background: var(--color-primary); }
 .trend-bars__label { font-size: 14px; color: var(--color-muted); }
+.trend-age { margin: 0; font-size: 15px; line-height: 1.5; color: var(--color-text); }
 .trend-note { margin: 0; padding: 12px; border-radius: 12px; background: #eef0ff; font-size: 15px; line-height: 1.5; }
 
 /* 이번 주 챌린지 달성률 카드 */
