@@ -17,7 +17,6 @@ import {
   factorText,
   LEVEL_MESSAGE,
   HIGH_MESSAGE_WITH_NORMAL_CHECKUP,
-  LOW_MESSAGE_WITH_CHECKUP,
   METABOLIC_CRITERION_LABEL,
   type MetabolicStatus,
   yearsSpoken,
@@ -109,12 +108,11 @@ export function metabolicView(metabolic: MetabolicSyndrome | null): MetabolicVie
 
 /**
  * 모델 단계 한 줄. 같은 질환 검진 기준표와 엇갈릴 때만 바뀜:
- *  - 모델 LOW + 기준표 CAUTION·HIGH → "유지해도 좋아요"를 뺌 (#157 성은 님)
- *  - 모델 HIGH + 기준표 LOW → 병원 권유 대신 "최근 검진 수치는 정상 범위예요. 다만…" (11/30 팀장님 확정)
- * 그 외(모델 CAUTION, 기준표 CAUTION·HIGH, 기준표 없음)는 단계 문구 그대로
+ *  - 모델 HIGH + 기준표 LOW → 병원 권유 대신 "최근 검진 수치는 전단계 기준 아래예요. 다만…" (11/30 팀장님 확정, 12/1 문구)
+ * 그 외는 단계 문구 그대로. 모델 LOW + 기준표 CAUTION·HIGH 분기(#157)는 LOW 문구에서
+ * "유지해도 좋아요"가 빠지며(12/1) 같은 문장이 돼서 없앰
  */
 export function levelMessage(modelLevel: RiskLevel, checkupLevel: RiskLevel | null): string {
-  if (modelLevel === 'LOW' && checkupLevel !== null && checkupLevel !== 'LOW') return LOW_MESSAGE_WITH_CHECKUP
   if (modelLevel === 'HIGH' && checkupLevel === 'LOW') return HIGH_MESSAGE_WITH_NORMAL_CHECKUP
   return LEVEL_MESSAGE[modelLevel]
 }
