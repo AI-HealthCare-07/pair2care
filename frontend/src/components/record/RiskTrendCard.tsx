@@ -11,7 +11,7 @@ import { getRiskTrend, type TrendPoint } from '../../api/dashboard'
 import { predictionsApi } from '../../api/predictionsApi'
 import type { Disease } from '../../api/predictions'
 import { DISEASE_LABEL, LEVEL_LABEL } from '../../prediction/labels'
-import { barPercent, dropNote, droppedPrediction, healthAgeTrendText, TREND_WEEKS, weekLabel } from '../../records/riskTrend'
+import { barPercent, DROP_TITLE, dropNote, droppedPrediction, healthAgeTrendText, TREND_WEEKS, weekLabel } from '../../records/riskTrend'
 
 interface Trend {
   points: TrendPoint[]
@@ -78,7 +78,7 @@ export default function RiskTrendCard({ disease }: { disease: Disease }) {
       {ageText && <p className="trend-age">{ageText}</p>}
       {trend.dropNote && (
         <p className="trend-note">
-          지난번보다 위험도가 낮아졌어요.
+          {DROP_TITLE}
           <br />
           {trend.dropNote}
         </p>
