@@ -14,7 +14,11 @@ export interface CompareGroup {
   changes: string // "달라진 응답: 체중 80 → 78.2kg"
 }
 
-/** 결과 카드 순서(고혈압 → 당뇨) 그대로, 낮아진 질환만. 5-3을 못 불러온 질환·관리 중 카드는 빠짐 */
+/**
+ * 결과 카드 순서(고혈압 → 당뇨) 그대로, 낮아진 질환만. 5-3을 못 불러온 질환·관리 중 카드는 빠짐
+ * ⚠️ `details[i]`는 `cards[i]`의 5-3 응답(못 불러왔으면 null)이라 **두 배열의 순서·길이가 같아야** 함.
+ *    PredictionPage `loadDetails`가 RESULT 카드만 걸러 같은 배열로 5-3을 불러 넘김 (관리 중 카드가 섞인 전체 카드를 넘기면 질환이 어긋남)
+ */
 export function compareGroups(cards: DiseaseCard[], details: (PredictionDetail | null)[]): CompareGroup[] {
   return cards.flatMap((card, i) => {
     if (card.kind !== 'RESULT') return []
