@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from tortoise.contrib.test import TruncationTestCase
@@ -20,11 +20,13 @@ from app.models.foods import Food, ServingUnit
 from scripts import seed_foods
 from scripts.seed_foods import (
     EXPECTED_MODEL_LABELS,
+    TRANSACTION_COMMITTED_LOG,
     FoodSeedError,
     check_seed_allowed,
     count_data_dates,
     load_food_rows,
     log_data_dates,
+    run,
     upsert_foods,
 )
 
@@ -416,3 +418,79 @@ class TestSeedFoods(TruncationTestCase):
 
         assert await Food.all().count() == 10  # 새로 만든 2행도 되돌림
         assert (await Food.get(mfds_code="FAKE-0001")).kcal == kcal_before  # 갱신도 되돌림
+
+    # ---------- run(): 커밋 완료 표지 (원격 실행 스크립트가 저장 결과 판정에 씀) ----------
+
+    async def run_seed(self, rows: list[dict[str, str]], is_dry_run: bool) -> tuple[MagicMock, AsyncMock]:
+        """run()을 테스트 DB로 실행. Tortoise.init·close_connections는 테스트 연결을 건드리지 않게 막음."""
+        close_mock = AsyncMock()
+        with (
+            patch.object(seed_foods, "logger") as mock_logger,
+            patch.object(seed_foods.Tortoise, "init", AsyncMock()),
+            patch.object(seed_foods.Tortoise, "close_connections", close_mock),
+        ):
+            try:
+                await run(write_csv(self.tmp_path, rows), is_dry_run)
+            finally:
+                self.last_info_messages = logged_messages(mock_logger.info)
+        return mock_logger, close_mock
+
+    async def test_run_dry_run_has_no_commit_log(self) -> None:
+        await self.run_seed(fake_rows(), is_dry_run=True)
+
+        assert TRANSACTION_COMMITTED_LOG not in self.last_info_messages
+        assert await Food.all().count() == 0
+
+    async def test_run_save_failure_has_no_commit_log(self) -> None:
+        original_create = Food.create
+        call_count = 0
+
+        async def failing_create(*args: Any, **kwargs: Any) -> Food:
+            nonlocal call_count
+            call_count += 1
+            if call_count == 3:
+                raise RuntimeError("가상 저장 실패")
+            return await original_create(*args, **kwargs)
+
+        with patch.object(Food, "create", side_effect=failing_create), pytest.raises(RuntimeError):
+            await self.run_seed(fake_rows(), is_dry_run=False)
+
+        assert TRANSACTION_COMMITTED_LOG not in self.last_info_messages
+        assert await Food.all().count() == 0  # 롤백
+
+    async def test_run_conflict_has_no_commit_log(self) -> None:
+        await Food.create(
+            name="기존 행",
+            mfds_code="OTHER-CODE",
+            model_label=LABELS[0],
+            serving_size=Decimal("1.00"),
+            serving_unit=ServingUnit.G,
+        )
+
+        with pytest.raises(FoodSeedError):
+            await self.run_seed(fake_rows(), is_dry_run=False)
+
+        assert TRANSACTION_COMMITTED_LOG not in self.last_info_messages
+        assert await Food.all().count() == 1
+
+    async def test_run_logs_commit_even_if_followup_query_fails(self) -> None:
+        # 커밋 뒤 추가 조회(warn_foods_not_in_csv)가 실패해도 저장은 끝났으므로 표지가 남아야 함
+        with (
+            patch.object(seed_foods, "warn_foods_not_in_csv", AsyncMock(side_effect=RuntimeError("가상 조회 실패"))),
+            pytest.raises(RuntimeError, match="가상 조회 실패"),
+        ):
+            await self.run_seed(fake_rows(), is_dry_run=False)
+
+        assert self.last_info_messages.count(TRANSACTION_COMMITTED_LOG) == 1
+        assert await Food.all().count() == 18  # 실제로 커밋됨
+        assert not any(message.startswith("foods 시드 완료") for message in self.last_info_messages)
+
+    async def test_run_success_logs_commit_before_summary(self) -> None:
+        _, close_mock = await self.run_seed(fake_rows(), is_dry_run=False)
+
+        messages = self.last_info_messages
+        assert messages.count(TRANSACTION_COMMITTED_LOG) == 1
+        summary_index = next(i for i, message in enumerate(messages) if message.startswith("foods 시드 완료"))
+        assert messages.index(TRANSACTION_COMMITTED_LOG) < summary_index
+        assert await Food.all().count() == 18
+        close_mock.assert_awaited_once()

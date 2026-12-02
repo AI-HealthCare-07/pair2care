@@ -71,6 +71,11 @@ DATA_DATE_PATTERN: Final[re.Pattern[str]] = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]
 # 원격 실행 스크립트(seed_foods_on_server.sh)가 출력에서 찾는 문구라 바꾸면 스크립트도 같이 고침
 DATA_DATE_LOG_PREFIX: Final[str] = "데이터 기준일(data_date): "
 DATA_DATE_MIXED_WARNING_PREFIX: Final[str] = "data_date가 행마다 다름: "
+# 원격 실행 스크립트가 저장 결과를 판정하는 표지 (바꾸면 seed_foods_on_server.sh도 같이 고침)
+# - 커밋 완료: upsert_foods()가 정상 반환 = 트랜잭션 커밋 끝. 이후 단계(추가 조회·연결 종료)가 실패해도 저장은 된 것
+# - 시드 중단: 쓰기 전 검증·DB 충돌(FoodSeedError)로 멈춤 = 저장 안 함
+TRANSACTION_COMMITTED_LOG: Final[str] = "foods 트랜잭션 커밋 완료"
+SEED_ABORTED_LOG: Final[str] = "foods 시드 중단 (저장 안 함)"
 # CSV에 꼭 있어야 하는 열 (variant_name·category·serving_source 등 나머지 열은 Food 모델에 없어 읽지 않음)
 REQUIRED_COLUMNS: Final[tuple[str, ...]] = (
     *REQUIRED_TEXT_FIELDS,
@@ -397,6 +402,7 @@ async def run(csv_path: Path, is_dry_run: bool) -> None:
             logger.info("--dry-run: DB 충돌 없음, 저장하지 않음")
             return
         summary = await upsert_foods(rows)
+        logger.info(TRANSACTION_COMMITTED_LOG)
         await warn_foods_not_in_csv(rows)
     finally:
         await Tortoise.close_connections()
@@ -419,7 +425,7 @@ def main() -> None:
     try:
         asyncio.run(run(args.csv_path, args.dry_run))
     except FoodSeedError as error:
-        logger.error("foods 시드 중단 (저장 안 함):\n%s", error)
+        logger.error("%s:\n%s", SEED_ABORTED_LOG, error)
         raise SystemExit(1) from error
 
 
