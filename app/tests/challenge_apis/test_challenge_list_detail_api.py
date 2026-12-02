@@ -1,10 +1,17 @@
 """8-9 챌린지 목록·상세 조회 API 테스트."""
 
+from datetime import datetime, timedelta
+from unittest.mock import patch
+
 from httpx import ASGITransport, AsyncClient
 from starlette import status
 from tortoise.contrib.test import TestCase
 
 from app.main import app
+from app.models.challenge_checks import ChallengeCheck
+from app.models.challenges import Challenge
+from app.repositories.challenge_repository import ChallengeRepository
+from app.services.challenges import KST
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 
 URL = "/api/v1/challenges"
@@ -33,12 +40,12 @@ async def login(client: AsyncClient, email: str) -> None:
     client.headers["Authorization"] = f"Bearer {response.json()['access_token']}"
 
 
-async def create_challenge(client: AsyncClient) -> int:
+async def create_challenge(client: AsyncClient, title: str = "10분 걷기", times_per_week: int = 3) -> int:
     response = await client.post(
         URL,
         json={
-            "title": "10분 걷기",
-            "times_per_week": 3,
+            "title": title,
+            "times_per_week": times_per_week,
             "mode": "SOLO",
         },
     )
@@ -70,6 +77,54 @@ class TestChallengeListDetailAPI(TestCase):
         assert item["this_week"] == {"checked": 0, "target": 3}
         assert item["total_checked"] == 0
         assert item["is_owner"] is True
+
+    async def test_list_many_challenges_without_per_challenge_queries(self) -> None:
+        """챌린지가 여러 개여도 챌린지마다 상세·참여자·체크를 따로 부르지 않고 같은 값을 줌 (#235)."""
+        today = datetime.now(KST).date()
+        week_start = today - timedelta(days=today.weekday())
+        async with new_client() as client:
+            await login(client, "chal-many@example.com")
+            me = (await client.get("/api/v1/users/me")).json()
+            walk_id = await create_challenge(client, "10분 걷기", 2)
+            water_id = await create_challenge(client, "물 6잔", 3)
+            stretch_id = await create_challenge(client, "5분 스트레칭", 1)
+
+            # 걷기: 3주 전에 시작, 지난 2주 목표(2번) 채움 + 오늘 체크 → 연속 2주
+            await Challenge.filter(id=walk_id).update(starts_on=week_start - timedelta(days=21))
+            walk_days = [week_start - timedelta(days=d) for d in (14, 13, 7, 6)] + [today]
+            # 물: 지난주 1번만(목표 3) → 연속 0주, 누적 1
+            await Challenge.filter(id=water_id).update(starts_on=week_start - timedelta(days=7))
+            for challenge_id, days in ((walk_id, walk_days), (water_id, [week_start - timedelta(days=7)])):
+                for day in days:
+                    await ChallengeCheck.create(challenge_id=challenge_id, user_id=me["id"], checked_on=day)
+
+            with (
+                patch.object(ChallengeRepository, "get_participants", side_effect=AssertionError("챌린지마다 조회")),
+                patch.object(ChallengeRepository, "get_my_checks", side_effect=AssertionError("챌린지마다 조회")),
+            ):
+                response = await client.get(URL, params={"status": "ACTIVE"})
+
+            details = {cid: (await client.get(f"{URL}/{cid}")).json() for cid in (walk_id, water_id, stretch_id)}
+
+        assert response.status_code == status.HTTP_200_OK
+        items = {item["id"]: item for item in response.json()["items"]}
+        assert list(items) == [stretch_id, water_id, walk_id]  # 최근 만든 순 그대로
+
+        walk = items[walk_id]
+        assert walk["this_week"] == {"checked": 1, "target": 2}
+        assert walk["total_checked"] == 5
+        assert walk["streak_weeks"] == 2
+        assert walk["checked_today"] is True
+        assert items[water_id]["streak_weeks"] == 0 and items[water_id]["total_checked"] == 1
+        assert items[stretch_id]["total_checked"] == 0 and items[stretch_id]["checked_today"] is False
+
+        for challenge_id, item in items.items():  # 목록과 상세가 같은 값
+            detail = details[challenge_id]
+            assert item["mode"] == detail["mode"] == "SOLO"
+            assert item["status"] == detail["status"]
+            assert item["my_times_per_week"] == detail["participants"][0]["times_per_week"]
+            assert item["total_checked"] == len(detail["my_checks"])
+            assert item["my_status"] == detail["participants"][0]["status"] == "JOINED"
 
     async def test_get_challenge_detail(self) -> None:
         """상세 조회에서 참여자와 체크 기록을 확인한다."""
