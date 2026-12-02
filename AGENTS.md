@@ -102,7 +102,7 @@ docs/               # planning docs + meeting notes (section 7)
 - PRs go to `develop`, one feature per PR, merge after one approval
 - Ship tests with new features
 - **Hard rules (pre-commit):** commit runs ruff check/format and, for `frontend/` changes, eslint + vitest. Push runs backend pytest (needs MySQL + Redis). Do not bypass with `--no-verify` unless the human says so. CI (`.github/workflows/checks.yml`) runs the same checks
-  - Setup once per clone: `uv sync --all-groups --frozen && uv run pre-commit install`
+  - Setup once per clone: `uv sync --all-groups --frozen && npm --prefix frontend ci && uv run pre-commit install` (the frontend hooks need `frontend/node_modules`)
   - Before pushing, start `mysql` and `redis` and stop the local `ai-worker` container (it takes Redis Stream jobs before the tests can read them)
 
 ## 9. Never
