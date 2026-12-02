@@ -1,7 +1,7 @@
 """7장 대시보드 계산 (DB 없이 도는 순수 테스트)."""
 
 import math
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any
@@ -17,6 +17,7 @@ from app.services.dashboard_rules import (
     round1,
     summarize_challenges,
     summarize_week_logs,
+    summarize_week_meals,
 )
 from app.services.health_log_rules import KST
 
@@ -249,3 +250,18 @@ def test_risk_trend_point_has_health_age_from_given_function() -> None:
 
     assert with_age["points"][0]["health_age"] == {"decade": 60, "row": 1}
     assert without_age["points"][0]["health_age"] is None
+
+
+def test_week_meals_average_of_logged_days() -> None:
+    # 7-3 meal (REQ-DASH-004): 기록한 날마다 하루 합계(10-3 daily_total) → 그 평균, null 값은 0으로 더함
+    rows = [
+        (kst(17), {"kcal": 500.0, "sodium_mg": 1200.0}),
+        (kst(17).replace(hour=19), {"kcal": 700.0, "sodium_mg": None}),  # 같은 날 저녁, 나트륨 정보 없음
+        (kst(19), {"kcal": 450.0, "sodium_mg": 1000.05}),
+    ]
+    # 17일 1200kcal·1200mg, 19일 450kcal·1000.05mg → 2일 평균 825.0, 1100.025 → 1100.0 (0.05 미만이라 내림)
+    assert summarize_week_meals(rows) == {"days_logged": 2, "kcal_avg": 825.0, "sodium_avg_mg": 1100.0}
+    assert summarize_week_meals([]) is None
+    # 날짜는 KST 기준 (UTC로 전날 밤 15시 = KST 당일 0시)
+    utc_midnight = datetime(2026, 11, 16, 15, tzinfo=UTC)
+    assert summarize_week_meals([(utc_midnight, {"kcal": 100}), (kst(17), {"kcal": 300})])["days_logged"] == 1
