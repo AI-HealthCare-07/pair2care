@@ -7,6 +7,7 @@ import SurveyPage from './pages/SurveyPage'
 import WeeklyRecordPage from './pages/WeeklyRecordPage'
 import PredictionPage from './pages/PredictionPage'
 import CheckupPage from './pages/CheckupPage'
+import GamesPage from './pages/GamesPage'
 import HomePage from './pages/HomePage'
 import ChallengesPage from './pages/ChallengesPage'
 import ChallengeDetailPage from './pages/ChallengeDetailPage'
@@ -40,6 +41,7 @@ export const router = createBrowserRouter([
       { path: '/survey/weekly/records', element: <WeeklyRecordPage /> },   // S-11 뒷부분 주간 기록 6종 → S-09
       { path: '/prediction', element: <PredictionPage /> },   // S-09 예측 결과 (설문 저장 뒤, 하단 탭 없음)
       { path: '/checkup', element: <CheckupPage /> },   // S-07 검진 수치 입력 (?focus=칸 이름, 하단 탭 없음)
+      { path: '/games/:gameId?', element: <GamesPage /> },   // S-28 미니게임 (홈에서 들어감, 하단 탭 없음)
       { element: <TabLayout />,
         children: [
           { path: '/home', element: <HomePage /> },

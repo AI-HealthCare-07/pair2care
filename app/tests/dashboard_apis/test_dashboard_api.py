@@ -1,6 +1,6 @@
 """7장 대시보드 API (api.md 7-1~7-3)."""
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 from unittest.mock import patch
 
@@ -14,6 +14,7 @@ from app.models.users import User
 from app.services.health_log_rules import KST
 from app.services.survey.questions import SURVEY_VERSION
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
+from app.tests.model_tests.test_meal_models import make_food, make_meal
 from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
 from app.tests.survey.test_validation import make_answers
 
@@ -194,6 +195,27 @@ class TestDashboardAPI(TestCase):
         assert edit_only.json()["weekly_survey_done"] is False
         assert last_week.json()["weekly_survey_done"] is True
         assert weekly.json()["weekly_survey_done"] is True
+
+    async def test_summary_meal_average_of_logged_days(self) -> None:
+        # 7-3 meal (REQ-DASH-004, 12/2): 이번 주 음식을 고른 식단만, 기록한 날 하루 합계의 평균
+        monday = this_monday()
+        email = "db-summary-meal@example.com"
+        async with new_client() as client:
+            await self.login(client, email)
+            user = await User.get(email=email)
+            empty = await client.get(f"{URL}/summary")
+            food = await make_food()  # 1인분 126kcal·나트륨 844.2mg
+            at = lambda day, hour: datetime.combine(monday + timedelta(days=day), time(hour), tzinfo=KST)  # noqa: E731
+            await make_meal(user, food, eaten_at=at(0, 8), nutrients={"kcal": 126.0, "sodium_mg": 844.2})
+            await make_meal(user, food, eaten_at=at(0, 19), nutrients={"kcal": 189.0, "sodium_mg": 1266.3})
+            await make_meal(user, food, eaten_at=at(1, 12), nutrients={"kcal": 63.0, "sodium_mg": 422.1})
+            await make_meal(user, None, eaten_at=at(1, 18))  # 음식을 안 고른 식단(분류 중·실패)은 안 셈
+            await make_meal(user, food, eaten_at=at(-1, 12), nutrients={"kcal": 999.0, "sodium_mg": 999.0})  # 지난주
+            summary = await client.get(f"{URL}/summary")
+
+        assert empty.json()["meal"] is None
+        # 월 315kcal·2110.5mg, 화 63kcal·422.1mg → 2일 평균 189.0kcal·1266.3mg
+        assert summary.json()["meal"] == {"days_logged": 2, "kcal_avg": 189.0, "sodium_avg_mg": 1266.3}
 
     async def test_summary_challenge_counts_my_active_challenges(self) -> None:
         today = today_kst()
