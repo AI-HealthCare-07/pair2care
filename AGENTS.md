@@ -22,7 +22,7 @@
 - DB: MySQL 8.0 (utf8mb4), Redis
 - AI
   - Risk prediction: logistic regression (chosen over XGBoost on 11/24). FastAPI infers straight from the coefficient JSON (`app/services/prediction/model_files/`)
-  - Prevention advice: Claude API, Haiku in dev / Sonnet in prod (`CLAUDE_MODEL`). The model only picks IDs from official-guideline candidates (`docs/llm-pipeline.md`)
+  - Prevention advice: Claude API, Haiku 5.5 in both dev and prod (`CLAUDE_MODEL`, switched 12/2, evidence `ai_worker/evaluation/bench/`). The model only picks IDs from official-guideline candidates (`docs/llm-pipeline.md`)
   - Meal image classification: frozen DINOv3 ViT-S/16 backbone + linear head (18 Korean dishes), no vision-LLM fallback
   - Meal chatbot grounding: compare RAG (OpenAI `text-embedding-3-small`) vs CAG, then decide
 - Deploy: AWS EC2 + Docker Compose (nginx / fastapi / redis / ai-worker / DB containers, multi-stage builds), `scripts/deployment.sh`. Meal model files live in the server volume `ml_models/`
@@ -63,7 +63,7 @@ docs/               # planning docs + meeting notes (section 7)
 - Imports stay at the top of the module in three groups: standard library, third-party, project (`app`, `ai_worker`, `shared`). Type-only imports that would cause a circular import go in a module-level `if TYPE_CHECKING:` block. Same for test files
 
 ## 5. AI feature rules
-- Dev and tests use Claude Haiku; only production uses Sonnet ($20 credit per person per month)
+- Dev, tests and production all use Claude Haiku (12/2 benchmark: same required metrics as Sonnet, 2x faster, 29x cheaper, `ai_worker/evaluation/bench/README.md`). Rerun the same benchmark before switching models
 - LLM / OCR / embedding calls are `async` with a Semaphore cap; retry with exponential backoff at most 3 times (no infinite retry). Tests use mocked responses
 - Apply prompt caching to fixed system prompts and grounding docs; cache answers to identical questions
 - Log params, data version and metrics of every training run to MLflow. Never deploy a model without a record
