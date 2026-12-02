@@ -97,9 +97,10 @@ def is_error(target: Target, status_code: int, detail: str | None = None) -> boo
 
 def detail_of(response: httpx.Response) -> str | None:
     try:
-        detail = response.json().get("detail")
+        body = response.json()
     except ValueError:
         return None
+    detail = body.get("detail") if isinstance(body, dict) else None  # null·[] 본문도 오류로 셈
     return detail if isinstance(detail, str) else None
 
 

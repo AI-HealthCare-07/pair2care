@@ -2,9 +2,12 @@
 
 from datetime import date
 
+import httpx
+
 from scripts.measure_latency import (
     DemoIds,
     Result,
+    detail_of,
     is_error,
     percentile,
     read_targets,
@@ -62,3 +65,14 @@ def test_detail_targets_only_when_demo_has_rows() -> None:
         "/api/v1/challenges/4",
     }
     assert "/api/v1/risk-predictions/1" in empty_paths
+
+
+def test_detail_of_only_reads_string_detail_from_object_body() -> None:
+    def response(**kwargs: object) -> httpx.Response:
+        return httpx.Response(404, **kwargs)  # type: ignore[arg-type]
+
+    assert detail_of(response(json={"detail": "저장된 오늘의 추천이 없어요."})) == "저장된 오늘의 추천이 없어요."
+    assert detail_of(response(json=None)) is None  # null 본문
+    assert detail_of(response(json=[])) is None  # 배열 본문
+    assert detail_of(response(json={"detail": [{"msg": "x"}]})) is None  # 422식 detail
+    assert detail_of(response(text="Not Found")) is None  # JSON 아님
