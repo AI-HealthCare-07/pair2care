@@ -6,14 +6,39 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException, status
 
 from app.dtos.challenges import ChallengeCreateRequest
-from app.models.challenge_participants import ParticipantStatus
-from app.models.challenges import ChallengeStatus
+from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
+from app.models.challenges import Challenge, ChallengeStatus
 from app.models.users import User
 from app.repositories.challenge_repository import ChallengeRepository
 from app.repositories.challenge_template_repository import ChallengeTemplateRepository
 from app.services.challenge_progress import week_progress
 
 KST = ZoneInfo("Asia/Seoul")
+
+
+def challenge_mode(challenge: Challenge, participants: list[ChallengeParticipant]) -> str:
+    """짝꿍 챌린지면 PAIR, 초대·참여 중인 사람이 둘 이상이면 GROUP, 아니면 SOLO (8-9 목록·상세 같은 규칙)."""
+    active_count = sum(p.status in (ParticipantStatus.INVITED, ParticipantStatus.JOINED) for p in participants)
+    return "PAIR" if challenge.pair_id is not None else "GROUP" if active_count > 1 else "SOLO"
+
+
+def times_per_week_of(participant: ChallengeParticipant, challenge: Challenge) -> int:
+    """참여자별 주간 목표. 따로 정하지 않았으면 챌린지 목표."""
+    return participant.times_per_week if participant.times_per_week is not None else challenge.times_per_week
+
+
+def streak_weeks(checked_dates: list[date], starts_on: date, week_start: date, target: int) -> int:
+    """목표를 채운 주가 지난주부터 거슬러 몇 주 연속인지 (이번 주는 진행 중이라 뺌, 8-9 11/19 확정)."""
+    streak = 0
+    previous_week = week_start - timedelta(days=7)
+    first_week = starts_on - timedelta(days=starts_on.weekday())
+    while previous_week >= first_week:
+        count = sum(previous_week <= day < previous_week + timedelta(days=7) for day in checked_dates)
+        if count < target:
+            break
+        streak += 1
+        previous_week -= timedelta(days=7)
+    return streak
 
 
 class ChallengeService:
@@ -108,16 +133,7 @@ class ChallengeService:
         participants = await repo.get_participants(challenge_id)
         checks = await repo.get_my_checks(challenge_id, user.id)
 
-        active_count = sum(
-            p.status
-            in (
-                ParticipantStatus.INVITED,
-                ParticipantStatus.JOINED,
-            )
-            for p in participants
-        )
-
-        mode = "PAIR" if challenge.pair_id is not None else "GROUP" if active_count > 1 else "SOLO"
+        mode = challenge_mode(challenge, participants)
 
         return {
             "id": challenge.id,
@@ -132,7 +148,7 @@ class ChallengeService:
                     "user_id": p.user_id,
                     "nickname": p.user.nickname,
                     "status": str(p.status),
-                    "times_per_week": (p.times_per_week if p.times_per_week is not None else challenge.times_per_week),
+                    "times_per_week": times_per_week_of(p, challenge),
                     "is_me": p.user_id == user.id,
                 }
                 for p in participants
@@ -153,17 +169,21 @@ class ChallengeService:
             challenge_status.value if challenge_status else None,
         )
 
+        # 참여자·내 체크를 챌린지 묶음으로 한 번씩만 조회 (챌린지 수와 상관없이 쿼리 수 고정, #235)
+        challenge_ids = [challenge.id for challenge in challenges]
+        participants_by_challenge = await repo.list_participants_by_challenge(challenge_ids)
+        checked_days_by_challenge = await repo.list_my_checked_days(challenge_ids, user.id)
+
         today = datetime.now(KST).date()
         week_start = today - timedelta(days=today.weekday())
         items = []
 
         for challenge in challenges:
-            detail = await self.get_detail(user, challenge.id)
+            participants = participants_by_challenge[challenge.id]
+            me = next(p for p in participants if p.user_id == user.id)
+            target = times_per_week_of(me, challenge)
 
-            me = next(p for p in detail["participants"] if p["is_me"])
-            target = me["times_per_week"]
-
-            checked_dates = [date.fromisoformat(value) for value in detail["my_checks"]]
+            checked_dates = checked_days_by_challenge[challenge.id]
 
             this_week_checked, _ = week_progress(
                 checked_dates=checked_dates,
@@ -171,34 +191,20 @@ class ChallengeService:
                 target=target,
             )
 
-            # 완료한 지난주부터 거슬러 올라가 연속 달성 주 계산
-            streak = 0
-            previous_week = week_start - timedelta(days=7)
-            first_week = challenge.starts_on - timedelta(days=challenge.starts_on.weekday())
-
-            while previous_week >= first_week:
-                count = sum(previous_week <= day < previous_week + timedelta(days=7) for day in checked_dates)
-
-                if count < target:
-                    break
-
-                streak += 1
-                previous_week -= timedelta(days=7)
-
             items.append(
                 {
                     "id": challenge.id,
                     "title": challenge.title,
-                    "mode": detail["mode"],
-                    "status": detail["status"],
-                    "my_status": me["status"],
+                    "mode": challenge_mode(challenge, participants),
+                    "status": str(challenge.status),
+                    "my_status": str(me.status),
                     "my_times_per_week": target,
                     "this_week": {
                         "checked": this_week_checked,
                         "target": target,
                     },
                     "total_checked": len(checked_dates),
-                    "streak_weeks": streak,
+                    "streak_weeks": streak_weeks(checked_dates, challenge.starts_on, week_start, target),
                     "checked_today": today in checked_dates,
                     "is_owner": challenge.created_by_id == user.id,
                     "decision_required": False,

@@ -31,6 +31,15 @@
   font-weight: 600;
   color: var(--color-primary);
 }
+/* 혈압 SEVERE 한 줄. S-09 검진 줄(pred-checkup__range--HIGH)과 같은 빨강 */
+.home-age__alert {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: #b3261e;
+  white-space: pre-line; /* 두 문장을 줄 나눠서 (문구는 labels.ts 그대로) */
+}
 .home-card--daily {
   border-color: transparent;
   background: var(--color-primary-weak, #e7eaff);

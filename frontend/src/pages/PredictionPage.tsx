@@ -6,6 +6,7 @@
 // 1차 범위(팀장님 11/25): 질환 카드 · 관리 중 · 일반 안내 · 예측 실패.
 // 12/4 범위(2차): 검진 줄(5-2 checkup_bands, 날짜도 여기서) · 대사증후군 카드 · 빠진 검진 항목 → S-07(?focus=) 링크
 //   · 요인 카드 아래 "설문만으로는 알 수 없는 것" ℹ️. 12/1: 관리 중 카드·나이 범위 밖 일반 안내에도 검진 줄·대사증후군 (#203)
+// S-11 PR2: 질환 카드 아래 "지난번과 비교"(같은 5-3 previous·changed_inputs, 낮아졌을 때만, prediction/compare.ts)
 // 하단 버튼(챌린지 만들기 · 습관 바꾸면)은 화면이 생기면 붙임.
 // 예측 실패 → "다시 계산하기"(5-5): 200·409면 5-2를 다시 부르고, 503·시간 초과면 실패 화면 그대로 + 안내.
 //
@@ -21,6 +22,7 @@ import Button from '../components/common/Button'
 import MedicalNotice from '../components/common/MedicalNotice'
 import TopBar from '../components/common/TopBar'
 import { GeneralCheckupCard } from '../components/prediction/CheckupLines'
+import CompareCard from '../components/prediction/CompareCard'
 import DiseaseCard from '../components/prediction/DiseaseCard'
 import FactorsCard, { type FactorGroup } from '../components/prediction/FactorsCard'
 import GeneralGuide from '../components/prediction/GeneralGuide'
@@ -34,6 +36,7 @@ import {
   RETRY_FAILED_AGAIN,
   SURVEY_LIMIT_NOTICE,
 } from '../prediction/labels'
+import { compareGroups, type CompareGroup } from '../prediction/compare'
 import { buildPredictionView, factorLines, retryFailureAction, type PredictionView } from '../prediction/view'
 
 type LoadState =
@@ -41,9 +44,10 @@ type LoadState =
   | { status: 'error'; message: string }
   | { status: 'ready'; view: PredictionView; details: Details }
 
-/** 5-3에서 가져오는 것: 질환별 요인(모델 행). 검진 날짜는 5-2 checkup_bands에 있어서 따로 안 부름 */
+/** 5-3에서 가져오는 것: 질환별 요인(모델 행)과 지난번 비교. 검진 날짜는 5-2 checkup_bands에 있어서 따로 안 부름 */
 interface Details {
   factorGroups: FactorGroup[]
+  compare: CompareGroup[]
 }
 
 const HOME_PATH = '/home'
@@ -51,16 +55,17 @@ const HOME_PATH = '/home'
 const detailOf = (settled: PromiseSettledResult<PredictionDetail>): PredictionDetail | null =>
   settled.status === 'fulfilled' ? settled.value : null
 
-/** 결과 카드마다 5-3을 불러 요인을 가져옴. 하나가 실패해도 그 질환 요인만 빠지고 화면은 그대로 */
+/** 결과 카드마다 5-3을 불러 요인·지난번 비교를 가져옴. 하나가 실패해도 그 질환 것만 빠지고 화면은 그대로 */
 async function loadDetails(view: PredictionView): Promise<Details> {
-  if (view.kind !== 'RESULT') return { factorGroups: [] }
+  if (view.kind !== 'RESULT') return { factorGroups: [], compare: [] }
   const resultCards = view.cards.filter((c) => c.kind === 'RESULT')
   const models = await Promise.allSettled(resultCards.map((c) => predictionsApi.getPrediction(c.model.id)))
+  const details = models.map(detailOf)
   const factorGroups = resultCards.map((card, i) => {
-    const detail = detailOf(models[i])
+    const detail = details[i]
     return { disease: card.disease, lines: detail?.method === 'MODEL' ? factorLines(detail.factors) : [] }
   })
-  return { factorGroups }
+  return { factorGroups, compare: compareGroups(resultCards, details) }
 }
 
 export default function PredictionPage() {
@@ -194,6 +199,7 @@ export default function PredictionPage() {
             {state.view.cards.map((card) => (
               <DiseaseCard key={card.disease} card={card} checkedOn={checkedOn} />
             ))}
+            <CompareCard groups={state.details.compare} />
             {state.view.metabolic && <MetabolicCard metabolic={state.view.metabolic} />}
             <FactorsCard groups={state.details.factorGroups} />
             <p className="pred-info pred-info--page">

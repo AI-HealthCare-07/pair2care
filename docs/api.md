@@ -630,6 +630,7 @@ S-09, S-12 홈 카드
   - 항목별 가감 나이는 따로 내려 주지 않고 5-3 `factors[].years`로 보여 줌 (같은 7문항·같은 기준, #114 합의). 건강 나이는 7문항 전부의 합(반올림 전)이라 화면의 요인 3개 합과 다를 수 있음 → 화면은 합계 숫자를 안 쓰고 10살 단위 줄만
   - null인 경우: `CHECKUP_CRITERIA` 행, 모델 JSON에 `means_by_sex`가 없거나 읽지 못함(에러 로그만 남기고 점수·단계는 그대로), 행의 `model_version`이 지금 모델과 다르고 그 버전 보관 파일도 없음 → 화면은 건강 나이 줄을 숨김
   - 문구는 프론트: 실제 나이와 같은 10살 구간이면 "비슷한 수준", 다를 때만 "높게 / 낮게". S-09는 질환별, S-12 홈은 높은 쪽 하나(priority_disease 규칙), 진단받은 질환은 행이 없어서 안 보임
+  - S-12 홈: `checkup_bands.blood_pressure.band`가 `SEVERE`면 건강 나이 유무·진단 여부와 상관없이 건강 나이 카드에 S-09와 같은 혈압 문장(`bloodPressureText`, 한쪽만 넣었으면 "수축기 혈압이 매우 높아요…")을 빨강으로 보여 줌. 건강 나이가 없으면 카드 제목은 S-09 검진 줄 머리와 같은 "검진 수치(날짜) 기준", 임신 중이면 S-09처럼 안 보임 (두 질환 다 관리 중이면 건강 나이 카드가 숨어서 안전 문구도 같이 숨던 문제, 12/1, #225 리뷰)
   - 옛 버전 행도 같은 규칙: 그 버전 보관 파일의 계수·`means_by_sex` + BMI 17–35 + ±15 없음 (11/30, v1에서도 v2와 정확도·연령별 차이가 거의 같음)
 
 ### 5-3. 예측 상세 `GET /api/v1/risk-predictions/{id}` ⚕️
@@ -846,7 +847,7 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
   "weekly_record_done": true,
   "weekly_survey_done": false,
   "challenge": { "achieved_checks": 4, "target_checks": 6, "achievement_rate": 0.67 },
-  "meal": null
+  "meal": { "days_logged": 3, "kcal_avg": 1450.5, "sodium_avg_mg": 2310.0 }
 }
 ```
 - `priority_disease`: 먼저 보여줄 카드(S-18 "고혈압·당뇨에 따라 먼저 보여줄 카드가 다름"). 최근 예측 level이 더 높은 질환, 같으면 score가 높은 쪽, "관리 중"이면 그 질환 우선
@@ -858,7 +859,9 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
 - `weekly_survey_done`: 그 주(월~일, KST)에 가입 설문(`ONBOARDING`)이나 주간 재설문(`WEEKLY`)을 했으면 true. `EDIT`(정보 수정)는 안 셈 (12-3 재설문 알림 기준과 같게). S-11 진입 카드가 "이번 주 설문 완료"로 바뀌는 기준 (12/1). 같은 주에 두 번 해도 막지 않음
 - `week_start`가 월요일이 아니면 400 `"week_start는 그 주 월요일 날짜로 보내 주세요."`. 설문 전이어도 200 (`priority_disease: null`, `latest_risk: []`)
 - `challenge`: 내가 JOINED인 **ACTIVE** 챌린지들의 그 주 `Σ filled ÷ Σ target` (8-11과 같은 계산: 챌린지마다 `filled = min(그 주 체크 수, 개인 목표)`, 개인 목표가 없으면 챌린지 목표). `achievement_rate`는 % 정수를 0.5 올림으로 반올림한 뒤 ÷100 (`achieved_checks × 100 ÷ target_checks`, 23/40 = 57.5% → 0.58). 화면에 %로 보여 줄 땐 `achievement_rate × 100`이 아니라 **`achieved_checks × 100 ÷ target_checks`를 반올림**(기록 탭 #172와 같은 식, 부동소수점 오차 없음). ACTIVE 챌린지가 없으면 **null** (카드 숨김)
-- `meal`: 식단은 P2라 처음엔 null, 붙으면 `{ "kcal_avg": ..., "sodium_avg_mg": ... }`
+- `meal`: 그 주 식단 영양 요약 (REQ-DASH-004, 12/2). 식단을 기록한 날마다 하루 합계(10-3 `daily_total`과 같은 계산: 음식을 고른 식단 `nutrients` 합, null은 0으로 더함)를 내고 그 평균. 기록한 날이 없으면 null
+  - `days_logged`: 음식을 고른 식단이 하나라도 있는 날 수 (KST 날짜). 안 찍은 날을 0으로 넣지 않음 (넣으면 평균이 실제보다 낮아짐)
+  - `kcal_avg`·`sodium_avg_mg`: 하루 평균, 소수 첫째 자리 (0.05는 올림). 나트륨 기준 2,000mg(10-9 표)과 비교는 화면에서
 - 문구는 "~를 달성했어요!" 같은 달성률로만 (REQ-NFR-003)
 
 ---

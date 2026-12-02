@@ -10,6 +10,7 @@ from app.models.users import User
 from app.repositories.challenge_repository import ChallengeRepository
 from app.repositories.health_log_repository import HealthLogRepository
 from app.repositories.health_profile_repository import HealthProfileRepository
+from app.repositories.meal_summary_repository import MealSummaryRepository
 from app.repositories.risk_prediction_repository import RiskPredictionRepository
 from app.services.dashboard_rules import (
     DISEASE_ORDER,
@@ -20,6 +21,7 @@ from app.services.dashboard_rules import (
     monday_of,
     summarize_challenges,
     summarize_week_logs,
+    summarize_week_meals,
 )
 from app.services.health_log_rules import KST, RULES, bad_request, kst_day_range
 from app.services.prediction.service import explain_of
@@ -43,6 +45,7 @@ class DashboardService:
         self.profile_repo = HealthProfileRepository()
         self.log_repo = HealthLogRepository()
         self.challenge_repo = ChallengeRepository()
+        self.meal_repo = MealSummaryRepository()
 
     async def risk_trend(self, user: User, weeks: int) -> dict[str, Any]:
         """7-1. 최근 N주(이번 주 포함), 질환별 주마다 마지막 MODEL 예측 1개."""
@@ -113,7 +116,10 @@ class DashboardService:
                 user.id, [SurveyKind.ONBOARDING, SurveyKind.WEEKLY], week_from, week_from + timedelta(days=7)
             ),
             "challenge": await self.week_challenge(user.id, week_start),
-            "meal": None,  # 식단(P2)이 붙으면 { kcal_avg, sodium_avg_mg }
+            # 식단 영양 요약 (REQ-DASH-004, #197 식단 테이블 뒤 12/2): 기록한 날의 하루 합계 평균, 없으면 null
+            "meal": summarize_week_meals(
+                await self.meal_repo.list_chosen_nutrients(user.id, week_from, week_from + timedelta(days=7))
+            ),
         }
 
     async def week_challenge(self, user_id: int, week_start: date) -> dict[str, Any] | None:

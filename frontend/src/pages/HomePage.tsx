@@ -31,6 +31,9 @@ export default function HomePage() {
       <HealthAgeCard />
       <ConditionPicker />
       <TodayChallenges />
+      <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/games">
+        미니게임 둘러보기
+      </Link>
       <Link className="ui-btn ui-btn--secondary ui-btn--full home-meal" to="/records/meals">
         📷 오늘 식단 기록하기
       </Link>

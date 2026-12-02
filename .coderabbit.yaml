@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# 리뷰 코멘트를 한국어로 받음 (develop으로 가는 PR 자동 리뷰는 그대로 유지)
+language: ko-KR
+reviews:
+  auto_review:
+    enabled: true
+    auto_incremental_review: true   # 새로 푸시할 때마다 바뀐 부분만 다시 리뷰
+    auto_pause_after_reviewed_commits: 0   # 기본값 5면 커밋 5개 리뷰 뒤 자동 리뷰가 멈춰서 끔
+    drafts: false                   # Draft PR은 리뷰 안 함 (Ready for review로 바꾸면 시작)
+    base_branches:
+      - develop                     # 기본 브랜치라 원래 포함되지만, 기본 브랜치가 바뀌어도 유지되게 명시함

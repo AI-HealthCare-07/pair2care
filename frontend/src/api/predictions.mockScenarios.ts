@@ -21,6 +21,7 @@ export const MOCK_PREDICTION_SCENARIOS = [
   'checkup_severe', // 185/95 매우 높음 → 모델 주의여도 "가능한 빨리 진료" 줄, 병원 권유 생략 · 당뇨 공복혈당 링크
   'checkup_one_side', // ① 수축기 125만·공복혈당 92만 → 기준표 행 없이 검진 줄 + 이완기·당화혈색소 링크
   'checkup_stale', // ② 기준표 행만(1년 넘은 검진, bands null) → 검진 줄 없음, 모델 높음 문구 그대로 + "검진 수치를 넣으면" 링크
+  'compare_mixed', // S-11 뒤: 고혈압은 지난번보다 낮아짐(달라진 응답 2개) · 당뇨는 높아짐 → "지난번과 비교"에 고혈압만
   'no_survey', // 5-2 404
 ] as const
 

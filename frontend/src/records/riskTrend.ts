@@ -28,6 +28,9 @@ export function droppedPrediction(points: TrendPoint[]): number | null {
   return last.score < before.score ? last.prediction_id : null
 }
 
+/** 점수가 실제로 내려갔을 때 첫 줄 (기록 탭 추이 카드, S-09 "지난번과 비교"에도 같이 씀) */
+export const DROP_TITLE = '지난번보다 위험도가 낮아졌어요.'
+
 /**
  * "낮아졌어요" 문구. 막대는 주별 마지막 점끼리라, 5-3 changed_inputs의 기준(직전 예측 previous)과 어긋날 수 있음
  * 예) 1주차 60 → 2주차 WEEKLY 50 → 같은 주 EDIT 58: 막대는 60→58(내려감)인데 응답은 50→58(올라감)
