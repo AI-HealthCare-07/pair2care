@@ -3,10 +3,12 @@
 
 import argparse
 import asyncio
+import hashlib
 import json
+import os
+import subprocess
 import sys
 import time
-from collections import Counter
 
 p = argparse.ArgumentParser()
 p.add_argument("repo")
@@ -16,8 +18,11 @@ p.add_argument("--dry-run", action="store_true")
 p.add_argument("--out")
 p.add_argument("--drop-temperature", action="store_true")
 a = p.parse_args()
+if a.out and os.path.exists(a.out):  # 유료 호출 전에 멈춤 (같은 경로 덮어쓰기 방지)
+    sys.exit(f"이미 있는 결과 파일이라 멈춤: {a.out}")
 sys.path.insert(0, a.repo)
 import ai_worker.tasks.llm_recommendation as L  # noqa: E402, N812 (레포 경로를 넣은 뒤 import)
+from ai_worker.evaluation.bench.bench_table import load_cases, render, summarize  # noqa: E402
 
 L.MODEL = a.model  # 모듈 상수를 이 실행에서만 바꿈 (코드 수정 없이 모델 비교)
 p2 = None
@@ -33,7 +38,22 @@ if "--drop-temperature" in sys.argv:  # 시험용: 지금 SDK가 안 받는 temp
     M.AsyncMessages.create = _create
 data = json.load(open(f"{a.repo}/ai_worker/evaluation/datasets/daily_action_v2.json", encoding="utf-8"))
 guides = L.load_guides()
-PRICE = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.0, 10.0)}  # $/1M in, out (2026-11 기준)
+
+
+def run_meta():
+    guide_bytes = open(f"{a.repo}/ai_worker/resources/health_guides.json", "rb").read()
+    commit = subprocess.run(["git", "-C", a.repo, "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
+    return {
+        "meta": True,
+        "model": a.model,
+        "prompt_version": L.PROMPT_VERSION,
+        "dataset_version": data["dataset_version"],
+        "guide_sha": hashlib.sha256(guide_bytes).hexdigest()[:12],
+        "commit": commit.stdout.strip(),
+        "repeat": a.repeat,
+        "drop_temperature": a.drop_temperature,
+        "at": time.strftime("%Y-%m-%d %H:%M"),
+    }
 
 
 async def one(case, sel):
@@ -88,45 +108,12 @@ async def main():
         if not r["ok"]:
             print("ERR", r["case"], r["error"])
             break
-    if ok:
-        forbid = sum(r["chosen"] not in r["candidates"] for r in ok)
-        topm = [r for r in ok if set(r["top"]) & set(r["candidates"])]
-        hit = sum(r["chosen"] in r["top"] for r in topm)
-        tin = sum(
-            r["usage"]["input_tokens"] + r["usage"]["cache_read_tokens"] + r["usage"]["cache_creation_tokens"]
-            for r in ok
-        )
-        tout = sum(r["usage"]["output_tokens"] for r in ok)
-        pi, po = PRICE.get(a.model, (0, 0))
-        print(
-            f"금지 위반 {forbid}/{len(ok)} · 순위 일치 {hit}/{len(topm)} · 평균 {sum(r['sec'] for r in ok) / len(ok):.2f}s · 토큰 in {tin} out {tout} · 약 ${tin * pi / 1e6 + tout * po / 1e6:.4f}"
-        )
-        if a.repeat > 1:
-            by = {}
-            for r in ok:
-                by.setdefault(r["case"], []).append(r["chosen"])
-            cons = [Counter(v).most_common(1)[0][1] / len(v) for v in by.values()]
-            print(f"일관성(같은 케이스 최빈 ID 비율) 평균 {sum(cons) / len(cons):.2f}")
+    meta = run_meta()
+    if called:  # 지표는 bench_table.py와 같은 계산 (지표 v2)
+        _, cases = load_cases()
+        print(render([summarize(meta, rows, cases)]))
     if a.out:
-        import hashlib
-        import subprocess
-
-        guide_bytes = open(f"{a.repo}/ai_worker/resources/health_guides.json", "rb").read()
-        commit = subprocess.run(
-            ["git", "-C", a.repo, "rev-parse", "--short", "HEAD"], capture_output=True, text=True
-        ).stdout.strip()
-        meta = {
-            "meta": True,
-            "model": a.model,
-            "prompt_version": L.PROMPT_VERSION,
-            "dataset_version": data["dataset_version"],
-            "guide_sha": hashlib.sha256(guide_bytes).hexdigest()[:12],
-            "commit": commit,
-            "repeat": a.repeat,
-            "drop_temperature": a.drop_temperature,
-            "at": time.strftime("%Y-%m-%d %H:%M"),
-        }
-        with open(a.out, "w", encoding="utf-8") as f:
+        with open(a.out, "x", encoding="utf-8") as f:  # "x": 같은 경로가 있으면 덮어쓰지 않고 멈춤
             f.write(json.dumps(meta, ensure_ascii=False) + "\n")
             for r in rows:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
