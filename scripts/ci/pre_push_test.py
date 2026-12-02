@@ -32,6 +32,8 @@ def main() -> int:
         "Redis": ("REDIS_HOST", config.REDIS_HOST, config.REDIS_PORT),
     }
     env = os.environ.copy()
+    # 윈도우 기본 인코딩(cp949)으로 한국어 파일을 읽다 깨지지 않게 (성은 12/1 PowerShell 확인)
+    env["PYTHONUTF8"] = "1"
     missing: list[str] = []
     for name, (env_key, host, port) in targets.items():
         found = reachable_host(host, port)
