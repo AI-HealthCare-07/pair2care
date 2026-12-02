@@ -264,4 +264,6 @@ def test_week_meals_average_of_logged_days() -> None:
     assert summarize_week_meals([]) is None
     # 날짜는 KST 기준 (UTC로 전날 밤 15시 = KST 당일 0시)
     utc_midnight = datetime(2026, 11, 16, 15, tzinfo=UTC)
-    assert summarize_week_meals([(utc_midnight, {"kcal": 100}), (kst(17), {"kcal": 300})])["days_logged"] == 1
+    same_day = summarize_week_meals([(utc_midnight, {"kcal": 100}), (kst(17), {"kcal": 300})])
+    assert same_day is not None
+    assert same_day["days_logged"] == 1
