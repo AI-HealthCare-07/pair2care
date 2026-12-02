@@ -17,7 +17,7 @@
 - DB: MySQL 8.0 (utf8mb4), Redis
 - AI
   - 위험 예측: 로지스틱 회귀(XGBoost와 비교 뒤 11/24 확정), 계수 JSON을 FastAPI에서 바로 추론 (`app/services/prediction/model_files/`)
-  - 예방행동 추천: Claude API, 개발 Haiku 5.5 / 배포 Sonnet 5.5 (`CLAUDE_MODEL`), 공인 가이드 후보 중 ID만 고름 (`docs/llm-pipeline.md`)
+  - 예방행동 추천: Claude API, 개발·배포 모두 Haiku 5.5 (`CLAUDE_MODEL`, 12/2 전환, 근거 `ai_worker/evaluation/bench/`), 공인 가이드 후보 중 ID만 고름 (`docs/llm-pipeline.md`)
   - 식단 이미지 분류: DINOv3 ViT-S/16 백본 고정 + 선형 헤드(한식 18종), 비전 LLM 보조 없음 (api.md 정할 것 21)
   - 식단 챗봇 근거: RAG(OpenAI `text-embedding-3-small`) vs CAG 비교 뒤 결정
 - 배포: AWS EC2 + Docker Compose (nginx / fastapi / redis / ai-worker / DB 컨테이너 분리, 멀티스테이지 빌드), `scripts/deployment.sh`. 식단 모델 파일은 서버 `ml_models/` 볼륨 (S3는 사용 여부 미정)
@@ -57,7 +57,7 @@ docs/               # 기획 문서 4종 + 회의록 (아래 6번)
 - DB 테이블·컬럼은 `docs/erd.md` 기준. 임의로 컬럼 추가 금지
 
 ## 5. AI 기능 규칙
-- 개발·테스트는 Claude Haiku, 배포만 Sonnet 사용 (1인 월 $20 크레딧)
+- 개발·테스트·배포 모두 Claude Haiku 사용 (12/2 비교표: 소넷과 필수 지표 같고 2배 빠르고 29배 쌈, `ai_worker/evaluation/bench/README.md`). 모델을 바꿀 땐 같은 벤치를 다시 돌려 비교함
 - LLM·OCR·임베딩 호출은 `async` + Semaphore로 동시 요청 수 제한, 실패 시 지수 백오프 재시도 최대 3회 (무한 재시도 금지). 테스트는 mock 응답 사용
 - 고정 시스템 프롬프트·근거 문서는 Prompt Caching 적용, 같은 질문 결과는 캐싱함
 - 모델 학습 실험은 MLflow에 파라미터·데이터 버전·지표 기록. 기록 없는 모델은 배포하지 않음
