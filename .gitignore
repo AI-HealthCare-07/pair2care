@@ -30,3 +30,6 @@ mlruns/
 *.sas7bdat
 *.xpt
 *.zip
+
+# 개인 작업 계획 (AGENTS.md 6장, 커밋 안 함)
+/plan.md

@@ -1,0 +1,47 @@
+# 하드 룰: 통과 못 하면 커밋(푸시) 안 됨. CI(.github/workflows/checks.yml)와 같은 검사를 로컬에서 먼저 돌림
+# 설치: uv sync --all-groups --frozen && uv run pre-commit install --hook-type pre-commit --hook-type pre-push
+# 버전은 uv.lock, frontend/package-lock.json을 그대로 써서 CI와 같은 결과가 나옴
+default_install_hook_types: [pre-commit, pre-push]
+
+repos:
+  - repo: local
+    hooks:
+      # 커밋: 빠른 검사만 (몇 초)
+      - id: ruff-check
+        name: ruff check (자동 수정)
+        entry: uv run ruff check --fix
+        language: system
+        types: [python]
+        stages: [pre-commit]
+
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types: [python]
+        stages: [pre-commit]
+
+      - id: frontend-lint
+        name: frontend eslint
+        entry: npm --prefix frontend run lint
+        language: system
+        files: ^frontend/
+        pass_filenames: false
+        stages: [pre-commit]
+
+      - id: frontend-test
+        name: frontend vitest
+        entry: npm --prefix frontend test
+        language: system
+        files: ^frontend/
+        pass_filenames: false
+        stages: [pre-commit]
+
+      # 푸시: 백엔드 테스트 (MySQL, Redis 필요)
+      - id: backend-test
+        name: backend pytest
+        entry: uv run --group app python -m scripts.ci.pre_push_test
+        language: system
+        files: \.py$
+        pass_filenames: false
+        stages: [pre-push]
