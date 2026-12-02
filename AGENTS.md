@@ -104,6 +104,7 @@ docs/               # planning docs + meeting notes (section 7)
 - **Hard rules (pre-commit):** commit runs ruff check/format and, for `frontend/` changes, eslint + vitest. Push runs backend pytest (needs MySQL + Redis). Do not bypass with `--no-verify` unless the human says so. CI (`.github/workflows/checks.yml`) runs the same checks
   - Setup once per clone, three separate commands (Windows PowerShell 5.1 has no `&&`): `uv sync --all-groups --frozen`, then `npm --prefix frontend ci` (the frontend hooks need `frontend/node_modules`), then `uv run pre-commit install`
   - Before pushing, start `mysql` and `redis` and stop the local `ai-worker` container (it takes Redis Stream jobs before the tests can read them)
+  - Backend tests use their own `pair2care_test` DB (dropped and recreated each run). The push hook grants `DB_USER` access to it through the `mysql` container, using `DB_ROOT_PASSWORD` from `.env`
 
 ## 9. Never
 - Never push directly to `main` or `develop`

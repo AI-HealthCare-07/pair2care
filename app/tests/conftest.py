@@ -17,6 +17,8 @@ from app.services.auth import LOGIN_FAIL_KEY_PREFIX
 TEST_BASE_URL = "http://test"
 TEST_DB_LABEL = "models"
 TEST_DB_TZ = "Asia/Seoul"
+# 다른 프로젝트의 흔한 `test` DB와 안 겹치게 (테스트가 시작할 때 이 DB를 지우고 다시 만듦)
+TEST_DB_NAME = "pair2care_test"
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +32,7 @@ def clear_login_failures() -> Generator[None, None]:
 
 def get_test_db_config() -> dict[str, Any]:
     tortoise_config = generate_config(
-        db_url=f"mysql://{config.DB_USER}:{config.DB_PASSWORD}@{config.DB_HOST}:{config.DB_PORT}/test",
+        db_url=f"mysql://{config.DB_USER}:{config.DB_PASSWORD}@{config.DB_HOST}:{config.DB_PORT}/{TEST_DB_NAME}",
         app_modules={TEST_DB_LABEL: TORTOISE_APP_MODELS},
         connection_label=TEST_DB_LABEL,
         testing=True,
