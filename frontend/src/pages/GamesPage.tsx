@@ -35,9 +35,15 @@ const confetti = Array.from({ length: 36 }, (_, index) => {
 })
 
 // 앱 안에서 들어왔으면 한 칸 뒤로, 주소로 바로 열었으면 fallback으로 바꿔 끼움 (뒤로 가기로 게임에 다시 들어가지 않게)
+// replace한 항목도 key가 새로 생겨서, 바로 열고 들어온 흐름인지 state로 따로 표시함
 function goBack(navigate: NavigateFunction, hasHistory: boolean, fallback: string) {
   if (hasHistory) navigate(-1)
-  else navigate(fallback, { replace: true })
+  else navigate(fallback, { replace: true, state: { directEntry: true } })
+}
+
+function useHasHistory() {
+  const { key, state } = useLocation()
+  return key !== 'default' && !(state as { directEntry?: boolean } | null)?.directEntry
 }
 
 function GameThumbnail({ game }: { game: GameId }) {
@@ -53,7 +59,7 @@ function GameThumbnail({ game }: { game: GameId }) {
 export default function GamesPage() {
   const { gameId } = useParams()
   const navigate = useNavigate()
-  const hasHistory = useLocation().key !== 'default'
+  const hasHistory = useHasHistory()
   const { state } = useAuth()
   const rewards = usePreviewRewards(state.status === 'authed' ? state.me.id : 0)   // RequireAuth 안이라 늘 authed
   const [rewardMessage, setRewardMessage] = useState('')
@@ -102,7 +108,7 @@ function GameScreen({ game, balance, spendDrop }: {
   spendDrop: () => boolean
 }) {
   const navigate = useNavigate()
-  const hasHistory = useLocation().key !== 'default'
+  const hasHistory = useHasHistory()
   const [round, setRound] = useState(0)
   const [started, setStarted] = useState(false)
   const [noDrops, setNoDrops] = useState(false)

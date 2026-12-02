@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 // shortcut: 데모까지는 브라우저 localStorage에만 저장함 (기기를 바꾸면 처음 10개로 돌아감). 서버 저장은 데모 뒤에 정함
 const storagePrefix = 'pair2care-preview-rewards-v3'
@@ -6,6 +6,8 @@ const startingBalance = 10
 const dayFormat = new Intl.DateTimeFormat('en-CA', {   // en-CA 형식이 YYYY-MM-DD라서 씀
   timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
 })
+const dayMs = 24 * 60 * 60 * 1000
+const seoulOffsetMs = 9 * 60 * 60 * 1000   // 한국은 서머타임이 없어 늘 UTC+9
 
 type Wallet = {
   balance: number
@@ -13,7 +15,7 @@ type Wallet = {
 }
 
 const startingWallet: Wallet = { balance: startingBalance, attendanceDays: [] }
-const fallbackWallets = new Map<string, Wallet>()   // localStorage를 못 쓸 때 사용자별로 메모리에만 둠
+const fallbackWallets = new Map<string, Wallet>()   // 저장에 실패한 값만 사용자별로 메모리에 둠 (있으면 저장된 값보다 먼저 읽음)
 
 // 같은 브라우저에서 여러 계정으로 로그인해도 물방울이 섞이지 않게 키에 사용자 id를 붙임
 function storageKey(userId: number) {
@@ -28,28 +30,48 @@ function parseWallet(stored: string | null): Wallet | undefined {
 }
 
 function readWallet(key: string): Wallet {
+  const unsaved = fallbackWallets.get(key)
+  if (unsaved) return unsaved
   try {
     const stored = parseWallet(window.localStorage.getItem(key))
     if (stored) return stored
   } catch {
     // 저장소를 못 쓰거나 값이 깨졌으면 아래 메모리 값으로 이어감
   }
-  return fallbackWallets.get(key) ?? startingWallet
+  return startingWallet
+}
+
+// 화면을 켜 둔 채 한국 시간 자정을 넘기거나, 다른 탭에 있다 돌아오면 오늘 날짜를 다시 계산함
+function useSeoulToday() {
+  const [today, setToday] = useState(() => dayFormat.format(new Date()))
+
+  useEffect(() => {
+    const refresh = () => setToday(dayFormat.format(new Date()))
+    const untilMidnight = dayMs - (Date.now() + seoulOffsetMs) % dayMs
+    const timer = window.setTimeout(refresh, untilMidnight + 1000)   // 경계에 딱 걸리지 않게 1초 여유
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [today])   // 날짜가 바뀌면 다음 자정 타이머를 다시 걺
+
+  return today
 }
 
 export function usePreviewRewards(userId: number) {
   const key = storageKey(userId)
   const [wallet, setWallet] = useState(() => readWallet(key))
-  const today = dayFormat.format(new Date())
+  const today = useSeoulToday()
 
   function update(change: (current: Wallet) => Wallet) {
     const current = readWallet(key)
     const next = change(current)
-    fallbackWallets.set(key, next)
     try {
       window.localStorage.setItem(key, JSON.stringify(next))
+      fallbackWallets.delete(key)
     } catch {
-      // 저장이 안 돼도 이번 접속 동안은 메모리 값으로 씀
+      fallbackWallets.set(key, next)   // 저장이 안 되면 이번 접속 동안은 메모리 값을 먼저 읽음
     }
     setWallet(next)
     return next !== current
