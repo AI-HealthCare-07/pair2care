@@ -45,7 +45,7 @@ def test_evaluate_holdout_reports_train_cv_test_auroc() -> None:
 
 
 def test_train_auroc_close_to_cv_for_simple_logistic() -> None:
-    # 입력이 적은 로지스틱은 외울 여지가 작아 학습과 CV 점수가 거의 같음 (개인 노트북 evaluation EV 2: 차이 0.002)
+    # 입력이 적은 로지스틱은 외울 여지가 작아 학습과 CV 점수가 거의 같음
     x, y = make_fake_data()
 
     metrics = evaluate_holdout(x, y)
