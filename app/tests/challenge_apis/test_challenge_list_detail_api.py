@@ -98,11 +98,25 @@ class TestChallengeListDetailAPI(TestCase):
                 for day in days:
                     await ChallengeCheck.create(challenge_id=challenge_id, user_id=me["id"], checked_on=day)
 
+            repo = ChallengeRepository
             with (
-                patch.object(ChallengeRepository, "get_participants", side_effect=AssertionError("챌린지마다 조회")),
-                patch.object(ChallengeRepository, "get_my_checks", side_effect=AssertionError("챌린지마다 조회")),
+                patch.object(repo, "get_participants", side_effect=AssertionError("챌린지마다 조회")),
+                patch.object(repo, "get_my_checks", side_effect=AssertionError("챌린지마다 조회")),
+                # 묶음 조회도 반복문 안으로 들어가면 실패하게, 챌린지 3개여도 각각 한 번만 불리는지 셈
+                patch.object(repo, "list_for_user", autospec=True, side_effect=repo.list_for_user) as list_for_user,
+                patch.object(
+                    repo,
+                    "list_participants_by_challenge",
+                    autospec=True,
+                    side_effect=repo.list_participants_by_challenge,
+                ) as list_participants,
+                patch.object(
+                    repo, "list_my_checked_days", autospec=True, side_effect=repo.list_my_checked_days
+                ) as list_checks,
             ):
                 response = await client.get(URL, params={"status": "ACTIVE"})
+
+            assert (list_for_user.call_count, list_participants.call_count, list_checks.call_count) == (1, 1, 1)
 
             details = {cid: (await client.get(f"{URL}/{cid}")).json() for cid in (walk_id, water_id, stretch_id)}
 
