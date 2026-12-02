@@ -208,10 +208,6 @@ def rate_two_decimals(achieved: int, total: int) -> float:
 MEAL_SUMMARY_KEYS: Final = (("kcal", "kcal_avg"), ("sodium_mg", "sodium_avg_mg"))
 
 
-def _round_half_up(value: Decimal) -> float:
-    return float(value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
-
-
 def summarize_week_meals(rows: list[tuple[datetime, Any]]) -> dict[str, Any] | None:
     """7-3 meal: 식단을 기록한 날의 하루 합계(10-3 daily_total과 같은 계산) 평균. 기록한 날이 없으면 None.
 
@@ -232,5 +228,5 @@ def summarize_week_meals(rows: list[tuple[datetime, Any]]) -> dict[str, Any] | N
     days = len(daily)
     summary: dict[str, Any] = {"days_logged": days}
     for key, name in MEAL_SUMMARY_KEYS:
-        summary[name] = _round_half_up(sum((totals[key] for totals in daily.values()), Decimal("0")) / days)
+        summary[name] = round1(sum((totals[key] for totals in daily.values()), Decimal("0")) / days)
     return summary
