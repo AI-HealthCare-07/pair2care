@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { LatestPrediction, LatestPredictionsResponse } from '../api/predictions'
-import { hasSevereBloodPressure, homeDateLabel, pickHomeHealthAge, usedSources } from './homeView'
+import { homeDateLabel, homeSevereBloodPressure, pickHomeHealthAge, usedSources } from './homeView'
 
 function row(overrides: Partial<LatestPrediction>): LatestPrediction {
   return {
@@ -78,24 +78,32 @@ describe('usedSources', () => {
   })
 })
 
-describe('hasSevereBloodPressure (홈 혈압 매우 높음 한 줄)', () => {
-  const bp = (band: 'HIGH' | 'SEVERE') => ({
+describe('homeSevereBloodPressure (홈 혈압 매우 높음 한 줄)', () => {
+  const bp = (band: 'HIGH' | 'SEVERE', diastolic: 'HIGH' | null = 'HIGH') => ({
     checked_on: '2026-12-01',
     bands_version: '2026-12-01',
-    blood_pressure: { band, systolic_bp: band, diastolic_bp: 'HIGH' as const },
+    blood_pressure: { band, systolic_bp: band, diastolic_bp: diastolic },
     fasting_glucose: 'NORMAL' as const,
     hba1c: null,
   })
 
-  it('두 질환 다 관리 중(건강 나이 없음)이어도 SEVERE면 true', () => {
+  it('두 질환 다 관리 중(건강 나이 없음)이어도 SEVERE면 날짜 제목과 S-09 문장', () => {
     const managed: LatestPredictionsResponse = { ...latest([]), managed_diseases: ['HYPERTENSION', 'DIABETES'], checkup_bands: bp('SEVERE') }
     expect(pickHomeHealthAge(managed)).toBeNull()
-    expect(hasSevereBloodPressure(managed)).toBe(true)
+    expect(homeSevereBloodPressure(managed)).toEqual({
+      heading: '검진 수치(2026.12.01) 기준',
+      text: '혈압이 매우 높아요. 가능한 빨리 진료를 받아 보세요',
+    })
   })
 
-  it('HIGH·혈압 없음·checkup_bands 없음(옛 서버)은 false', () => {
-    expect(hasSevereBloodPressure({ ...latest([]), checkup_bands: bp('HIGH') })).toBe(false)
-    expect(hasSevereBloodPressure({ ...latest([]), checkup_bands: { ...bp('HIGH'), blood_pressure: null } })).toBe(false)
-    expect(hasSevereBloodPressure(latest([]))).toBe(false)
+  it('수축기만 넣었으면 S-09처럼 "수축기 혈압이"', () => {
+    expect(homeSevereBloodPressure({ ...latest([]), checkup_bands: bp('SEVERE', null) })?.text).toMatch(/^수축기 혈압이 매우 높아요/)
+  })
+
+  it('HIGH, 혈압 없음, checkup_bands 없음(옛 서버), 임신 중은 null', () => {
+    expect(homeSevereBloodPressure({ ...latest([]), checkup_bands: bp('HIGH') })).toBeNull()
+    expect(homeSevereBloodPressure({ ...latest([]), checkup_bands: { ...bp('HIGH'), blood_pressure: null } })).toBeNull()
+    expect(homeSevereBloodPressure(latest([]))).toBeNull()
+    expect(homeSevereBloodPressure({ ...latest([]), skipped_reason: 'PREGNANT', checkup_bands: bp('SEVERE') })).toBeNull()
   })
 })

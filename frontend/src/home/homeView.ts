@@ -3,6 +3,8 @@
 
 import type { Disease, LatestPrediction, LatestPredictionsResponse, RiskLevel } from '../api/predictions'
 import { healthAgeLine, type HealthAgeLine } from '../prediction/healthAge'
+import { bloodPressureText, checkupHeading } from '../prediction/labels'
+import { isSevere } from '../prediction/view'
 
 const LEVEL_RANK: Record<RiskLevel, number> = { LOW: 0, CAUTION: 1, HIGH: 2 }
 // 단계·점수가 같으면 당뇨 먼저 (서버 7-3 priority_disease와 같은 순서)
@@ -31,12 +33,20 @@ export function pickHomeHealthAge(latest: LatestPredictionsResponse): HomeHealth
   return top && line ? { disease: top.disease, line } : null
 }
 
+export interface HomeSevereBloodPressure {
+  heading: string // 건강 나이가 없을 때 카드 제목. S-09 검진 줄 머리와 같음 ("검진 수치(2026.12.01) 기준")
+  text: string // S-09와 같은 문장. 한쪽만 넣었으면 "수축기 혈압이 매우 높아요…"
+}
+
 /**
  * 혈압 SEVERE(180 또는 120 이상)면 홈에도 한 줄 (12/1 현영 v1.4.1 확인).
- * 진단받은 질환은 건강 나이 행이 없어 카드가 숨는데, 안전 문구까지 숨으면 안 돼서 5-2 checkup_bands만 따로 봄
+ * 진단받은 질환은 건강 나이 행이 없어 카드가 숨는데, 안전 문구까지 숨으면 안 돼서 5-2 checkup_bands만 따로 봄.
+ * 판단은 S-09와 같은 view.ts isSevere, 임신 중이면 S-09처럼 검진 줄을 안 보임 (#225 현지 님 리뷰)
  */
-export function hasSevereBloodPressure(latest: LatestPredictionsResponse): boolean {
-  return latest.checkup_bands?.blood_pressure?.band === 'SEVERE'
+export function homeSevereBloodPressure(latest: LatestPredictionsResponse): HomeSevereBloodPressure | null {
+  const bands = latest.checkup_bands ?? null
+  if (latest.skipped_reason === 'PREGNANT' || !bands?.blood_pressure || !isSevere(bands)) return null
+  return { heading: checkupHeading(bands.checked_on), text: bloodPressureText(bands.blood_pressure) }
 }
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
