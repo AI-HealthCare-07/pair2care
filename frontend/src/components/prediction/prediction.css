@@ -168,10 +168,25 @@
   color: var(--color-text);
 }
 
-/* 건강 나이 줄 아래 작은 회색 한 줄 (검진 기준표가 있는 카드만) */
+/* 건강 나이 줄 아래 작은 회색 한 줄 (검진 줄이 보이는 카드만, #211) */
 .pred-card__sub {
   margin: 4px 0 0;
   font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+
+/* ───── 지난번과 비교 (요인 카드와 같은 소제목) ───── */
+.pred-compare__title {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--color-text);
+}
+
+.pred-compare__changes {
+  margin: 4px 0 0;
+  font-size: 15px;
   line-height: 1.5;
   color: var(--color-muted);
 }

@@ -358,6 +358,30 @@ function build(name: MockPredictionScenario): MockData {
         details: [modelDetail(dm, []), modelDetail(htn, [{ feature: 'smoking_current', direction: 'UP', years: 5 }]), htnCheckup.detail],
       }
     }
+    case 'compare_mixed': {
+      // 지난번(이전 설문)과 비교: 고혈압 52 → 41 낮아짐, 당뇨 30 → 34 높아짐 (높아진 쪽은 화면에 아무 말 없음)
+      const dm = modelRow(91, 'DIABETES', 34, 'CAUTION', AGE(50))
+      const htn = modelRow(92, 'HYPERTENSION', 41, 'CAUTION', AGE(50))
+      const previous = (row: LatestPrediction, score: number) => ({ id: row.id - 20, score, level: 'CAUTION' as const, created_at: PREVIOUS_AT })
+      return {
+        latest: empty({ predictions: [dm, htn] }),
+        details: [
+          {
+            ...modelDetail(dm, [{ feature: 'bmi', direction: 'UP', years: 3 }]),
+            previous: previous(dm, 30),
+            changed_inputs: [{ feature: 'alcohol_frequency', before: 3, after: 5 }],
+          },
+          {
+            ...modelDetail(htn, [{ feature: 'bmi', direction: 'UP', years: 3 }]),
+            previous: previous(htn, 52),
+            changed_inputs: [
+              { feature: 'weight_kg', before: 82.0, after: 78.5 },
+              { feature: 'alcohol_frequency', before: 5, after: 4 },
+            ],
+          },
+        ],
+      }
+    }
     case 'no_survey':
       return { latest: 'NO_SURVEY', details: [] }
   }

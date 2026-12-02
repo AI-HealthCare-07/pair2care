@@ -1,0 +1,27 @@
+// frontend/src/components/prediction/CompareCard.tsx
+// S-09 "지난번과 비교" 카드 (S-11 재설문 뒤). 질환 카드 바로 아래.
+// 낮아진 질환만 소제목으로 (요인 카드와 같은 모양). 낮아진 질환이 없으면 카드를 안 그림.
+// 문구는 기록 탭 추이 카드와 같은 상수 (DROP_TITLE + "달라진 응답: …", 12/1 성은 님)
+
+import { DROP_TITLE } from '../../records/riskTrend'
+import { COMPARE_TITLE, DISEASE_LABEL } from '../../prediction/labels'
+import type { CompareGroup } from '../../prediction/compare'
+import './prediction.css'
+
+export default function CompareCard({ groups }: { groups: CompareGroup[] }) {
+  if (groups.length === 0) return null
+  return (
+    <section className="pred-card" aria-labelledby="pred-compare-title">
+      <h3 className="pred-card__name" id="pred-compare-title">
+        {COMPARE_TITLE}
+      </h3>
+      {groups.map((group) => (
+        <div className="pred-factors__group" key={group.disease}>
+          <h4 className="pred-factors__disease">{DISEASE_LABEL[group.disease]}</h4>
+          <p className="pred-compare__title">{DROP_TITLE}</p>
+          <p className="pred-compare__changes">{group.changes}</p>
+        </div>
+      ))}
+    </section>
+  )
+}
