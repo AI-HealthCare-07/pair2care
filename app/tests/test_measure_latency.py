@@ -1,6 +1,5 @@
 """scripts/measure_latency.py 집계 (DB·서버 없이 도는 순수 테스트)."""
 
-import asyncio
 from datetime import date
 
 import httpx
@@ -54,7 +53,7 @@ def test_daily_recommendation_empty_404_is_not_error_but_others_are() -> None:
     assert not is_error(by_name["2-2 로그인"], 200)
 
 
-def test_detail_targets_without_id_stay_in_report_as_skipped() -> None:
+async def test_detail_targets_without_id_stay_in_report_as_skipped() -> None:
     """넣을 ID가 없으면 행을 빼지 않고 "대상 없음"으로 남김 (조용히 사라지지 않게)."""
     empty = DemoIds(prediction_id=None, checkup_id=None, profile_id=None, challenge_id=None)
     full = DemoIds(prediction_id=1, checkup_id=2, profile_id=3, challenge_id=4)
@@ -68,14 +67,14 @@ def test_detail_targets_without_id_stay_in_report_as_skipped() -> None:
     assert {name for name, path in empty_targets.items() if path is None} == details
     assert full_targets["8-9 챌린지 상세"] == "/api/v1/challenges/4"
 
-    skipped = asyncio.run(
-        measure(httpx.AsyncClient(), next(t for t in read_targets(today, empty) if t.name == "5-3 예측 상세"), 3)
+    skipped = await measure(
+        httpx.AsyncClient(), next(t for t in read_targets(today, empty) if t.name == "5-3 예측 상세"), 3
     )
     assert skipped.is_skipped
     assert "| 5-3 예측 상세 | 0 | - | - | - | - | 대상 없음 |" in report([skipped])
 
 
-def test_first_listed_id_does_not_stop_on_failed_or_odd_list() -> None:
+async def test_first_listed_id_does_not_stop_on_failed_or_odd_list() -> None:
     responses = {
         "/ok": httpx.Response(200, json={"items": [{"id": 7}, {"id": 8}]}),
         "/empty": httpx.Response(200, json={"items": []}),
@@ -97,7 +96,7 @@ def test_first_listed_id_does_not_stop_on_failed_or_odd_list() -> None:
                 await first_listed_id(client, "/latest", "predictions", "MODEL"),
             ]
 
-    assert asyncio.run(run()) == [7, None, None, None, 2]
+    assert await run() == [7, None, None, None, 2]
 
 
 def test_detail_of_only_reads_string_detail_from_object_body() -> None:
