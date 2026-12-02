@@ -6,21 +6,25 @@
 import csv
 import tempfile
 from collections.abc import Callable
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from tortoise.contrib.test import TruncationTestCase
 
 from app.core.config import Env
 from app.models.foods import Food, ServingUnit
+from scripts import seed_foods
 from scripts.seed_foods import (
     EXPECTED_MODEL_LABELS,
     FoodSeedError,
     check_seed_allowed,
+    count_data_dates,
     load_food_rows,
+    log_data_dates,
     upsert_foods,
 )
 
@@ -197,6 +201,102 @@ def test_check_seed_allowed_blocks_prod_without_flag() -> None:
         check_seed_allowed(Env.PROD, is_prod_allowed=False)
     check_seed_allowed(Env.PROD, is_prod_allowed=True)
     check_seed_allowed(Env.LOCAL, is_prod_allowed=False)
+
+
+# ---------- data_date (실제 데이터 기준일, DB에는 저장 안 함) ----------
+
+
+def mixed_date_rows() -> list[dict[str, str]]:
+    """16행은 2026-09-29, 2행은 2026-10-15 (가상 날짜)."""
+    rows = fake_rows()
+    for index, row in enumerate(rows):
+        row["data_date"] = "2026-10-15" if index in (3, 7) else "2026-09-29"
+    return rows
+
+
+def logged_messages(log_method: MagicMock) -> list[str]:
+    """logger.info("%s%s", a, b)처럼 남긴 호출을 실제 출력 문구로 바꿈 (default_logger는 propagate=False라 caplog 불가)."""
+    return [call.args[0] % call.args[1:] for call in log_method.call_args_list]
+
+
+def test_load_reads_data_date_as_date(tmp_path: Path) -> None:
+    rows = fake_rows()
+    rows[0]["data_date"] = " 2026-09-29 "  # 앞뒤 공백은 다른 텍스트 열처럼 무시
+
+    loaded = load_food_rows(write_csv(tmp_path, rows))
+
+    assert loaded[0].data_date == date(2026, 9, 29)
+    assert all(row.data_date == date(2026, 1, 1) for row in loaded[1:])
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        ("", "data_date: 필수 값이 비어 있음"),
+        ("  ", "data_date: 필수 값이 비어 있음"),
+        ("2026/09/29", "data_date: YYYY-MM-DD 형식이 아님"),
+        ("20260929", "data_date: YYYY-MM-DD 형식이 아님"),  # fromisoformat은 받지만 형식 통일을 위해 거부
+        ("2026-9-29", "data_date: YYYY-MM-DD 형식이 아님"),
+        ("2026-09-29T00:00", "data_date: YYYY-MM-DD 형식이 아님"),
+        ("2026-02-30", "data_date: 없는 날짜"),
+        ("2026-13-01", "data_date: 없는 날짜"),
+    ],
+)
+def test_load_rejects_invalid_data_date(tmp_path: Path, raw: str, message: str) -> None:
+    with pytest.raises(FoodSeedError, match=message):
+        load_with(tmp_path, lambda rows: rows[0].update(data_date=raw))
+
+
+def test_load_rejects_missing_data_date_column(tmp_path: Path) -> None:
+    header = [column for column in HEADER if column != "data_date"]
+    with pytest.raises(FoodSeedError, match="CSV 열 누락: data_date"):
+        load_food_rows(write_csv(tmp_path, fake_rows(), header))
+
+
+def test_load_collects_data_date_errors_with_others(tmp_path: Path) -> None:
+    def break_two_rows(rows: list[dict[str, str]]) -> None:
+        rows[0]["kcal"] = "abc"
+        rows[1]["data_date"] = "2026-02-30"
+
+    with pytest.raises(FoodSeedError) as error_info:
+        load_with(tmp_path, break_two_rows)
+    assert len(error_info.value.errors) == 2
+    assert error_info.value.errors[1] == "3행 data_date: 없는 날짜 (2026-02-30)"
+
+
+def test_count_data_dates_groups_by_date_in_order(tmp_path: Path) -> None:
+    rows = load_food_rows(write_csv(tmp_path, mixed_date_rows()))
+
+    assert list(count_data_dates(rows).items()) == [(date(2026, 9, 29), 16), (date(2026, 10, 15), 2)]
+
+
+def test_log_data_dates_single_date_has_no_warning(tmp_path: Path) -> None:
+    rows = fake_rows()
+    for row in rows:
+        row["data_date"] = "2026-09-29"
+    loaded = load_food_rows(write_csv(tmp_path, rows))
+
+    with patch.object(seed_foods, "logger") as mock_logger:
+        log_data_dates(loaded)
+
+    assert logged_messages(mock_logger.info) == ["데이터 기준일(data_date): 2026-09-29(18행)"]
+    mock_logger.warning.assert_not_called()
+
+
+def test_log_data_dates_warns_when_dates_differ(tmp_path: Path) -> None:
+    loaded = load_food_rows(write_csv(tmp_path, mixed_date_rows()))
+
+    with patch.object(seed_foods, "logger") as mock_logger:
+        log_data_dates(loaded)
+
+    assert logged_messages(mock_logger.info) == ["데이터 기준일(data_date): 2026-09-29(16행), 2026-10-15(2행)"]
+    assert logged_messages(mock_logger.warning) == ["data_date가 행마다 다름: 2026-09-29(16행), 2026-10-15(2행)"]
+
+
+def test_data_date_is_not_saved_to_food(tmp_path: Path) -> None:
+    loaded = load_food_rows(write_csv(tmp_path, fake_rows()))
+
+    assert "data_date" not in loaded[0].to_food_values()
 
 
 # ---------- DB 등록·갱신 (테스트 DB, 실제 트랜잭션이라 TruncationTestCase) ----------

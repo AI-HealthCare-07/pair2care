@@ -10,6 +10,8 @@ CSV 값은 이미 1인분 값이라 여기서 다시 환산하지 않음. CSV �
 - 다른 식품코드 행이 이미 같은 `model_label`을 쓰고 있으면 고치지 않고 오류로 멈춤
 - 같은 식품코드 행이 DB에서 다른 `model_label`을 쓰고 있어도 오류로 멈춤 (기존 Food ID가 다른 음식이 되는 것 방지)
 - 등록·갱신은 한 트랜잭션 → 중간에 실패하면 전부 되돌림
+- `data_date`(실제 데이터 기준일, YYYY-MM-DD)는 검증·로그만 하고 DB에 저장하지 않음 (Food 모델·ERD에 컬럼 없음).
+  파일명 날짜(파일 버전)와 다를 수 있으니 대신 쓰지 않음. 행마다 다르면 경고와 날짜별 행 수를 남김
 
 실행 (대상 DB를 로그로 먼저 보여 줌):
     uv run python -m scripts.seed_foods /path/to/foods_seed.csv --dry-run   # 검증만
@@ -20,7 +22,10 @@ ENV=prod에서는 `--allow-prod`를 같이 줄 때만 실행함.
 import argparse
 import asyncio
 import csv
+import re
+from collections import Counter
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Final
@@ -60,9 +65,16 @@ EXPECTED_MODEL_LABELS: Final[frozenset[str]] = frozenset(
 
 NUTRIENT_FIELDS: Final[tuple[str, ...]] = ("kcal", "carbs_g", "sugar_g", "sodium_mg", "protein_g", "fat_g")
 REQUIRED_TEXT_FIELDS: Final[tuple[str, ...]] = ("name", "mfds_code", "model_label")
+DATA_DATE_COLUMN: Final[str] = "data_date"
+# fromisoformat은 3.11+에서 "20260929" 같은 형식도 받으므로 YYYY-MM-DD 모양을 먼저 확인 (\d는 전각 숫자도 받아 [0-9] 사용)
+DATA_DATE_PATTERN: Final[re.Pattern[str]] = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+# 원격 실행 스크립트(seed_foods_on_server.sh)가 출력에서 찾는 문구라 바꾸면 스크립트도 같이 고침
+DATA_DATE_LOG_PREFIX: Final[str] = "데이터 기준일(data_date): "
+DATA_DATE_MIXED_WARNING_PREFIX: Final[str] = "data_date가 행마다 다름: "
 # CSV에 꼭 있어야 하는 열 (variant_name·category·serving_source 등 나머지 열은 Food 모델에 없어 읽지 않음)
 REQUIRED_COLUMNS: Final[tuple[str, ...]] = (
     *REQUIRED_TEXT_FIELDS,
+    DATA_DATE_COLUMN,
     "is_default",
     "serving_size",
     "serving_unit",
@@ -93,6 +105,7 @@ class FoodSeedRow:
     name: str
     mfds_code: str
     model_label: str
+    data_date: date  # 실제 데이터 기준일 (로그용, DB 저장 안 함 → to_food_values에 없음)
     serving_size: Decimal
     serving_unit: ServingUnit
     kcal: Decimal | None
@@ -146,6 +159,22 @@ def parse_decimal(raw: str, column: str, line_no: int, errors: list[str]) -> Dec
     return value
 
 
+def parse_data_date(raw: str, line_no: int, errors: list[str]) -> date | None:
+    """YYYY-MM-DD이고 달력에 있는 날짜만 받음 (2026-02-30, 20260929 거부)."""
+    text = raw.strip()
+    if not text:
+        errors.append(f"{line_no}행 {DATA_DATE_COLUMN}: 필수 값이 비어 있음")
+        return None
+    if not DATA_DATE_PATTERN.fullmatch(text):
+        errors.append(f"{line_no}행 {DATA_DATE_COLUMN}: YYYY-MM-DD 형식이 아님 ({text!r})")
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        errors.append(f"{line_no}행 {DATA_DATE_COLUMN}: 없는 날짜 ({text})")
+        return None
+
+
 def parse_row(raw_row: dict[str, str], line_no: int, errors: list[str]) -> FoodSeedRow | None:
     row_errors: list[str] = []
     texts: dict[str, str] = {}
@@ -179,6 +208,8 @@ def parse_row(raw_row: dict[str, str], line_no: int, errors: list[str]) -> FoodS
     elif serving_size is not None and serving_size == 0:
         row_errors.append(f"{line_no}행 serving_size: 0보다 커야 함")
 
+    data_date = parse_data_date(raw_row.get(DATA_DATE_COLUMN) or "", line_no, row_errors)
+
     nutrients = {
         nutrient: parse_decimal(raw_row.get(nutrient) or "", nutrient, line_no, row_errors)
         for nutrient in NUTRIENT_FIELDS
@@ -187,12 +218,14 @@ def parse_row(raw_row: dict[str, str], line_no: int, errors: list[str]) -> FoodS
     if row_errors:
         errors.extend(row_errors)
         return None
-    assert serving_size is not None and serving_unit is not None  # row_errors가 비면 둘 다 채워짐
+    # row_errors가 비면 셋 다 채워짐
+    assert serving_size is not None and serving_unit is not None and data_date is not None
     return FoodSeedRow(
         line_no=line_no,
         name=texts["name"],
         mfds_code=texts["mfds_code"],
         model_label=texts["model_label"],
+        data_date=data_date,
         serving_size=serving_size,
         serving_unit=serving_unit,
         **nutrients,
@@ -258,6 +291,25 @@ def load_food_rows(csv_path: Path) -> list[FoodSeedRow]:
     if errors:
         raise FoodSeedError(errors)
     return rows
+
+
+def count_data_dates(rows: list[FoodSeedRow]) -> dict[date, int]:
+    """data_date별 행 수 (날짜 오름차순)."""
+    counts = Counter(row.data_date for row in rows)
+    return dict(sorted(counts.items()))
+
+
+def format_data_date_counts(counts: dict[date, int]) -> str:
+    return ", ".join(f"{data_date.isoformat()}({count}행)" for data_date, count in counts.items())
+
+
+def log_data_dates(rows: list[FoodSeedRow]) -> None:
+    """실제 데이터 기준일을 로그로 남김. 행마다 다르면 오류로 멈추지 않고 경고 + 날짜별 행 수."""
+    counts = count_data_dates(rows)
+    summary = format_data_date_counts(counts)
+    logger.info("%s%s", DATA_DATE_LOG_PREFIX, summary)
+    if len(counts) > 1:
+        logger.warning("%s%s", DATA_DATE_MIXED_WARNING_PREFIX, summary)
 
 
 async def check_db_conflicts(rows: list[FoodSeedRow]) -> None:
@@ -337,6 +389,7 @@ def build_parser() -> argparse.ArgumentParser:
 async def run(csv_path: Path, is_dry_run: bool) -> None:
     rows = load_food_rows(csv_path)
     logger.info("CSV 검증 통과: %d행 (%s)", len(rows), csv_path.name)
+    log_data_dates(rows)
     await Tortoise.init(config=TORTOISE_ORM)
     try:
         if is_dry_run:
