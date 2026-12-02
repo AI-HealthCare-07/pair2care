@@ -1,3 +1,6 @@
+/* 하단 탭 밖 전체 화면 (S-06, S-09와 같은 방식). 틀린 그림 찾기만 두 그림을 나란히 보게 넓힘 */
+.games-screen { max-width: 375px; min-height: 100dvh; margin: 0 auto; }
+.games-screen:has(.games-scenes) { max-width: 860px; }
 .games-content { padding: 16px; }
 .games-content p { margin: 0 0 16px; color: var(--color-muted); line-height: 1.55; }
 .games-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
@@ -8,22 +11,17 @@
 }
 .games-link > :last-child { margin-left: auto; color: var(--color-primary); font-size: 21px; }
 .games-link small { display: block; margin-top: 4px; color: var(--color-muted); line-height: 1.45; }
-.games-icon {
-  display: grid; place-items: center; flex: 0 0 44px; height: 44px;
-  border-radius: 10px; background: #e9edff; color: var(--color-primary); font-weight: 700;
-}
-.games-content button {
+.games-content button:where(:not(.ui-btn)) {
   min-height: 44px; border: 1px solid var(--color-line); border-radius: 8px;
   background: var(--color-surface); color: var(--color-text); font: inherit; cursor: pointer;
 }
 .games-content :is(button, a):focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; z-index: 1; }
-.games-content button:disabled { opacity: .54; cursor: default; }
+.games-content button:where(:not(.ui-btn)):disabled { opacity: .54; cursor: default; }
 .games-memory, .games-sudoku, .games-scenes { display: grid; margin-bottom: 16px; }
 .games-memory { grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .games-memory button { aspect-ratio: 1; font-size: 26px; font-weight: 700; color: var(--color-primary); background: #e9edff; }
 .games-memory button[data-open="true"] { background: white; }
 .games-memory button[data-matched="true"] { background: #e7f6eb; border-color: #74a786; }
-.tab-layout-content:has(.games-scenes) { max-width: 860px; }
 .games-scenes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .games-scene-title { margin: 0 0 8px; font-size: 19px; }
 .games-scenes h3 { margin: 0 0 4px; font-size: 14px; }
@@ -69,8 +67,7 @@
 .games-content .games-cat-action { margin: 0 8px 8px 0; padding: 0 16px; background: var(--color-primary); color: white; }
 
 .games-content .games-level { color: var(--color-primary); font-weight: 700; margin-bottom: 6px; }
-.games-result-trigger { padding: 0 12px; }
-.games-content .games-primary-action { background: var(--color-primary); color: white; }
+.games-content > .ui-btn { margin-top: 12px; } /* 게임 판 아래 주요 버튼 */
 .games-success-dialog {
   width: min(340px, calc(100% - 36px)); max-width: none; box-sizing: border-box;
   border: 0; padding: 0; overflow: visible; background: transparent; color: var(--color-text);
@@ -88,7 +85,6 @@
 .games-success-icon { margin-bottom: 4px; font-size: 38px; line-height: 1.25; }
 .games-success-panel h2 { margin: 0 0 5px; font-size: 32px; color: #5337ab; }
 .games-choices { display: grid; gap: 8px; }
-.games-choices button { padding: 0 12px; font-weight: 700; }
 .games-confetti {
   position: absolute; z-index: 1; inset: 0;
   pointer-events: none;
@@ -318,7 +314,6 @@
 .games-wallet strong { color: var(--color-primary); }
 .games-rewards > p { margin: 5px 0 10px; font-size: 13px; }
 .games-reward-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.games-reward-actions button { flex: 1 1 125px; font-size: 13px; padding: 0 6px; }
 .games-content .games-reward-status { margin: 8px 0 0; }
 .games-content .games-balance { color: var(--color-primary); margin-bottom: 8px; font-weight: 700; }
 .games-no-drops a { color: var(--color-primary); }

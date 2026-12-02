@@ -1,9 +1,9 @@
 import { useState } from 'react'
 
-const storageKey = 'pair2care-preview-rewards-v2'
-const previousStorageKey = 'pair2care-preview-rewards-v1'
+// shortcut: 데모까지는 브라우저 localStorage에만 저장함 (기기를 바꾸면 처음 10개로 돌아감). 서버 저장은 데모 뒤에 정함
+const storagePrefix = 'pair2care-preview-rewards-v3'
 const startingBalance = 10
-const dayFormat = new Intl.DateTimeFormat('en-CA', {
+const dayFormat = new Intl.DateTimeFormat('en-CA', {   // en-CA 형식이 YYYY-MM-DD라서 씀
   timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
 })
 
@@ -13,44 +13,43 @@ type Wallet = {
 }
 
 const startingWallet: Wallet = { balance: startingBalance, attendanceDays: [] }
-let fallbackWallet: Wallet | undefined
+const fallbackWallets = new Map<string, Wallet>()   // localStorage를 못 쓸 때 사용자별로 메모리에만 둠
 
-function parseWallet(stored: string | null): (Wallet & { challengeClaimed?: boolean }) | undefined {
+// 같은 브라우저에서 여러 계정으로 로그인해도 물방울이 섞이지 않게 키에 사용자 id를 붙임
+function storageKey(userId: number) {
+  return `${storagePrefix}:${userId}`
+}
+
+function parseWallet(stored: string | null): Wallet | undefined {
   if (!stored) return
-  const wallet = JSON.parse(stored) as Wallet & { challengeClaimed?: boolean }
+  const wallet = JSON.parse(stored) as Wallet
   if (Number.isSafeInteger(wallet.balance) && wallet.balance >= 0 &&
     Array.isArray(wallet.attendanceDays)) return wallet
 }
 
-function readWallet(): Wallet {
+function readWallet(key: string): Wallet {
   try {
-    const current = parseWallet(window.localStorage.getItem(storageKey))
-    if (current) return current
-    const previous = parseWallet(window.localStorage.getItem(previousStorageKey))
-    if (previous && !fallbackWallet) {
-      fallbackWallet = {
-        balance: startingBalance + previous.balance - Number(previous.challengeClaimed === true),
-        attendanceDays: previous.attendanceDays,
-      }
-    }
+    const stored = parseWallet(window.localStorage.getItem(key))
+    if (stored) return stored
   } catch {
-    // The local preview can still run when file storage is unavailable.
+    // 저장소를 못 쓰거나 값이 깨졌으면 아래 메모리 값으로 이어감
   }
-  return fallbackWallet ?? startingWallet
+  return fallbackWallets.get(key) ?? startingWallet
 }
 
-export function usePreviewRewards() {
-  const [wallet, setWallet] = useState(readWallet)
+export function usePreviewRewards(userId: number) {
+  const key = storageKey(userId)
+  const [wallet, setWallet] = useState(() => readWallet(key))
   const today = dayFormat.format(new Date())
 
   function update(change: (current: Wallet) => Wallet) {
-    const current = readWallet()
+    const current = readWallet(key)
     const next = change(current)
-    fallbackWallet = next
+    fallbackWallets.set(key, next)
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify(next))
+      window.localStorage.setItem(key, JSON.stringify(next))
     } catch {
-      // Keep the balance in memory for this preview session.
+      // 저장이 안 돼도 이번 접속 동안은 메모리 값으로 씀
     }
     setWallet(next)
     return next !== current

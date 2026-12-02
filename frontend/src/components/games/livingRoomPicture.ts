@@ -112,7 +112,7 @@ export function drawLivingRoom(ctx: CanvasRenderingContext2D, changed: boolean, 
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
 
-  // The floor and walls share the same vanishing directions.
+  // 바닥과 벽은 같은 소실점 방향을 씀
   shadow(204, 225, 185, 41, '#77554754')
   polygon('#c48d72', [32, 155], [207, 92], [373, 152], [373, 160], [190, 247], [32, 168])
   polygon('#d7a284', [32, 155], [190, 235], [190, 247], [32, 168])
@@ -140,7 +140,7 @@ export function drawLivingRoom(ctx: CanvasRenderingContext2D, changed: boolean, 
   line('#f9e6ca', 1.6, [32, 54], [207, 4], [373, 58])
   line('#c99a80', .7, [207, 5], [207, 88])
 
-  // Inset window and soft light across the wooden floor.
+  // 벽에 들어간 창문과 나무 바닥에 비치는 부드러운 빛
   polygon('#cda488', [62, 65], [146, 40], [146, 103], [62, 131])
   polygon('#fcf0d6', [66, 65], [143, 42], [143, 99], [66, 124])
   polygon('#add2d2', [72, 69], [136, 49], [136, 96], [72, 117])
@@ -148,7 +148,7 @@ export function drawLivingRoom(ctx: CanvasRenderingContext2D, changed: boolean, 
   line('#fff3df', 3, [104, 60], [104, 107])
   line('#fff3df', 3, [72, 94], [136, 74])
   polygon('#f5d9b5', [60, 127], [145, 100], [151, 103], [66, 132])
-  // Folded linen curtains and brass fixtures.
+  // 주름진 리넨 커튼과 금색 고리
   line('#977762', 1.5, [56, 63], [151, 34])
   oval(55, 63, 2, 2, '#9b7457')
   oval(152, 34, 2, 2, '#9b7457')
@@ -164,7 +164,7 @@ export function drawLivingRoom(ctx: CanvasRenderingContext2D, changed: boolean, 
   polygon('#fff5cf4d', [140, 105], [149, 105], [288, 172], [276, 177])
   line('#fff8de76', 3, [151, 165], [225, 141])
 
-  // Framed art, a clock and books make the walls feel inhabited.
+  // 액자, 시계, 책으로 벽을 사람 사는 방처럼 채움
   polygon('#b98570', [228, 24], [260, 34], [260, 60], [228, 50])
   polygon('#fff1dc', [231, 28], [256, 36], [256, 55], [231, 47])
   paint('M235 46 Q240 32 249 39 Q250 45 242 49Z', '#b0b58a')
@@ -178,7 +178,7 @@ export function drawLivingRoom(ctx: CanvasRenderingContext2D, changed: boolean, 
   block(327, 67, 8, 7, 11, ['#a7b7a0', '#889b8a', '#717e78'])
   plant(339, 78, .36)
 
-  // A rope-wrapped cat tree gives the room a second layer of furniture.
+  // 밧줄 감은 캣타워로 가구 층을 하나 더 둠
   oval(240, 141, 34, 9, '#73544922')
   block(239, 128, 28, 20, 4, ['#c3ae99', '#a98c78', '#947565'])
   block(244, 133, 7, 6, 58, ['#e3ba88', '#cba479', '#b68863'])
@@ -193,7 +193,7 @@ export function drawLivingRoom(ctx: CanvasRenderingContext2D, changed: boolean, 
   oval(231, 143, 4, 2.8, '#d8aa83')
   oval(227, 143, 2.8, 2.1, '#d8aa83')
 
-  // Rug and woven border.
+  // 러그와 짜임 테두리
   paint('M152 155 Q182 144 211 151 L294 182 Q309 189 294 199 L221 226 Q204 233 184 225 L102 193 Q88 187 102 178Z', '#b6989c')
   paint('M154 154 Q184 144 211 150 L292 180 Q306 186 292 196 L220 222 Q204 230 185 222 L105 191 Q93 185 106 178Z', '#d9b4b5')
   paint('M157 158 L207 155 L287 185 L216 217 L191 217 L106 184Z', '#e8c4bf', '#f6ded2', 1)
@@ -206,7 +206,7 @@ export function drawLivingRoom(ctx: CanvasRenderingContext2D, changed: boolean, 
     polygon('#f1d9d1', [x - 6, y], [x, y - 3], [x + 6, y], [x, y + 3])
   }
 
-  // Shelves with beveled edges and a recessed shadow behind the books.
+  // 모서리를 깎은 선반과 책 뒤 그림자
   shadow(330, 150, 42, 16, '#5d45385c')
   paint('M293 116 L328 128 L328 151 L293 139Z', shade(294, 119, 327, 146, '#be926f', '#987257'))
   paint('M328 128 L356 118 L356 141 L328 151Z', shade(329, 123, 357, 145, '#ab7b60', '#8a604f'))
@@ -228,7 +228,7 @@ export function drawLivingRoom(ctx: CanvasRenderingContext2D, changed: boolean, 
   if (active.has(3)) block(315, 114, 12, 9, level > 3 ? 2 : 3, ['#e3b789', '#c09273', '#a47864'])
   plant(343, 126, .52)
 
-  // Upholstery follows rounded contours, with seams and soft contact shadows.
+  // 소파 천은 둥근 윤곽을 따라가고, 박음질과 바닥 그림자를 넣음
   shadow(151, 169, 76, 18, '#6d534d67')
   paint('M91 150 Q91 142 102 140 L194 165 Q203 168 204 178 L198 184 Q191 188 181 185 L99 161 Q91 158 91 150Z',
     shade(98, 143, 196, 184, '#a4ada0', '#818a80'))
@@ -261,7 +261,7 @@ export function drawLivingRoom(ctx: CanvasRenderingContext2D, changed: boolean, 
   oval(191, 149, .8, 1, '#59484a')
   if (!active.has(1)) line('#9c7d93', 1.35, [182, 154], [189, 156])
 
-  // Coffee table, cup and a small vase.
+  // 커피 테이블, 컵, 작은 꽃병
   shadow(253, 204, 39, 11, '#684d4162')
   line('#896750', 3, [225, 183], [224, 199])
   line('#896750', 3, [273, 183], [275, 197])
@@ -281,7 +281,7 @@ export function drawLivingRoom(ctx: CanvasRenderingContext2D, changed: boolean, 
   oval(249, 174, 3.7, 1.45, '#a16c52')
   plant(265, 178, .37)
 
-  // Foreground objects finish the scene.
+  // 앞쪽 물건으로 그림을 마무리함
   plant(62, 167, .9)
   oval(126, 211, 10, 3, '#74534330')
   oval(123, 205, 7, 6.5, '#a3adcc')

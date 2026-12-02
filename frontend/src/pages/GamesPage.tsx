@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import type { NavigateFunction } from 'react-router-dom'
+import { useAuth } from '../auth/useAuth'
 import TopBar from '../components/common/TopBar'
 import CatMemoryGame, { CatArt } from '../components/games/CatMemoryGame'
 import MemoryGame from '../components/games/MemoryGame'
@@ -32,6 +34,12 @@ const confetti = Array.from({ length: 36 }, (_, index) => {
   } as CSSProperties
 })
 
+// 앱 안에서 들어왔으면 한 칸 뒤로, 주소로 바로 열었으면 fallback으로 바꿔 끼움 (뒤로 가기로 게임에 다시 들어가지 않게)
+function goBack(navigate: NavigateFunction, hasHistory: boolean, fallback: string) {
+  if (hasHistory) navigate(-1)
+  else navigate(fallback, { replace: true })
+}
+
 function GameThumbnail({ game }: { game: GameId }) {
   const artwork = {
     cats: <><span className="game-thumb-cat game-thumb-cat--back"><CatArt coat={3} /></span><span className="game-thumb-cat game-thumb-cat--front"><CatArt coat={0} /></span></>,
@@ -45,15 +53,17 @@ function GameThumbnail({ game }: { game: GameId }) {
 export default function GamesPage() {
   const { gameId } = useParams()
   const navigate = useNavigate()
-  const rewards = usePreviewRewards()
+  const hasHistory = useLocation().key !== 'default'
+  const { state } = useAuth()
+  const rewards = usePreviewRewards(state.status === 'authed' ? state.me.id : 0)   // RequireAuth 안이라 늘 authed
   const [rewardMessage, setRewardMessage] = useState('')
   const game = games.find(({ id }) => id === gameId)
 
   if (game) return <GameScreen key={game.id} game={game} balance={rewards.balance} spendDrop={rewards.spendDrop} />
 
   return (
-    <>
-      <TopBar title="미니게임" onBack={() => navigate('/home')} />
+    <div className="games-screen">
+      <TopBar title="미니게임" onBack={() => goBack(navigate, hasHistory, '/home')} />
       <div className="games-content">
         {gameId && <p role="status">게임을 찾을 수 없어요. 아래에서 선택해 주세요.</p>}
         <section className="games-rewards" aria-labelledby="games-rewards-title">
@@ -63,7 +73,7 @@ export default function GamesPage() {
           </div>
           <p>게임에 다시 들어와 시작할 때 물방울 1개를 써요. 이어서 플레이하는 동안은 무료예요.</p>
           <div className="games-reward-actions">
-            <button type="button" disabled={rewards.checkedIn}
+            <button className="ui-btn ui-btn--secondary ui-btn--full" type="button" disabled={rewards.checkedIn}
               onClick={() => { if (rewards.checkIn()) setRewardMessage('출석으로 물방울 1개를 받았어요.') }}>
               {rewards.checkedIn ? '오늘 출석 완료' : '오늘 출석하기 · +1'}
             </button>
@@ -82,7 +92,7 @@ export default function GamesPage() {
           ))}
         </ul>
       </div>
-    </>
+    </div>
   )
 }
 
@@ -92,6 +102,7 @@ function GameScreen({ game, balance, spendDrop }: {
   spendDrop: () => boolean
 }) {
   const navigate = useNavigate()
+  const hasHistory = useLocation().key !== 'default'
   const [round, setRound] = useState(0)
   const [started, setStarted] = useState(false)
   const [noDrops, setNoDrops] = useState(false)
@@ -133,19 +144,19 @@ function GameScreen({ game, balance, spendDrop }: {
   }
 
   return (
-    <>
-      <TopBar title={title} onBack={() => navigate('/games')} />
+    <div className="games-screen">
+      <TopBar title={title} onBack={() => goBack(navigate, hasHistory, '/games')} />
       <div className="games-content">
         <p>{rule}</p>
         <p className="games-balance"><span aria-hidden="true">💧</span> 남은 물방울 {balance}개</p>
         {balance === 0 && !started && (
           <p className="games-no-drops" role="status">
             {noDrops ? '물방울이 부족해 게임을 시작할 수 없어요. ' : ''}
-            <Link to="/games">물방울 받으러 가기</Link>
+            <Link to="/games" replace>물방울 받으러 가기</Link>
           </p>
         )}
         {!started ? (
-          <button className="games-primary-action games-result-trigger" type="button"
+          <button className="ui-btn ui-btn--primary ui-btn--full" type="button"
             disabled={balance === 0} onClick={() => startRound(level)}>게임 시작 · 물방울 1개</button>
         ) : <>
           <p className="games-level">레벨 {level}</p>
@@ -158,10 +169,10 @@ function GameScreen({ game, balance, spendDrop }: {
           )}
           <Board key={round} round={round} level={level} revealed={revealed} onFinish={finish} />
           {success ? (
-            <button className="games-primary-action games-result-trigger" type="button"
+            <button className="ui-btn ui-btn--primary ui-btn--full" type="button"
               onClick={() => setShowResult(true)}>성공 결과 보기</button>
           ) : (
-            <button className="games-result-trigger" type="button" onClick={() => startRound(level)}>같은 레벨 다시 하기</button>
+            <button className="ui-btn ui-btn--secondary ui-btn--full" type="button" onClick={() => startRound(level)}>같은 레벨 다시 하기</button>
           )}
           {showResult && (
             <dialog className="games-success-dialog" ref={dialog} aria-labelledby="games-success-title"
@@ -174,14 +185,14 @@ function GameScreen({ game, balance, spendDrop }: {
                   onClick={() => dialog.current?.close()}>×</button>
                 <div className="games-success-icon" aria-hidden="true">🏆</div>
                 <h2 id="games-success-title">성공~!</h2>
-                <p id="games-success-message">{level === maxGameLevel ? '최고 레벨을 완료했어요!' : `레벨 ${level}을 완료했어요.`}</p>
+                <p id="games-success-message">{level === maxGameLevel ? '최고 레벨 완료!' : `레벨 ${level} 완료!`}</p>
                 <p className="games-balance"><span aria-hidden="true">💧</span> 남은 물방울 {balance}개</p>
                 <div className="games-choices">
-                  <button type="button" onClick={() => startRound(level)}>
+                  <button className="ui-btn ui-btn--secondary ui-btn--full" type="button" onClick={() => startRound(level)}>
                     같은 레벨로 계속하기
                   </button>
                   {level < maxGameLevel && (
-                    <button className="games-primary-action" type="button" onClick={() => startRound(level + 1)}>
+                    <button className="ui-btn ui-btn--primary ui-btn--full" type="button" onClick={() => startRound(level + 1)}>
                       레벨 업 해서 계속하기
                     </button>
                   )}
@@ -191,6 +202,6 @@ function GameScreen({ game, balance, spendDrop }: {
           )}
         </>}
       </div>
-    </>
+    </div>
   )
 }
