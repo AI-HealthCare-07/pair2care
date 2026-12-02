@@ -4,6 +4,8 @@
 """
 
 import csv
+import re
+import sys
 import tempfile
 from collections.abc import Callable
 from datetime import date
@@ -15,6 +17,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from tortoise.contrib.test import TruncationTestCase
 
+from app.core import config
 from app.core.config import Env
 from app.models.foods import Food, ServingUnit
 from scripts import seed_foods
@@ -24,8 +27,10 @@ from scripts.seed_foods import (
     FoodSeedError,
     check_seed_allowed,
     count_data_dates,
+    describe_target_db,
     load_food_rows,
     log_data_dates,
+    main,
     run,
     upsert_foods,
 )
@@ -301,6 +306,63 @@ def test_data_date_is_not_saved_to_food(tmp_path: Path) -> None:
     assert "data_date" not in loaded[0].to_food_values()
 
 
+# ---------- 원격 실행 스크립트가 찾는 출력 형식 ----------
+# 셸은 로그 줄 "[시각] [레벨] [ai_worker] 메시지"에서 메시지 첫 줄을 그대로 비교함.
+# 문구가 바뀌면 셸 판정이 조용히 "결과 불명"이 되거나 저장 단계로 못 가므로 문자열 그대로 고정
+
+TARGET_DB_LINE_PATTERN = re.compile(r"^대상 ENV=\S+ DB=\S+@\S+:\d+/\S+$")
+
+
+def run_main(argv: list[str], asyncio_run: MagicMock) -> tuple[MagicMock, int | str | None]:
+    """main()을 DB·이벤트 루프 없이 실행 (asyncio.run을 가짜로 바꿔 run()은 실제로 돌지 않음). (로거, 종료 코드)."""
+    with (
+        patch.object(sys, "argv", ["seed_foods", *argv]),
+        patch.object(seed_foods, "logger") as mock_logger,
+        patch.object(seed_foods, "asyncio") as mock_asyncio,
+        patch.object(seed_foods, "run", MagicMock()),
+    ):
+        mock_asyncio.run = asyncio_run
+        try:
+            main()
+        except SystemExit as exit_error:
+            return mock_logger, exit_error.code
+    return mock_logger, None
+
+
+def test_main_logs_target_db_line_first(tmp_path: Path) -> None:
+    mock_logger, exit_code = run_main([str(write_csv(tmp_path, fake_rows())), "--dry-run"], MagicMock())
+
+    first_line = logged_messages(mock_logger.info)[0]
+    assert exit_code is None
+    assert first_line == f"대상 {describe_target_db()}"
+    assert TARGET_DB_LINE_PATTERN.fullmatch(first_line)
+    if config.DB_PASSWORD:
+        assert config.DB_PASSWORD not in first_line  # 비밀번호는 찍지 않음
+
+
+def test_main_abort_marker_is_first_line_of_error(tmp_path: Path) -> None:
+    failing_run = MagicMock(side_effect=FoodSeedError(["2행 kcal: 숫자가 아님 ('abc')"]))
+
+    mock_logger, exit_code = run_main([str(write_csv(tmp_path, fake_rows()))], failing_run)
+
+    assert exit_code == 1
+    mock_logger.exception.assert_not_called()  # logger.error 형식이어야 표지 줄이 그대로 남음
+    assert logged_messages(mock_logger.error)[0].split("\n") == [
+        "foods 시드 중단 (저장 안 함):",
+        "2행 kcal: 숫자가 아님 ('abc')",
+    ]
+
+
+def test_shell_facing_log_constants_unchanged() -> None:
+    # seed_foods_on_server.sh 정규식과 같은 값. 바꾸려면 셸 스크립트도 같은 PR에서 고침
+    assert seed_foods.TARGET_DB_LOG_PREFIX == "대상 "
+    assert seed_foods.DRY_RUN_PASSED_LOG == "--dry-run: DB 충돌 없음, 저장하지 않음"
+    assert seed_foods.DATA_DATE_LOG_PREFIX == "데이터 기준일(data_date): "
+    assert seed_foods.DATA_DATE_MIXED_WARNING_PREFIX == "data_date가 행마다 다름: "
+    assert seed_foods.TRANSACTION_COMMITTED_LOG == "foods 트랜잭션 커밋 완료"
+    assert seed_foods.SEED_ABORTED_LOG == "foods 시드 중단 (저장 안 함)"
+
+
 # ---------- DB 등록·갱신 (테스트 DB, 실제 트랜잭션이라 TruncationTestCase) ----------
 
 
@@ -440,6 +502,26 @@ class TestSeedFoods(TruncationTestCase):
 
         assert TRANSACTION_COMMITTED_LOG not in self.last_info_messages
         assert await Food.all().count() == 0
+
+    async def test_run_dry_run_logs_pass_line_once(self) -> None:
+        # 셸은 이 줄이 정확히 1번 있어야 APPLY 질문으로 넘어감
+        await self.run_seed(fake_rows(), is_dry_run=True)
+
+        assert self.last_info_messages.count("--dry-run: DB 충돌 없음, 저장하지 않음") == 1
+
+    async def test_run_dry_run_pass_line_absent_on_conflict(self) -> None:
+        await Food.create(
+            name="기존 행",
+            mfds_code="OTHER-CODE",
+            model_label=LABELS[0],
+            serving_size=Decimal("1.00"),
+            serving_unit=ServingUnit.G,
+        )
+
+        with pytest.raises(FoodSeedError):
+            await self.run_seed(fake_rows(), is_dry_run=True)
+
+        assert "--dry-run: DB 충돌 없음, 저장하지 않음" not in self.last_info_messages
 
     async def test_run_save_failure_has_no_commit_log(self) -> None:
         original_create = Food.create
