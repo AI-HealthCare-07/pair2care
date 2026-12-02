@@ -52,15 +52,17 @@ export default function HealthAgeCard() {
       <h2 id="home-age-title" className="home-card__eyebrow">
         {picked ? `${DISEASE_LABEL[picked.disease]} 건강 나이` : severe?.heading}
       </h2>
-      {severe && (
-        <p className="home-age__alert">
-          {severe.text.replace('. ', '.\n')}
-        </p>
-      )}
       {picked && (
         <>
           <p className="home-age__level">{picked.line.level}</p>
           <p className="home-muted">{picked.line.compareText}</p>
+        </>
+      )}
+      {/* 건강 나이엔 검진 수치가 안 들어가서, 빨간 줄은 건강 나이 아래에 검진 날짜 소제목과 따로 둠 (#225 리뷰) */}
+      {severe && (
+        <>
+          {picked && <h3 className="home-card__eyebrow">{severe.heading}</h3>}
+          <p className="home-age__alert">{severe.text.replace('. ', '.\n')}</p>
         </>
       )}
       <Link className="home-link" to="/prediction">
