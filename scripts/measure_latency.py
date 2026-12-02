@@ -11,7 +11,8 @@
 
 - 주소는 BASE_URL 환경 변수, 없으면 http://localhost (nginx 경유, 실제 화면과 같은 길)
 - 첫 요청 1번은 준비 운동으로 빼고 잼 (모델 파일 읽기·연결 만들기)
-- 11-2 오늘의 한 가지는 저장본이 없으면 404가 정상 응답이라 오류로 세지 않음 (api.md 11-2)
+- 11-2 오늘의 한 가지는 저장본이 없으면 404가 정상 응답이라 오류로 세지 않음 (api.md 11-2).
+  그 문구가 아닌 404(주소가 없어서 나는 404 등)는 오류로 셈
 - 짝꿍(8-2~8-6)·식단(10장)·알림(12장)은 develop에 API가 생기면 여기 추가
 """
 
@@ -42,7 +43,7 @@ class Target:
     method: str
     path: str
     body: Callable[[int], dict[str, Any]] | None = None  # 몇 번째 요청인지 받아서 본문 (쓰기 API용)
-    also_ok: frozenset[int] = frozenset()  # 400 이상이어도 정상인 응답 (예: 11-2 저장본 없음 404)
+    ok_not_found_detail: str | None = None  # 이 문구의 404는 정상 응답 (예: 11-2 저장본 없음)
 
 
 @dataclass(frozen=True)
@@ -85,8 +86,21 @@ def summarize(name: str, elapsed_ms: list[float], errors: int) -> Result:
     )
 
 
-def is_error(target: Target, status_code: int) -> bool:
-    return status_code >= httpx.codes.BAD_REQUEST and status_code not in target.also_ok
+DAILY_NOT_FOUND_DETAIL: Final = "저장된 오늘의 추천이 없어요."  # app/services/recommendations.py 11-2
+
+
+def is_error(target: Target, status_code: int, detail: str | None = None) -> bool:
+    if status_code == httpx.codes.NOT_FOUND and target.ok_not_found_detail is not None:
+        return detail != target.ok_not_found_detail
+    return status_code >= httpx.codes.BAD_REQUEST
+
+
+def detail_of(response: httpx.Response) -> str | None:
+    try:
+        detail = response.json().get("detail")
+    except ValueError:
+        return None
+    return detail if isinstance(detail, str) else None
 
 
 def read_targets(today: date, ids: DemoIds) -> list[Target]:
@@ -142,7 +156,7 @@ def team_read_targets(ids: DemoIds, password: str) -> list[Target]:
             "11-2 오늘의 한 가지 조회",
             "GET",
             "/api/v1/recommendations/daily",
-            also_ok=frozenset({httpx.codes.NOT_FOUND}),
+            ok_not_found_detail=DAILY_NOT_FOUND_DETAIL,
         ),
         Target("11-8 다음 챌린지 추천", "GET", "/api/v1/recommendations/challenges/next"),
     ]
@@ -193,15 +207,18 @@ def first_id(items: list[dict[str, Any]]) -> int | None:
     return items[0]["id"] if items else None
 
 
-async def find_ids(client: httpx.AsyncClient) -> DemoIds:
+async def find_ids(client: httpx.AsyncClient, *, with_challenge: bool) -> DemoIds:
+    """with_challenge=False(--mine-only)면 챌린지 목록은 부르지 않음 (3~7장 측정이 챌린지 API에 안 걸리게)."""
     latest = (await client.get("/api/v1/risk-predictions/latest")).json()
     model_rows = [row for row in latest["predictions"] if row["method"] == "MODEL"]
     if not model_rows:
         raise SystemExit("모델 예측이 없음: 시드를 먼저 넣었는지 확인")
     checkups = (await client.get("/api/v1/checkup-records?limit=1")).json()["items"]
     profiles = (await client.get("/api/v1/health-profiles?limit=1")).json()["items"]
-    challenges = (await client.get("/api/v1/challenges?status=ACTIVE")).json()["items"]
-    return DemoIds(model_rows[0]["id"], first_id(checkups), first_id(profiles), first_id(challenges))
+    challenge_id = None
+    if with_challenge:
+        challenge_id = first_id((await client.get("/api/v1/challenges?status=ACTIVE")).json()["items"])
+    return DemoIds(model_rows[0]["id"], first_id(checkups), first_id(profiles), challenge_id)
 
 
 async def measure(client: httpx.AsyncClient, target: Target, repeat: int) -> Result:
@@ -214,7 +231,8 @@ async def measure(client: httpx.AsyncClient, target: Target, repeat: int) -> Res
         took = (time.perf_counter() - started) * 1000
         if i == 0:
             continue  # 준비 운동
-        if is_error(target, response.status_code):
+        detail = detail_of(response) if response.status_code == httpx.codes.NOT_FOUND else None
+        if is_error(target, response.status_code, detail):
             errors += 1
             continue
         elapsed_ms.append(took)
@@ -245,7 +263,7 @@ async def main() -> None:
     base_url = os.environ.get("BASE_URL", "http://localhost")
     async with httpx.AsyncClient(base_url=base_url, timeout=30) as client:
         await login(client, password)
-        ids = await find_ids(client)
+        ids = await find_ids(client, with_challenge=not args.mine_only)
         targets = read_targets(datetime.now(KST).date(), ids)
         if not args.mine_only:
             targets = team_read_targets(ids, password) + targets

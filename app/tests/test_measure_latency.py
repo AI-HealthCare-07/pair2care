@@ -35,12 +35,14 @@ def test_summarize_and_report_mark_slow_or_failed_api() -> None:
     assert "| 7-3 요약 카드 | 1 | 10 | 10 | 10 | 1 | ❌ |" in table
 
 
-def test_daily_recommendation_404_is_not_error_but_others_are() -> None:
+def test_daily_recommendation_empty_404_is_not_error_but_others_are() -> None:
     ids = DemoIds(prediction_id=1, checkup_id=None, profile_id=None, challenge_id=None)
     by_name = {t.name: t for t in team_read_targets(ids, "pw")}
 
     daily = by_name["11-2 오늘의 한 가지 조회"]
-    assert not is_error(daily, 404)  # 오늘 저장본 없음 = 정상 (api.md 11-2)
+    assert not is_error(daily, 404, "저장된 오늘의 추천이 없어요.")  # 오늘 저장본 없음 = 정상 (api.md 11-2)
+    assert is_error(daily, 404, "Not Found")  # 주소가 없어서 난 404는 오류
+    assert is_error(daily, 404, None)
     assert is_error(daily, 500)
     assert is_error(by_name["2-5 내 정보"], 404)
     assert not is_error(by_name["2-2 로그인"], 200)
