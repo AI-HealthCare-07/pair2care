@@ -163,7 +163,7 @@ def test_input_snapshot_shape() -> None:
 
 def test_features_module_has_no_app_imports() -> None:
     # 학습 코드(ml/)가 DB 없이 import할 수 있게 표준 라이브러리만 씀
-    tree = ast.parse(Path(features.__file__).read_text())
+    tree = ast.parse(Path(features.__file__).read_text(encoding="utf-8"))
     imported = [
         node.module if isinstance(node, ast.ImportFrom) else alias.name
         for node in ast.walk(tree)

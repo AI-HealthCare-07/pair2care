@@ -1,5 +1,6 @@
 """챌린지 DB 조회 (docs/api.md 8-9)."""
 
+from collections import defaultdict
 from datetime import date, datetime, timedelta
 
 from tortoise.transactions import in_transaction
@@ -79,6 +80,29 @@ class ChallengeRepository:
             challenge_id=challenge_id,
             user_id=user_id,
         ).order_by("checked_on")
+
+    async def list_participants_by_challenge(self, challenge_ids: list[int]) -> dict[int, list[ChallengeParticipant]]:
+        """8-9 목록용. 여러 챌린지의 참여자를 한 번에 (챌린지마다 따로 부르지 않게, #235). 닉네임은 안 씀."""
+        grouped: dict[int, list[ChallengeParticipant]] = defaultdict(list)
+        if not challenge_ids:
+            return grouped
+        for participant in await ChallengeParticipant.filter(challenge_id__in=challenge_ids).order_by("id"):
+            grouped[participant.challenge_id].append(participant)
+        return grouped
+
+    async def list_my_checked_days(self, challenge_ids: list[int], user_id: int) -> dict[int, list[date]]:
+        """8-9 목록용. 여러 챌린지의 내 체크 날짜를 한 번에 (날짜 오름차순, #235)."""
+        grouped: dict[int, list[date]] = defaultdict(list)
+        if not challenge_ids:
+            return grouped
+        rows = (
+            await ChallengeCheck.filter(challenge_id__in=challenge_ids, user_id=user_id)
+            .order_by("checked_on")
+            .values_list("challenge_id", "checked_on")
+        )
+        for challenge_id, checked_on in rows:
+            grouped[challenge_id].append(checked_on)
+        return grouped
 
     async def create_solo(
         self,
