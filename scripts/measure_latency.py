@@ -1,14 +1,19 @@
-"""담당 API 응답 시간 점검 (REQ-NFR-016: 전체 API P95 3초 이내).
+"""API 응답 시간 점검 (REQ-NFR-016: 전체 API P95 3초 이내).
 
-데모 시드(scripts/seed_demo.py)를 넣은 로컬 서버에 실제 HTTP로 요청해서 API마다 P50·P95·최대를 잼.
+데모 시드(scripts/seed_demo.py)를 넣은 서버에 실제 HTTP로 요청해서 API마다 P50·P95·최대를 잼.
+기본은 화면이 부르는 읽기 API 전부(2·3·4·5·6·7·8·11장 + 로그인). --mine-only면 3~7장(예측·기록·대시보드)만.
 출력은 집계 숫자만 (응답 본문·건강정보는 찍지 않음).
 
 실행 (레포 루트, 서버가 떠 있는 상태):
-    DEMO_PASSWORD='시드 때 정한 비밀번호' uv run python -m scripts.measure_latency                # 읽기 API만 (기본 30번씩)
+    DEMO_PASSWORD='시드 때 정한 비밀번호' uv run python -m scripts.measure_latency                # 읽기 API 전부 (기본 30번씩)
+    DEMO_PASSWORD='시드 때 정한 비밀번호' uv run python -m scripts.measure_latency --mine-only    # 3~7장만
     DEMO_PASSWORD='시드 때 정한 비밀번호' uv run python -m scripts.measure_latency --with-writes  # 3-1·6-1 저장도 (행이 쌓임 → 끝나면 시드 다시)
 
 - 주소는 BASE_URL 환경 변수, 없으면 http://localhost (nginx 경유, 실제 화면과 같은 길)
 - 첫 요청 1번은 준비 운동으로 빼고 잼 (모델 파일 읽기·연결 만들기)
+- 11-2 오늘의 한 가지는 저장본이 없으면 404가 정상 응답이라 오류로 세지 않음 (api.md 11-2).
+  그 문구가 아닌 404(주소가 없어서 나는 404 등)는 오류로 셈
+- 짝꿍(8-2~8-6)·식단(10장)·알림(12장)은 develop에 API가 생기면 여기 추가
 """
 
 import argparse
@@ -38,6 +43,17 @@ class Target:
     method: str
     path: str
     body: Callable[[int], dict[str, Any]] | None = None  # 몇 번째 요청인지 받아서 본문 (쓰기 API용)
+    ok_not_found_detail: str | None = None  # 이 문구의 404는 정상 응답 (예: 11-2 저장본 없음)
+
+
+@dataclass(frozen=True)
+class DemoIds:
+    """상세 API에 넣을 데모 사용자의 행 ID (없으면 그 API는 건너뜀)."""
+
+    prediction_id: int
+    checkup_id: int | None
+    profile_id: int | None
+    challenge_id: int | None
 
 
 @dataclass(frozen=True)
@@ -70,7 +86,26 @@ def summarize(name: str, elapsed_ms: list[float], errors: int) -> Result:
     )
 
 
-def read_targets(today: date, prediction_id: int, checkup_id: int | None) -> list[Target]:
+DAILY_NOT_FOUND_DETAIL: Final = "저장된 오늘의 추천이 없어요."  # app/services/recommendations.py 11-2
+
+
+def is_error(target: Target, status_code: int, detail: str | None = None) -> bool:
+    if status_code == httpx.codes.NOT_FOUND and target.ok_not_found_detail is not None:
+        return detail != target.ok_not_found_detail
+    return status_code >= httpx.codes.BAD_REQUEST
+
+
+def detail_of(response: httpx.Response) -> str | None:
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    detail = body.get("detail") if isinstance(body, dict) else None  # null·[] 본문도 오류로 셈
+    return detail if isinstance(detail, str) else None
+
+
+def read_targets(today: date, ids: DemoIds) -> list[Target]:
+    """3~7장 (예측·기록·대시보드)."""
     monday = today - timedelta(days=today.weekday())
     month_ago = today - timedelta(days=28)
     targets = [
@@ -78,7 +113,7 @@ def read_targets(today: date, prediction_id: int, checkup_id: int | None) -> lis
         Target("3-6 설문 문항", "GET", "/api/v1/health-profiles/questions?kind=WEEKLY"),
         Target("4-2 검진 목록", "GET", "/api/v1/checkup-records?limit=20"),
         Target("5-2 최근 예측", "GET", "/api/v1/risk-predictions/latest"),
-        Target("5-3 예측 상세", "GET", f"/api/v1/risk-predictions/{prediction_id}"),
+        Target("5-3 예측 상세", "GET", f"/api/v1/risk-predictions/{ids.prediction_id}"),
         Target(
             "5-4 습관 시뮬레이션",
             "POST",
@@ -97,8 +132,37 @@ def read_targets(today: date, prediction_id: int, checkup_id: int | None) -> lis
         ),
         Target("7-3 요약 카드", "GET", "/api/v1/dashboard/summary"),
     ]
-    if checkup_id is not None:
-        targets.insert(3, Target("4-3 검진 한 건", "GET", f"/api/v1/checkup-records/{checkup_id}"))
+    if ids.checkup_id is not None:
+        targets.insert(3, Target("4-3 검진 한 건", "GET", f"/api/v1/checkup-records/{ids.checkup_id}"))
+    if ids.profile_id is not None:
+        targets.insert(2, Target("3-5 설문 한 건", "GET", f"/api/v1/health-profiles/{ids.profile_id}"))
+    targets.insert(1, Target("3-3 설문 이력", "GET", "/api/v1/health-profiles?kind=WEEKLY&limit=20"))
+    return targets
+
+
+def team_read_targets(ids: DemoIds, password: str) -> list[Target]:
+    """2·8·11장과 로그인 (화면이 부르는 읽기 API). 로그인은 last_login만 바뀜."""
+    targets = [
+        Target(
+            "2-2 로그인",
+            "POST",
+            "/api/v1/auth/login",
+            body=lambda _: {"email": DEMO_EMAIL, "password": password},
+        ),
+        Target("2-5 내 정보", "GET", "/api/v1/users/me"),
+        Target("2-6 약관 동의 조회", "GET", "/api/v1/users/me/consents"),
+        Target("8-1 챌린지 기본 목록", "GET", "/api/v1/challenge-templates"),
+        Target("8-9 챌린지 목록", "GET", "/api/v1/challenges?status=ACTIVE"),
+        Target(
+            "11-2 오늘의 한 가지 조회",
+            "GET",
+            "/api/v1/recommendations/daily",
+            ok_not_found_detail=DAILY_NOT_FOUND_DETAIL,
+        ),
+        Target("11-8 다음 챌린지 추천", "GET", "/api/v1/recommendations/challenges/next"),
+    ]
+    if ids.challenge_id is not None:
+        targets.insert(5, Target("8-9 챌린지 상세", "GET", f"/api/v1/challenges/{ids.challenge_id}"))
     return targets
 
 
@@ -140,13 +204,22 @@ async def login(client: httpx.AsyncClient, password: str) -> None:
     client.headers["Authorization"] = f"Bearer {response.json()['access_token']}"
 
 
-async def find_ids(client: httpx.AsyncClient) -> tuple[int, int | None]:
+def first_id(items: list[dict[str, Any]]) -> int | None:
+    return items[0]["id"] if items else None
+
+
+async def find_ids(client: httpx.AsyncClient, *, with_challenge: bool) -> DemoIds:
+    """with_challenge=False(--mine-only)면 챌린지 목록은 부르지 않음 (3~7장 측정이 챌린지 API에 안 걸리게)."""
     latest = (await client.get("/api/v1/risk-predictions/latest")).json()
     model_rows = [row for row in latest["predictions"] if row["method"] == "MODEL"]
     if not model_rows:
         raise SystemExit("모델 예측이 없음: 시드를 먼저 넣었는지 확인")
     checkups = (await client.get("/api/v1/checkup-records?limit=1")).json()["items"]
-    return model_rows[0]["id"], checkups[0]["id"] if checkups else None
+    profiles = (await client.get("/api/v1/health-profiles?limit=1")).json()["items"]
+    challenge_id = None
+    if with_challenge:
+        challenge_id = first_id((await client.get("/api/v1/challenges?status=ACTIVE")).json()["items"])
+    return DemoIds(model_rows[0]["id"], first_id(checkups), first_id(profiles), challenge_id)
 
 
 async def measure(client: httpx.AsyncClient, target: Target, repeat: int) -> Result:
@@ -159,7 +232,8 @@ async def measure(client: httpx.AsyncClient, target: Target, repeat: int) -> Res
         took = (time.perf_counter() - started) * 1000
         if i == 0:
             continue  # 준비 운동
-        if response.status_code >= 400:
+        detail = detail_of(response) if response.status_code == httpx.codes.NOT_FOUND else None
+        if is_error(target, response.status_code, detail):
             errors += 1
             continue
         elapsed_ms.append(took)
@@ -180,8 +254,9 @@ def report(results: list[Result]) -> str:
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description="담당 API 응답 시간 점검 (REQ-NFR-016)")
+    parser = argparse.ArgumentParser(description="API 응답 시간 점검 (REQ-NFR-016)")
     parser.add_argument("--repeat", type=int, default=DEFAULT_REPEAT)
+    parser.add_argument("--mine-only", action="store_true", help="3~7장(예측·기록·대시보드)만 잼")
     parser.add_argument("--with-writes", action="store_true", help="3-1·6-1 저장도 잼 (데모 사용자에 행이 쌓임)")
     args = parser.parse_args()
 
@@ -189,8 +264,10 @@ async def main() -> None:
     base_url = os.environ.get("BASE_URL", "http://localhost")
     async with httpx.AsyncClient(base_url=base_url, timeout=30) as client:
         await login(client, password)
-        prediction_id, checkup_id = await find_ids(client)
-        targets = read_targets(datetime.now(KST).date(), prediction_id, checkup_id)
+        ids = await find_ids(client, with_challenge=not args.mine_only)
+        targets = read_targets(datetime.now(KST).date(), ids)
+        if not args.mine_only:
+            targets = team_read_targets(ids, password) + targets
         if args.with_writes:
             targets += write_targets()
         results = [await measure(client, target, args.repeat) for target in targets]
