@@ -127,6 +127,15 @@ def checkup_values(rng: random.Random, hypertension_risk: float, diabetes_risk: 
     return values
 
 
+def model_risks(rows: list[RiskPrediction]) -> dict[Disease, float]:
+    """두 질환의 예측 확률 (점수 ÷ 100). 한 질환이라도 없으면 멈춤 (없는 예측을 확률 0으로 바꾸지 않게, #252 CodeRabbit)."""
+    risks = {row.disease: row.score / 100 for row in rows if row.score is not None}
+    missing = [disease.value for disease in (Disease.DIABETES, Disease.HYPERTENSION) if disease not in risks]
+    if missing:
+        raise SystemExit(f"가상 사용자의 모델 예측이 없어요: {', '.join(missing)} (나이·진단 규칙을 확인해 주세요)")
+    return risks
+
+
 def at_day(now: datetime, days_ago: int, hour: int) -> datetime:
     return datetime.combine((now - timedelta(days=days_ago)).date(), time(hour), tzinfo=KST)
 
@@ -141,7 +150,7 @@ async def create_member(index: int, rng: random.Random, now: datetime) -> dict[s
     birthday = date(now.year - rng.randint(31, 69), rng.randint(1, 12), rng.randint(1, 28))  # 만 30~68세 (예측 대상)
     request = SignUpRequest(
         email=f"cohort-{index:04d}{COHORT_DOMAIN}",
-        password=f"Cohort{secrets.token_hex(4)}!",  # 로그인할 일 없는 가상 사용자 (비밀번호를 어디에도 안 남김)
+        password=f"Cohort{secrets.token_hex(4)}7!",  # 로그인할 일 없는 가상 사용자. 숫자 1개는 꼭 넣음 (가입 규칙, #252 CodeRabbit)
         nickname=f"가상{index:04d}",
         gender=gender,
         birthday=birthday,
@@ -154,15 +163,16 @@ async def create_member(index: int, rng: random.Random, now: datetime) -> dict[s
         kind=SurveyKind.ONBOARDING, survey_version=SURVEY_VERSION, **random_answers(rng, gender)
     )
     created = await HealthProfileService().create(user, survey)
+    if created["prediction_error"]:
+        raise SystemExit(
+            "모델 예측이 실패했어요. 모델 파일을 확인한 뒤 다시 돌려 주세요 (가상 사용자는 다시 돌리면 지우고 새로 만듦)."
+        )
     surveyed_at = at_day(now, SURVEY_DAYS_AGO, 9)
     await HealthProfile.filter(id=created["health_profile"]["id"]).update(created_at=surveyed_at)
     await RiskPrediction.filter(user_id=user.id).update(created_at=surveyed_at)
 
-    risks = {
-        row.disease: (row.score or 0) / 100
-        for row in await RiskPrediction.filter(user_id=user.id, method=PredictionMethod.MODEL)
-    }
-    values = checkup_values(rng, risks.get(Disease.HYPERTENSION, 0.0), risks.get(Disease.DIABETES, 0.0))
+    risks = model_risks(await RiskPrediction.filter(user_id=user.id, method=PredictionMethod.MODEL))
+    values = checkup_values(rng, risks[Disease.HYPERTENSION], risks[Disease.DIABETES])
     gap = rng.randint(0, MAX_CHECKUP_GAP_DAYS)
     last_row = await RiskPrediction.filter(user_id=user.id).order_by("-id").first()
     last_id = last_row.id if last_row else 0
