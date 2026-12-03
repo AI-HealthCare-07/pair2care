@@ -13,6 +13,13 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
+from ai_worker.tasks.guardrails import (
+    G_IN_FACTS,
+    G_IN_NO_EVIDENCE,
+    HOLD_NO_EVIDENCE,
+    GuardrailCheck,
+)
+
 MODEL = os.getenv("CLAUDE_MODEL", "claude-haiku-5-5")
 PROMPT_VERSION = "llm_verified_actions_v6"
 NO_EVIDENCE = "지금은 근거가 충분하지 않아 추천하기 어려워요."
@@ -72,6 +79,8 @@ class RecommendationResult:
     cache_read_tokens: int = 0
     # 실제 API 호출이 없었다면 False. llm_usage_logs에는 호출이 있을 때만 기록한다.
     called_model: bool = False
+    guardrails: tuple[GuardrailCheck, ...] = ()
+    hold_reason: str | None = None
 
 
 class Selector(Protocol):
@@ -92,6 +101,12 @@ def clean_facts(raw: dict[str, Any]) -> dict[str, int | float | bool | str]:
             if cleaned is not None:
                 safe[key] = cleaned
     return safe
+
+
+def facts_check(raw: dict[str, Any], cleaned: dict[str, Any]) -> GuardrailCheck:
+    """G-IN-1: clean_facts가 버린 키 이름만 남김 (값은 안 남김)."""
+    dropped = tuple(sorted(key for key in raw if key not in cleaned))
+    return GuardrailCheck(G_IN_FACTS, "input", "filtered" if dropped else "pass", dropped)
 
 
 def clean_server_only_fact(key: str, value: Any) -> int | str | None:
@@ -284,10 +299,15 @@ async def generate_recommendation(
     guides: list[Evidence] | None = None,
 ) -> RecommendationResult:
     sanitized = clean_facts(facts)
+    checks = [facts_check(facts, sanitized)]
     version = MEAL_PROMPT_VERSION if kind == "MEAL_ALTERNATIVE" else PROMPT_VERSION
     candidates = select_recommendation_candidates(kind, sanitized, guides if guides is not None else load_guides())
     if not sanitized or not candidates:
-        return RecommendationResult(NO_EVIDENCE, [], None, version)
+        checks.append(GuardrailCheck(G_IN_NO_EVIDENCE, "input", "blocked"))
+        return RecommendationResult(
+            NO_EVIDENCE, [], None, version, guardrails=tuple(checks), hold_reason=HOLD_NO_EVIDENCE
+        )
+    checks.append(GuardrailCheck(G_IN_NO_EVIDENCE, "input", "pass"))
     chooser = selector or AnthropicSelector()
     chosen_id, usage = await chooser.choose(build_prompt(kind, sanitized, candidates), [g.id for g in candidates])
     if chosen_id not in {g.id for g in candidates}:
@@ -304,4 +324,5 @@ async def generate_recommendation(
         cache_creation_tokens=usage.get("cache_creation_tokens", 0),
         cache_read_tokens=usage.get("cache_read_tokens", 0),
         called_model=True,
+        guardrails=tuple(checks),
     )
