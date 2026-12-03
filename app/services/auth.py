@@ -1,5 +1,6 @@
 from datetime import date
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import HTTPException
 from pydantic import EmailStr
 from redis.asyncio import Redis
@@ -43,11 +44,14 @@ class AuthService:
 
         # 회원 + 동의 기록을 한 트랜잭션으로 저장 (동의 없이 가입만 된 계정이 생기지 않게)
         # 같은 이메일로 동시에 가입하면 둘 다 위 중복 체크를 통과할 수 있음 → DB unique 위반을 409로
+        # bcrypt는 한 번에 약 250ms 걸리는 동기 계산이라 별도 스레드에서 (이벤트 루프를 막으면 그동안 다른 요청이 전부 멈춤).
+        # 트랜잭션을 열기 전에 해시해서 계산하는 동안 DB 연결을 잡고 있지 않게 함
+        hashed_password = await run_in_threadpool(hash_password, data.password)
         try:
             async with in_transaction():
                 user = await self.user_repo.create_user(
                     email=data.email,
-                    hashed_password=hash_password(data.password),  # 해시화된 비밀번호를 사용
+                    hashed_password=hashed_password,  # 해시화된 비밀번호를 사용
                     nickname=data.nickname,
                     gender=data.gender,
                     birthday=data.birthday,
@@ -68,8 +72,12 @@ class AuthService:
                 raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=LOGIN_LOCKED_DETAIL)
 
             user = await self.user_repo.get_user_by_email(email)
+            # 비밀번호 검사(bcrypt)도 별도 스레드에서 (가입과 같은 이유)
+            is_password_ok = user is not None and await run_in_threadpool(
+                verify_password, data.password, user.hashed_password
+            )
             # 이메일 없음·비밀번호 틀림·탈퇴 계정 모두 같은 401 (어느 쪽인지 알려 주면 가입 이메일이 드러남)
-            if not user or not verify_password(data.password, user.hashed_password) or not user.is_active:
+            if not user or not is_password_ok or not user.is_active:
                 # incr과 expire를 한 번에 (사이에 끊기면 만료 없는 키가 남아 영구 잠금이 됨)
                 async with redis.pipeline(transaction=True) as pipe:
                     pipe.incr(fail_key)
