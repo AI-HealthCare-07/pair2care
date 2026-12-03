@@ -4,23 +4,34 @@
 """
 
 import csv
+import re
+import sys
 import tempfile
 from collections.abc import Callable
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from tortoise.contrib.test import TruncationTestCase
 
+from app.core import config
 from app.core.config import Env
 from app.models.foods import Food, ServingUnit
+from scripts import seed_foods
 from scripts.seed_foods import (
     EXPECTED_MODEL_LABELS,
+    TRANSACTION_COMMITTED_LOG,
     FoodSeedError,
     check_seed_allowed,
+    count_data_dates,
+    describe_target_db,
     load_food_rows,
+    log_data_dates,
+    main,
+    run,
     upsert_foods,
 )
 
@@ -199,6 +210,159 @@ def test_check_seed_allowed_blocks_prod_without_flag() -> None:
     check_seed_allowed(Env.LOCAL, is_prod_allowed=False)
 
 
+# ---------- data_date (실제 데이터 기준일, DB에는 저장 안 함) ----------
+
+
+def mixed_date_rows() -> list[dict[str, str]]:
+    """16행은 2026-09-29, 2행은 2026-10-15 (가상 날짜)."""
+    rows = fake_rows()
+    for index, row in enumerate(rows):
+        row["data_date"] = "2026-10-15" if index in (3, 7) else "2026-09-29"
+    return rows
+
+
+def logged_messages(log_method: MagicMock) -> list[str]:
+    """logger.info("%s%s", a, b)처럼 남긴 호출을 실제 출력 문구로 바꿈 (default_logger는 propagate=False라 caplog 불가)."""
+    return [call.args[0] % call.args[1:] for call in log_method.call_args_list]
+
+
+def test_load_reads_data_date_as_date(tmp_path: Path) -> None:
+    rows = fake_rows()
+    rows[0]["data_date"] = " 2026-09-29 "  # 앞뒤 공백은 다른 텍스트 열처럼 무시
+
+    loaded = load_food_rows(write_csv(tmp_path, rows))
+
+    assert loaded[0].data_date == date(2026, 9, 29)
+    assert all(row.data_date == date(2026, 1, 1) for row in loaded[1:])
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        ("", "data_date: 필수 값이 비어 있음"),
+        ("  ", "data_date: 필수 값이 비어 있음"),
+        ("2026/09/29", "data_date: YYYY-MM-DD 형식이 아님"),
+        ("20260929", "data_date: YYYY-MM-DD 형식이 아님"),  # fromisoformat은 받지만 형식 통일을 위해 거부
+        ("2026-9-29", "data_date: YYYY-MM-DD 형식이 아님"),
+        ("2026-09-29T00:00", "data_date: YYYY-MM-DD 형식이 아님"),
+        ("2026-02-30", "data_date: 없는 날짜"),
+        ("2026-13-01", "data_date: 없는 날짜"),
+    ],
+)
+def test_load_rejects_invalid_data_date(tmp_path: Path, raw: str, message: str) -> None:
+    with pytest.raises(FoodSeedError, match=message):
+        load_with(tmp_path, lambda rows: rows[0].update(data_date=raw))
+
+
+def test_load_rejects_missing_data_date_column(tmp_path: Path) -> None:
+    header = [column for column in HEADER if column != "data_date"]
+    with pytest.raises(FoodSeedError, match="CSV 열 누락: data_date"):
+        load_food_rows(write_csv(tmp_path, fake_rows(), header))
+
+
+def test_load_collects_data_date_errors_with_others(tmp_path: Path) -> None:
+    def break_two_rows(rows: list[dict[str, str]]) -> None:
+        rows[0]["kcal"] = "abc"
+        rows[1]["data_date"] = "2026-02-30"
+
+    with pytest.raises(FoodSeedError) as error_info:
+        load_with(tmp_path, break_two_rows)
+    assert len(error_info.value.errors) == 2
+    assert error_info.value.errors[1] == "3행 data_date: 없는 날짜 (2026-02-30)"
+
+
+def test_count_data_dates_groups_by_date_in_order(tmp_path: Path) -> None:
+    rows = load_food_rows(write_csv(tmp_path, mixed_date_rows()))
+
+    assert list(count_data_dates(rows).items()) == [(date(2026, 9, 29), 16), (date(2026, 10, 15), 2)]
+
+
+def test_log_data_dates_single_date_has_no_warning(tmp_path: Path) -> None:
+    rows = fake_rows()
+    for row in rows:
+        row["data_date"] = "2026-09-29"
+    loaded = load_food_rows(write_csv(tmp_path, rows))
+
+    with patch.object(seed_foods, "logger") as mock_logger:
+        log_data_dates(loaded)
+
+    assert logged_messages(mock_logger.info) == ["데이터 기준일(data_date): 2026-09-29(18행)"]
+    mock_logger.warning.assert_not_called()
+
+
+def test_log_data_dates_warns_when_dates_differ(tmp_path: Path) -> None:
+    loaded = load_food_rows(write_csv(tmp_path, mixed_date_rows()))
+
+    with patch.object(seed_foods, "logger") as mock_logger:
+        log_data_dates(loaded)
+
+    assert logged_messages(mock_logger.info) == ["데이터 기준일(data_date): 2026-09-29(16행), 2026-10-15(2행)"]
+    assert logged_messages(mock_logger.warning) == ["data_date가 행마다 다름: 2026-09-29(16행), 2026-10-15(2행)"]
+
+
+def test_data_date_is_not_saved_to_food(tmp_path: Path) -> None:
+    loaded = load_food_rows(write_csv(tmp_path, fake_rows()))
+
+    assert "data_date" not in loaded[0].to_food_values()
+
+
+# ---------- 원격 실행 스크립트가 찾는 출력 형식 ----------
+# 셸은 로그 줄 "[시각] [레벨] [ai_worker] 메시지"에서 메시지 첫 줄을 그대로 비교함.
+# 문구가 바뀌면 셸 판정이 조용히 "결과 불명"이 되거나 저장 단계로 못 가므로 문자열 그대로 고정
+
+TARGET_DB_LINE_PATTERN = re.compile(r"^대상 ENV=\S+ DB=\S+@\S+:\d+/\S+$")
+
+
+def run_main(argv: list[str], asyncio_run: MagicMock) -> tuple[MagicMock, int | str | None]:
+    """main()을 DB·이벤트 루프 없이 실행 (asyncio.run을 가짜로 바꿔 run()은 실제로 돌지 않음). (로거, 종료 코드)."""
+    with (
+        patch.object(sys, "argv", ["seed_foods", *argv]),
+        patch.object(seed_foods, "logger") as mock_logger,
+        patch.object(seed_foods, "asyncio") as mock_asyncio,
+        patch.object(seed_foods, "run", MagicMock()),
+    ):
+        mock_asyncio.run = asyncio_run
+        try:
+            main()
+        except SystemExit as exit_error:
+            return mock_logger, exit_error.code
+    return mock_logger, None
+
+
+def test_main_logs_target_db_line_first(tmp_path: Path) -> None:
+    mock_logger, exit_code = run_main([str(write_csv(tmp_path, fake_rows())), "--dry-run"], MagicMock())
+
+    first_line = logged_messages(mock_logger.info)[0]
+    assert exit_code is None
+    assert first_line == f"대상 {describe_target_db()}"
+    assert TARGET_DB_LINE_PATTERN.fullmatch(first_line)
+    if config.DB_PASSWORD:
+        assert config.DB_PASSWORD not in first_line  # 비밀번호는 찍지 않음
+
+
+def test_main_abort_marker_is_first_line_of_error(tmp_path: Path) -> None:
+    failing_run = MagicMock(side_effect=FoodSeedError(["2행 kcal: 숫자가 아님 ('abc')"]))
+
+    mock_logger, exit_code = run_main([str(write_csv(tmp_path, fake_rows()))], failing_run)
+
+    assert exit_code == 1
+    mock_logger.exception.assert_not_called()  # logger.error 형식이어야 표지 줄이 그대로 남음
+    assert logged_messages(mock_logger.error)[0].split("\n") == [
+        "foods 시드 중단 (저장 안 함):",
+        "2행 kcal: 숫자가 아님 ('abc')",
+    ]
+
+
+def test_shell_facing_log_constants_unchanged() -> None:
+    # seed_foods_on_server.sh 정규식과 같은 값. 바꾸려면 셸 스크립트도 같은 PR에서 고침
+    assert seed_foods.TARGET_DB_LOG_PREFIX == "대상 "
+    assert seed_foods.DRY_RUN_PASSED_LOG == "--dry-run: DB 충돌 없음, 저장하지 않음"
+    assert seed_foods.DATA_DATE_LOG_PREFIX == "데이터 기준일(data_date): "
+    assert seed_foods.DATA_DATE_MIXED_WARNING_PREFIX == "data_date가 행마다 다름: "
+    assert seed_foods.TRANSACTION_COMMITTED_LOG == "foods 트랜잭션 커밋 완료"
+    assert seed_foods.SEED_ABORTED_LOG == "foods 시드 중단 (저장 안 함)"
+
+
 # ---------- DB 등록·갱신 (테스트 DB, 실제 트랜잭션이라 TruncationTestCase) ----------
 
 
@@ -316,3 +480,99 @@ class TestSeedFoods(TruncationTestCase):
 
         assert await Food.all().count() == 10  # 새로 만든 2행도 되돌림
         assert (await Food.get(mfds_code="FAKE-0001")).kcal == kcal_before  # 갱신도 되돌림
+
+    # ---------- run(): 커밋 완료 표지 (원격 실행 스크립트가 저장 결과 판정에 씀) ----------
+
+    async def run_seed(self, rows: list[dict[str, str]], is_dry_run: bool) -> tuple[MagicMock, AsyncMock]:
+        """run()을 테스트 DB로 실행. Tortoise.init·close_connections는 테스트 연결을 건드리지 않게 막음."""
+        close_mock = AsyncMock()
+        with (
+            patch.object(seed_foods, "logger") as mock_logger,
+            patch.object(seed_foods.Tortoise, "init", AsyncMock()),
+            patch.object(seed_foods.Tortoise, "close_connections", close_mock),
+        ):
+            try:
+                await run(write_csv(self.tmp_path, rows), is_dry_run)
+            finally:
+                self.last_info_messages = logged_messages(mock_logger.info)
+        return mock_logger, close_mock
+
+    async def test_run_dry_run_has_no_commit_log(self) -> None:
+        await self.run_seed(fake_rows(), is_dry_run=True)
+
+        assert TRANSACTION_COMMITTED_LOG not in self.last_info_messages
+        assert await Food.all().count() == 0
+
+    async def test_run_dry_run_logs_pass_line_once(self) -> None:
+        # 셸은 이 줄이 정확히 1번 있어야 APPLY 질문으로 넘어감
+        await self.run_seed(fake_rows(), is_dry_run=True)
+
+        assert self.last_info_messages.count("--dry-run: DB 충돌 없음, 저장하지 않음") == 1
+
+    async def test_run_dry_run_pass_line_absent_on_conflict(self) -> None:
+        await Food.create(
+            name="기존 행",
+            mfds_code="OTHER-CODE",
+            model_label=LABELS[0],
+            serving_size=Decimal("1.00"),
+            serving_unit=ServingUnit.G,
+        )
+
+        with pytest.raises(FoodSeedError):
+            await self.run_seed(fake_rows(), is_dry_run=True)
+
+        assert "--dry-run: DB 충돌 없음, 저장하지 않음" not in self.last_info_messages
+
+    async def test_run_save_failure_has_no_commit_log(self) -> None:
+        original_create = Food.create
+        call_count = 0
+
+        async def failing_create(*args: Any, **kwargs: Any) -> Food:
+            nonlocal call_count
+            call_count += 1
+            if call_count == 3:
+                raise RuntimeError("가상 저장 실패")
+            return await original_create(*args, **kwargs)
+
+        with patch.object(Food, "create", side_effect=failing_create), pytest.raises(RuntimeError):
+            await self.run_seed(fake_rows(), is_dry_run=False)
+
+        assert TRANSACTION_COMMITTED_LOG not in self.last_info_messages
+        assert await Food.all().count() == 0  # 롤백
+
+    async def test_run_conflict_has_no_commit_log(self) -> None:
+        await Food.create(
+            name="기존 행",
+            mfds_code="OTHER-CODE",
+            model_label=LABELS[0],
+            serving_size=Decimal("1.00"),
+            serving_unit=ServingUnit.G,
+        )
+
+        with pytest.raises(FoodSeedError):
+            await self.run_seed(fake_rows(), is_dry_run=False)
+
+        assert TRANSACTION_COMMITTED_LOG not in self.last_info_messages
+        assert await Food.all().count() == 1
+
+    async def test_run_logs_commit_even_if_followup_query_fails(self) -> None:
+        # 커밋 뒤 추가 조회(warn_foods_not_in_csv)가 실패해도 저장은 끝났으므로 표지가 남아야 함
+        with (
+            patch.object(seed_foods, "warn_foods_not_in_csv", AsyncMock(side_effect=RuntimeError("가상 조회 실패"))),
+            pytest.raises(RuntimeError, match="가상 조회 실패"),
+        ):
+            await self.run_seed(fake_rows(), is_dry_run=False)
+
+        assert self.last_info_messages.count(TRANSACTION_COMMITTED_LOG) == 1
+        assert await Food.all().count() == 18  # 실제로 커밋됨
+        assert not any(message.startswith("foods 시드 완료") for message in self.last_info_messages)
+
+    async def test_run_success_logs_commit_before_summary(self) -> None:
+        _, close_mock = await self.run_seed(fake_rows(), is_dry_run=False)
+
+        messages = self.last_info_messages
+        assert messages.count(TRANSACTION_COMMITTED_LOG) == 1
+        summary_index = next(i for i, message in enumerate(messages) if message.startswith("foods 시드 완료"))
+        assert messages.index(TRANSACTION_COMMITTED_LOG) < summary_index
+        assert await Food.all().count() == 18
+        close_mock.assert_awaited_once()
