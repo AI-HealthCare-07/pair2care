@@ -18,6 +18,7 @@ from ai_worker.tasks.guardrails import (
     OUTPUT_RULES,
     GuardrailCheck,
     find_forbidden_phrases,
+    format_guardrail_log,
     to_record,
 )
 from ai_worker.tasks.llm_recommendation import (
@@ -168,3 +169,13 @@ async def test_timeout_is_not_output_violation() -> None:
     checks = await failure_checks(FailingSelector("Claude 추천 선택 실패", TimeoutError()))
     assert checks["G-IN-5"] == "pass"
     assert G_OUT_FORMAT not in checks and G_OUT_ALLOWED not in checks
+
+
+def test_log_line_has_only_non_pass_checks() -> None:
+    checks = (
+        GuardrailCheck("G-IN-1", "input", "pass"),
+        GuardrailCheck("G-IN-3", "input", "filtered", ("prevention_walk",)),
+        GuardrailCheck("G-OUT-3", "output", "blocked", ("prevention_walk", "치료")),
+    )
+    assert format_guardrail_log(checks) == "G-IN-3:filtered:prevention_walk G-OUT-3:blocked:prevention_walk,치료"
+    assert format_guardrail_log((GuardrailCheck("G-IN-1", "input", "pass"),)) == ""

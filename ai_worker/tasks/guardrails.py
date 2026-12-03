@@ -42,3 +42,10 @@ def to_record(check: GuardrailCheck) -> dict[str, Any]:
     record = asdict(check)
     record["detail"] = list(check.detail)
     return record
+
+
+def format_guardrail_log(checks: tuple[GuardrailCheck, ...]) -> str:
+    """로그 한 줄: 통과가 아닌 규칙만 '규칙:결과:상세' 꼴로 (건강 값 없음)."""
+    return " ".join(
+        f"{check.rule_id}:{check.outcome}:{','.join(check.detail)}" for check in checks if check.outcome != "pass"
+    )
