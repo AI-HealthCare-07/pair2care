@@ -70,7 +70,7 @@ flowchart LR
 | 모델 | 계수·평균이 든 JSON, `model_version`·`mlflow_run_id` 같이 저장 | `services/prediction/model.py` | ml/README.md |
 | 위험 단계 | 반올림한 score 기준 30/60 | `model.py` `to_level` | api.md 5-0 |
 | 요인 | 조회 때 7문항 가감 나이(같은 성별 평균 기준), 0살 빼고 큰 순 3개 | `model.py` `factors` | api.md 5-0·5-3 |
-| 기준표 | 1년 이내 검진·임신 아님 + 그 질환 값 중 기준 이상이 있거나 값이 다 있을 때만 같은 질환에 별도 행 (일부만 있고 정상이면 행 없음), 1년 지나면 숨김. 값마다 구간은 5-2 `checkup_bands`로 따로 (#209) | `services/prediction/criteria.py`, `views.py` | api.md 5-1·5-2 |
+| 기준표 | 설문 날짜 기준 1년 안 검진(설문 뒤에 넣은 검진은 기간 상관없이 유효)·임신 아님 + 그 질환 값 중 기준 이상이 있거나 값이 다 있을 때만 같은 질환에 별도 행 (일부만 있고 정상이면 행 없음), 1년 지나면 숨김. 값마다 구간은 5-2 `checkup_bands`로 따로 (#209) | `services/prediction/criteria.py`, `views.py` | api.md 5-1·5-2 |
 | 화면 | "위험도 참고값", "의료 진단이 아니며 전문가 상담 필요" 안내 | 프론트 S-09·S-10 | CLAUDE.md 5장 |
 
 ## 건강 나이 (11/25 재결정)
