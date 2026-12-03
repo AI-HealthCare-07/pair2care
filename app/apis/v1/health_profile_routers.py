@@ -30,7 +30,7 @@ async def get_survey_questions(
     kind: Annotated[SurveyKind, Query()],
     service: Annotated[HealthProfileService, Depends(HealthProfileService)],
 ) -> dict[str, Any]:
-    """3-6 설문 문항 정의. kind가 ONBOARDING·WEEKLY가 아니면 422."""
+    """3-6 설문 문항 정의 (ONBOARDING·WEEKLY·EDIT, 그 밖은 422). WEEKLY·EDIT는 가입 설문 전이면 409 ONBOARDING_REQUIRED."""
     return await service.get_questions(user.id, kind)
 
 

@@ -1,6 +1,6 @@
 """10-9 식단 feedback의 focus·watch·notice (정할 것 29, 가상 데이터)."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import patch
 
 from httpx import AsyncClient
@@ -14,6 +14,7 @@ from app.services.prediction.meal_emphasis import (
     PREGNANT_NOTICE,
     MealEmphasis,
     build_meal_emphasis,
+    meal_day,
     meal_emphasis,
 )
 from app.services.prediction.risk_signals import RECENT_DAYS
@@ -46,6 +47,13 @@ def test_focus_item_never_repeats_in_watch() -> None:
     # 진단 질환은 원래 예측이 없지만, 혹시 같은 질환 단계가 있어도 focus 항목은 watch에 안 나옴
     emphasis = build_meal_emphasis(profile(hypertension=True), {Disease.HYPERTENSION: RiskLevel.HIGH})
     assert emphasis == MealEmphasis(focus=["sodium_mg"], watch=[])
+
+
+def test_meal_day_treats_naive_time_as_kst() -> None:
+    # 날 SQL로 읽은 eaten_at은 시간대가 없음 → KST로 봐야 자정 근처 끼니가 다른 날 설문을 보지 않음 (#245 지연 리뷰)
+    assert meal_day(datetime(2026, 12, 2, 23, 30)) == date(2026, 12, 2)
+    assert meal_day(datetime(2026, 12, 2, 23, 30, tzinfo=KST)) == date(2026, 12, 2)
+    assert meal_day(datetime(2026, 12, 2, 15, 30, tzinfo=UTC)) == date(2026, 12, 3)  # UTC 15:30 = KST 다음 날 00:30
 
 
 def test_pregnant_or_no_survey_has_no_emphasis() -> None:
@@ -106,3 +114,6 @@ class TestMealEmphasis(TestCase):
         assert await meal_emphasis(user_id, now - timedelta(days=5)) == MealEmphasis(watch=["sugar_g", "carbs_g"])
         assert await meal_emphasis(user_id, now) == MealEmphasis(focus=["sugar_g", "carbs_g"])
         assert await meal_emphasis(user_id, now - timedelta(days=11)) == MealEmphasis()  # 설문 전 끼니
+        # 어제 23:30 끼니를 시간대 없이 넘겨도 어제 설문 기준 (UTC로 읽으면 오늘이 돼서 진단 focus가 나옴)
+        yesterday_late = (now - timedelta(days=1)).replace(hour=23, minute=30, tzinfo=None)
+        assert await meal_emphasis(user_id, yesterday_late) == MealEmphasis(watch=["sugar_g", "carbs_g"])

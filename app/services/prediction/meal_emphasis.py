@@ -10,7 +10,7 @@ watch는 화면용이라 11장 LLM 프롬프트에는 넣지 않음.
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from typing import Final
 
 from app.models.health_profiles import HealthProfile
@@ -61,9 +61,16 @@ def build_meal_emphasis(profile: HealthProfile | None, levels: Mapping[Disease, 
     return MealEmphasis(focus=focus, watch=watch)
 
 
+def meal_day(eaten_at: datetime) -> date:
+    """식단의 KST 날짜. 시간대가 없는 값(날 SQL로 읽은 DB 시각)은 KST로 봄 (recommendations.py·health_log_rules.py와 같음)."""
+    if eaten_at.tzinfo is None:
+        eaten_at = eaten_at.replace(tzinfo=KST)
+    return eaten_at.astimezone(KST).date()
+
+
 async def meal_emphasis(user_id: int, eaten_at: datetime, now: datetime | None = None) -> MealEmphasis:
     """이 식단(eaten_at)의 KST 날짜 끝 기준으로 focus·watch·notice (10-4·10-5 feedback용)."""
-    as_of = end_of_day(eaten_at.astimezone(KST).date(), now)
+    as_of = end_of_day(meal_day(eaten_at), now)
     profile = await HealthProfileRepository().get_latest_as_of(user_id, as_of)
     if profile is None or profile.is_pregnant:
         return build_meal_emphasis(profile, {})
