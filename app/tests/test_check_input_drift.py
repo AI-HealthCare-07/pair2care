@@ -63,6 +63,15 @@ def test_compare_inputs_keeps_feature_order() -> None:
     assert [row.feature for row in rows] == list(FEATURE_NAMES)
 
 
+def test_unused_input_is_not_judged() -> None:
+    # 당뇨 모델은 고혈압 가족력 계수가 0 → 차이가 커도 점수 영향이 없어서 "모델 미사용" (#249 성은 리뷰)
+    coefficients = {name: 1.0 for name in FEATURE_NAMES} | {"father_hypertension_history": 0.0}
+    rows = compare_inputs(TRAIN_MEANS, [user_row(father_hypertension_history=1)] * 2, coefficients)
+    unused = next(row for row in rows if row.feature == "father_hypertension_history")
+    assert not unused.is_used and not unused.is_flagged
+    assert "| 아버지 고혈압 | 0.0% | 100.0% | - | 모델 미사용 |" in report(Disease.DIABETES, MIN_USERS, rows)
+
+
 def test_report_hides_numbers_when_too_few_users() -> None:
     small = report(Disease.DIABETES, MIN_USERS - 1, [])
     assert "비교하지 않음" in small
@@ -104,8 +113,13 @@ class TestInputDriftQuery(TestCase):
         await RiskPrediction.filter(id=older.id).update(created_at=old.created_at - timedelta(days=30))
 
         user_ids = await service_user_ids()
-        inputs = await latest_model_inputs(Disease.DIABETES, user_ids)
+        inputs, n_old = await latest_model_inputs(Disease.DIABETES, user_ids)
+        current = (await RiskPrediction.get(id=old.id)).model_version
+        same_version, _ = await latest_model_inputs(Disease.DIABETES, user_ids, current)
+        other_version, n_other = await latest_model_inputs(Disease.DIABETES, user_ids, "diabetes_risk:v0")
 
         assert real_id in user_ids and test_id not in user_ids and inactive_id not in user_ids
-        assert len(inputs) == 1
+        assert len(inputs) == 1 and n_old == 0
         assert inputs[0]["bmi"] != 99.0  # 가장 최근 행
+        assert len(same_version) == 1
+        assert (other_version, n_other) == ([], 1)  # 지금 모델과 버전이 다르면 빼고 인원만 셈
