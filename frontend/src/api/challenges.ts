@@ -16,6 +16,31 @@ export interface Challenge {
   this_week: { checked: number; target: number }
   checked_today: boolean
   decision_required: boolean
+  // 8-9 목록에 같이 오는 값 (S-13 챌린지 목록에서 씀). 가짜 데이터나 예전 응답엔 없을 수 있어 선택
+  mode?: 'SOLO' | 'PAIR' | 'GROUP'
+  total_checked?: number
+  streak_weeks?: number
+}
+
+/** 8-1 기본 목록 category (11/19 확정 7종) */
+export type ChallengeCategory = 'WALK' | 'WATER' | 'EXERCISE' | 'STRETCH' | 'LESS_ALCOHOL' | 'WEIGHT' | 'NO_SMOKING'
+
+export interface ChallengeTemplate {
+  id: number
+  title: string
+  category: ChallengeCategory
+  default_times_per_week: number
+}
+
+/** 8-7 만들기 요청. 짝꿍 API(8-2~8-6) 전이라 화면에선 SOLO만 보냄 */
+export interface ChallengeCreateBody {
+  challenge_template_id: number | null
+  title?: string
+  times_per_week: number
+  starts_on: string
+  ends_on: string | null
+  mode: 'SOLO' | 'PAIR' | 'GROUP'
+  invite_user_ids: number[]
 }
 
 const loadMock = () => import('./challenges.mock')
@@ -26,6 +51,23 @@ export async function listChallenges(signal: AbortSignal): Promise<Challenge[]> 
   if (!response.ok) throw await toApiError(response)
   const payload: { items: Challenge[] } = await response.json()
   return payload.items.filter(({ status, my_status }) => status === 'ACTIVE' && my_status === 'JOINED')
+}
+
+export async function listChallengeTemplates(signal: AbortSignal): Promise<ChallengeTemplate[]> {
+  if (isChallengeDemo) return (await loadMock()).listChallengeTemplates()
+  const response = await apiFetch('/challenge-templates', { signal })
+  if (!response.ok) throw await toApiError(response)
+  const payload: { items: ChallengeTemplate[] } = await response.json()
+  return payload.items
+}
+
+/** 8-7 챌린지 만들기 → 만든 챌린지 id (응답은 8-9 상세와 같은 모양) */
+export async function createChallenge(body: ChallengeCreateBody): Promise<number> {
+  if (isChallengeDemo) return (await loadMock()).createChallenge(body)
+  const response = await apiFetch('/challenges', { method: 'POST', body: JSON.stringify(body) })
+  if (!response.ok) throw await toApiError(response)
+  const created: { id: number } = await response.json()
+  return created.id
 }
 
 export async function readChallenge(id: number, signal: AbortSignal) {

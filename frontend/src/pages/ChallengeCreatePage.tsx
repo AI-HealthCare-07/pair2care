@@ -1,0 +1,196 @@
+// frontend/src/pages/ChallengeCreatePage.tsx
+// S-14 챌린지 만들기 (Figma M06, api.md 8-1 기본 목록 + 8-7 만들기). 저장하면 상세(S-15)로 (12/3)
+//  - 1차는 기본 목록 7종에서 고르기만 (직접 만들기는 뒤로 미룸)
+//  - 짝꿍 API(8-2~8-6) 전이라 "혼자 하기"만. 짝꿍과 함께는 준비 중으로 막아 둠
+//  - 보내기 전엔 습관 선택, 제목 길이, 날짜 순서만 막고 나머지는 서버 400 문구를 그대로 보여 줌
+import { useEffect, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { createChallenge, dateInSeoul, listChallengeTemplates, type ChallengeTemplate } from '../api/challenges'
+import { ApiError } from '../api/client'
+import Button from '../components/common/Button'
+import Chip from '../components/common/Chip'
+import Input from '../components/common/Input'
+import TopBar from '../components/common/TopBar'
+import HabitIcon from '../components/challenge/HabitIcon'
+import '../components/challenge/challenge.css'
+import {
+  MAX_TIMES_PER_WEEK,
+  MIN_TIMES_PER_WEEK,
+  clampTimesPerWeek,
+  formErrors,
+  toCreateRequest,
+  type ChallengeForm,
+  type ChallengeFormErrors,
+} from '../challenges/challengeForm'
+
+export default function ChallengeCreatePage() {
+  const navigate = useNavigate()
+  const [today] = useState(() => dateInSeoul())
+  const [templates, setTemplates] = useState<ChallengeTemplate[] | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [form, setForm] = useState<ChallengeForm>({
+    templateId: null,
+    templateTitle: '',
+    title: '',
+    timesPerWeek: 3,
+    startsOn: today,
+    endsOn: '',
+  })
+  const [errors, setErrors] = useState<ChallengeFormErrors>({})
+  const [serverError, setServerError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const back = () => navigate('/challenges', { replace: true })
+
+  useEffect(() => {
+    const controller = new AbortController()
+    listChallengeTemplates(controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) setTemplates(items)
+      })
+      .catch((problem: unknown) => {
+        if (controller.signal.aborted) return
+        setLoadError(problem instanceof ApiError ? problem.message : '습관 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.')
+      })
+    return () => controller.abort()
+  }, [])
+
+  function pick(template: ChallengeTemplate) {
+    setForm((prev) => ({
+      ...prev,
+      templateId: template.id,
+      templateTitle: template.title,
+      timesPerWeek: template.default_times_per_week,
+    }))
+    setErrors((prev) => ({ ...prev, template: undefined }))
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (saving) return
+    const found = formErrors(form, today)
+    setErrors(found)
+    if (Object.keys(found).length > 0) return
+    setServerError(null)
+    setSaving(true)
+    try {
+      const id = await createChallenge(toCreateRequest(form))
+      navigate(`/challenges/${id}`, { replace: true })
+    } catch (problem) {
+      setServerError(problem instanceof ApiError ? problem.message : '챌린지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.')
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="challenge-form-screen">
+      <TopBar title="챌린지 만들기" onBack={back} />
+      <form className="challenge-form" onSubmit={(event) => void submit(event)} noValidate>
+        <fieldset>
+          <legend>어떤 습관을 만들까요?</legend>
+          {templates === null && !loadError && <p role="status">습관 목록을 불러오고 있어요.</p>}
+          {loadError && (
+            <p className="challenge-alert" role="alert">
+              {loadError}
+            </p>
+          )}
+          {templates && (
+            <div className="habit-grid">
+              {templates.map((template) => {
+                const selected = form.templateId === template.id
+                return (
+                  <button
+                    key={template.id}
+                    type="button"
+                    className="habit-tile"
+                    aria-pressed={selected}
+                    onClick={() => pick(template)}
+                  >
+                    <HabitIcon category={template.category} selected={selected} />
+                    {template.title}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {errors.template && (
+            <p className="challenge-alert" role="alert">
+              {errors.template}
+            </p>
+          )}
+        </fieldset>
+
+        <Input
+          label="챌린지 이름"
+          hint="비워 두면 고른 습관 이름으로 만들어요"
+          placeholder={form.templateTitle || '예) 점심 먹고 10분 걷기'}
+          value={form.title}
+          maxLength={100}
+          onChange={(event) => setForm((prev) => ({ ...prev, title: event.target.value }))}
+          error={errors.title}
+        />
+
+        <fieldset>
+          <legend>일주일에 몇 번 할까요?</legend>
+          <div className="times-stepper">
+            <button
+              type="button"
+              aria-label="한 번 줄이기"
+              disabled={form.timesPerWeek <= MIN_TIMES_PER_WEEK}
+              onClick={() => setForm((prev) => ({ ...prev, timesPerWeek: clampTimesPerWeek(prev.timesPerWeek - 1) }))}
+            >
+              −
+            </button>
+            <output aria-live="polite">주 {form.timesPerWeek}회</output>
+            <button
+              type="button"
+              aria-label="한 번 늘리기"
+              disabled={form.timesPerWeek >= MAX_TIMES_PER_WEEK}
+              onClick={() => setForm((prev) => ({ ...prev, timesPerWeek: clampTimesPerWeek(prev.timesPerWeek + 1) }))}
+            >
+              +
+            </button>
+          </div>
+        </fieldset>
+
+        <Input
+          label="시작일"
+          type="date"
+          min={today}
+          value={form.startsOn}
+          onChange={(event) => setForm((prev) => ({ ...prev, startsOn: event.target.value }))}
+          error={errors.startsOn}
+        />
+        <Input
+          label="종료일"
+          type="date"
+          min={form.startsOn || today}
+          hint="비워 두면 기한 없이 계속해요"
+          value={form.endsOn}
+          onChange={(event) => setForm((prev) => ({ ...prev, endsOn: event.target.value }))}
+          error={errors.endsOn}
+        />
+
+        <fieldset>
+          <legend>누구와 할까요?</legend>
+          <div className="mode-choices" role="radiogroup" aria-label="함께하는 사람">
+            <Chip mode="radio" selected>
+              혼자 하기
+            </Chip>
+            <Chip mode="radio" selected={false} disabled>
+              짝꿍과 함께 (준비 중)
+            </Chip>
+          </div>
+        </fieldset>
+
+        {serverError && (
+          <p className="challenge-alert" role="alert">
+            {serverError}
+          </p>
+        )}
+        <Button type="submit" fullWidth loading={saving}>
+          {saving ? '챌린지를 만들고 있어요' : '챌린지 시작하기'}
+        </Button>
+      </form>
+    </div>
+  )
+}
