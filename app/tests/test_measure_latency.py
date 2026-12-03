@@ -9,6 +9,7 @@ from scripts.measure_latency import (
     DemoIds,
     Result,
     Target,
+    client_limits,
     detail_of,
     first_listed_id,
     is_error,
@@ -156,3 +157,8 @@ async def test_default_is_one_at_a_time() -> None:
         await measure(client, Target("2-5 내 정보", "GET", "/api/v1/users/me"), repeat=4)
 
     assert peak == 1
+
+
+def test_connection_limit_grows_with_concurrency() -> None:
+    assert client_limits(1).max_connections == 100  # 기본값 그대로
+    assert client_limits(200).max_connections == 200  # 200개 동시면 연결도 200개

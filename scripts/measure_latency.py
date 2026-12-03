@@ -283,6 +283,11 @@ def report(results: list[Result]) -> str:
     return "\n".join(lines)
 
 
+def client_limits(concurrency: int) -> httpx.Limits:
+    """동시 요청 수만큼 연결을 열 수 있게 (httpx 기본 100개를 넘기면 나머지가 연결을 기다려서 대기 시간이 섞임, #253 CodeRabbit)."""
+    return httpx.Limits(max_connections=max(100, concurrency), max_keepalive_connections=max(20, concurrency))
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser(description="API 응답 시간 점검 (REQ-NFR-016)")
     parser.add_argument("--repeat", type=int, default=DEFAULT_REPEAT)
@@ -295,7 +300,7 @@ async def main() -> None:
 
     password = read_demo_password()  # 없으면 요청 보내기 전에 멈춤 (시드와 같은 규칙)
     base_url = os.environ.get("BASE_URL", "http://localhost")
-    async with httpx.AsyncClient(base_url=base_url, timeout=30) as client:
+    async with httpx.AsyncClient(base_url=base_url, timeout=30, limits=client_limits(args.concurrency)) as client:
         await login(client, password)
         ids = await find_ids(client, with_challenge=not args.mine_only)
         targets = read_targets(datetime.now(KST).date(), ids)
