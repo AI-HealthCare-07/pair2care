@@ -20,6 +20,7 @@
 
 import argparse
 import asyncio
+import math
 import os
 import statistics
 import time
@@ -76,7 +77,8 @@ def detail_path(template: str, row_id: int | None) -> str | None:
 def percentile(values: list[float], ratio: float) -> float:
     """최근접 순위 백분위 (표본이 30개 안팎이라 보간 없이)."""
     ordered = sorted(values)
-    rank = max(1, round(ratio * len(ordered)))
+    # 올림 (30개면 P95는 29번째). round()는 28.5를 28로 내려서 느린 값 하나를 놓칠 수 있음 (#250 CodeRabbit)
+    rank = max(1, math.ceil(round(ratio * len(ordered), 9)))  # 0.95 × 20 같은 부동소수 오차로 한 칸 밀리지 않게
     return ordered[rank - 1]
 
 

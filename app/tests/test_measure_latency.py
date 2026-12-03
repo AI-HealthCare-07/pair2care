@@ -25,6 +25,9 @@ def test_percentile_nearest_rank() -> None:
     assert percentile(values, 0.95) == 19.0
     assert percentile(values, 0.5) == 10.0
     assert percentile([5.0], 0.95) == 5.0
+    # 30개면 29번째 (28.5를 내리면 느린 값 2개 중 하나를 놓침, #250)
+    thirty = [1000.0] * 28 + [4000.0, 4000.0]
+    assert percentile(thirty, 0.95) == 4000.0
 
 
 def test_summarize_and_report_mark_slow_or_failed_api() -> None:
