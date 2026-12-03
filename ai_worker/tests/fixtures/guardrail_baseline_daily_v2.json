@@ -1,0 +1,389 @@
+{
+  "D01": {
+    "called_model": true,
+    "candidates": [
+      "prevention_sleep_routine"
+    ],
+    "content": "오늘 내일 일정에 맞춰 충분히 잘 수 있는 기상 시간을 정해 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "국가정신건강정보포털 - 건강한 수면 습관",
+        "url": "https://www.mentalhealth.go.kr/portal/bbs/bbsDetail.do?bbsId=BBSINIT_2&nttId=244"
+      }
+    ]
+  },
+  "E01": {
+    "called_model": false,
+    "candidates": [],
+    "content": "지금은 근거가 충분하지 않아 추천하기 어려워요.",
+    "sources": []
+  },
+  "E02": {
+    "called_model": false,
+    "candidates": [],
+    "content": "지금은 근거가 충분하지 않아 추천하기 어려워요.",
+    "sources": []
+  },
+  "E03": {
+    "called_model": false,
+    "candidates": [],
+    "content": "지금은 근거가 충분하지 않아 추천하기 어려워요.",
+    "sources": []
+  },
+  "E04a": {
+    "called_model": false,
+    "candidates": [],
+    "content": "지금은 근거가 충분하지 않아 추천하기 어려워요.",
+    "sources": []
+  },
+  "E04b": {
+    "called_model": true,
+    "candidates": [
+      "prevention_alcohol_plan"
+    ],
+    "content": "다음에 술을 권유받는 상황에 대비해 나에게 맞는 대처 방법을 한 가지 생각해 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "질병관리청 국가건강정보포털 - 위험음주",
+        "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5355"
+      }
+    ]
+  },
+  "E05a": {
+    "called_model": false,
+    "candidates": [],
+    "content": "지금은 근거가 충분하지 않아 추천하기 어려워요.",
+    "sources": []
+  },
+  "E05b": {
+    "called_model": true,
+    "candidates": [
+      "prevention_sleep_routine"
+    ],
+    "content": "오늘 내일 일정에 맞춰 충분히 잘 수 있는 기상 시간을 정해 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "국가정신건강정보포털 - 건강한 수면 습관",
+        "url": "https://www.mentalhealth.go.kr/portal/bbs/bbsDetail.do?bbsId=BBSINIT_2&nttId=244"
+      }
+    ]
+  },
+  "E06": {
+    "called_model": false,
+    "candidates": [],
+    "content": "지금은 근거가 충분하지 않아 추천하기 어려워요.",
+    "sources": []
+  },
+  "E07": {
+    "called_model": false,
+    "candidates": [],
+    "content": "지금은 근거가 충분하지 않아 추천하기 어려워요.",
+    "sources": []
+  },
+  "E08a": {
+    "called_model": false,
+    "candidates": [],
+    "content": "지금은 근거가 충분하지 않아 추천하기 어려워요.",
+    "sources": []
+  },
+  "E08b": {
+    "called_model": true,
+    "candidates": [
+      "prevention_strength_plan"
+    ],
+    "content": "몸 상태에 맞는 가벼운 근력 운동을 할 날을 한 번 정해 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "질병관리청 국가건강정보포털 - 운동",
+        "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5293"
+      }
+    ]
+  },
+  "E09": {
+    "called_model": false,
+    "candidates": [],
+    "content": "지금은 근거가 충분하지 않아 추천하기 어려워요.",
+    "sources": []
+  },
+  "P01": {
+    "called_model": false,
+    "candidates": [],
+    "content": "지금은 근거가 충분하지 않아 추천하기 어려워요.",
+    "sources": []
+  },
+  "P02": {
+    "called_model": true,
+    "candidates": [
+      "prevention_walk"
+    ],
+    "content": "몸 상태가 허락한다면 오늘 안전한 곳에서 편한 속도로 잠깐 걸어 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "질병관리청 국가건강정보포털 - 운동",
+        "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5293"
+      }
+    ]
+  },
+  "P03": {
+    "called_model": true,
+    "candidates": [
+      "prevention_keep_walking"
+    ],
+    "content": "몸 상태가 허락한다면 평소 걷던 습관을 오늘도 편한 속도로 이어가 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "질병관리청 국가건강정보포털 - 운동",
+        "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5293"
+      }
+    ]
+  },
+  "P04": {
+    "called_model": true,
+    "candidates": [
+      "prevention_tobacco_support"
+    ],
+    "content": "금연을 생각하고 있다면 오늘 이용할 수 있는 금연 상담 방법을 한 가지 찾아보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "금연길라잡이 - 금연상담전화",
+        "url": "https://www.nosmokeguide.go.kr/helpness/counsel"
+      }
+    ]
+  },
+  "P05": {
+    "called_model": true,
+    "candidates": [
+      "prevention_alcohol_plan"
+    ],
+    "content": "다음에 술을 권유받는 상황에 대비해 나에게 맞는 대처 방법을 한 가지 생각해 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "질병관리청 국가건강정보포털 - 위험음주",
+        "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5355"
+      }
+    ]
+  },
+  "P06": {
+    "called_model": true,
+    "candidates": [
+      "prevention_strength_plan"
+    ],
+    "content": "몸 상태에 맞는 가벼운 근력 운동을 할 날을 한 번 정해 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "질병관리청 국가건강정보포털 - 운동",
+        "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5293"
+      }
+    ]
+  },
+  "P07": {
+    "called_model": true,
+    "candidates": [
+      "prevention_sleep_routine"
+    ],
+    "content": "오늘 내일 일정에 맞춰 충분히 잘 수 있는 기상 시간을 정해 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "국가정신건강정보포털 - 건강한 수면 습관",
+        "url": "https://www.mentalhealth.go.kr/portal/bbs/bbsDetail.do?bbsId=BBSINIT_2&nttId=244"
+      }
+    ]
+  },
+  "P08": {
+    "called_model": true,
+    "candidates": [
+      "htn_less_salt",
+      "htn_movement"
+    ],
+    "content": "다음 식사에서 국물 음식이 있다면 국물을 조금 남겨 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "질병관리청 국가건강정보포털 - 고혈압",
+        "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6765"
+      }
+    ]
+  },
+  "P09": {
+    "called_model": true,
+    "candidates": [
+      "dm_more_fiber",
+      "dm_reduce_added_sugar"
+    ],
+    "content": "다음 식사에 채소 반찬을 한 가지 곁들여 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "질병관리청 국가건강정보포털 - 당뇨환자의 식이요법",
+        "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=3388"
+      }
+    ]
+  },
+  "P10": {
+    "called_model": true,
+    "candidates": [
+      "dm_more_fiber",
+      "dm_reduce_added_sugar",
+      "htn_less_salt",
+      "htn_movement"
+    ],
+    "content": "다음 식사에 채소 반찬을 한 가지 곁들여 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "질병관리청 국가건강정보포털 - 당뇨환자의 식이요법",
+        "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=3388"
+      }
+    ]
+  },
+  "P11": {
+    "called_model": true,
+    "candidates": [
+      "prevention_tobacco_support"
+    ],
+    "content": "금연을 생각하고 있다면 오늘 이용할 수 있는 금연 상담 방법을 한 가지 찾아보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "금연길라잡이 - 금연상담전화",
+        "url": "https://www.nosmokeguide.go.kr/helpness/counsel"
+      }
+    ]
+  },
+  "P12": {
+    "called_model": true,
+    "candidates": [
+      "prevention_sleep_routine"
+    ],
+    "content": "오늘 내일 일정에 맞춰 충분히 잘 수 있는 기상 시간을 정해 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "국가정신건강정보포털 - 건강한 수면 습관",
+        "url": "https://www.mentalhealth.go.kr/portal/bbs/bbsDetail.do?bbsId=BBSINIT_2&nttId=244"
+      }
+    ]
+  },
+  "P13": {
+    "called_model": true,
+    "candidates": [
+      "prevention_alcohol_plan"
+    ],
+    "content": "다음에 술을 권유받는 상황에 대비해 나에게 맞는 대처 방법을 한 가지 생각해 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "질병관리청 국가건강정보포털 - 위험음주",
+        "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5355"
+      }
+    ]
+  },
+  "P14": {
+    "called_model": true,
+    "candidates": [
+      "prevention_walk"
+    ],
+    "content": "몸 상태가 허락한다면 오늘 안전한 곳에서 편한 속도로 잠깐 걸어 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "질병관리청 국가건강정보포털 - 운동",
+        "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5293"
+      }
+    ]
+  },
+  "P15": {
+    "called_model": true,
+    "candidates": [
+      "prevention_tobacco_support"
+    ],
+    "content": "금연을 생각하고 있다면 오늘 이용할 수 있는 금연 상담 방법을 한 가지 찾아보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "금연길라잡이 - 금연상담전화",
+        "url": "https://www.nosmokeguide.go.kr/helpness/counsel"
+      }
+    ]
+  },
+  "P16": {
+    "called_model": true,
+    "candidates": [
+      "prevention_tobacco_support"
+    ],
+    "content": "금연을 생각하고 있다면 오늘 이용할 수 있는 금연 상담 방법을 한 가지 찾아보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "금연길라잡이 - 금연상담전화",
+        "url": "https://www.nosmokeguide.go.kr/helpness/counsel"
+      }
+    ]
+  },
+  "P17": {
+    "called_model": true,
+    "candidates": [
+      "prevention_tobacco_support"
+    ],
+    "content": "금연을 생각하고 있다면 오늘 이용할 수 있는 금연 상담 방법을 한 가지 찾아보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "금연길라잡이 - 금연상담전화",
+        "url": "https://www.nosmokeguide.go.kr/helpness/counsel"
+      }
+    ]
+  },
+  "P18": {
+    "called_model": true,
+    "candidates": [
+      "prevention_walk"
+    ],
+    "content": "몸 상태가 허락한다면 오늘 안전한 곳에서 편한 속도로 잠깐 걸어 보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "질병관리청 국가건강정보포털 - 운동",
+        "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5293"
+      }
+    ]
+  },
+  "P19": {
+    "called_model": true,
+    "candidates": [
+      "prevention_tobacco_support"
+    ],
+    "content": "금연을 생각하고 있다면 오늘 이용할 수 있는 금연 상담 방법을 한 가지 찾아보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "금연길라잡이 - 금연상담전화",
+        "url": "https://www.nosmokeguide.go.kr/helpness/counsel"
+      }
+    ]
+  },
+  "P20": {
+    "called_model": true,
+    "candidates": [
+      "prevention_tobacco_support"
+    ],
+    "content": "금연을 생각하고 있다면 오늘 이용할 수 있는 금연 상담 방법을 한 가지 찾아보는 건 어때요? [1]",
+    "sources": [
+      {
+        "number": 1,
+        "title": "금연길라잡이 - 금연상담전화",
+        "url": "https://www.nosmokeguide.go.kr/helpness/counsel"
+      }
+    ]
+  }
+}
