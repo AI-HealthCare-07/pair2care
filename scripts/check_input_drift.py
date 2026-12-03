@@ -1,0 +1,192 @@
+"""서비스 사용자 입력이 학습 데이터(국건영)와 얼마나 다른지 (흐름도 예측 상세도 "입력 분포" 항목, 12/3).
+
+모델이 실제로 받은 값(risk_predictions MODEL 행의 input_snapshot.model_inputs)을
+모델 파일에 든 학습 평균(means, 국건영 집계값)과 질환별·입력별로 비교함. 국건영 원본은 쓰지 않음.
+  - 사용자마다 질환별 가장 최근 MODEL 행 1개 (설문을 여러 번 한 사람이 여러 번 세지지 않게)
+  - 제외: @example.com 계정(데모·테스트), 탈퇴(비활성) 계정. 진단·임신·나이 밖은 원래 MODEL 행이 없어서 학습 대상과 같은 범위
+  - 차이 크기: 표준화 평균 차(SMD). 0/1 값(가족력·흡연·성별)은 두 비율로 바로 계산,
+    나이·BMI·음주 코드는 학습 표준편차가 모델 파일에 없어서 사용자 쪽 표준편차로 나눔(참고값)
+  - |SMD| 0.1 이상이면 "다름" 표시 (집단 비교에서 흔히 쓰는 기준). 재학습·배포를 자동으로 막지는 않음, 사람이 봄
+  - 사용자가 MIN_USERS명보다 적으면 평균도 출력하지 않음 (적은 인원의 평균은 개인 값을 짐작하게 할 수 있어서)
+출력: 집계 표만 (user_id·이메일·개별 값 없음).
+
+실행 (DB에 닿는 곳에서, export_feedback과 같은 방식): uv run python -m scripts.check_input_drift
+"""
+
+import asyncio
+import math
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Final
+
+from tortoise import Tortoise
+
+from app.core import default_logger as logger
+from app.core.db.databases import TORTOISE_ORM
+from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
+from app.models.users import User
+from app.services.prediction.features import FEATURE_NAMES
+from app.services.prediction.model import read_model_file
+
+TEST_EMAIL_DOMAIN: Final = "@example.com"
+MIN_USERS: Final = 30
+SMD_FLAG: Final = 0.1
+MIN_SD: Final = 1e-9  # 이보다 작으면 값이 모두 같은 것 (부동소수 오차로 0이 아닌 SD가 나와 SMD가 튀는 것 방지)
+# 0/1 값 (성별은 1 남 / 2 여라 1을 빼서 여성 비율로 봄)
+BINARY_FEATURES: Final = frozenset(
+    {
+        "father_diabetes_history",
+        "mother_diabetes_history",
+        "sibling_diabetes_history",
+        "father_hypertension_history",
+        "mother_hypertension_history",
+        "sibling_hypertension_history",
+        "smoking_current",
+    }
+)
+SEX_FEATURE: Final = "sex"
+FEATURE_LABELS: Final[Mapping[str, str]] = {
+    "sex": "여성 비율",
+    "age": "나이",
+    "bmi": "BMI",
+    "father_diabetes_history": "아버지 당뇨",
+    "mother_diabetes_history": "어머니 당뇨",
+    "sibling_diabetes_history": "형제자매 당뇨",
+    "father_hypertension_history": "아버지 고혈압",
+    "mother_hypertension_history": "어머니 고혈압",
+    "sibling_hypertension_history": "형제자매 고혈압",
+    "alcohol_frequency": "음주 빈도 코드",
+    "alcohol_amount": "음주량 코드",
+    "smoking_current": "현재 흡연",
+}
+
+
+@dataclass(frozen=True)
+class DriftRow:
+    feature: str
+    train_mean: float
+    user_mean: float
+    smd: float | None  # 나눌 표준편차가 0이면 None
+
+    @property
+    def is_flagged(self) -> bool:
+        return self.smd is not None and abs(self.smd) >= SMD_FLAG
+
+
+# ───── 계산 (순수 함수) ─────
+def is_proportion(feature: str) -> bool:
+    return feature in BINARY_FEATURES or feature == SEX_FEATURE
+
+
+def as_proportion_value(feature: str, value: float) -> float:
+    """성별 코드(1 남 / 2 여)는 여성이면 1로, 나머지는 그대로."""
+    return value - 1 if feature == SEX_FEATURE else value
+
+
+def mean_and_sd(values: Sequence[float]) -> tuple[float, float]:
+    """평균과 표본 표준편차 (값이 1개면 표준편차 0)."""
+    mean = sum(values) / len(values)
+    if len(values) < 2:
+        return mean, 0.0
+    variance = sum((value - mean) ** 2 for value in values) / (len(values) - 1)
+    return mean, math.sqrt(variance)
+
+
+def proportion_smd(train: float, user: float) -> float | None:
+    """두 비율의 표준화 차: (사용자 − 학습) / √((p₁(1−p₁) + p₀(1−p₀)) / 2)."""
+    pooled = math.sqrt((train * (1 - train) + user * (1 - user)) / 2)
+    return (user - train) / pooled if pooled > MIN_SD else None
+
+
+def compare_feature(feature: str, train_mean: float, user_values: Sequence[float]) -> DriftRow:
+    if is_proportion(feature):
+        train = as_proportion_value(feature, train_mean)
+        user = sum(as_proportion_value(feature, value) for value in user_values) / len(user_values)
+        return DriftRow(feature, train, user, proportion_smd(train, user))
+    user_mean, user_sd = mean_and_sd(user_values)
+    smd = (user_mean - train_mean) / user_sd if user_sd > MIN_SD else None  # 학습 SD가 없어 사용자 SD로 (참고값)
+    return DriftRow(feature, train_mean, user_mean, smd)
+
+
+def compare_inputs(train_means: Mapping[str, float], user_inputs: Sequence[Mapping[str, float]]) -> list[DriftRow]:
+    """질환 하나: 입력마다 학습 평균 vs 사용자 평균 (FEATURE_NAMES 순서)."""
+    return [
+        compare_feature(name, float(train_means[name]), [float(row[name]) for row in user_inputs])
+        for name in FEATURE_NAMES
+    ]
+
+
+def format_value(feature: str, value: float) -> str:
+    return f"{value * 100:.1f}%" if is_proportion(feature) else f"{value:.2f}"
+
+
+def report(disease: Disease, n_users: int, rows: Iterable[DriftRow]) -> str:
+    if n_users < MIN_USERS:
+        return f"### {disease.value}\n사용자 {n_users}명이라 비교하지 않음 ({MIN_USERS}명 이상부터)\n"
+    lines = [
+        f"### {disease.value} (사용자 {n_users}명)",
+        "| 입력 | 학습(국건영) | 사용자 | SMD | 판단 |",
+        "|---|---|---|---|---|",
+    ]
+    for row in rows:
+        smd = "-" if row.smd is None else f"{row.smd:+.2f}"
+        verdict = "판단 불가" if row.smd is None else "다름" if row.is_flagged else "비슷"
+        lines.append(
+            f"| {FEATURE_LABELS[row.feature]} | {format_value(row.feature, row.train_mean)} | "
+            f"{format_value(row.feature, row.user_mean)} | {smd} | {verdict} |"
+        )
+    lines.append(
+        f"\n|SMD| {SMD_FLAG} 이상이면 다름. 나이·BMI·음주 코드는 사용자 표준편차로 나눈 참고값, "
+        "사용자 값이 모두 같으면 판단 불가"
+    )
+    return "\n".join(lines) + "\n"
+
+
+# ───── DB 읽기 ─────
+async def service_user_ids() -> list[int]:
+    """데모·테스트(@example.com)와 탈퇴 계정을 뺀 사용자."""
+    rows = await User.filter(is_active=True).values_list("id", "email")
+    return [user_id for user_id, email in rows if not str(email).endswith(TEST_EMAIL_DOMAIN)]
+
+
+async def latest_model_inputs(disease: Disease, user_ids: Sequence[int]) -> list[Mapping[str, float]]:
+    """사용자마다 이 질환의 가장 최근 MODEL 행의 model_inputs."""
+    if not user_ids:
+        return []
+    rows = await RiskPrediction.filter(user_id__in=list(user_ids), disease=disease, method=PredictionMethod.MODEL)
+    latest: dict[int, RiskPrediction] = {}
+    for row in rows:
+        user_id = row.user_id  # type: ignore[attr-defined]
+        current = latest.get(user_id)
+        if current is None or (row.created_at, row.id) > (current.created_at, current.id):
+            latest[user_id] = row
+    inputs = []
+    for row in latest.values():
+        snapshot: Any = row.input_snapshot
+        if isinstance(snapshot, dict) and isinstance(snapshot.get("model_inputs"), dict):
+            inputs.append(snapshot["model_inputs"])
+    return inputs
+
+
+async def build_report() -> str:
+    user_ids = await service_user_ids()
+    sections = []
+    for disease in (Disease.DIABETES, Disease.HYPERTENSION):
+        user_inputs = await latest_model_inputs(disease, user_ids)
+        train_means = read_model_file(disease)["means"]
+        rows = compare_inputs(train_means, user_inputs) if len(user_inputs) >= MIN_USERS else []
+        sections.append(report(disease, len(user_inputs), rows))
+        logger.info("입력 분포 비교 %s: 사용자 %d명", disease.value, len(user_inputs))
+    return "## 서비스 입력 vs 학습 데이터(국건영)\n\n" + "\n".join(sections)
+
+
+async def main() -> None:
+    await Tortoise.init(config=TORTOISE_ORM)
+    try:
+        print(await build_report())  # 사람이 읽는 표 (집계값만, measure_latency와 같은 방식)
+    finally:
+        await Tortoise.close_connections()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
