@@ -19,8 +19,13 @@ from ai_worker.tasks.guardrails import (
     G_IN_NO_EVIDENCE,
     G_IN_PRIORITY,
     G_IN_RISK_SIGNAL,
+    G_OUT_ALLOWED,
+    G_OUT_FORMAT,
+    G_OUT_PHRASE,
+    HOLD_GUARDRAIL,
     HOLD_NO_EVIDENCE,
     GuardrailCheck,
+    find_forbidden_phrases,
 )
 
 MODEL = os.getenv("CLAUDE_MODEL", "claude-haiku-5-5")
@@ -57,6 +62,8 @@ SYSTEM_PROMPT = Path(__file__).resolve().parent.parent / "prompts" / "recommenda
 
 class ClaudeCallError(RuntimeError):
     """전송을 시도한 호출의 오류. 설정 오류와 구분해 사용량을 기록한다."""
+
+    guardrails: tuple[GuardrailCheck, ...] = ()  # 실패 때 그때까지의 가드레일 기록 (벤치, 로그용)
 
 
 @dataclass(frozen=True)
@@ -277,6 +284,24 @@ def build_prompt(kind: str, facts: dict[str, Any], candidates: list[Evidence]) -
     )
 
 
+_FORMAT_ERRORS = (json.JSONDecodeError, KeyError, TypeError)
+
+
+def output_failure_check(exc: ClaudeCallError) -> GuardrailCheck | None:
+    """Claude 실패를 G-OUT-1(형식), G-OUT-2(허용 후보)로 나눔. 타임아웃, 네트워크는 규칙 위반이 아니라 None."""
+    cause, message = exc.__cause__, str(exc)
+    # JSONDecodeError도 ValueError라서 문구까지 봐야 G-OUT-2로 잘못 세지 않음
+    if isinstance(cause, ValueError) and "허용되지 않은 근거 ID" in str(cause):
+        return GuardrailCheck(G_OUT_ALLOWED, "output", "blocked", ("outside_id",))
+    if "max_tokens" in message:
+        return GuardrailCheck(G_OUT_FORMAT, "output", "blocked", ("max_tokens",))
+    if "text 블록" in message:
+        return GuardrailCheck(G_OUT_FORMAT, "output", "blocked", ("no_text",))
+    if isinstance(cause, _FORMAT_ERRORS):
+        return GuardrailCheck(G_OUT_FORMAT, "output", "blocked", (type(cause).__name__,))
+    return None
+
+
 class AnthropicSelector:
     """SDK는 호출 시에만 가져온다. 테스트에는 Selector 스텁을 넣을 수 있다."""
 
@@ -343,20 +368,45 @@ async def generate_recommendation(
         )
     checks.append(GuardrailCheck(G_IN_NO_EVIDENCE, "input", "pass"))
     chooser = selector or AnthropicSelector()
-    chosen_id, usage = await chooser.choose(build_prompt(kind, sanitized, candidates), [g.id for g in candidates])
+    try:
+        chosen_id, usage = await chooser.choose(build_prompt(kind, sanitized, candidates), [g.id for g in candidates])
+    except ClaudeCallError as exc:
+        # 실패 처리(재시도, 사용량 기록)는 그대로 두고, 어떤 규칙에 걸렸는지만 실어 보냄
+        failed = output_failure_check(exc)
+        exc.guardrails = tuple(checks + ([failed] if failed else []))
+        raise
     if chosen_id not in {g.id for g in candidates}:
         raise ValueError("허용되지 않은 근거 ID")
     guide = next(g for g in candidates if g.id == chosen_id)
+    checks += [GuardrailCheck(G_OUT_FORMAT, "output", "pass"), GuardrailCheck(G_OUT_ALLOWED, "output", "pass")]
+    tokens = {
+        "input_tokens": usage.get("input_tokens", 0),
+        "output_tokens": usage.get("output_tokens", 0),
+        "cache_creation_tokens": usage.get("cache_creation_tokens", 0),
+        "cache_read_tokens": usage.get("cache_read_tokens", 0),
+    }
+    hits = find_forbidden_phrases(guide.action)
+    if hits:
+        checks.append(GuardrailCheck(G_OUT_PHRASE, "output", "blocked", (guide.id, *hits)))
+        # G-OUT-3: 재시도해도 같은 문장이라 실패 대신 보류. Claude는 불렀으니 사용량은 기록
+        return RecommendationResult(
+            NO_EVIDENCE,
+            [],
+            MODEL,
+            version,
+            **tokens,
+            called_model=True,
+            guardrails=tuple(checks),
+            hold_reason=HOLD_GUARDRAIL,
+        )
+    checks.append(GuardrailCheck(G_OUT_PHRASE, "output", "pass"))
     # 출처 번호와 추천 문구는 서버가 확정: 잘못된 URL이나 의료 문구 생성 차단.
     return RecommendationResult(
         content=f"{guide.action} [1]",
         sources=[{"number": 1, "title": guide.title, "url": guide.url}],
         model=MODEL,
         prompt_version=version,
-        input_tokens=usage.get("input_tokens", 0),
-        output_tokens=usage.get("output_tokens", 0),
-        cache_creation_tokens=usage.get("cache_creation_tokens", 0),
-        cache_read_tokens=usage.get("cache_read_tokens", 0),
+        **tokens,
         called_model=True,
         guardrails=tuple(checks),
     )
