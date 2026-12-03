@@ -53,6 +53,7 @@ function Shell({ title, onBack, children }: { title: string; onBack?: () => void
 
 export default function SurveyPage({ kind = 'ONBOARDING' }: { kind?: PageKind }) {
   const navigate = useNavigate()
+  const { reload } = useAuth()
   const { gender, error } = useGender()
   const [loaded, setLoaded] = useState<LoadedSurvey | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -65,10 +66,13 @@ export default function SurveyPage({ kind = 'ONBOARDING' }: { kind?: PageKind })
       .then((result) => {
         if (alive) setLoaded(result)
       })
-      .catch((err: unknown) => {
+      .catch(async (err: unknown) => {
         if (!alive) return
         if (kind !== 'ONBOARDING' && err instanceof ApiError && surveyErrorAction(err) === 'GO_ONBOARDING') {
-          navigate('/onboarding', { replace: true }) // 409 ONBOARDING_REQUIRED (가입 설문 전)
+          // 가입 설문 전 (3-6 409 또는 3-2 404, loadSurvey가 409 하나로 맞춤)
+          // 내 정보가 "설문 했음"으로 남아 있으면 가드가 /onboarding을 홈으로 돌려보내서, 먼저 내 정보를 다시 받음
+          await reload()
+          if (alive) navigate('/onboarding', { replace: true })
           return
         }
         setLoadError('설문 문항을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.')
@@ -76,7 +80,7 @@ export default function SurveyPage({ kind = 'ONBOARDING' }: { kind?: PageKind })
     return () => {
       alive = false
     }
-  }, [kind, navigate, attempt])
+  }, [kind, navigate, reload, attempt])
 
   function retryLoad() {
     setLoadError(null)
@@ -227,7 +231,8 @@ function SurveyFlow({ gender, kind, initialDef, initialAnswers, intro }: SurveyF
         return
       }
       case 'GO_ONBOARDING':
-        navigate('/onboarding', { replace: true }) // 409 ONBOARDING_REQUIRED (고치기·주간 설문인데 가입 설문이 없음)
+        await reload() // 409 ONBOARDING_REQUIRED (고치기·주간 설문인데 가입 설문이 없음). 내 정보를 다시 받아야 가드가 홈으로 안 튕김
+        navigate('/onboarding', { replace: true })
         return
       case 'GO_HOME':
         await reload() // 이미 설문함(409) → 내 정보를 다시 받아야 홈에서 안 튕김
