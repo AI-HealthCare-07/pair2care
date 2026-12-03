@@ -7,7 +7,6 @@
 
 import hashlib
 import os
-import pty
 import re
 import select
 import shutil
@@ -447,9 +446,10 @@ def seed_calls(shell_env: ShellEnv) -> list[str]:
     return [call for call in shell_env.fake_calls() if SEED_CALL_MARK in call]
 
 
-@pytest.mark.parametrize("signal_number", [signal.SIGHUP, signal.SIGINT, signal.SIGTERM])
+# 신호는 이름으로 넘김: Windows에는 signal.SIGHUP이 없어 수집 때 평가하면 pytest 수집 전체가 멈춤 (Windows는 pytestmark로 건너뜀)
+@pytest.mark.parametrize("signal_name", ["HUP", "INT", "TERM"])
 def test_signal_while_seed_python_runs_is_unknown_and_keeps_files_and_lock(
-    shell_env: ShellEnv, signal_number: signal.Signals
+    shell_env: ShellEnv, signal_name: str
 ) -> None:
     # 실제 신호: 터미널 끊김·Ctrl+C처럼 프로세스 그룹 전체에 보냄 → docker exec 클라이언트도 끝나지만
     # 컨테이너 안 Python이 끝났는지는 알 수 없음 → 결과 불명, 실행 폴더·로그·잠금·컨테이너 폴더 모두 보존
@@ -473,14 +473,13 @@ def test_signal_while_seed_python_runs_is_unknown_and_keeps_files_and_lock(
         while not started_file.exists() and time.monotonic() < deadline:
             time.sleep(0.05)
         assert started_file.exists(), "가짜 seed 실행이 시작되지 않음"
-        os.killpg(process.pid, signal_number)
+        os.killpg(process.pid, getattr(signal, f"SIG{signal_name}"))
         stdout, _ = process.communicate(timeout=SHELL_TIMEOUT_SECONDS)
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
             process.wait()
 
-    signal_name = signal.Signals(signal_number).name.removeprefix("SIG")
     status_text = (run_dir / "status").read_text(encoding="utf-8")
     assert process.returncode == 6
     assert "REACHED" not in stdout
@@ -1651,7 +1650,7 @@ def run_in_pty(
 ) -> tuple[int, str]:
     """body를 가짜 터미널(제어 터미널 = PTY)에서 실행. steps: 출력에 '기다릴 문구'가 나오면 '보낼 입력'을 씀."""
     driver = write_driver(shell_env, body)
-    master_fd, slave_fd = pty.openpty()
+    master_fd, slave_fd = os.openpty()
     slave_name = os.ttyname(slave_fd)
     process = subprocess.Popen(
         [sys.executable, "-c", PTY_LAUNCHER, slave_name, BASH, "--noprofile", "--norc", str(driver)],

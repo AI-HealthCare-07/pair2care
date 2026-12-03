@@ -525,13 +525,14 @@ def test_remote_cleanup_failure_before_server_call_shows_manual_command(remote_e
     assert f"rm -rf -- '{created_run_dir(remote_env)}'" in output
 
 
-@pytest.mark.parametrize("signal_number", [signal.SIGHUP, signal.SIGINT, signal.SIGTERM])
-def test_signal_during_upload_removes_created_run_dir(remote_env: RemoteEnv, signal_number: int) -> None:
+# 신호는 이름으로 넘김: Windows에는 signal.SIGHUP이 없어 수집 때 평가하면 pytest 수집 전체가 멈춤 (Windows는 pytestmark로 건너뜀)
+@pytest.mark.parametrize("signal_name", ["HUP", "INT", "TERM"])
+def test_signal_during_upload_removes_created_run_dir(remote_env: RemoteEnv, signal_name: str) -> None:
     code, _ = run_in_pty(
         remote_env,
         answers_for(csv_path=remote_env.csv_path),
         extra_env={**BASE_ENV, "FAKE_SCP_SLEEP": "5"},
-        signal_on=("FAKE_SCP_RUNNING", signal_number),
+        signal_on=("FAKE_SCP_RUNNING", getattr(signal, f"SIG{signal_name}")),
     )
 
     assert code == 1
@@ -539,13 +540,13 @@ def test_signal_during_upload_removes_created_run_dir(remote_env: RemoteEnv, sig
     assert any("rm -rf" in call for call in ssh_calls(remote_env))
 
 
-@pytest.mark.parametrize("signal_number", [signal.SIGHUP, signal.SIGTERM])
-def test_signal_during_server_call_never_removes_remote_files(remote_env: RemoteEnv, signal_number: int) -> None:
+@pytest.mark.parametrize("signal_name", ["HUP", "TERM"])
+def test_signal_during_server_call_never_removes_remote_files(remote_env: RemoteEnv, signal_name: str) -> None:
     code, _ = run_in_pty(
         remote_env,
         answers_for(csv_path=remote_env.csv_path),
         extra_env={**BASE_ENV, "FAKE_SERVER_SLEEP": "5"},
-        signal_on=("FAKE_SERVER_RUNNING", signal_number),
+        signal_on=("FAKE_SERVER_RUNNING", getattr(signal, f"SIG{signal_name}")),
     )
 
     assert code == 255  # 결과 불명: 서버 작업이 계속될 수 있음
