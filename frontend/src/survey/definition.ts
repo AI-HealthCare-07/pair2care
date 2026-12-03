@@ -1,8 +1,9 @@
 // frontend/src/survey/definition.ts
 // 가입 설문(ONBOARDING) 21문항. api.md 3-6과 같은 JSON 모양의 프론트 상수.
-// ⚠️ 임시: 서버 상수가 기준이고, S-11 구현 전에 GET /health-profiles/questions(3-6)로 바꿈.
-//    문구·보기는 docs/survey-mapping.md 기준. 실제 문구는 서버(장성은)가 확정하면 그걸 따름.
-//    survey_version은 서버 값과 글자까지 같아야 함 (다르면 409 SURVEY_VERSION_MISMATCH).
+// 설문 화면은 이제 세 종류(ONBOARDING·EDIT·WEEKLY) 모두 3-6(GET /health-profiles/questions)에서 문항을 받음 (survey/loadSurvey.ts).
+// 이 상수는 화면 대신 아래에만 씀: ① 가짜 API(healthProfiles.mock.ts) ② 기록 탭 "달라진 응답"의 보기 문구(records/riskTrend.ts) ③ 테스트
+//    문구·보기는 docs/survey-mapping.md 기준, 서버 `questions.py`가 기준이라 문항을 바꾸면 서버와 한 PR에서 같이 고침.
+//    ⚠️ 상수는 서버와 어긋날 수 있어서, 저장 요청의 survey_version은 이 상수가 아니라 3-6 응답 값을 씀 (payload.ts).
 
 import type { Question, QuestionOption, SurveyDefinition } from './types'
 
