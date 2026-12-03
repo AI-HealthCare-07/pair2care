@@ -60,6 +60,7 @@ def run_meta():
         "commit": commit.stdout.strip(),
         "repeat": a.repeat,
         "drop_temperature": a.drop_temperature,
+        "dry_run": a.dry_run,  # 모의 선택이면 bench_table이 실측 비교에 안 넣음 (#247 민준)
         "at": time.strftime("%Y-%m-%d %H:%M"),
     }
 
@@ -94,7 +95,7 @@ async def main():
         print(
             render(
                 [summarize(meta, rows, cases)],
-                [rule_verdicts(rows, cases)],
+                [rule_verdicts(rows, cases, meta)],
                 [input_rule_counts(rows)],
                 [summarize_cost(meta, rows)],
             )

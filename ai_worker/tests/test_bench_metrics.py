@@ -1,7 +1,9 @@
-"""벤치 지표 v2 (#233 민준 리뷰): 후보 누락, 잘못된 보류, 금지 후보, 셀렉터 거부가 점수에 숨지 않는지 확인."""
+"""벤치 지표 v2 (#233 민준 리뷰), v3 (#247 민준 리뷰): 후보 누락, 잘못된 보류, 금지 후보, 셀렉터 거부가 점수에 숨지 않는지 확인."""
 
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from ai_worker.evaluation.bench.bench_table import (
     REJECT_MARK,
@@ -9,6 +11,7 @@ from ai_worker.evaluation.bench.bench_table import (
     load_cases,
     percentile,
     read_jsonl,
+    reject_dry_run,
     render,
     rule_verdicts,
     summarize,
@@ -61,8 +64,10 @@ def test_hidden_regressions_show_up() -> None:
     assert summary["호출 성공"] == "4/5"
     assert summary["보류 정상/잘못/놓침"] == "1/1/1"
     assert summary["금지 후보/금지 선택/후보 밖/거부"] == "1/0/0/1"
-    assert summary["순위 적중(전체)"] == "2/5"  # A 3번 + B 2번 중 A의 1, 3번만 맞힘
-    assert summary["순위 적중(후보 있을 때)"] == "2/2"  # 예전 방식 숫자는 여전히 100%
+    assert summary["선택 적중(전체)"] == "2/5"  # A 3번 + B 2번 중 A의 1, 3번만 맞힘
+    assert summary["선택 적중(후보 있을 때)"] == "2/2"  # 예전 방식 숫자는 여전히 100%
+    assert summary["추천 전달"] == "3/5"  # 추천이 나가야 하는 A 3번 + B 2번 중 A 3번만 감
+    assert summary["전달 적중(전체)"] == "2/5"
     assert summary["최상위 후보 누락"] == "2"  # A의 2번 + B의 잘못된 보류
 
 
@@ -97,7 +102,8 @@ def test_1201_results_rescored_with_v2() -> None:
         assert summary["호출 성공"] == "230/230"
         assert summary["보류 정상/잘못/놓침"] == "100/0/0"
         assert summary["금지 후보/금지 선택/후보 밖/거부"] == "0/0/0/0"
-        assert summary["순위 적중(전체)"] == "230/230"
+        assert summary["선택 적중(전체)"] == "230/230"
+        assert summary["추천 전달"] == "230/230" and summary["전달 적중(전체)"] == "230/230"
         assert summary["일관성 전체/복수 후보"] == consistency
 
 
@@ -175,3 +181,68 @@ def test_output_rules_count_only_rows_that_reached_the_check() -> None:
 
     outside = rule_verdicts([fail_row(("G-OUT-2", "blocked"))], CASES)
     assert outside["G-OUT-1"] == "O" and outside["G-OUT-2"] == "X"
+
+
+# #247 민준 리뷰: 선택과 전달 구분, 서버 순위는 후보 집합으로, dry-run은 실측에서 뺌
+def blocked(rule_id: str, *detail: str) -> dict[str, Any]:
+    return {"rule_id": rule_id, "stage": "output", "outcome": "blocked", "detail": list(detail)}
+
+
+def test_guardrail_hold_is_selected_but_not_delivered() -> None:
+    # A의 유일한 기대 후보 G1을 골랐지만 금지어로 보류 → 선택은 맞혔어도 사용자에게 안 감
+    held = {
+        **ok_row("A", ["G1"], "G1"),
+        "hold_reason": "guardrail_blocked",
+        "guardrails": [*OUT_PASS[:2], blocked("G-OUT-3", "G1", "치료")],
+    }
+    summary = summarize({"model": "test"}, [held], CASES)
+    assert summary["선택 적중(전체)"] == "1/1"
+    assert summary["추천 전달"] == "0/1" and summary["전달 적중(전체)"] == "0/1"
+    verdicts = rule_verdicts([held], CASES)
+    assert verdicts["서버 순위"] == "O" and verdicts["G-OUT-3"] == "X"
+
+
+def test_server_rank_ignores_model_timeout() -> None:
+    # 모델이 타임아웃이어도 서버 후보에 정답 최상위가 있었으면 서버 규칙은 O, 출력 규칙은 닿지 않아 N/A
+    timeout = {
+        "case": "A",
+        "candidates": ["G1", "G3"],
+        "top": ["G1"],
+        "ok": False,
+        "error": "TimeoutError",
+        "sec": 60.0,
+        "guardrails": [],
+    }
+    verdicts = rule_verdicts([timeout], CASES)
+    assert verdicts["서버 순위"] == "O"
+    assert (verdicts["G-OUT-1"], verdicts["G-OUT-2"], verdicts["G-OUT-3"]) == ("N/A", "N/A", "N/A")
+    missing = {**timeout, "candidates": ["G3"]}
+    assert rule_verdicts([missing], CASES)["서버 순위"] == "X"  # 서버가 정답 최상위를 후보에서 뺌
+
+
+def test_top_is_read_from_dataset_and_mismatch_is_flagged() -> None:
+    # jsonl의 top이 평가 세트와 달라도 정답 라벨로 세고, 다른 행 수를 경고로 남김
+    wrong_top = {**ok_row("A", ["G1", "G3"], "G1"), "top": ["G3"]}
+    summary = summarize({"model": "test"}, [wrong_top], CASES)
+    assert summary["선택 적중(전체)"] == "1/1" and summary["_top_mismatch"] == 1
+    assert "기대 최상위(top)가 평가 세트와 다른 행 1개" in render([summary])
+
+
+def test_dry_run_is_not_real_measurement() -> None:
+    dry = {
+        "case": "A",
+        "candidates": ["G1"],
+        "top": ["G1"],
+        "guardrails": OUT_PASS,
+        "hold_reason": None,
+        "dry_chosen": "G1",
+        "prompt_chars": 100,
+    }
+    assert rule_verdicts([dry], CASES, {"dry_run": True}) is None
+    assert rule_verdicts([dry], CASES) is None  # meta 표시가 없는 옛 파일도 dry_chosen으로 알아봄
+    with pytest.raises(SystemExit, match="dry-run"):
+        reject_dry_run("x.jsonl", {"dry_run": True}, [dry], allow=False)
+    reject_dry_run("x.jsonl", {"dry_run": True}, [dry], allow=True)  # 일부러 볼 때만 허용
+    reject_dry_run("x.jsonl", {}, [ok_row("A", ["G1"], "G1")], allow=False)  # 실측은 통과
+    text = render([summarize({"model": "test", "dry_run": True}, [dry], CASES)], [None])
+    assert "dry-run(모의 선택) 결과가 섞여 있음" in text
