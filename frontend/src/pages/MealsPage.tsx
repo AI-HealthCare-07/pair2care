@@ -20,6 +20,7 @@ import {
   todayKst,
 } from '../components/meal/mealSlots'
 import '../components/meal/meal.css'
+import { CameraIcon } from '../components/common/UiIcons'
 
 // api.md 10-1: jpg / png / webp, 최대 10MB (정할 것 16번 제안값)
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -202,7 +203,14 @@ export default function MealsPage() {
         )}
 
         <Button variant="secondary" fullWidth className="meal-mt-16" onClick={openPicker} loading={uploading}>
-          {uploading ? '사진을 올리고 있어요' : '📷 식단 사진 올리기'}
+          {uploading ? (
+            '사진을 올리고 있어요'
+          ) : (
+            <span className="ui-icon-label">
+              <CameraIcon />
+              식단 사진 올리기
+            </span>
+          )}
         </Button>
         <input
           ref={fileRef}

@@ -19,6 +19,7 @@ import { subscribeTaskEvents, waitForTask } from '../../api/events'
 import { usedSources } from '../../home/homeView'
 import Button from '../common/Button'
 import DailyFeedback from './DailyFeedback'
+import { BulbIcon } from '../common/UiIcons'
 
 const RECHECK_MS = 10_000 // SSE 알림을 못 받았을 때 직접 다시 확인하는 간격
 const MAX_WAITS = 6 // 10초 × 6 = 1분
@@ -93,7 +94,10 @@ export default function DailyActionCard() {
   return (
     <section className="home-card home-card--daily" aria-labelledby="home-daily-title" aria-live="polite">
       <h2 id="home-daily-title" className="home-card__eyebrow">
-        💡 오늘의 한 가지
+        <span className="ui-icon-label">
+          <BulbIcon />
+          오늘의 한 가지
+        </span>
       </h2>
       {view.kind === 'loading' && <p role="status">오늘의 한 가지를 불러오고 있어요.</p>}
       {view.kind === 'waiting' && (

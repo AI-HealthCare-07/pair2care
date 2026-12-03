@@ -14,6 +14,7 @@ import { moveRadioFocus } from '../components/common/radioKeys'
 import { signup, TERMS_VERSION, type Agreement, type Gender } from '../api/auth'
 import { ApiError } from '../api/client'
 import { useAuth } from '../auth/useAuth'
+import { AlertIcon } from '../components/common/UiIcons'
 
 // 서버 규칙과 같음 (api.md 2-1): 8자 이상, 영문·숫자·특수문자(키보드 기호) 각 1개 이상, 공백·한글 안 됨
 const PASSWORD_RULE = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[!-/:-@[-`{-~])[!-~]{8,}$/
@@ -171,13 +172,14 @@ export default function SignupPage() {
   return (
     <AuthLayout
       title="회원가입"
-      greeting={['반가워요! 👋', '같이 건강 습관 만들어 봐요']}
+      greeting={['반가워요!', '같이 건강 습관 만들어 봐요']}
       onSubmit={handleSubmit}
       actions={
         <>
           {alert && (
             <p className="auth__alert" role="alert">
-              ⚠️ {alert}
+              <AlertIcon size={16} className="ui-icon--inline" />
+              {alert}
             </p>
           )}
           <Button type="submit" fullWidth loading={loading}>

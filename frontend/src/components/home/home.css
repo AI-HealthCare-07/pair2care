@@ -82,9 +82,19 @@
   font-weight: 700;
 }
 .home-condition {
-  display: flex;
-  flex-wrap: wrap;
+  /* 좋음, 보통, 나쁨을 한 줄에 같은 너비로 (아이콘이 붙어 폭이 늘어 나쁨이 아래로 떨어지던 것, 12/3) */
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+
+.home-condition .ui-chip {
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.home-condition .ui-icon-label {
+  gap: 6px;
 }
 
 .home-muted {

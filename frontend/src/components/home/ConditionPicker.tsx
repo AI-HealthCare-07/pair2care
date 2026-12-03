@@ -5,11 +5,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { getTodayCondition, saveCondition, type ConditionValue } from '../../api/healthLogs'
 import Chip from '../common/Chip'
+import { FrownIcon, NeutralIcon, SmileIcon } from '../common/UiIcons'
 
-const OPTIONS: { value: ConditionValue; label: string }[] = [
-  { value: 2, label: '😊 좋음' },
-  { value: 1, label: '🙂 보통' },
-  { value: 0, label: '😣 나쁨' },
+const OPTIONS: { value: ConditionValue; label: string; Icon: typeof SmileIcon }[] = [
+  { value: 2, label: '좋음', Icon: SmileIcon },
+  { value: 1, label: '보통', Icon: NeutralIcon },
+  { value: 0, label: '나쁨', Icon: FrownIcon },
 ]
 
 export default function ConditionPicker() {
@@ -63,7 +64,10 @@ export default function ConditionPicker() {
             disabled={saving}
             onClick={() => void choose(option.value)}
           >
-            {option.label}
+            <span className="ui-icon-label">
+              <option.Icon />
+              {option.label}
+            </span>
           </Chip>
         ))}
       </div>
