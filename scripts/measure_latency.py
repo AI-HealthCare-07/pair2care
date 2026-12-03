@@ -8,6 +8,7 @@
     DEMO_PASSWORD='시드 때 정한 비밀번호' uv run python -m scripts.measure_latency                # 읽기 API 전부 (기본 30번씩)
     DEMO_PASSWORD='시드 때 정한 비밀번호' uv run python -m scripts.measure_latency --mine-only    # 3~7장만
     DEMO_PASSWORD='시드 때 정한 비밀번호' uv run python -m scripts.measure_latency --with-writes  # 3-1·6-1 저장도 (행이 쌓임 → 끝나면 시드 다시)
+    DEMO_PASSWORD='시드 때 정한 비밀번호' uv run python -m scripts.measure_latency --concurrency 10  # 동시 요청 부하 테스트
 
 - 주소는 BASE_URL 환경 변수, 없으면 http://localhost (nginx 경유, 실제 화면과 같은 길)
 - 첫 요청 1번은 준비 운동으로 빼고 잼 (모델 파일 읽기·연결 만들기)
@@ -16,6 +17,8 @@
 - 11-2 오늘의 한 가지는 저장본이 없으면 404가 정상 응답이라 오류로 세지 않음 (api.md 11-2).
   그 문구가 아닌 404(주소가 없어서 나는 404 등)는 오류로 셈
 - 짝꿍(8-2~8-6)·식단(10장)·알림(12장)은 develop에 API가 생기면 여기 추가
+- --concurrency N: API마다 N개씩 동시에 보내서 재는 부하 테스트 (기본 1 = 차례로, #250 리뷰 "부하 테스트는 12/30에").
+  같은 데모 계정 한 명이 동시에 보내는 방식이라 "N명이 동시에 쓰는 상황"의 근사치. --with-writes와 같이 쓰면 행이 N배로 쌓임
 """
 
 import argparse
@@ -238,23 +241,29 @@ async def find_ids(client: httpx.AsyncClient, *, with_challenge: bool) -> DemoId
     )
 
 
-async def measure(client: httpx.AsyncClient, target: Target, repeat: int) -> Result:
+async def timed_request(client: httpx.AsyncClient, target: Target, index: int) -> tuple[float, httpx.Response]:
+    """요청 하나를 보내고 걸린 시간(ms)과 응답."""
+    body = target.body(index) if target.body else None
+    started = time.perf_counter()
+    response = await client.request(target.method, target.path or "", json=body)
+    return (time.perf_counter() - started) * 1000, response
+
+
+async def measure(client: httpx.AsyncClient, target: Target, repeat: int, concurrency: int = 1) -> Result:
+    """첫 요청 1번은 준비 운동으로 빼고, 나머지 repeat번을 concurrency개씩 동시에 보내서 각각 잼."""
     if target.path is None:
         return Result(target.name, 0, 0.0, 0.0, 0.0, 0, is_skipped=True)
+    await timed_request(client, target, 0)  # 준비 운동
     elapsed_ms: list[float] = []
     errors = 0
-    for i in range(repeat + 1):
-        body = target.body(i) if target.body else None
-        started = time.perf_counter()
-        response = await client.request(target.method, target.path, json=body)
-        took = (time.perf_counter() - started) * 1000
-        if i == 0:
-            continue  # 준비 운동
-        detail = detail_of(response) if response.status_code == httpx.codes.NOT_FOUND else None
-        if is_error(target, response.status_code, detail):
-            errors += 1
-            continue
-        elapsed_ms.append(took)
+    for start in range(1, repeat + 1, concurrency):
+        batch = range(start, min(start + concurrency, repeat + 1))
+        for took, response in await asyncio.gather(*(timed_request(client, target, i) for i in batch)):
+            detail = detail_of(response) if response.status_code == httpx.codes.NOT_FOUND else None
+            if is_error(target, response.status_code, detail):
+                errors += 1
+                continue
+            elapsed_ms.append(took)
     return summarize(target.name, elapsed_ms, errors)
 
 
@@ -274,16 +283,24 @@ def report(results: list[Result]) -> str:
     return "\n".join(lines)
 
 
+def client_limits(concurrency: int) -> httpx.Limits:
+    """동시 요청 수만큼 연결을 열 수 있게 (httpx 기본 100개를 넘기면 나머지가 연결을 기다려서 대기 시간이 섞임, #253 CodeRabbit)."""
+    return httpx.Limits(max_connections=max(100, concurrency), max_keepalive_connections=max(20, concurrency))
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser(description="API 응답 시간 점검 (REQ-NFR-016)")
     parser.add_argument("--repeat", type=int, default=DEFAULT_REPEAT)
     parser.add_argument("--mine-only", action="store_true", help="3~7장(예측·기록·대시보드)만 잼")
     parser.add_argument("--with-writes", action="store_true", help="3-1·6-1 저장도 잼 (데모 사용자에 행이 쌓임)")
+    parser.add_argument("--concurrency", type=int, default=1, help="API마다 동시에 보낼 요청 수 (부하 테스트)")
     args = parser.parse_args()
+    if args.concurrency < 1:
+        raise SystemExit("--concurrency는 1 이상이어야 해요.")
 
     password = read_demo_password()  # 없으면 요청 보내기 전에 멈춤 (시드와 같은 규칙)
     base_url = os.environ.get("BASE_URL", "http://localhost")
-    async with httpx.AsyncClient(base_url=base_url, timeout=30) as client:
+    async with httpx.AsyncClient(base_url=base_url, timeout=30, limits=client_limits(args.concurrency)) as client:
         await login(client, password)
         ids = await find_ids(client, with_challenge=not args.mine_only)
         targets = read_targets(datetime.now(KST).date(), ids)
@@ -291,9 +308,10 @@ async def main() -> None:
             targets = team_read_targets(ids, password) + targets
         if args.with_writes:
             targets += write_targets()
-        results = [await measure(client, target, args.repeat) for target in targets]
+        results = [await measure(client, target, args.repeat, args.concurrency) for target in targets]
 
-    print(f"\n{base_url} · API마다 {args.repeat}번 (첫 요청 제외)\n")
+    how = "차례로" if args.concurrency == 1 else f"{args.concurrency}개씩 동시에"
+    print(f"\n{base_url} · API마다 {args.repeat}번, {how} (첫 요청 제외)\n")
     print(report(results))
 
 

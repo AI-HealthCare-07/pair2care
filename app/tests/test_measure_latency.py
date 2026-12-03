@@ -1,5 +1,6 @@
 """scripts/measure_latency.py 집계 (DB·서버 없이 도는 순수 테스트)."""
 
+import asyncio
 from datetime import date
 
 import httpx
@@ -7,6 +8,8 @@ import httpx
 from scripts.measure_latency import (
     DemoIds,
     Result,
+    Target,
+    client_limits,
     detail_of,
     first_listed_id,
     is_error,
@@ -111,3 +114,51 @@ def test_detail_of_only_reads_string_detail_from_object_body() -> None:
     assert detail_of(response(json=[])) is None  # 배열 본문
     assert detail_of(response(json={"detail": [{"msg": "x"}]})) is None  # 422식 detail
     assert detail_of(response(text="Not Found")) is None  # JSON 아님
+
+
+async def test_concurrency_sends_requests_together_and_counts_all() -> None:
+    # --concurrency 5: 준비 운동 1번 뒤 12번을 5·5·2개씩 동시에 → 동시에 떠 있는 요청이 최대 5개
+    in_flight = 0
+    peak = 0
+    calls = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal in_flight, peak, calls
+        calls += 1
+        number = calls
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.01)
+        in_flight -= 1
+        return httpx.Response(500 if number == 2 else 200, json={})  # 준비 운동 다음 첫 요청만 실패
+
+    target = Target("2-5 내 정보", "GET", "/api/v1/users/me")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://t") as client:
+        result = await measure(client, target, repeat=12, concurrency=5)
+
+    assert calls == 13  # 준비 운동 1 + 12
+    assert peak == 5
+    assert (result.count, result.errors) == (11, 1)
+
+
+async def test_default_is_one_at_a_time() -> None:
+    in_flight = 0
+    peak = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.005)
+        in_flight -= 1
+        return httpx.Response(200, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://t") as client:
+        await measure(client, Target("2-5 내 정보", "GET", "/api/v1/users/me"), repeat=4)
+
+    assert peak == 1
+
+
+def test_connection_limit_grows_with_concurrency() -> None:
+    assert client_limits(1).max_connections == 100  # 기본값 그대로
+    assert client_limits(200).max_connections == 200  # 200개 동시면 연결도 200개
