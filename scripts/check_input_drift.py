@@ -8,15 +8,22 @@
     나이·BMI·음주 코드는 학습 표준편차가 모델 파일에 없어서 사용자 쪽 표준편차로 나눔(참고값)
   - |SMD| 0.1 이상이면 "다름" 표시 (집단 비교에서 흔히 쓰는 기준). 재학습·배포를 자동으로 막지는 않음, 사람이 봄
   - 사용자가 MIN_USERS명보다 적으면 평균도 출력하지 않음 (적은 인원의 평균은 개인 값을 짐작하게 할 수 있어서)
+  - 그 질환 모델이 안 쓰는 입력(계수 0, 예: 당뇨 모델의 고혈압 가족력)은 판단 칸을 "모델 미사용"으로 둠 (#249 성은 리뷰)
+  - 예전 모델 버전(v1) 행도 같이 비교함: v1·v2 학습 평균(means)이 같음 (같은 국건영 학습 데이터, 12/3 확인, #254 지연 리뷰).
+    새 버전에서 means가 바뀌면 test_archived_means_match_current가 실패해서 알려 줌
 출력: 집계 표만 (user_id·이메일·개별 값 없음).
 
-실행 (DB에 닿는 곳에서, export_feedback과 같은 방식): uv run python -m scripts.check_input_drift
+실행
+  - 로컬: DB_HOST=localhost uv run --env-file envs/.local.env python -m scripts.check_input_drift
+  - 운영 서버 (#249 지연 리뷰): 운영 이미지에는 scripts/가 없어서 데모 시드(seed_demo_on_server.sh)처럼 잠깐 넣고 돌린 뒤 지움.
+    맥에서 `scp scripts/__init__.py scripts/check_input_drift.py ubuntu@<EC2>:~/project/drift/scripts/` 뒤 EC2에서
+    `cd ~/project && docker compose cp drift/scripts fastapi:/app/scripts && docker compose exec -T fastapi uv run --no-sync python -m scripts.check_input_drift; docker compose exec -T fastapi rm -rf /app/scripts; rm -rf drift`
 """
 
 import asyncio
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Final
 
 from tortoise import Tortoise
@@ -67,10 +74,11 @@ class DriftRow:
     train_mean: float
     user_mean: float
     smd: float | None  # 나눌 표준편차가 0이면 None
+    is_used: bool = True  # 이 질환 모델이 쓰는 입력인지 (계수 0이면 점수에 영향 없음)
 
     @property
     def is_flagged(self) -> bool:
-        return self.smd is not None and abs(self.smd) >= SMD_FLAG
+        return self.is_used and self.smd is not None and abs(self.smd) >= SMD_FLAG
 
 
 # ───── 계산 (순수 함수) ─────
@@ -108,12 +116,18 @@ def compare_feature(feature: str, train_mean: float, user_values: Sequence[float
     return DriftRow(feature, train_mean, user_mean, smd)
 
 
-def compare_inputs(train_means: Mapping[str, float], user_inputs: Sequence[Mapping[str, float]]) -> list[DriftRow]:
-    """질환 하나: 입력마다 학습 평균 vs 사용자 평균 (FEATURE_NAMES 순서)."""
-    return [
-        compare_feature(name, float(train_means[name]), [float(row[name]) for row in user_inputs])
-        for name in FEATURE_NAMES
-    ]
+def compare_inputs(
+    train_means: Mapping[str, float],
+    user_inputs: Sequence[Mapping[str, float]],
+    coefficients: Mapping[str, float] | None = None,
+) -> list[DriftRow]:
+    """질환 하나: 입력마다 학습 평균 vs 사용자 평균 (FEATURE_NAMES 순서). 계수가 0인 입력은 모델 미사용으로 표시."""
+    rows = []
+    for name in FEATURE_NAMES:
+        row = compare_feature(name, float(train_means[name]), [float(item[name]) for item in user_inputs])
+        is_used = coefficients is None or float(coefficients.get(name, 0.0)) != 0.0
+        rows.append(replace(row, is_used=is_used))
+    return rows
 
 
 def format_value(feature: str, value: float) -> str:
@@ -130,14 +144,22 @@ def report(disease: Disease, n_users: int, rows: Iterable[DriftRow]) -> str:
     ]
     for row in rows:
         smd = "-" if row.smd is None else f"{row.smd:+.2f}"
-        verdict = "판단 불가" if row.smd is None else "다름" if row.is_flagged else "비슷"
+        verdict = (
+            "모델 미사용"
+            if not row.is_used
+            else "판단 불가"
+            if row.smd is None
+            else "다름"
+            if row.is_flagged
+            else "비슷"
+        )
         lines.append(
             f"| {FEATURE_LABELS[row.feature]} | {format_value(row.feature, row.train_mean)} | "
             f"{format_value(row.feature, row.user_mean)} | {smd} | {verdict} |"
         )
     lines.append(
         f"\n|SMD| {SMD_FLAG} 이상이면 다름. 나이·BMI·음주 코드는 사용자 표준편차로 나눈 참고값, "
-        "사용자 값이 모두 같으면 판단 불가"
+        "사용자 값이 모두 같으면 판단 불가, 계수 0인 입력은 모델 미사용"
     )
     return "\n".join(lines) + "\n"
 
@@ -172,9 +194,13 @@ async def build_report() -> str:
     user_ids = await service_user_ids()
     sections = []
     for disease in (Disease.DIABETES, Disease.HYPERTENSION):
+        model_file = read_model_file(disease)
         user_inputs = await latest_model_inputs(disease, user_ids)
-        train_means = read_model_file(disease)["means"]
-        rows = compare_inputs(train_means, user_inputs) if len(user_inputs) >= MIN_USERS else []
+        rows = (
+            compare_inputs(model_file["means"], user_inputs, model_file["coefficients"])
+            if len(user_inputs) >= MIN_USERS
+            else []
+        )
         sections.append(report(disease, len(user_inputs), rows))
         logger.info("입력 분포 비교 %s: 사용자 %d명", disease.value, len(user_inputs))
     return "## 서비스 입력 vs 학습 데이터(국건영)\n\n" + "\n".join(sections)

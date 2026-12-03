@@ -1,5 +1,6 @@
 """서비스 입력 vs 학습 평균 비교 (scripts/check_input_drift.py, 가상 데이터)."""
 
+import json
 import math
 from datetime import timedelta
 from unittest.mock import patch
@@ -10,6 +11,7 @@ from tortoise.contrib.test import TestCase
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
 from app.models.users import User
 from app.services.prediction.features import FEATURE_NAMES
+from app.services.prediction.model import ARCHIVE_DIR, read_model_file
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
 from app.tests.prediction_apis.test_risk_prediction_api import SURVEY_URL, new_client, onboarding_body
@@ -61,6 +63,31 @@ def test_same_user_values_are_not_judged() -> None:
 def test_compare_inputs_keeps_feature_order() -> None:
     rows = compare_inputs(TRAIN_MEANS, [user_row(smoking_current=1), user_row()])
     assert [row.feature for row in rows] == list(FEATURE_NAMES)
+
+
+def test_unused_input_is_not_judged() -> None:
+    # 당뇨 모델은 고혈압 가족력 계수가 0 → 차이가 커도 점수 영향이 없어서 "모델 미사용" (#249 성은 리뷰)
+    coefficients = {name: 1.0 for name in FEATURE_NAMES} | {"father_hypertension_history": 0.0}
+    rows = compare_inputs(TRAIN_MEANS, [user_row(father_hypertension_history=1)] * 2, coefficients)
+    unused = next(row for row in rows if row.feature == "father_hypertension_history")
+    assert not unused.is_used and not unused.is_flagged
+    assert "| 아버지 고혈압 | 0.0% | 100.0% | - | 모델 미사용 |" in report(Disease.DIABETES, MIN_USERS, rows)
+
+
+@pytest.mark.parametrize("disease", list(Disease))
+def test_archived_means_match_current(disease: Disease) -> None:
+    """예전 버전 행도 지금 학습 평균과 비교해도 되는 근거: 보관한 옛 모델 파일의 means가 지금과 같음 (#254).
+
+    새 버전에서 학습 데이터가 바뀌어 means가 달라지면 여기서 실패 → 그때 버전별 비교로 바꿈.
+    """
+    current = read_model_file(disease)["means"]
+    archived = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(ARCHIVE_DIR.glob("*.json"))
+        if json.loads(path.read_text(encoding="utf-8"))["disease"] == disease.value
+    ]
+    assert archived  # v1이 보관돼 있어야 함
+    assert all(model["means"] == current for model in archived)
 
 
 def test_report_hides_numbers_when_too_few_users() -> None:
