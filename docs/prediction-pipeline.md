@@ -3,7 +3,7 @@
 > 작성 최현영 · 11/25 멘토링 후속 (성은·현영). 학습·평가 흐름은 [ml/README.md](../ml/README.md) 참고, 이 문서는 **사용자 입력이 화면까지 가는 길**만 다룸.
 > 규칙의 기준은 [api.md](api.md) 5장. 둘이 다르면 api.md를 따르고 이 문서를 고침.
 
-## 한눈에 보기
+## 개괄도
 개괄도와 서비스 전체 흐름(AI 추천·식단 포함)은 [팀 흐름도 (FigJam)](https://www.figma.com/board/ShztxAQ5rNEShOWjRoOuGr)에 있음. 그림과 이 문서가 다르면 이 문서와 api.md를 따름
 
 ## 서빙 상세
@@ -65,12 +65,12 @@ flowchart LR
 |---|---|---|---|
 | 입력 | 설문 저장 시 바로 예측, 최근 검진이 바뀌면(수정·삭제) 다시 예측 | `services/health_profiles.py`, `services/checkup_records.py` | api.md 3-1, 4장 |
 | 검증 | 건너뛴 문항·범위 오류는 400 + `field` | `services/survey/validation.py` | api.md 3-1 |
-| 대상 고르기 | 진단 "예" → 관리 중, 임신·나이 범위 밖 → 예측 안 함 | `services/prediction/plan.py` | api.md 5-0 |
+| 대상 고르기 | 질환마다 따로: 그 질환 진단 "예"면 그 질환만 관리 중, 임신·30~69세 밖 → 두 모델 다 안 함. 관리 중·나이 범위 밖도 기준표 판정은 하고, 임신 중은 기준표도 안 함 (#203) | `services/prediction/plan.py` | api.md 5-0 |
 | 전처리 | 설문 코드 → 모델 입력 12개 (학습과 같은 함수) | `services/prediction/features.py` | survey-mapping.md |
 | 모델 | 계수·평균이 든 JSON, `model_version`·`mlflow_run_id` 같이 저장 | `services/prediction/model.py` | ml/README.md |
 | 위험 단계 | 반올림한 score 기준 30/60 | `model.py` `to_level` | api.md 5-0 |
 | 요인 | 조회 때 7문항 가감 나이(같은 성별 평균 기준), 0살 빼고 큰 순 3개 | `model.py` `factors` | api.md 5-0·5-3 |
-| 기준표 | 검진 수치가 있으면 같은 질환에 별도 행, 1년 지나면 숨김 | `services/prediction/criteria.py`, `views.py` | api.md 5-1·5-2 |
+| 기준표 | 설문 날짜 기준 1년 안 검진(검진일이 설문 날짜보다 늦으면 기간 상관없이 유효)·임신 아님 + 그 질환 값 중 기준 이상이 있거나 값이 다 있을 때만 같은 질환에 별도 행 (일부만 있고 정상이면 행 없음), 1년 지나면 숨김. 값마다 구간은 5-2 `checkup_bands`로 따로 (#209) | `services/prediction/criteria.py`, `views.py` | api.md 5-1·5-2 |
 | 화면 | "위험도 참고값", "의료 진단이 아니며 전문가 상담 필요" 안내 | 프론트 S-09·S-10 | CLAUDE.md 5장 |
 
 ## 건강 나이 (11/25 재결정)
