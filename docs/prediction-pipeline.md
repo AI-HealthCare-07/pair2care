@@ -1,9 +1,12 @@
 # 예측 파이프라인 흐름도 (서빙)
 
-> 작성 최현영 · 11/25 멘토링 후속 (성은·현영). 학습 흐름은 [ml/README.md](../ml/README.md) "학습" 참고, 이 문서는 **사용자 입력이 화면까지 가는 길**만 다룸.
+> 작성 최현영 · 11/25 멘토링 후속 (성은·현영). 학습·평가 흐름은 [ml/README.md](../ml/README.md) 참고, 이 문서는 **사용자 입력이 화면까지 가는 길**만 다룸.
 > 규칙의 기준은 [api.md](api.md) 5장. 둘이 다르면 api.md를 따르고 이 문서를 고침.
 
 ## 한눈에 보기
+개괄도와 서비스 전체 흐름(AI 추천·식단 포함)은 [팀 흐름도 (FigJam)](https://www.figma.com/board/ShztxAQ5rNEShOWjRoOuGr)에 있음. 그림과 이 문서가 다르면 이 문서와 api.md를 따름
+
+## 서빙 상세
 ```mermaid
 flowchart LR
     subgraph G1["입력"]
