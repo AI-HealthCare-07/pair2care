@@ -1,23 +1,24 @@
 // frontend/src/pages/SurveyPage.tsx
 // S-06 가입 설문 (Figma M02) · REQ-PROF-001, PRED-004 · api.md 3-1(저장)·3-6(문항 정의)
 // /survey/edit: 마이에서 설문 고치기 (api.md 3-4). 같은 화면에 3-2 최근 설문으로 답을 미리 채우고 kind EDIT로 저장
-// /survey/weekly: S-11 주간 재설문 앞부분. 문항은 3-6 kind=WEEKLY(사람마다 달라서 상수 대신 서버에서), 3-2로 미리 채움
+// /survey/weekly: S-11 주간 재설문 앞부분. 3-2로 미리 채움
 //   → 저장 뒤 주간 기록 6종(/survey/weekly/records) → S-09. 진입은 기록 탭 "이번 주 설문" 카드 (12/1 팀 결정)
 // 한 화면에 한 문항, 진행률(남은 문항 기준 %), 이전·다음. 건너뛰기로 사람마다 문항 수가 다름.
-// 흐름: 문항 정의(상수) → 보일 문항 계산 → 답 → 마지막에서 3-1 저장 → 결과 화면으로 이동
+// 흐름: 문항 정의(3-6, kind마다 서버에서) → 보일 문항 계산 → 답 → 마지막에서 3-1 저장 → 결과 화면으로 이동
+//   문항을 못 불러오면 상수로 대신하지 않고 "다시 시도" (survey/loadSurvey.ts)
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { healthProfilesApi } from '../api/healthProfilesApi'
 import { ApiError } from '../api/client'
-import { surveyErrorAction, type HealthProfile } from '../api/healthProfiles'
+import { surveyErrorAction } from '../api/healthProfiles'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import NumberAnswer from '../components/survey/NumberAnswer'
 import OptionList from '../components/survey/OptionList'
 import SurveyProgress from '../components/survey/SurveyProgress'
-import { SURVEY_DEFINITION_ONBOARDING } from '../survey/definition'
+import { loadSurvey, type LoadedSurvey } from '../survey/loadSurvey'
 import { firstQuestion, nextQuestion, previousQuestion, progressPercent } from '../survey/navigation'
 import { answersFromProfile, buildSurveyRequest, validateAnswers, weeklyAnswersFromProfile } from '../survey/payload'
 import type { AnswerValue, Gender, SurveyAnswers, SurveyDefinition } from '../survey/types'
@@ -31,11 +32,6 @@ import '../components/survey/survey.css'
 const AFTER_SURVEY_PATH = '/prediction'
 
 type PageKind = 'ONBOARDING' | 'EDIT' | 'WEEKLY'
-// ONBOARDING·EDIT는 아직 상수 (3-6 fetch 전환은 설문 v1.2 PR 뒤, 결정 7번). WEEKLY는 처음부터 3-6
-const DEFINITIONS: Record<'ONBOARDING' | 'EDIT', SurveyDefinition> = {
-  ONBOARDING: SURVEY_DEFINITION_ONBOARDING,
-  EDIT: { ...SURVEY_DEFINITION_ONBOARDING, kind: 'EDIT' }, // 3-6: EDIT는 가입 설문과 같은 21문항·같은 버전
-}
 const TITLES: Record<PageKind, string> = { ONBOARDING: '건강 설문', EDIT: '설문 고치기', WEEKLY: '이번 주 설문' }
 // 첫 문항에서 ‹ 를 누르면 나갈 곳. replace: 뒤로 가기로 설문 화면에 다시 돌아오지 않게 (가입 설문은 나갈 곳이 없음)
 const EXIT_PATHS: Partial<Record<PageKind, string>> = { EDIT: '/my', WEEKLY: '/records' }
@@ -57,88 +53,72 @@ function Shell({ title, onBack, children }: { title: string; onBack?: () => void
 
 export default function SurveyPage({ kind = 'ONBOARDING' }: { kind?: PageKind }) {
   const navigate = useNavigate()
+  const { reload } = useAuth()
   const { gender, error } = useGender()
-  const [latest, setLatest] = useState<HealthProfile | null>(null)
-  const [latestError, setLatestError] = useState<string | null>(null)
-  const [weeklyDef, setWeeklyDef] = useState<SurveyDefinition | null>(null)
-  const [weeklyReady, setWeeklyReady] = useState(false)
+  const [loaded, setLoaded] = useState<LoadedSurvey | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0) // "다시 시도"를 누를 때마다 올려서 다시 불러옴
 
-  // 고치기: 3-2 최근 설문으로 답을 미리 채움 (설문 전 사용자는 가드가 S-06으로 보내서 여기선 404가 안 나옴)
+  // 문항(3-6)은 세 종류 모두 서버에서. 고치기는 3-2도 필수, 주간은 3-2 실패해도 빈 답으로 진행 (survey/loadSurvey.ts)
   useEffect(() => {
-    if (kind !== 'EDIT') return
     let alive = true
-    healthProfilesApi
-      .getLatestHealthProfile()
-      .then((profile) => {
-        if (alive) setLatest(profile)
+    loadSurvey(kind, healthProfilesApi)
+      .then((result) => {
+        if (alive) setLoaded(result)
       })
-      .catch(() => {
-        if (alive) setLatestError('지난 설문을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.')
-      })
-    return () => {
-      alive = false
-    }
-  }, [kind])
-
-  // 주간 재설문: 문항(3-6 WEEKLY)은 꼭 필요, 미리 채우기(3-2)는 실패해도 빈 답으로 진행
-  useEffect(() => {
-    if (kind !== 'WEEKLY') return
-    let alive = true
-    Promise.all([
-      healthProfilesApi.getSurveyDefinition('WEEKLY'),
-      healthProfilesApi.getLatestHealthProfile().catch(() => null),
-    ])
-      .then(([def, profile]) => {
+      .catch(async (err: unknown) => {
         if (!alive) return
-        setWeeklyDef(def)
-        setLatest(profile)
-        setWeeklyReady(true)
-      })
-      .catch((err: unknown) => {
-        if (!alive) return
-        if (err instanceof ApiError && surveyErrorAction(err) === 'GO_ONBOARDING') {
-          navigate('/onboarding', { replace: true }) // 409 ONBOARDING_REQUIRED (가입 설문 전)
+        if (kind !== 'ONBOARDING' && err instanceof ApiError && surveyErrorAction(err) === 'GO_ONBOARDING') {
+          // 가입 설문 전 (3-6 409 또는 3-2 404, loadSurvey가 409 하나로 맞춤)
+          // 내 정보가 "설문 했음"으로 남아 있으면 가드가 /onboarding을 홈으로 돌려보내서, 먼저 내 정보를 다시 받음
+          await reload()
+          if (alive) navigate('/onboarding', { replace: true })
           return
         }
-        setLatestError('설문 문항을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.')
+        setLoadError('설문 문항을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.')
       })
     return () => {
       alive = false
     }
-  }, [kind, navigate])
+  }, [kind, navigate, reload, attempt])
+
+  function retryLoad() {
+    setLoadError(null)
+    setLoaded(null)
+    setAttempt((n) => n + 1)
+  }
 
   const title = TITLES[kind]
   // 고치기·주간 설문은 하단 탭이 없는 화면이라, 불러오는 중·실패에도 나갈 ‹ 를 둠 (가입 설문은 나갈 곳이 없음)
   const exitPath = EXIT_PATHS[kind]
   const leave = exitPath ? () => navigate(exitPath, { replace: true }) : undefined
-  const message = error ?? latestError
+  const message = error ?? loadError
   if (message) {
     return (
       <Shell title={title} onBack={leave}>
         <p className="survey-error" role="alert">
           {message}
         </p>
+        {!error && (
+          <Button fullWidth onClick={retryLoad}>
+            다시 시도
+          </Button>
+        )}
       </Shell>
     )
   }
-  const loading = !gender || (kind === 'EDIT' && !latest) || (kind === 'WEEKLY' && !weeklyReady)
-  if (loading || !gender) {
+  if (!gender || !loaded) {
     return (
       <Shell title={title} onBack={leave}>
         <p className="survey-help">불러오는 중이에요.</p>
       </Shell>
     )
   }
-  if (kind === 'WEEKLY' && weeklyDef) {
-    const initialAnswers = latest ? weeklyAnswersFromProfile(weeklyDef, latest, gender) : {}
-    const intro = latest ? WEEKLY_INTRO : undefined // 미리 채운 답이 있을 때만
-    return (
-      <SurveyFlow key={gender} gender={gender} kind={kind} initialDef={weeklyDef} initialAnswers={initialAnswers} intro={intro} />
-    )
-  }
-  const def = DEFINITIONS[kind === 'EDIT' ? 'EDIT' : 'ONBOARDING']
-  const initialAnswers = latest ? answersFromProfile(def, latest, gender) : {}
-  return <SurveyFlow key={gender} gender={gender} kind={kind} initialDef={def} initialAnswers={initialAnswers} />
+  const { def, latest } = loaded
+  const prefill = kind === 'WEEKLY' ? weeklyAnswersFromProfile : answersFromProfile
+  const initialAnswers = latest ? prefill(def, latest, gender) : {}
+  const intro = kind === 'WEEKLY' && latest ? WEEKLY_INTRO : undefined // 미리 채운 답이 있을 때만
+  return <SurveyFlow key={gender} gender={gender} kind={kind} initialDef={def} initialAnswers={initialAnswers} intro={intro} />
 }
 
 interface SurveyFlowProps {
@@ -251,7 +231,8 @@ function SurveyFlow({ gender, kind, initialDef, initialAnswers, intro }: SurveyF
         return
       }
       case 'GO_ONBOARDING':
-        navigate('/onboarding', { replace: true }) // 409 ONBOARDING_REQUIRED (고치기·주간 설문인데 가입 설문이 없음)
+        await reload() // 409 ONBOARDING_REQUIRED (고치기·주간 설문인데 가입 설문이 없음). 내 정보를 다시 받아야 가드가 홈으로 안 튕김
+        navigate('/onboarding', { replace: true })
         return
       case 'GO_HOME':
         await reload() // 이미 설문함(409) → 내 정보를 다시 받아야 홈에서 안 튕김

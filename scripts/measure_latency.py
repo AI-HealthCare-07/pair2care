@@ -11,6 +11,8 @@
 
 - 주소는 BASE_URL 환경 변수, 없으면 http://localhost (nginx 경유, 실제 화면과 같은 길)
 - 첫 요청 1번은 준비 운동으로 빼고 잼 (모델 파일 읽기·연결 만들기)
+- 상세 API(3-5·4-3·5-3·8-9 상세)는 넣을 ID를 목록에서 찾고, 못 찾으면(목록이 비었거나 실패) 표에 "대상 없음"으로 남김.
+  ID 찾기가 실패해도 측정은 계속하고, 실패한 목록 API는 측정 표에 오류로 나옴
 - 11-2 오늘의 한 가지는 저장본이 없으면 404가 정상 응답이라 오류로 세지 않음 (api.md 11-2).
   그 문구가 아닌 404(주소가 없어서 나는 404 등)는 오류로 셈
 - 짝꿍(8-2~8-6)·식단(10장)·알림(12장)은 develop에 API가 생기면 여기 추가
@@ -18,6 +20,7 @@
 
 import argparse
 import asyncio
+import math
 import os
 import statistics
 import time
@@ -41,16 +44,16 @@ KST: Final = ZoneInfo("Asia/Seoul")
 class Target:
     name: str  # api.md 번호 + 이름
     method: str
-    path: str
+    path: str | None  # None이면 넣을 ID를 못 찾아 "대상 없음"
     body: Callable[[int], dict[str, Any]] | None = None  # 몇 번째 요청인지 받아서 본문 (쓰기 API용)
     ok_not_found_detail: str | None = None  # 이 문구의 404는 정상 응답 (예: 11-2 저장본 없음)
 
 
 @dataclass(frozen=True)
 class DemoIds:
-    """상세 API에 넣을 데모 사용자의 행 ID (없으면 그 API는 건너뜀)."""
+    """상세 API에 넣을 데모 사용자의 행 ID (못 찾으면 None → 그 API는 "대상 없음")."""
 
-    prediction_id: int
+    prediction_id: int | None
     checkup_id: int | None
     profile_id: int | None
     challenge_id: int | None
@@ -64,12 +67,18 @@ class Result:
     p95_ms: float
     max_ms: float
     errors: int
+    is_skipped: bool = False  # 넣을 ID를 못 찾아 재지 않음
+
+
+def detail_path(template: str, row_id: int | None) -> str | None:
+    return template.format(row_id) if row_id is not None else None
 
 
 def percentile(values: list[float], ratio: float) -> float:
     """최근접 순위 백분위 (표본이 30개 안팎이라 보간 없이)."""
     ordered = sorted(values)
-    rank = max(1, round(ratio * len(ordered)))
+    # 올림 (30개면 P95는 29번째). round()는 28.5를 28로 내려서 느린 값 하나를 놓칠 수 있음 (#250 CodeRabbit)
+    rank = max(1, math.ceil(round(ratio * len(ordered), 9)))  # 0.95 × 20 같은 부동소수 오차로 한 칸 밀리지 않게
     return ordered[rank - 1]
 
 
@@ -113,7 +122,7 @@ def read_targets(today: date, ids: DemoIds) -> list[Target]:
         Target("3-6 설문 문항", "GET", "/api/v1/health-profiles/questions?kind=WEEKLY"),
         Target("4-2 검진 목록", "GET", "/api/v1/checkup-records?limit=20"),
         Target("5-2 최근 예측", "GET", "/api/v1/risk-predictions/latest"),
-        Target("5-3 예측 상세", "GET", f"/api/v1/risk-predictions/{ids.prediction_id}"),
+        Target("5-3 예측 상세", "GET", detail_path("/api/v1/risk-predictions/{}", ids.prediction_id)),
         Target(
             "5-4 습관 시뮬레이션",
             "POST",
@@ -132,10 +141,8 @@ def read_targets(today: date, ids: DemoIds) -> list[Target]:
         ),
         Target("7-3 요약 카드", "GET", "/api/v1/dashboard/summary"),
     ]
-    if ids.checkup_id is not None:
-        targets.insert(3, Target("4-3 검진 한 건", "GET", f"/api/v1/checkup-records/{ids.checkup_id}"))
-    if ids.profile_id is not None:
-        targets.insert(2, Target("3-5 설문 한 건", "GET", f"/api/v1/health-profiles/{ids.profile_id}"))
+    targets.insert(3, Target("4-3 검진 한 건", "GET", detail_path("/api/v1/checkup-records/{}", ids.checkup_id)))
+    targets.insert(2, Target("3-5 설문 한 건", "GET", detail_path("/api/v1/health-profiles/{}", ids.profile_id)))
     targets.insert(1, Target("3-3 설문 이력", "GET", "/api/v1/health-profiles?kind=WEEKLY&limit=20"))
     return targets
 
@@ -161,8 +168,7 @@ def team_read_targets(ids: DemoIds, password: str) -> list[Target]:
         ),
         Target("11-8 다음 챌린지 추천", "GET", "/api/v1/recommendations/challenges/next"),
     ]
-    if ids.challenge_id is not None:
-        targets.insert(5, Target("8-9 챌린지 상세", "GET", f"/api/v1/challenges/{ids.challenge_id}"))
+    targets.insert(5, Target("8-9 챌린지 상세", "GET", detail_path("/api/v1/challenges/{}", ids.challenge_id)))
     return targets
 
 
@@ -204,25 +210,37 @@ async def login(client: httpx.AsyncClient, password: str) -> None:
     client.headers["Authorization"] = f"Bearer {response.json()['access_token']}"
 
 
-def first_id(items: list[dict[str, Any]]) -> int | None:
-    return items[0]["id"] if items else None
+async def first_listed_id(
+    client: httpx.AsyncClient, path: str, key: str = "items", method: str | None = None
+) -> int | None:
+    """목록 API에서 첫 행 ID. 실패·빈 목록·모양이 다르면 None (측정은 계속, 그 목록 API는 표에 오류로 나옴)."""
+    try:
+        response = await client.get(path)
+        rows = response.json().get(key) if response.status_code == httpx.codes.OK else None
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return None
+    if not isinstance(rows, list):
+        return None
+    ids = [row["id"] for row in rows if isinstance(row, dict) and (method is None or row.get("method") == method)]
+    return ids[0] if ids else None
 
 
 async def find_ids(client: httpx.AsyncClient, *, with_challenge: bool) -> DemoIds:
-    """with_challenge=False(--mine-only)면 챌린지 목록은 부르지 않음 (3~7장 측정이 챌린지 API에 안 걸리게)."""
-    latest = (await client.get("/api/v1/risk-predictions/latest")).json()
-    model_rows = [row for row in latest["predictions"] if row["method"] == "MODEL"]
-    if not model_rows:
-        raise SystemExit("모델 예측이 없음: 시드를 먼저 넣었는지 확인")
-    checkups = (await client.get("/api/v1/checkup-records?limit=1")).json()["items"]
-    profiles = (await client.get("/api/v1/health-profiles?limit=1")).json()["items"]
-    challenge_id = None
-    if with_challenge:
-        challenge_id = first_id((await client.get("/api/v1/challenges?status=ACTIVE")).json()["items"])
-    return DemoIds(model_rows[0]["id"], first_id(checkups), first_id(profiles), challenge_id)
+    """with_challenge=False(--mine-only)면 챌린지 목록은 부르지 않음 (3~7장 측정이 챌린지 API에 안 걸리게).
+
+    챌린지 상세는 상태와 상관없이 내가 초대받았거나 참여 중이면 볼 수 있어서 상태로 거르지 않음.
+    """
+    return DemoIds(
+        prediction_id=await first_listed_id(client, "/api/v1/risk-predictions/latest", "predictions", "MODEL"),
+        checkup_id=await first_listed_id(client, "/api/v1/checkup-records?limit=1"),
+        profile_id=await first_listed_id(client, "/api/v1/health-profiles?limit=1"),
+        challenge_id=await first_listed_id(client, "/api/v1/challenges") if with_challenge else None,
+    )
 
 
 async def measure(client: httpx.AsyncClient, target: Target, repeat: int) -> Result:
+    if target.path is None:
+        return Result(target.name, 0, 0.0, 0.0, 0.0, 0, is_skipped=True)
     elapsed_ms: list[float] = []
     errors = 0
     for i in range(repeat + 1):
@@ -246,6 +264,9 @@ def report(results: list[Result]) -> str:
         "|---|---|---|---|---|---|---|",
     ]
     for r in results:
+        if r.is_skipped:
+            lines.append(f"| {r.name} | 0 | - | - | - | - | 대상 없음 |")
+            continue
         verdict = "✅" if r.count and r.p95_ms <= P95_LIMIT_MS and r.errors == 0 else "❌"
         lines.append(
             f"| {r.name} | {r.count} | {r.p50_ms:.0f} | {r.p95_ms:.0f} | {r.max_ms:.0f} | {r.errors} | {verdict} |"

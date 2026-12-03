@@ -4,7 +4,7 @@
     uv run --env-file envs/.local.env --group ml python -m ml.train
 
 흐름: 원본 불러오기 → 대상·정답 → 입력 변환(features.py) → 80/20 분할(시드 42)
-      → 학습 세트 5-fold CV + 평가 세트 지표 → 100% 재학습 → 서버 JSON(+ 같은 성별 평균) → MLflow
+      → 학습 세트 AUROC + 학습 세트 5-fold CV + 평가 세트 지표 → 100% 재학습 → 서버 JSON(+ 같은 성별 평균) → MLflow
 - 원본·개별 자료는 레포·MLflow에 남기지 않음. 출력·기록은 인원·비율·지표·계수만
 - 결과 JSON은 MLflow artifacts(mlruns/, .gitignore)에 저장. 레포 model_files/ 교체는 따로 PR
 - 질환별 입력 9개: 다른 질환 가족력은 학습에서 빼고, 서버 JSON은 12개 틀을 유지한 채 그 3개만 계수 0
@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 import pyreadstat
 from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -170,16 +171,22 @@ def server_probability(spec: dict[str, Any], x: pd.DataFrame) -> np.ndarray:
 
 
 def evaluate_holdout(x: pd.DataFrame, y: pd.Series) -> dict[str, float]:
-    """80% 학습 / 20% 평가 (층화, 시드 42). 학습 세트 5-fold CV + 평가 세트 지표."""
+    """80% 학습 / 20% 평가 (층화, 시드 42). 학습 세트 AUROC + 학습 세트 5-fold CV + 평가 세트 지표.
+
+    과적합은 학습 / CV / 평가 AUROC 세 개를 나란히 놓고 봄 (학습만 크게 높으면 과적합, 12/2 멘토링).
+    """
     x_tr, x_te, y_tr, y_te = train_test_split(x, y, test_size=TEST_SIZE, stratify=y, random_state=SEED)
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
     cv_auroc = cross_val_score(make_logit(), x_tr, y_tr, cv=cv, scoring="roc_auc")
-    p_te = make_logit().fit(x_tr, y_tr).predict_proba(x_te)[:, 1]
+    model = make_logit().fit(x_tr, y_tr)
+    p_tr = model.predict_proba(x_tr)[:, 1]
+    p_te = model.predict_proba(x_te)[:, 1]
     y_te_arr = y_te.to_numpy()
 
     metrics: dict[str, float] = {
         "n_train": len(x_tr),
         "n_test": len(x_te),
+        "train_auroc": float(roc_auc_score(y_tr, p_tr)),
         "cv_auroc_mean": float(cv_auroc.mean()),
         "cv_auroc_std": float(cv_auroc.std()),
     }
@@ -255,8 +262,9 @@ def train_one(
             (out_dir / cfg.file_name).write_text(json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
 
         print(
-            f"{cfg.code}: {len(x)}명 (위험 {y.mean():.1%}) | CV AUROC {metrics['cv_auroc_mean']:.4f} "
-            f"| 평가 AUROC {metrics['test_auroc']:.4f} | 부호 위반 {wrong} | run {run.info.run_id}"
+            f"{cfg.code}: {len(x)}명 (위험 {y.mean():.1%}) | 학습 AUROC {metrics['train_auroc']:.4f} "
+            f"| CV AUROC {metrics['cv_auroc_mean']:.4f} | 평가 AUROC {metrics['test_auroc']:.4f} "
+            f"| 부호 위반 {wrong} | run {run.info.run_id}"
         )
 
 

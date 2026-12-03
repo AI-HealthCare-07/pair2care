@@ -8,7 +8,9 @@ from scripts.measure_latency import (
     DemoIds,
     Result,
     detail_of,
+    first_listed_id,
     is_error,
+    measure,
     percentile,
     read_targets,
     report,
@@ -23,6 +25,9 @@ def test_percentile_nearest_rank() -> None:
     assert percentile(values, 0.95) == 19.0
     assert percentile(values, 0.5) == 10.0
     assert percentile([5.0], 0.95) == 5.0
+    # 30개면 29번째 (28.5를 내리면 느린 값 2개 중 하나를 놓침, #250)
+    thirty = [1000.0] * 28 + [4000.0, 4000.0]
+    assert percentile(thirty, 0.95) == 4000.0
 
 
 def test_summarize_and_report_mark_slow_or_failed_api() -> None:
@@ -51,20 +56,50 @@ def test_daily_recommendation_empty_404_is_not_error_but_others_are() -> None:
     assert not is_error(by_name["2-2 로그인"], 200)
 
 
-def test_detail_targets_only_when_demo_has_rows() -> None:
-    empty = DemoIds(prediction_id=1, checkup_id=None, profile_id=None, challenge_id=None)
+async def test_detail_targets_without_id_stay_in_report_as_skipped() -> None:
+    """넣을 ID가 없으면 행을 빼지 않고 "대상 없음"으로 남김 (조용히 사라지지 않게)."""
+    empty = DemoIds(prediction_id=None, checkup_id=None, profile_id=None, challenge_id=None)
     full = DemoIds(prediction_id=1, checkup_id=2, profile_id=3, challenge_id=4)
     today = date(2026, 12, 2)
 
-    empty_paths = {t.path for t in team_read_targets(empty, "pw") + read_targets(today, empty)}
-    full_paths = {t.path for t in team_read_targets(full, "pw") + read_targets(today, full)}
+    empty_targets = {t.name: t.path for t in team_read_targets(empty, "pw") + read_targets(today, empty)}
+    full_targets = {t.name: t.path for t in team_read_targets(full, "pw") + read_targets(today, full)}
 
-    assert full_paths - empty_paths == {
-        "/api/v1/checkup-records/2",
-        "/api/v1/health-profiles/3",
-        "/api/v1/challenges/4",
+    assert empty_targets.keys() == full_targets.keys()  # 측정 행 목록은 같음
+    details = {"5-3 예측 상세", "4-3 검진 한 건", "3-5 설문 한 건", "8-9 챌린지 상세"}
+    assert {name for name, path in empty_targets.items() if path is None} == details
+    assert full_targets["8-9 챌린지 상세"] == "/api/v1/challenges/4"
+
+    skipped = await measure(
+        httpx.AsyncClient(), next(t for t in read_targets(today, empty) if t.name == "5-3 예측 상세"), 3
+    )
+    assert skipped.is_skipped
+    assert "| 5-3 예측 상세 | 0 | - | - | - | - | 대상 없음 |" in report([skipped])
+
+
+async def test_first_listed_id_does_not_stop_on_failed_or_odd_list() -> None:
+    responses = {
+        "/ok": httpx.Response(200, json={"items": [{"id": 7}, {"id": 8}]}),
+        "/empty": httpx.Response(200, json={"items": []}),
+        "/down": httpx.Response(500, json={"detail": "unavailable"}),
+        "/odd": httpx.Response(200, json=[]),
+        "/latest": httpx.Response(
+            200, json={"predictions": [{"id": 1, "method": "CHECKUP_CRITERIA"}, {"id": 2, "method": "MODEL"}]}
+        ),
     }
-    assert "/api/v1/risk-predictions/1" in empty_paths
+    transport = httpx.MockTransport(lambda request: responses[request.url.path])
+
+    async def run() -> list[int | None]:
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+            return [
+                await first_listed_id(client, "/ok"),
+                await first_listed_id(client, "/empty"),
+                await first_listed_id(client, "/down"),
+                await first_listed_id(client, "/odd"),
+                await first_listed_id(client, "/latest", "predictions", "MODEL"),
+            ]
+
+    assert await run() == [7, None, None, None, 2]
 
 
 def test_detail_of_only_reads_string_detail_from_object_body() -> None:
