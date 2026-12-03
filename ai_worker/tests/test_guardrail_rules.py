@@ -1,8 +1,11 @@
 """추천 가드레일 규칙 ID, 금지어, 기록 형식 (새 동작 테스트, 동작 보존 테스트와 분리)."""
 
 from ai_worker.tasks.guardrails import (
+    G_IN_ALREADY_DOING,
     G_IN_FACTS,
     G_IN_NO_EVIDENCE,
+    G_IN_PRIORITY,
+    G_IN_RISK_SIGNAL,
     HOLD_NO_EVIDENCE,
     INPUT_RULES,
     OUTPUT_RULES,
@@ -10,7 +13,7 @@ from ai_worker.tasks.guardrails import (
     find_forbidden_phrases,
     to_record,
 )
-from ai_worker.tasks.llm_recommendation import generate_recommendation, load_guides
+from ai_worker.tasks.llm_recommendation import RecommendationResult, generate_recommendation, load_guides
 from ai_worker.tests.test_guardrail_behavior_preserved import FirstCandidateSelector
 
 
@@ -57,3 +60,34 @@ async def test_no_evidence_is_blocked_without_calling_model() -> None:
     assert rule(result, G_IN_NO_EVIDENCE).outcome == "blocked"
     assert result.hold_reason == HOLD_NO_EVIDENCE
     assert result.called_model is False
+
+
+async def daily(facts: dict) -> RecommendationResult:
+    return await generate_recommendation("DAILY_ACTION", facts, selector=FirstCandidateSelector(), guides=load_guides())
+
+
+async def test_elevated_signal_without_level_is_filtered_and_held() -> None:
+    result = await daily({"is_hypertension_risk_elevated": True})
+    assert rule(result, G_IN_RISK_SIGNAL).detail == ("is_hypertension_risk_elevated",)
+    assert result.hold_reason == HOLD_NO_EVIDENCE
+    assert result.called_model is False
+
+
+async def test_already_walking_filters_walk_start() -> None:
+    result = await daily({"is_current_smoker": True, "has_zero_walk_days": True, "walk_days_this_week": 3})
+    assert rule(result, G_IN_ALREADY_DOING).detail == ("prevention_walk",)
+
+
+async def test_lower_priority_guide_is_filtered() -> None:
+    result = await daily({"is_current_smoker": True, "has_walk_days": True, "walk_days_this_week": 3})
+    assert "prevention_keep_walking" in rule(result, G_IN_PRIORITY).detail
+    assert rule(result, G_IN_ALREADY_DOING).outcome == "pass"
+
+
+async def test_meal_has_no_daily_input_rules() -> None:
+    result = await generate_recommendation(
+        "MEAL_ALTERNATIVE", {"is_drink": True, "sugar_g": 30}, selector=FirstCandidateSelector(), guides=load_guides()
+    )
+    rule_ids = {check.rule_id for check in result.guardrails}
+    assert {"G-IN-1", "G-IN-5"} <= rule_ids
+    assert not {"G-IN-2", "G-IN-3", "G-IN-4"} & rule_ids

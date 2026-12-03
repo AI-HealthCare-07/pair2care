@@ -14,8 +14,11 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ai_worker.tasks.guardrails import (
+    G_IN_ALREADY_DOING,
     G_IN_FACTS,
     G_IN_NO_EVIDENCE,
+    G_IN_PRIORITY,
+    G_IN_RISK_SIGNAL,
     HOLD_NO_EVIDENCE,
     GuardrailCheck,
 )
@@ -213,22 +216,50 @@ def _daily_priority(guide: Evidence, facts: dict[str, Any]) -> int | None:
     return 2 if facts[f"{disease}_risk_level"] == "HIGH" else 3
 
 
+def select_candidates_with_checks(
+    kind: str, facts: dict[str, Any], guides: list[Evidence], limit: int = 5
+) -> tuple[list[Evidence], list[GuardrailCheck]]:
+    """서버 순위로 Claude 후보를 고르고, 빠진 이유를 G-IN-2, 3, 4로 남긴다 (식단은 순위 규칙 없음)."""
+    if kind != "DAILY_ACTION":
+        return retrieve_guides(kind, facts, guides, limit=limit), []
+    unverified = tuple(
+        sorted(
+            signal
+            for signal, disease in _ELEVATED_SIGNALS.items()
+            if facts.get(signal) is True and facts.get(f"{disease}_risk_level") not in ("HIGH", "CAUTION")
+        )
+    )
+    matched = retrieve_guides(kind, facts, guides, limit=len(guides))
+    walk_blocked = tuple(sorted(guide.id for guide in matched if not _walking_candidate_allowed(guide.id, facts)))
+    ranked = [(rank, guide) for guide in matched if (rank := _daily_priority(guide, facts)) is not None]
+    selected: list[Evidence] = []
+    if ranked:
+        best = min(rank for rank, _ in ranked)
+        selected = [guide for rank, guide in ranked if rank == best][: max(0, limit)]
+    selected_ids = {guide.id for guide in selected}
+    priority_dropped = tuple(
+        sorted(guide.id for guide in matched if guide.id not in selected_ids and guide.id not in walk_blocked)
+    )
+
+    def check(rule_id: str, detail: tuple[str, ...]) -> GuardrailCheck:
+        return GuardrailCheck(rule_id, "input", "filtered" if detail else "pass", detail)
+
+    return selected, [
+        check(G_IN_RISK_SIGNAL, unverified),
+        check(G_IN_ALREADY_DOING, walk_blocked),
+        check(G_IN_PRIORITY, priority_dropped),
+    ]
+
+
 def select_recommendation_candidates(
     kind: str, facts: dict[str, Any], guides: list[Evidence], limit: int = 5
 ) -> list[Evidence]:
     """검색 전체 집합에서 서버 최상위 순위를 먼저 정한 뒤 Claude 후보를 제한한다.
 
     retrieve_guides는 전체 허용 검색 후보를 평가하는 기존 인터페이스로 유지한다.
-    식단 추천에는 일일 행동 우선순위가 적용되지 않는다.
+    식단 추천에는 일일 행동 우선순위가 적용되지 않는다. 가드레일 기록이 필요하면 select_candidates_with_checks를 씀.
     """
-    if kind != "DAILY_ACTION":
-        return retrieve_guides(kind, facts, guides, limit=limit)
-    matched = retrieve_guides(kind, facts, guides, limit=len(guides))
-    ranked = [(rank, guide) for guide in matched if (rank := _daily_priority(guide, facts)) is not None]
-    if not ranked:
-        return []
-    best = min(rank for rank, _ in ranked)
-    return [guide for rank, guide in ranked if rank == best][: max(0, limit)]
+    return select_candidates_with_checks(kind, facts, guides, limit)[0]
 
 
 def build_prompt(kind: str, facts: dict[str, Any], candidates: list[Evidence]) -> str:
@@ -301,7 +332,10 @@ async def generate_recommendation(
     sanitized = clean_facts(facts)
     checks = [facts_check(facts, sanitized)]
     version = MEAL_PROMPT_VERSION if kind == "MEAL_ALTERNATIVE" else PROMPT_VERSION
-    candidates = select_recommendation_candidates(kind, sanitized, guides if guides is not None else load_guides())
+    candidates, candidate_checks = select_candidates_with_checks(
+        kind, sanitized, guides if guides is not None else load_guides()
+    )
+    checks.extend(candidate_checks)
     if not sanitized or not candidates:
         checks.append(GuardrailCheck(G_IN_NO_EVIDENCE, "input", "blocked"))
         return RecommendationResult(
