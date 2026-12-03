@@ -20,7 +20,7 @@
 #   6) 필요한 파일 4개만 scp → 7) ssh -t로 올린 서버 스크립트를 파일 경로로 직접 실행 → 8) 종료 코드 해석
 #
 # 종료 코드 (서버 코드를 그대로 돌려줌):
-#   0 저장 성공·정리 완료 / 1 사전 검사·전달 실패(DB 접근 안 함) / 2 dry-run 실패 / 3 승인 안 함·비대화형
+#   0 저장 성공·정리 완료 / 1 저장 전 검사·전달 실패(저장 안 함) / 2 dry-run 실패 / 3 승인 안 함·비대화형
 #   4 저장 실패 확정 / 5 저장 성공·정리 실패 / 6 저장 결과 불명 / 7 저장 성공·이후 단계 오류
 #   255 ssh 연결 실패·끊김 (서버 작업이 진행 중일 수 있음 → status 확인, 바로 다시 실행 금지)
 #
@@ -353,6 +353,7 @@ call_server() {
 # shellcheck disable=SC2329 # trap(EXIT·신호)으로만 불림. main이 항상 exit로 끝나 ShellCheck가 trap 호출을 못 따라감
 unknown_result_guide() {
   print_warn "바로 다시 실행하지 마세요. 서버 작업이 아직 진행 중이거나 저장됐을 수 있어요"
+  print_info "  * status 파일이 없어도 실행되지 않았다고 판단하지 마세요. 서버가 저장·정리를 마친 뒤 실행 폴더를 지웠을 수 있어요"
   print_info "  1) 서버 status 확인: ssh -i ~/.ssh/$SSH_KEY_NAME $SSH_TARGET \"cat '$REMOTE_RUN_DIR/status'\""
   print_info "  2) 컨테이너 안 시드 프로세스 확인: ssh -i ~/.ssh/$SSH_KEY_NAME $SSH_TARGET \"cd $REMOTE_PROJECT_DIR && docker compose top fastapi\""
   print_info "  3) status에 남은 서버 안내(저장 결과 불명 시 확인 순서)를 따르고, DB는 팀 DB 담당자와 읽기 전용으로 확인"
@@ -365,7 +366,7 @@ explain_result() {
   print_step "========== 맥에서 본 결과 =========="
   case "$code" in
     0) print_ok "코드 0: 저장 성공 (서버 정리까지 완료)" ;;
-    1) print_error "코드 1: 사전 검사 실패 — DB에 접근하지 않았어요 (위 서버 화면의 [오류] 확인)" ;;
+    1) print_error "코드 1: 저장 전 검사 실패 — 저장하지 않았어요 (위 서버 화면의 [오류] 확인)" ;;
     2) print_error "코드 2: dry-run 실패 — 저장하지 않았어요 (CSV 오류·DB 충돌, 위 로그 확인)" ;;
     3) print_warn "코드 3: 승인하지 않음·비대화형 — 저장하지 않았어요" ;;
     4) print_error "코드 4: 저장 실패 확정 — 쓰기 전 검증·DB 충돌로 중단, 저장하지 않았어요" ;;

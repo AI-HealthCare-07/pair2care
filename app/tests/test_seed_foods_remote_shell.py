@@ -462,7 +462,10 @@ def test_private_key_content_is_never_printed(remote_env: RemoteEnv) -> None:
     ("server_exit", "expected_text"),
     [
         (0, "저장 성공"),
-        (1, "사전 검사 실패"),
+        (
+            1,
+            "코드 1: 저장 전 검사 실패 — 저장하지 않았어요",
+        ),  # 저장 직전 재확인 실패도 코드 1 → DB 미접근으로 단정 안 함
         (2, "dry-run 실패"),
         (3, "승인하지 않음"),
         (4, "저장 실패 확정"),
@@ -484,6 +487,8 @@ def test_server_exit_code_is_explained_and_returned(
     if server_exit in (6, 255, 42):
         assert "바로 다시 실행하지 마세요" in output
         assert "status" in output
+        # 서버가 저장·정리를 마친 뒤 끊기면 실행 폴더(status)가 이미 없을 수 있음 → 없다고 미실행으로 보지 않게
+        assert "status 파일이 없어도 실행되지 않았다고 판단하지 마세요" in output
 
 
 # ---------- 서버 호출 전 실패만 이번 원격 폴더 삭제 ----------
