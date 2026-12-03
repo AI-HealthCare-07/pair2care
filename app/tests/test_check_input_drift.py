@@ -1,0 +1,111 @@
+"""서비스 입력 vs 학습 평균 비교 (scripts/check_input_drift.py, 가상 데이터)."""
+
+import math
+from datetime import timedelta
+from unittest.mock import patch
+
+import pytest
+from tortoise.contrib.test import TestCase
+
+from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
+from app.models.users import User
+from app.services.prediction.features import FEATURE_NAMES
+from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
+from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
+from app.tests.prediction_apis.test_risk_prediction_api import SURVEY_URL, new_client, onboarding_body
+from scripts.check_input_drift import (
+    MIN_USERS,
+    compare_feature,
+    compare_inputs,
+    latest_model_inputs,
+    mean_and_sd,
+    proportion_smd,
+    report,
+    service_user_ids,
+)
+
+TRAIN_MEANS = {name: 0.0 for name in FEATURE_NAMES} | {"sex": 1.5, "age": 50.0, "bmi": 24.0, "smoking_current": 0.2}
+
+
+def user_row(**overrides: float) -> dict[str, float]:
+    return {name: 0.0 for name in FEATURE_NAMES} | {"sex": 1, "age": 50, "bmi": 24.0} | overrides
+
+
+def test_proportion_smd_matches_formula() -> None:
+    # 흡연 20% vs 40%: (0.4 − 0.2) / √((0.16 + 0.24) / 2)
+    assert proportion_smd(0.2, 0.4) == pytest.approx(0.2 / math.sqrt(0.2))
+    assert proportion_smd(0.0, 0.0) is None  # 둘 다 0%면 나눌 값이 없음
+
+
+def test_sex_is_compared_as_female_ratio() -> None:
+    # 학습 sex 평균 1.5 = 여성 50%. 사용자 4명 중 여성 1명 = 25%
+    row = compare_feature("sex", 1.5, [1, 1, 1, 2])
+    assert (row.train_mean, row.user_mean) == (0.5, 0.25)
+    assert row.is_flagged
+
+
+def test_continuous_uses_user_sd_and_small_gap_is_similar() -> None:
+    mean, sd = mean_and_sd([48, 50, 52])
+    assert (mean, sd) == (50, 2)
+    row = compare_feature("age", 50.1, [48, 50, 52])
+    assert row.smd == pytest.approx(-0.05)
+    assert not row.is_flagged  # |SMD| 0.1 미만이면 비슷
+
+
+def test_same_user_values_are_not_judged() -> None:
+    # 사용자 값이 모두 같으면 SD가 (부동소수 오차로) 거의 0 → SMD를 내지 않음
+    row = compare_feature("alcohol_amount", 1.9, [1.8958513396715644] * 40)
+    assert row.smd is None and not row.is_flagged
+
+
+def test_compare_inputs_keeps_feature_order() -> None:
+    rows = compare_inputs(TRAIN_MEANS, [user_row(smoking_current=1), user_row()])
+    assert [row.feature for row in rows] == list(FEATURE_NAMES)
+
+
+def test_report_hides_numbers_when_too_few_users() -> None:
+    small = report(Disease.DIABETES, MIN_USERS - 1, [])
+    assert "비교하지 않음" in small
+    assert "|" not in small  # 적은 인원은 평균도 안 보여 줌
+
+    full = report(Disease.DIABETES, MIN_USERS, compare_inputs(TRAIN_MEANS, [user_row(smoking_current=1)] * 2))
+    assert "| 현재 흡연 | 20.0% | 100.0% |" in full
+    assert "다름" in full
+
+
+@patch(LOAD_MODEL_TARGET, new=fixed_model)
+class TestInputDriftQuery(TestCase):
+    async def signup_and_survey(self, email: str, weight_kg: float = 78.2) -> int:
+        async with new_client() as client:
+            await client.post("/api/v1/auth/signup", json=make_signup_data(email))
+            login = await client.post("/api/v1/auth/login", json={"email": email, "password": DEFAULT_PASSWORD})
+            client.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
+            response = await client.post(SURVEY_URL, json=onboarding_body(weight_kg=weight_kg))
+            assert response.status_code == 201
+        return (await User.get(email=email)).id
+
+    async def test_latest_row_per_real_user_only(self) -> None:
+        real_id = await self.signup_and_survey("drift-real@pair2care.kr")
+        test_id = await self.signup_and_survey("drift-test@example.com")
+        inactive_id = await self.signup_and_survey("drift-left@pair2care.kr")
+        await User.filter(id=inactive_id).update(is_active=False)
+        # 같은 사람이 예전에 한 예측(BMI 다름)은 세지 않음
+        old = await RiskPrediction.get(user_id=real_id, disease=Disease.DIABETES, method=PredictionMethod.MODEL)
+        older = await RiskPrediction.create(
+            user_id=real_id,
+            health_profile_id=old.health_profile_id,  # type: ignore[attr-defined]
+            disease=Disease.DIABETES,
+            method=PredictionMethod.MODEL,
+            score=old.score,
+            level=old.level,
+            model_version=old.model_version,
+            input_snapshot={"inputs": {}, "model_inputs": {"bmi": 99.0}},
+        )
+        await RiskPrediction.filter(id=older.id).update(created_at=old.created_at - timedelta(days=30))
+
+        user_ids = await service_user_ids()
+        inputs = await latest_model_inputs(Disease.DIABETES, user_ids)
+
+        assert real_id in user_ids and test_id not in user_ids and inactive_id not in user_ids
+        assert len(inputs) == 1
+        assert inputs[0]["bmi"] != 99.0  # 가장 최근 행
