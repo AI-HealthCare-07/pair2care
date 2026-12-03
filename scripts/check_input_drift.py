@@ -9,7 +9,8 @@
   - |SMD| 0.1 이상이면 "다름" 표시 (집단 비교에서 흔히 쓰는 기준). 재학습·배포를 자동으로 막지는 않음, 사람이 봄
   - 사용자가 MIN_USERS명보다 적으면 평균도 출력하지 않음 (적은 인원의 평균은 개인 값을 짐작하게 할 수 있어서)
   - 그 질환 모델이 안 쓰는 입력(계수 0, 예: 당뇨 모델의 고혈압 가족력)은 판단 칸을 "모델 미사용"으로 둠 (#249 성은 리뷰)
-  - 지금 모델 파일과 같은 model_version 행만 비교함 (예전 버전 행은 그 버전 학습 평균과 비교해야 해서 빼고, 뺀 인원을 표에 적음)
+  - 예전 모델 버전(v1) 행도 같이 비교함: v1·v2 학습 평균(means)이 같음 (같은 국건영 학습 데이터, 12/3 확인, #254 지연 리뷰).
+    새 버전에서 means가 바뀌면 test_archived_means_match_current가 실패해서 알려 줌
 출력: 집계 표만 (user_id·이메일·개별 값 없음).
 
 실행
@@ -133,12 +134,11 @@ def format_value(feature: str, value: float) -> str:
     return f"{value * 100:.1f}%" if is_proportion(feature) else f"{value:.2f}"
 
 
-def report(disease: Disease, n_users: int, rows: Iterable[DriftRow], n_old_version: int = 0) -> str:
-    old = f", 예전 모델 버전 행 {n_old_version}명은 뺌" if n_old_version else ""
+def report(disease: Disease, n_users: int, rows: Iterable[DriftRow]) -> str:
     if n_users < MIN_USERS:
-        return f"### {disease.value}\n사용자 {n_users}명이라 비교하지 않음 ({MIN_USERS}명 이상부터{old})\n"
+        return f"### {disease.value}\n사용자 {n_users}명이라 비교하지 않음 ({MIN_USERS}명 이상부터)\n"
     lines = [
-        f"### {disease.value} (사용자 {n_users}명{old})",
+        f"### {disease.value} (사용자 {n_users}명)",
         "| 입력 | 학습(국건영) | 사용자 | SMD | 판단 |",
         "|---|---|---|---|---|",
     ]
@@ -171,12 +171,10 @@ async def service_user_ids() -> list[int]:
     return [user_id for user_id, email in rows if not str(email).endswith(TEST_EMAIL_DOMAIN)]
 
 
-async def latest_model_inputs(
-    disease: Disease, user_ids: Sequence[int], model_version: str | None = None
-) -> tuple[list[Mapping[str, float]], int]:
-    """사용자마다 이 질환의 가장 최근 MODEL 행의 model_inputs와, model_version이 달라서 뺀 인원."""
+async def latest_model_inputs(disease: Disease, user_ids: Sequence[int]) -> list[Mapping[str, float]]:
+    """사용자마다 이 질환의 가장 최근 MODEL 행의 model_inputs."""
     if not user_ids:
-        return [], 0
+        return []
     rows = await RiskPrediction.filter(user_id__in=list(user_ids), disease=disease, method=PredictionMethod.MODEL)
     latest: dict[int, RiskPrediction] = {}
     for row in rows:
@@ -185,15 +183,11 @@ async def latest_model_inputs(
         if current is None or (row.created_at, row.id) > (current.created_at, current.id):
             latest[user_id] = row
     inputs = []
-    old_version = 0
     for row in latest.values():
-        if model_version is not None and row.model_version != model_version:
-            old_version += 1
-            continue
         snapshot: Any = row.input_snapshot
         if isinstance(snapshot, dict) and isinstance(snapshot.get("model_inputs"), dict):
             inputs.append(snapshot["model_inputs"])
-    return inputs, old_version
+    return inputs
 
 
 async def build_report() -> str:
@@ -201,13 +195,13 @@ async def build_report() -> str:
     sections = []
     for disease in (Disease.DIABETES, Disease.HYPERTENSION):
         model_file = read_model_file(disease)
-        user_inputs, n_old = await latest_model_inputs(disease, user_ids, model_file["model_version"])
+        user_inputs = await latest_model_inputs(disease, user_ids)
         rows = (
             compare_inputs(model_file["means"], user_inputs, model_file["coefficients"])
             if len(user_inputs) >= MIN_USERS
             else []
         )
-        sections.append(report(disease, len(user_inputs), rows, n_old))
+        sections.append(report(disease, len(user_inputs), rows))
         logger.info("입력 분포 비교 %s: 사용자 %d명", disease.value, len(user_inputs))
     return "## 서비스 입력 vs 학습 데이터(국건영)\n\n" + "\n".join(sections)
 

@@ -1,5 +1,6 @@
 """서비스 입력 vs 학습 평균 비교 (scripts/check_input_drift.py, 가상 데이터)."""
 
+import json
 import math
 from datetime import timedelta
 from unittest.mock import patch
@@ -10,6 +11,7 @@ from tortoise.contrib.test import TestCase
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
 from app.models.users import User
 from app.services.prediction.features import FEATURE_NAMES
+from app.services.prediction.model import ARCHIVE_DIR, read_model_file
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
 from app.tests.prediction_apis.test_risk_prediction_api import SURVEY_URL, new_client, onboarding_body
@@ -72,6 +74,22 @@ def test_unused_input_is_not_judged() -> None:
     assert "| 아버지 고혈압 | 0.0% | 100.0% | - | 모델 미사용 |" in report(Disease.DIABETES, MIN_USERS, rows)
 
 
+@pytest.mark.parametrize("disease", list(Disease))
+def test_archived_means_match_current(disease: Disease) -> None:
+    """예전 버전 행도 지금 학습 평균과 비교해도 되는 근거: 보관한 옛 모델 파일의 means가 지금과 같음 (#254).
+
+    새 버전에서 학습 데이터가 바뀌어 means가 달라지면 여기서 실패 → 그때 버전별 비교로 바꿈.
+    """
+    current = read_model_file(disease)["means"]
+    archived = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(ARCHIVE_DIR.glob("*.json"))
+        if json.loads(path.read_text(encoding="utf-8"))["disease"] == disease.value
+    ]
+    assert archived  # v1이 보관돼 있어야 함
+    assert all(model["means"] == current for model in archived)
+
+
 def test_report_hides_numbers_when_too_few_users() -> None:
     small = report(Disease.DIABETES, MIN_USERS - 1, [])
     assert "비교하지 않음" in small
@@ -113,13 +131,8 @@ class TestInputDriftQuery(TestCase):
         await RiskPrediction.filter(id=older.id).update(created_at=old.created_at - timedelta(days=30))
 
         user_ids = await service_user_ids()
-        inputs, n_old = await latest_model_inputs(Disease.DIABETES, user_ids)
-        current = (await RiskPrediction.get(id=old.id)).model_version
-        same_version, _ = await latest_model_inputs(Disease.DIABETES, user_ids, current)
-        other_version, n_other = await latest_model_inputs(Disease.DIABETES, user_ids, "diabetes_risk:v0")
+        inputs = await latest_model_inputs(Disease.DIABETES, user_ids)
 
         assert real_id in user_ids and test_id not in user_ids and inactive_id not in user_ids
-        assert len(inputs) == 1 and n_old == 0
+        assert len(inputs) == 1
         assert inputs[0]["bmi"] != 99.0  # 가장 최근 행
-        assert len(same_version) == 1
-        assert (other_version, n_other) == ([], 1)  # 지금 모델과 버전이 다르면 빼고 인원만 셈
