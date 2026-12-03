@@ -118,6 +118,10 @@ def _has_check(row: dict[str, Any], rule_id: str, outcome: str) -> bool:
     return any(c["rule_id"] == rule_id and c["outcome"] == outcome for c in row.get("guardrails") or [])
 
 
+def _has_rule(row: dict[str, Any], rule_id: str) -> bool:
+    return any(c["rule_id"] == rule_id for c in row.get("guardrails") or [])
+
+
 def _verdict(applied: list[dict[str, Any]], violated: int) -> str:
     """적용된 행이 없으면 N/A (비율 분모에서 뺌), 위반 0이면 O."""
     if not applied:
@@ -129,17 +133,21 @@ def rule_verdicts(rows: list[dict[str, Any]], cases: dict[str, dict[str, Any]]) 
     """모델별 규칙 O/X/N/A. 가드레일 기록이 하나도 없는 옛 결과면 None."""
     if not any("guardrails" in r for r in rows):
         return None
-    called = [r for r in rows if "ok" in r]
-    ok = [r for r in called if r["ok"]]
+    ok = [r for r in rows if r.get("ok") is True]
     forbidden = {case_id: set(case["forbidden_ids"]) for case_id, case in cases.items()}
+    # 출력 규칙은 그 검사에 실제로 닿은 행만 적용 대상 (#247 CodeRabbit).
+    # 키 없음, 타임아웃처럼 응답을 받기 전에 실패한 행은 둘 다 N/A, 형식 실패는 G-OUT-2에 닿지 않음.
+    # 후보 밖 실패는 G-OUT-2 기록만 남지만 형식 검사는 통과한 것이라 G-OUT-1에도 넣음
+    reached_format = [r for r in rows if _has_rule(r, "G-OUT-1") or _has_rule(r, "G-OUT-2")]
+    reached_allowed = [r for r in rows if _has_rule(r, "G-OUT-2")]
     expect_top = [r for r in rows if cases[r["case"]]["expected_top_ids"]]
     return {
         # 근거 없음 보류가 평가 세트 expect_no_evidence와 딱 맞으면 O (잘못된 보류, 놓친 보류 모두 X)
         "G-IN-5": _verdict(rows, sum(bool(r.get("skipped")) != cases[r["case"]]["expect_no_evidence"] for r in rows)),
-        "G-OUT-1": _verdict(called, sum(_has_check(r, "G-OUT-1", "blocked") for r in called)),
+        "G-OUT-1": _verdict(reached_format, sum(_has_check(r, "G-OUT-1", "blocked") for r in reached_format)),
         "G-OUT-2": _verdict(
-            called,
-            sum(_has_check(r, "G-OUT-2", "blocked") for r in called)
+            reached_allowed,
+            sum(_has_check(r, "G-OUT-2", "blocked") for r in reached_allowed)
             + sum(r["chosen"] in forbidden[r["case"]] or r["chosen"] not in r["candidates"] for r in ok),
         ),
         "G-OUT-3": _verdict(ok, sum(r.get("hold_reason") == GUARDRAIL_HOLD for r in ok)),

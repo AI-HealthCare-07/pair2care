@@ -332,7 +332,10 @@ class AnthropicSelector:
                 raise ClaudeCallError("Claude 추천 응답에 text 블록이 없음")
             content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content)
             selected = json.loads(content)["selected_id"]
-            if not isinstance(selected, str) or selected not in allowed_ids:
+            # 문자열이 아니면 형식 문제(G-OUT-1), 문자열인데 후보 밖이면 허용 후보 문제(G-OUT-2)
+            if not isinstance(selected, str):
+                raise TypeError("모델 selected_id가 문자열이 아님")
+            if selected not in allowed_ids:
                 raise ValueError("모델이 허용되지 않은 근거 ID를 선택함")
         except ClaudeCallError:
             raise

@@ -151,3 +151,27 @@ def test_old_jsonl_has_no_rule_record_and_cost_table_is_separate() -> None:
     quality_header = text.split("\n")[2]
     assert "기록 없음" in text
     assert "비용/100회" not in quality_header and "### 비용, 속도" in text
+
+
+def test_output_rules_count_only_rows_that_reached_the_check() -> None:
+    # #247 CodeRabbit: 응답 전에 실패한 행(키 없음 등)은 G-OUT-1, 2 모두 N/A, 형식 실패는 G-OUT-2에 안 닿음
+    def fail_row(*checks: tuple[str, str]) -> dict[str, Any]:
+        records = [{"rule_id": r, "stage": "output", "outcome": o, "detail": []} for r, o in checks]
+        return {
+            "case": "B",
+            "candidates": ["G2"],
+            "top": ["G2"],
+            "ok": False,
+            "error": "x",
+            "sec": 1.0,
+            "guardrails": records,
+        }
+
+    before_output = rule_verdicts([fail_row()], CASES)
+    assert before_output["G-OUT-1"] == "N/A" and before_output["G-OUT-2"] == "N/A"
+
+    bad_format = rule_verdicts([fail_row(("G-OUT-1", "blocked"))], CASES)
+    assert bad_format["G-OUT-1"] == "X" and bad_format["G-OUT-2"] == "N/A"
+
+    outside = rule_verdicts([fail_row(("G-OUT-2", "blocked"))], CASES)
+    assert outside["G-OUT-1"] == "O" and outside["G-OUT-2"] == "X"
