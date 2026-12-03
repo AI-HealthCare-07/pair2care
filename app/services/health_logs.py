@@ -222,7 +222,8 @@ def saved_response(record: HealthLog) -> dict[str, Any]:
     """6-1·6-3 저장 응답: 저장된 행 + 메모에 위기 표현이 있으면 crisis_notice (REQ-NFR-015, 없으면 null)."""
     notice = crisis_notice_for(record.memo)
     if notice is not None:
-        logger.info("건강 기록 메모에 위기 표현 안내를 붙임 (health_log_id=%s)", record.id)  # 메모 내용은 남기지 않음
+        # 내용·기록 id 없이 건수만 (누가 언제 위기 표현을 썼는지가 남지 않게, 12/3 지연 님)
+        logger.info("위기 표현 안내 1건 (건강 기록 메모)")
     return {**serialize(record), "crisis_notice": notice}
 
 
