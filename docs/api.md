@@ -750,7 +750,11 @@ S-19(일일 기록), S-11 뒷부분(주간 기록 6종), S-12 컨디션 · REQ-D
 - 주간 6종(`WALK_DAYS` 등)을 여기로 보내면 400 `"주간 기록은 주간 기록 API로 저장해 주세요."`
 - `measured_at` 미래 불가(5분 여유) → 400 `"아직 오지 않은 시각으로는 기록할 수 없어요."`, 생략하면 지금, 시간대가 없으면 KST로 봄
 - STEPS·CONDITION은 같은 날(KST)에 이미 있으면 **덮어쓰고 200**, 없으면 201
-- 응답: 저장된 행 `{ id, log_type, value, value2, unit, measured_at, memo, created_at }`
+- 응답: 저장된 행 `{ id, log_type, value, value2, unit, measured_at, memo, created_at, crisis_notice }`
+- `crisis_notice` (REQ-NFR-015, 12/3): 메모에 자해·자살 관련 표현이 있으면 서버 키워드 목록(`app/services/crisis_notice.py`, 띄어쓰기 무시)으로 찾아 안내를 붙임, 없으면 `null`. LLM을 거치지 않음
+  - 메모는 그대로 저장함 (막거나 지우지 않음). 화면은 저장 완료와 함께 안내 카드를 띄움 (강조 색·경고 말투 없이)
+  - 값: `{ "title": "혼자 견디지 않아도 괜찮아요", "message": "지금 많이 힘드시다면 자살예방 상담전화 109에서 24시간 이야기를 들어 드려요.", "phone": "109" }`
+  - 로그에는 메모 내용 없이 기록 id만 남김. 6-2 조회 응답에는 붙이지 않음 (저장할 때 한 번만 안내)
 
 ### 6-2. 기록 조회 `GET /api/v1/health-logs?log_type=BLOOD_PRESSURE&from=2026-11-01&to=2026-11-19`
 - `log_type` 필수(여러 개는 쉼표), `from`·`to`는 KST 날짜(양끝 포함), 최대 366일
@@ -763,7 +767,7 @@ S-19(일일 기록), S-11 뒷부분(주간 기록 6종), S-12 컨디션 · REQ-D
 ### 6-3. 수정 `PATCH /api/v1/health-logs/{id}` / 삭제 `DELETE /api/v1/health-logs/{id}` → 204
 - 수정 가능: `value`, `value2`, `measured_at`, `memo` (`log_type`은 못 바꿈 → 지우고 새로)
 - 수정 허용 (**정할 것 4번**, 11/23 확정) → ERD `health_logs.updated_at` 추가
-- 보낸 필드만 바꾸고, 기존 값과 합친 뒤 6-0 규칙 검사. 응답 200: 6-1과 같은 행
+- 보낸 필드만 바꾸고, 기존 값과 합친 뒤 6-0 규칙 검사. 응답 200: 6-1과 같은 행 (`crisis_notice` 포함, 저장된 메모 기준)
 - 수정에서 `measured_at: null`은 400 `"측정 시각을 입력해 주세요."` (6-1처럼 "지금"으로 바꾸지 않음 → 기록이 조용히 오늘로 옮겨지지 않게)
 - `log_type`을 보내면 400 `"기록 종류는 바꿀 수 없어요. 지우고 새로 저장해 주세요."`, 주간 기록 행은 400 `"주간 기록은 주간 기록 API로 고쳐 주세요."`
 - 걸음 수·컨디션의 `measured_at`을 이미 기록이 있는 날로 옮기면 400 `"그 날짜에는 이미 기록이 있어요. 그 기록을 고쳐 주세요."`

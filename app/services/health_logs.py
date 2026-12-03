@@ -7,10 +7,12 @@ from typing import Any, Final
 from fastapi import HTTPException, status
 from tortoise.transactions import in_transaction
 
+from app.core import default_logger as logger
 from app.dtos.health_logs import HealthLogCreateRequest, HealthLogUpdateRequest, WeeklyLogRequest
 from app.models.health_logs import HealthLog, HealthLogType
 from app.models.users import User
 from app.repositories.health_log_repository import HealthLogRepository
+from app.services.crisis_notice import crisis_notice_for
 from app.services.health_log_rules import (
     KST,
     RULES,
@@ -72,9 +74,9 @@ class HealthLogService:
                 start, end = kst_day_range(measured_at.astimezone(KST).date())
                 existing = await self.log_repo.find_in_range(user.id, data.log_type, start, end, using_db=conn)
                 if existing is not None:
-                    return serialize(await self.log_repo.update(existing, values, using_db=conn)), False
+                    return saved_response(await self.log_repo.update(existing, values, using_db=conn)), False
             record = await self.log_repo.create(using_db=conn, user_id=user.id, **values)
-        return serialize(record), True
+        return saved_response(record), True
 
     async def list_logs(self, user: User, log_types: str, start_on: date, end_on: date) -> dict[str, Any]:
         """6-2. 종류 여러 개는 쉼표, 날짜는 KST 양끝 포함, 최대 366일·1000건."""
@@ -118,7 +120,7 @@ class HealthLogService:
                 if other is not None and other.id != record.id:
                     raise bad_request(SAME_DAY_EXISTS_DETAIL)
             record = await self.log_repo.update(record, changes, using_db=conn)
-        return serialize(record)
+        return saved_response(record)
 
     async def delete(self, user: User, log_id: int) -> None:
         """6-3 삭제. 주간 기록 행도 지울 수 있음 (6-5에서 null로 보임)."""
@@ -214,6 +216,14 @@ def to_number(value: Decimal | None) -> int | float | None:
     if value is None:
         return None
     return int(value) if value == value.to_integral_value() else float(value)
+
+
+def saved_response(record: HealthLog) -> dict[str, Any]:
+    """6-1·6-3 저장 응답: 저장된 행 + 메모에 위기 표현이 있으면 crisis_notice (REQ-NFR-015, 없으면 null)."""
+    notice = crisis_notice_for(record.memo)
+    if notice is not None:
+        logger.info("건강 기록 메모에 위기 표현 안내를 붙임 (health_log_id=%s)", record.id)  # 메모 내용은 남기지 않음
+    return {**serialize(record), "crisis_notice": notice}
 
 
 def serialize(record: HealthLog) -> dict[str, Any]:
