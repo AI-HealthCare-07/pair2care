@@ -25,7 +25,8 @@ REPO_ROOT: Final = Path(__file__).resolve().parents[2]
 REMOTE_SCRIPT: Final = REPO_ROOT / "scripts" / "seed_foods_remote.sh"
 TIMEOUT_SECONDS: Final = 20
 KEY_NAME: Final = "test_key.pem"
-KEY_TEXT: Final = "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKE-PRIVATE-KEY-BODY\n-----END OPENSSH PRIVATE KEY-----\n"
+# 테스트 전용 가짜 키 파일 내용 (실제 키 형식·머리말 아님). 스크립트가 키 내용을 읽거나 출력하지 않는지 확인용
+KEY_TEXT: Final = "TEST-ONLY-FAKE-SSH-KEY-CONTENT-NOT-A-REAL-KEY\nFAKE-KEY-LINE-2-FOR-OUTPUT-CHECK\n"
 EC2_IP: Final = "192.0.2.1"  # TEST-NET (실제 서버 아님)
 CSV_NAME: Final = "foods_seed_20261126.csv"
 BRANCH: Final = "feature/test-seed"
@@ -450,8 +451,8 @@ def test_private_key_content_is_never_printed(remote_env: RemoteEnv) -> None:
     code, output = run_ok_inputs(remote_env, BASE_ENV)
 
     assert code == 0
-    assert "FAKE-PRIVATE-KEY-BODY" not in output
-    assert "PRIVATE KEY" not in output
+    for key_line in KEY_TEXT.splitlines():
+        assert key_line not in output
 
 
 # ---------- 서버 종료 코드 해석 ----------
