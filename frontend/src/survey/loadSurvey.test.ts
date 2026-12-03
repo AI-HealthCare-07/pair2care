@@ -9,6 +9,13 @@ import { loadSurvey, type SurveySource } from './loadSurvey'
 import type { SurveyKind } from './types'
 
 const PROFILE = { id: 7 } as unknown as HealthProfile
+const REQUIRED = new ApiError(409, '가입 설문을 먼저 해 주세요.', 'ONBOARDING_REQUIRED')
+const NO_SURVEY = new ApiError(404, '아직 설문 기록이 없어요.')
+
+// ms 뒤에 실패하는 요청 (어느 응답이 먼저 오는지 정하려고)
+function rejectLater<T>(err: unknown, ms: number): Promise<T> {
+  return new Promise((_, reject) => setTimeout(() => reject(err), ms))
+}
 
 function source(overrides: Partial<SurveySource> = {}): SurveySource {
   return {
@@ -69,5 +76,30 @@ describe('loadSurvey', () => {
       const src = source({ getSurveyDefinition: vi.fn(() => Promise.reject(required)) })
       await expect(loadSurvey(kind, src)).rejects.toBe(required)
     }
+  })
+
+  it('가입 설문 전: 3-2 404가 3-6 409보다 먼저 와도 409 ONBOARDING_REQUIRED (#242 리뷰)', async () => {
+    for (const kind of ['EDIT', 'WEEKLY'] as const) {
+      const src = source({
+        getSurveyDefinition: vi.fn(() => rejectLater<never>(REQUIRED, 20)),
+        getLatestHealthProfile: vi.fn(() => Promise.reject(NO_SURVEY)),
+      })
+      await expect(loadSurvey(kind, src)).rejects.toBe(REQUIRED)
+    }
+  })
+
+  it('3-2 404만 와도 가입 설문 전으로 봄 (주간도 빈 답으로 진행하지 않음)', async () => {
+    for (const kind of ['EDIT', 'WEEKLY'] as const) {
+      const src = source({ getLatestHealthProfile: vi.fn(() => Promise.reject(NO_SURVEY)) })
+      await expect(loadSurvey(kind, src)).rejects.toMatchObject({ status: 409, code: 'ONBOARDING_REQUIRED' })
+    }
+  })
+
+  it('3-6이 다른 이유로 실패해도 3-2가 404면 가입 설문 전이 먼저', async () => {
+    const src = source({
+      getSurveyDefinition: vi.fn(() => Promise.reject(new ApiError(503, '잠시 후 다시 시도해 주세요.'))),
+      getLatestHealthProfile: vi.fn(() => Promise.reject(NO_SURVEY)),
+    })
+    await expect(loadSurvey('EDIT', src)).rejects.toMatchObject({ status: 409, code: 'ONBOARDING_REQUIRED' })
   })
 })
