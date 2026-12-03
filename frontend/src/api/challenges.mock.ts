@@ -33,6 +33,7 @@ export function checkChallenge(id: number) {
   if (!challenge.checked_today) {
     challenge.checked_today = true
     challenge.this_week = { ...challenge.this_week, checked: challenge.this_week.checked + 1 }
+    challenge.total_checked = (challenge.total_checked ?? 0) + 1 // 실제로 체크가 바뀔 때만 누적도 (#258 CodeRabbit)
   }
   return challenge.this_week
 }
@@ -42,6 +43,7 @@ export function undoChallengeCheck(id: number) {
   if (challenge.checked_today) {
     challenge.checked_today = false
     challenge.this_week = { ...challenge.this_week, checked: Math.max(0, challenge.this_week.checked - 1) }
+    challenge.total_checked = Math.max(0, (challenge.total_checked ?? 0) - 1)
   }
 }
 

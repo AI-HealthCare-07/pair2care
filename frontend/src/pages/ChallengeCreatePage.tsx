@@ -3,7 +3,7 @@
 //  - 1차는 기본 목록 7종에서 고르기만 (직접 만들기는 뒤로 미룸)
 //  - 짝꿍 API(8-2~8-6) 전이라 "혼자 하기"만. 짝꿍과 함께는 준비 중으로 막아 둠
 //  - 보내기 전엔 습관 선택, 제목 길이, 날짜 순서만 막고 나머지는 서버 400 문구를 그대로 보여 줌
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createChallenge, dateInSeoul, listChallengeTemplates, type ChallengeTemplate } from '../api/challenges'
 import { ApiError } from '../api/client'
@@ -39,6 +39,14 @@ export default function ChallengeCreatePage() {
   const [errors, setErrors] = useState<ChallengeFormErrors>({})
   const [serverError, setServerError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  // 저장을 기다리는 동안 뒤로 가서 화면을 떠났으면, 끝난 뒤 상세로 다시 끌고 가지 않음 (#258 CodeRabbit)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const back = () => navigate('/challenges', { replace: true })
 
   useEffect(() => {
@@ -74,8 +82,9 @@ export default function ChallengeCreatePage() {
     setSaving(true)
     try {
       const id = await createChallenge(toCreateRequest(form))
-      navigate(`/challenges/${id}`, { replace: true })
+      if (mounted.current) navigate(`/challenges/${id}`, { replace: true })
     } catch (problem) {
+      if (!mounted.current) return
       setServerError(problem instanceof ApiError ? problem.message : '챌린지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.')
       setSaving(false)
     }
