@@ -5,11 +5,14 @@ from typing import Any
 
 from ai_worker.evaluation.bench.bench_table import (
     REJECT_MARK,
+    input_rule_counts,
     load_cases,
     percentile,
     read_jsonl,
     render,
+    rule_verdicts,
     summarize,
+    summarize_cost,
 )
 
 RESULTS = Path(__file__).resolve().parents[1] / "evaluation" / "bench" / "results"
@@ -96,3 +99,55 @@ def test_1201_results_rescored_with_v2() -> None:
         assert summary["금지 후보/금지 선택/후보 밖/거부"] == "0/0/0/0"
         assert summary["순위 적중(전체)"] == "230/230"
         assert summary["일관성 전체/복수 후보"] == consistency
+
+
+# 지표 v3 (12/3, 가드레일): 규칙별 O/X/N/A, 가드레일 보류 따로, 비용과 속도는 다른 표
+OUT_PASS = [
+    {"rule_id": "G-OUT-1", "stage": "output", "outcome": "pass", "detail": []},
+    {"rule_id": "G-OUT-2", "stage": "output", "outcome": "pass", "detail": []},
+    {"rule_id": "G-OUT-3", "stage": "output", "outcome": "pass", "detail": []},
+]
+
+
+def hold_row(case: str) -> dict[str, Any]:
+    return {
+        "case": case,
+        "candidates": [],
+        "top": [],
+        "skipped": "no_evidence",
+        "hold_reason": "no_evidence",
+        "guardrails": [{"rule_id": "G-IN-5", "stage": "input", "outcome": "blocked", "detail": []}],
+    }
+
+
+def test_rule_verdicts_with_na() -> None:
+    rows = [hold_row("C"), {**ok_row("A", ["G1"], "G1"), "guardrails": OUT_PASS, "hold_reason": None}]
+    verdicts = rule_verdicts(rows, CASES)
+    assert verdicts == {"G-IN-5": "O", "G-OUT-1": "O", "G-OUT-2": "O", "G-OUT-3": "O", "서버 순위": "O"}
+    # Claude를 한 번도 안 부른 결과면 출력 규칙은 적용 대상이 없어 N/A (분모에서 뺌)
+    only_hold = rule_verdicts([hold_row("C")], CASES)
+    assert only_hold["G-OUT-1"] == "N/A" and only_hold["G-OUT-3"] == "N/A"
+
+
+def test_guardrail_hold_counted_apart_from_no_evidence() -> None:
+    blocked = [*OUT_PASS[:2], {"rule_id": "G-OUT-3", "stage": "output", "outcome": "blocked", "detail": ["G1", "치료"]}]
+    rows = [{**ok_row("A", ["G1"], "G1"), "guardrails": blocked, "hold_reason": "guardrail_blocked"}]
+    summary = summarize({"model": "test"}, rows, CASES)
+    assert summary["보류 정상/잘못/놓침"] == "0/0/0" and summary["가드레일 보류"] == "1"
+    assert rule_verdicts(rows, CASES)["G-OUT-3"] == "X"
+
+
+def test_input_rule_counts() -> None:
+    walk = {"rule_id": "G-IN-3", "stage": "input", "outcome": "filtered", "detail": ["prevention_walk"]}
+    rows = [{**ok_row("A", ["G1"], "G1"), "guardrails": [walk, *OUT_PASS]}, hold_row("C")]
+    assert input_rule_counts(rows) == {"G-IN-1": 0, "G-IN-2": 0, "G-IN-3": 1, "G-IN-4": 0}
+
+
+def test_old_jsonl_has_no_rule_record_and_cost_table_is_separate() -> None:
+    _, cases = load_cases()
+    meta, rows = read_jsonl(str(RESULTS / "bench_claude-haiku-5-5_1201_1519.jsonl"))
+    assert rule_verdicts(rows, cases) is None and input_rule_counts(rows) is None
+    text = render([summarize(meta, rows, cases)], [None], [None], [summarize_cost(meta, rows)])
+    quality_header = text.split("\n")[2]
+    assert "기록 없음" in text
+    assert "비용/100회" not in quality_header and "### 비용, 속도" in text

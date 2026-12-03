@@ -23,7 +23,14 @@ if a.out and os.path.exists(a.out):  # 유료 호출 전에 멈춤 (같은 경�
 sys.path.insert(0, a.repo)
 import ai_worker.tasks.llm_recommendation as L  # noqa: E402, N812 (레포 경로를 넣은 뒤 import)
 from ai_worker.evaluation.bench.bench_case import run_case  # noqa: E402
-from ai_worker.evaluation.bench.bench_table import load_cases, render, summarize  # noqa: E402
+from ai_worker.evaluation.bench.bench_table import (  # noqa: E402
+    input_rule_counts,
+    load_cases,
+    render,
+    rule_verdicts,
+    summarize,
+    summarize_cost,
+)
 
 L.MODEL = a.model  # 모듈 상수를 이 실행에서만 바꿈 (코드 수정 없이 모델 비교)
 p2 = None
@@ -82,9 +89,16 @@ async def main():
             print("ERR", r["case"], r["error"])
             break
     meta = run_meta()
-    if called:  # 지표는 bench_table.py와 같은 계산 (지표 v2)
+    if called:  # 지표는 bench_table.py와 같은 계산 (지표 v3)
         _, cases = load_cases()
-        print(render([summarize(meta, rows, cases)]))
+        print(
+            render(
+                [summarize(meta, rows, cases)],
+                [rule_verdicts(rows, cases)],
+                [input_rule_counts(rows)],
+                [summarize_cost(meta, rows)],
+            )
+        )
     if a.out:
         with open(a.out, "x", encoding="utf-8") as f:  # "x": 같은 경로가 있으면 덮어쓰지 않고 멈춤
             f.write(json.dumps(meta, ensure_ascii=False) + "\n")
