@@ -124,7 +124,7 @@ class TestCheckupRecordsAPI(TestCase):
 
         body = detail.json()
         assert body["previous"]["id"] == first.json()["predictions"][0]["id"]
-        assert body["changed_inputs"] == [{"feature": "weight_kg", "before": 78.2, "after": 76.0}]
+        assert body["changed_inputs"] == [{"feature": "weight_kg", "before": 78.2, "after": 76.0, "direction": "NONE"}]
 
     async def test_rule_violations_are_400(self) -> None:
         async with new_client() as client:
