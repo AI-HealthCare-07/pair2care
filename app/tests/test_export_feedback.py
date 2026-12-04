@@ -160,7 +160,7 @@ def test_person_numbers_and_rows_are_shuffled() -> None:
     numbering = {row["gap_days"]: row["person"] for row in rows}
     assert numbering != {i: i + 1 for i in range(30)}  # 목록 순서대로 번호를 매기지 않음
     other = {row["gap_days"]: row["person"] for row in to_csv_rows(by_person, random.Random(1))}
-    assert numbering != other  # 뽑을 때마다 번호가 달라짐
+    assert numbering != other  # 섞는 난수가 다르면 번호도 달라짐 (번호가 사람에 고정되지 않음)
 
 
 # ───── DB에서 뽑기 (데모 시드 가상 사용자) ─────
