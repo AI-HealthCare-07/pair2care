@@ -6,8 +6,10 @@ from typing import Any
 
 from app.models.risk_predictions import Disease, PredictionMethod
 from app.services.prediction.criteria import MetabolicSyndromeResult, MetabolicSyndromeStatus
-from app.services.prediction.model import load_model
+from app.services.prediction.features import build_input_snapshot
+from app.services.prediction.model import load_model, to_level, to_score
 from app.services.prediction.views import (
+    build_detail,
     drop_stale_criteria_without_model,
     find_changed_inputs,
     metabolic_to_response,
@@ -119,3 +121,119 @@ def test_changed_inputs_only_fields_the_disease_model_uses() -> None:
         "father_diabetes_history",
     ]
     assert len(find_changed_inputs(before, after)) == 2  # used_fields 없으면 11개 전부 (모델을 못 찾은 옛 행)
+
+
+# ───── #271 높아짐·낮아짐 비교 기준과 항목별 방향 ─────
+
+
+def model_row(score: int, age: int, inputs: dict[str, Any], row_id: int = 2) -> Any:
+    """MODEL 행 흉내: input_snapshot은 실제 저장 모양 (inputs 11개 + model_inputs 12개)."""
+    snapshot = build_input_snapshot("MALE", age, inputs)
+    return SimpleNamespace(
+        id=row_id,
+        disease=Disease.DIABETES,
+        method=PredictionMethod.MODEL,
+        score=score,
+        level=to_level(score),
+        model_version=load_model(Disease.DIABETES).model_version,
+        factors=[],
+        input_snapshot=snapshot,
+        created_at=datetime(2026, 12, 4, 1, 0, tzinfo=UTC),
+    )
+
+
+BASE_INPUTS: dict[str, Any] = {
+    "height_cm": 175.0,
+    "weight_kg": 80.0,
+    "father_diabetes_history": 0,
+    "mother_diabetes_history": 0,
+    "sibling_diabetes_history": 0,
+    "father_hypertension_history": 0,
+    "mother_hypertension_history": 0,
+    "sibling_hypertension_history": 0,
+    "alcohol_frequency": 3,
+    "alcohol_amount": 2,
+    "smoking_current": 3,
+}
+
+
+def scored_row(age: int, inputs: dict[str, Any], row_id: int = 2) -> Any:
+    model = load_model(Disease.DIABETES)
+    score = to_score(model.probability(build_input_snapshot("MALE", age, inputs)["model_inputs"]))
+    return model_row(score, age, inputs, row_id)
+
+
+def detail_of(row: Any, previous: Any) -> dict[str, Any]:
+    return build_detail(row, previous, model=load_model(Disease.DIABETES))
+
+
+def test_age_only_rise_is_not_up() -> None:
+    # 성은 지적: 생일이 지나 나이만 올라 점수가 오르면 "높아졌어요"가 아님. 몸무게를 줄였으면 오히려 낮아짐
+    previous = scored_row(45, BASE_INPUTS, row_id=1)
+    lighter = {**BASE_INPUTS, "weight_kg": 79.0}
+    row = scored_row(55, lighter)
+    assert row.score > previous.score  # 저장된 점수만 보면 오름 (나이 10살)
+
+    body = detail_of(row, previous)
+
+    assert body["previous"]["change"] == "DOWN"  # 직전 응답을 지금 나이로 다시 계산하면 지금이 더 낮음
+    assert body["previous"]["comparable_score"] > row.score
+    assert body["previous"]["score"] == previous.score  # 저장된 점수는 그대로 내려줌
+    assert body["changed_inputs"] == [{"feature": "weight_kg", "before": 80.0, "after": 79.0, "direction": "DOWN"}]
+
+
+def test_same_answers_with_older_age_is_same() -> None:
+    # 응답이 그대로면 나이가 바뀌어도 비교 결과는 SAME (모델 버전이 바뀐 경우도 같은 원리)
+    body = detail_of(scored_row(56, BASE_INPUTS), scored_row(45, BASE_INPUTS, row_id=1))
+    assert body["previous"]["change"] == "SAME"
+    assert body["changed_inputs"] == []
+
+
+def test_model_version_change_alone_is_same() -> None:
+    # 옛 모델로 저장된 직전 점수가 달라도, 비교는 직전 응답을 지금 모델로 다시 계산한 점수와
+    previous = model_row(90, 45, BASE_INPUTS, row_id=1)  # 옛 모델 점수라 지금 모델과 다름
+    row = scored_row(45, BASE_INPUTS)
+    body = detail_of(row, previous)
+    assert body["previous"]["score"] == 90
+    assert body["previous"]["comparable_score"] == row.score
+    assert body["previous"]["change"] == "SAME"
+
+
+def test_direction_uses_model_meaning_not_raw_code() -> None:
+    # 흡연 3(지금은 안 피움) → 1(매일): 코드는 줄었지만 위험은 오름 / 가족력 0 → 9(모름): 모델 입력은 둘 다 0
+    previous = scored_row(45, BASE_INPUTS, row_id=1)
+    after = {**BASE_INPUTS, "smoking_current": 1, "father_diabetes_history": 9}
+    body = detail_of(scored_row(45, after), previous)
+
+    directions = {item["feature"]: item["direction"] for item in body["changed_inputs"]}
+    smoking_up = load_model(Disease.DIABETES).coefficients["smoking_current"] > 0
+    assert directions == {"father_diabetes_history": "NONE", "smoking_current": "UP" if smoking_up else "DOWN"}
+
+
+def test_rise_from_answers_is_up() -> None:
+    previous = scored_row(45, BASE_INPUTS, row_id=1)
+    row = scored_row(45, {**BASE_INPUTS, "weight_kg": 95.0})
+    body = detail_of(row, previous)
+    assert body["previous"]["change"] == "UP"
+    assert body["changed_inputs"][0]["direction"] == "UP"
+
+
+def test_no_model_means_no_comparison() -> None:
+    # 옛 버전 보관 파일이 없어 모델을 못 찾으면 비교 없이 null (화면은 높아짐·낮아짐 문구를 안 띄움)
+    previous = scored_row(45, BASE_INPUTS, row_id=1)
+    row = scored_row(45, {**BASE_INPUTS, "weight_kg": 78.0})
+    body = build_detail(row, previous, model=None)
+    assert body["previous"]["change"] is None and body["previous"]["comparable_score"] is None
+    assert body["changed_inputs"] == [{"feature": "weight_kg", "before": 80.0, "after": 78.0, "direction": None}]
+
+
+def test_zero_coefficient_change_is_none() -> None:
+    # 계수가 0인 값(예: v2 당뇨의 고혈압 가족력)이 바뀌면 확률이 그대로라 NONE
+    model = load_model(Disease.DIABETES)
+    zero_fields = [f for f in BASE_INPUTS if f.endswith("_history") and model.coefficients.get(f, 0.0) == 0.0]
+    if not zero_fields:
+        return
+    field = zero_fields[0]
+    body = detail_of(scored_row(45, {**BASE_INPUTS, field: 1}), scored_row(45, BASE_INPUTS, row_id=1))
+    assert body["changed_inputs"] == [{"feature": field, "before": 0, "after": 1, "direction": "NONE"}]
+    assert body["previous"]["change"] == "SAME"

@@ -7,7 +7,8 @@ from zoneinfo import ZoneInfo
 
 from app.models.risk_predictions import PredictionMethod, RiskPrediction
 from app.services.prediction.criteria import MetabolicSyndromeResult
-from app.services.prediction.features import SURVEY_INPUT_FIELDS
+from app.services.prediction.features import SURVEY_INPUT_FIELDS, to_model_inputs
+from app.services.prediction.model import LogisticModel, to_score
 from app.services.prediction.plan import DISEASE_ORDER
 
 KST = ZoneInfo("Asia/Seoul")
@@ -117,6 +118,47 @@ def find_changed_inputs(
     ]
 
 
+def model_inputs_of(snapshot: Mapping[str, Any], survey: Mapping[str, Any]) -> dict[str, int | float]:
+    """지금 행의 성별·나이 + 주어진 설문 값 → 모델 입력 (#271: 직전 응답을 지금 나이로 다시 계산할 때)."""
+    current = snapshot["model_inputs"]
+    return to_model_inputs(int(current["sex"]), int(current["age"]), survey)
+
+
+def direction_of(difference: float) -> str:
+    return "UP" if difference > 0 else "DOWN" if difference < 0 else "NONE"
+
+
+def compare_with_previous(
+    model: LogisticModel | None,
+    row: RiskPrediction,
+    previous: RiskPrediction,
+    changed: list[dict[str, Any]],
+) -> tuple[int | None, str | None, list[str | None]]:
+    """#271 위험도가 응답 때문에 높아졌는지 낮아졌는지 (api.md 5-3).
+
+    기준 = 직전 응답을 **지금 나이 + 지금 행의 모델**로 다시 계산한 점수(comparable_score).
+    나이만 오른 경우와 모델 버전만 바뀐 경우는 응답이 같아서 SAME이 됨.
+    항목별 방향 = 직전 응답에서 그 항목 하나만 이번 값으로 바꿔 다시 계산한 확률이 오르면 UP, 내리면 DOWN,
+    확률이 그대로면(모델 입력이 같거나 계수가 0) NONE (흡연 3 → 1처럼 설문 코드는 크기 순서가 아니라서 코드 차이로 정하지 않음).
+    모델이 없거나 계산이 안 되면 전부 None (화면은 높아짐·낮아짐 문구도 색도 안 씀).
+    """
+    if model is None or row.score is None:
+        return None, None, [None] * len(changed)
+    try:
+        before_survey = dict(previous.input_snapshot["inputs"])
+        base_inputs = model_inputs_of(row.input_snapshot, before_survey)
+        base_probability = model.probability(base_inputs)
+        comparable_score = to_score(base_probability)
+        directions: list[str | None] = []
+        for item in changed:
+            swapped = model_inputs_of(row.input_snapshot, {**before_survey, item["feature"]: item["after"]})
+            directions.append(direction_of(model.probability(swapped) - base_probability))
+    except (KeyError, TypeError, ValueError):
+        return None, None, [None] * len(changed)
+    change = "UP" if row.score > comparable_score else "DOWN" if row.score < comparable_score else "SAME"
+    return comparable_score, change, directions
+
+
 def stored_factors(row: RiskPrediction) -> list[dict[str, Any]]:
     """예측 때 저장한 factors(옛 기준)를 years 없이. 같은 성별 평균을 못 쓸 때만 (api.md 5-3)."""
     return [{**factor, "years": None} for factor in (row.factors or [])]
@@ -128,12 +170,15 @@ def build_detail(
     health_age: dict[str, Any] | None = None,
     factors: list[dict[str, Any]] | None = None,
     used_fields: frozenset[str] | None = None,
+    model: LogisticModel | None = None,
 ) -> dict[str, Any]:
     """5-3 예측 상세. 기준표 행은 factors·changed_inputs·previous 대신 판정 수치.
 
     used_fields: 이 행 모델이 실제로 쓰는 설문 값 (changed_inputs를 그 질환 것만). None이면 11개 전부.
 
     factors: 조회 때 계산한 가감 나이 요인 (#114). None이면 저장된 factors를 years: null로 (방향만).
+
+    model: 이 행을 계산한 모델 (#271 직전과 비교, changed_inputs 방향). None이면 비교 값이 null.
     """
     body: dict[str, Any] = {
         "id": row.id,
@@ -154,13 +199,19 @@ def build_detail(
     else:
         body["factors"] = factors if factors is not None else stored_factors(row)
         if previous is not None:
-            body["changed_inputs"] = find_changed_inputs(
+            changed = find_changed_inputs(
                 previous.input_snapshot.get("inputs", {}), row.input_snapshot.get("inputs", {}), used_fields
             )
+            comparable_score, change, directions = compare_with_previous(model, row, previous, changed)
+            body["changed_inputs"] = [
+                {**item, "direction": direction} for item, direction in zip(changed, directions, strict=True)
+            ]
             body["previous"] = {
                 "id": previous.id,
                 "score": previous.score,
                 "level": previous.level.value,
+                "comparable_score": comparable_score,
+                "change": change,
                 "created_at": to_kst_iso(previous.created_at),
             }
     body["created_at"] = to_kst_iso(row.created_at)

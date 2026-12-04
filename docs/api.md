@@ -644,14 +644,20 @@ S-09 상세
     { "feature": "alcohol_frequency", "direction": "DOWN", "years": -1 }
   ],
   "model_version": "diabetes_risk:v2",
-  "changed_inputs": [ { "feature": "weight_kg", "before": 80.0, "after": 78.2 } ],
-  "previous": { "id": 40, "score": 37, "level": "CAUTION", "created_at": "2026-11-12T09:10:00+09:00" },
+  "changed_inputs": [ { "feature": "weight_kg", "before": 80.0, "after": 78.2, "direction": "DOWN" } ],
+  "previous": {
+    "id": 40, "score": 37, "level": "CAUTION",
+    "comparable_score": 36, "change": "DOWN",
+    "created_at": "2026-11-12T09:10:00+09:00"
+  },
   "health_age": { "decade": 50, "actual_age": 45, "out_of_range": null },
   "created_at": "2026-11-19T10:40:00+09:00"
 }
 ```
-- `changed_inputs`: 같은 질환, **이전 설문**의 가장 최근 `MODEL` 행 `input_snapshot.inputs`와 비교한 값 (검진 저장으로 같은 설문에 생긴 행은 건너뜀, 4-1) (설문 값 11개만 비교, sex·age는 제외 — 생일이 지나도 나이가 변화로 안 보이게. 변환 전 값이라 몸무게 등 사용자 단위). "위험도가 낮아졌어요"는 score가 실제로 내려갔을 때만, 이 값과 같이 보여줌 (REQ-NFR-003)
+- `changed_inputs`: 같은 질환, **이전 설문**의 가장 최근 `MODEL` 행 `input_snapshot.inputs`와 비교한 값 (검진 저장으로 같은 설문에 생긴 행은 건너뜀, 4-1) (설문 값 11개만 비교, sex·age는 제외 — 생일이 지나도 나이가 변화로 안 보이게. 변환 전 값이라 몸무게 등 사용자 단위). "위험도가 낮아졌어요" / "높아졌어요"는 아래 `previous.change`로 정하고, 이 값과 같이 보여줌 (REQ-NFR-003, #271)
   - **그 질환 점수에 들어가는 값만** (모델 계수가 0이 아닌 값, 키·몸무게는 BMI로 셈). v2 고혈압은 당뇨 가족력 3개, v2 당뇨는 고혈압 가족력 3개를 안 쓰므로 빠짐 → 고혈압 카드에 "아버지 당뇨"가 나와 그 값 때문에 낮아진 것처럼 읽히지 않게 (12/1 성은 리뷰). 옛 버전 행은 보관한 그 버전 모델 기준, 모델을 못 찾으면 11개 전부. 화면은 따로 거르지 않음
+  - `direction` (#271): 그 응답이 위험을 올렸는지. 직전 응답(지금 나이)에서 **그 항목 하나만** 이번 값으로 바꿔 이 행의 모델로 다시 계산한 확률이 오르면 `UP`, 내리면 `DOWN`, 그대로면 `NONE`(가족력 아니요 → 모름처럼 모델 입력이 같거나 계수가 0). 설문 코드는 크기 순서가 아니라서(흡연 3 지금은 안 피움 → 1 매일은 코드가 줄어도 위험은 오름) 코드 차이로 정하지 않음. 모델을 못 찾으면 null. 화면은 `UP` 빨강, `DOWN` 파랑, `NONE`·null은 기본 색
+- `previous.comparable_score`·`previous.change` (#271): 직전 응답을 **지금 나이 + 이 행의 모델**로 다시 계산한 점수와 지금 `score`를 비교. `UP`(높아짐) / `DOWN`(낮아짐) / `SAME`. 나이만 올랐거나(생일) 모델 버전만 바뀐 경우는 응답이 같아서 `SAME` → 화면은 높아짐·낮아짐 문구를 안 띄움. 모델을 못 찾으면 둘 다 null(문구 없음). `previous.score`는 저장된 그때 점수 그대로 (12/4 팀 결정: 성은·지연·현영)
 - `health_age`: 5-2와 같은 값·규칙
 - `CHECKUP_CRITERIA` 행이면 `factors`·`changed_inputs`·`previous`·`health_age`는 null(`score`·`model_version`도 null), 대신 `input_snapshot`의 판정 수치를 **최상위 키** `used_values`(판정에 쓴 수치만)·`checked_on`(검진 날짜)으로 내려줌. `MODEL` 행에는 두 키가 없음
 ```json
