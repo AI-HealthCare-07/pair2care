@@ -14,7 +14,9 @@ export default function ChallengeDetailPage() {
   const location = useLocation()
   // 만들기(S-14)에서 넘겨준 109 안내 (REQ-NFR-015). 처음 열 때 한 번 담아 두고, 브라우저 기록에선 바로 지움
   // → 새로고침하거나 목록에서 다시 들어오면 안 나옴 (#275 CodeRabbit)
-  const [crisisNotice] = useState(() => readCrisisNotice(location.state))
+  // 받은 챌린지 id에 묶어서, 화면을 다시 그리지 않고 다른 챌린지 상세로 넘어가도 따라가지 않게 함
+  const [notice] = useState(() => ({ forId: id, value: readCrisisNotice(location.state) }))
+  const crisisNotice = notice.forId === id ? notice.value : null
   useEffect(() => {
     const cleared = withoutRouteState(window.history.state)
     if (cleared) window.history.replaceState(cleared, '') // key, idx는 그대로라 뒤로 가기 판단이 안 바뀜
