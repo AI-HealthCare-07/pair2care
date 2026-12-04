@@ -200,6 +200,7 @@ S-27 · REQ-USER-003
   1. 짝꿍 관계는 8-6 "끊기"와 같이 처리 (모든 짝꿍 ENDED, 1:1 챌린지는 상대가 "종료 / 혼자 계속" 고르기, 1:N은 LEFT + 호스트 넘기기)
   2. 건강 정보(`health_profiles`·`checkup_records`·`risk_predictions`·`health_logs`·`meals`·`recommendations`)와 알림·푸시 구독·리마인더 **즉시 삭제**
   3. `users`는 `is_active = false`, 이메일·닉네임을 지워서(예: `deleted_3@invalid`, "탈퇴한 사용자") 같은 이메일로 다시 가입 가능하게 함. 상대에게 남는 체크·응원 기록은 "탈퇴한 사용자"로 보임
+- **식단 사진**: 트랜잭션 커밋 뒤 `meal_storage.delete_user(user_id)`로 `meals/{user_id}/` 아래 사진을 모두 지움 (R2는 DB 트랜잭션 밖이라 커밋 뒤에. 실패하면 경고 로그만, 응답은 204, 10-1 "사진 저장소")
 - 삭제 범위·보관 기간은 개인정보 처리방침과 맞춰야 함 → 정할 것 26번
 - 응답 뒤 refresh 쿠키 삭제
 
@@ -1093,11 +1094,15 @@ S-21 · REQ-FOOD-001
 **사진 저장소** (12/4 확정, 정할 것 34번. S3는 제공 안 됨 → 3주차 멘토링 "S3가 없으면 Cloudflare R2")
 - 운영: Cloudflare R2 버킷 `pair2care-meals` (비공개, 공개 주소 없음). S3 호환 API라 boto3에 엔드포인트만 바꿔서 씀
 - 로컬: 디스크 (`MEAL_STORAGE=local`, 기본값). 팀원은 R2 키 없이 개발
-- 공통 함수 `app/services/meal_storage.py` 하나로 감쌈 (`put` / `get` / `signed_url`). 운영과 로컬 차이는 이 파일 안에서만
-- 저장 키: `meals/{user_id}/{uuid}.{jpg|png|webp}` (파일 이름에 원래 이름, 날짜 같은 정보 안 넣음)
+  - fastapi와 ai-worker는 컨테이너가 달라서, 두 서비스에 **같은 docker 볼륨**을 같은 경로로 마운트함 (`MEAL_LOCAL_DIR=/app/media`). 안 하면 워커가 사진을 못 읽음 (#265 리뷰)
+- 공통 함수 `app/services/meal_storage.py` 하나로 감쌈 (`put` / `get` / `signed_url` / `delete` / `delete_user`). 운영과 로컬 차이는 이 파일 안에서만
+- 저장 전 처리: 사전 점검(아래)에서 EXIF 방향을 적용한 이미지를 **다시 인코딩해서 저장** → GPS 같은 EXIF 정보가 빠짐. 긴 변이 1,280px보다 크면 1,280px로 줄임 (분류 입력은 224px라 충분, 용량도 줄어듦)
+- 저장 키: `meals/{user_id}/{uuid}.{jpg|png|webp}` (파일 이름에 원래 이름, 날짜 같은 정보 안 넣음). 확장자는 올린 파일 이름이 아니라 **Pillow가 읽은 실제 형식** 기준
 - `meals.image_url` 칸에는 **URL이 아니라 저장 키**를 저장 (칸 이름은 그대로 둬서 마이그레이션 없음). 서명 URL은 시간이 지나면 막혀서 DB에 저장하지 않음
-- 응답의 `image_url`(10-3, 10-4)은 조회할 때마다 만든 **서명 URL, 10분 유효**. 화면에 다시 들어오면 새로 받음. 로컬은 `/media/{키}` (개발용)
+- 응답의 `image_url`(10-3, 10-4)은 조회할 때마다 만든 **서명 URL, 10분 유효**. 화면에 다시 들어오면 새로 받음. 로컬은 `/api/v1/media/{키}` (개발용. FastAPI가 `MEAL_STORAGE=local`일 때만 이 경로를 등록, 운영엔 없음. `/api` 아래라 화면 개발 서버 프록시를 그대로 탐)
 - 워커(10-2)는 같은 함수의 `get`으로 바이트를 읽음 (서명 URL을 거치지 않음)
+- 삭제: 10-7은 `delete(키)` 한 장, 2-8 탈퇴는 `delete_user(user_id)`로 `meals/{user_id}/` 아래 전부. 둘 다 **DB 커밋이 끝난 뒤** 지우고(R2는 트랜잭션 밖), 실패하면 경고 로그만 남기고 응답은 그대로 204
+- 의존성(구현 때): `boto3`를 app 그룹과 ai 그룹에 추가 (워커도 `get`). R2 클라이언트는 `region_name="auto"`
 - 환경 변수 (운영 `.prod.env`에만, 깃·문서·디스코드에 값 금지): `MEAL_STORAGE=r2`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`. 토큰 권한은 이 버킷 읽기/쓰기만
 - 비용: 무료 범위(저장 10GB, 쓰기 100만, 읽기 1,000만 / 월) 안. 계정은 김지연, 예산 알림 $1
 
@@ -1250,7 +1255,7 @@ C-02 · REQ-FOOD-001, NFR-005
 
 ### 10-7. 삭제 `DELETE /api/v1/meals/{id}` → 204
 - 분석 중에도 삭제 가능. 워커는 `meals` 행이 없으면 건너뛰고 XACK (워커 5단계 DB 연결에서 반영)
-- 저장한 이미지도 함께 지움
+- 저장한 이미지도 함께 지움: DB에서 행을 지운 뒤 `meal_storage.delete(키)`. 실패하면 경고 로그만 남기고 204 (10-1 "사진 저장소")
 
 ### 10-8. 음식 목록·검색 `GET /api/v1/foods?q=국수`
 S-22 "목록에 없어요" · REQ-FOOD-001·002
