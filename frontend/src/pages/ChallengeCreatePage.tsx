@@ -2,8 +2,9 @@
 // S-14 챌린지 만들기 (Figma M06, api.md 8-1 기본 목록 + 8-7 만들기). 저장하면 상세(S-15)로 (12/3)
 //  - 1차는 기본 목록 7종에서 고르기만 (직접 만들기는 뒤로 미룸)
 //  - 짝꿍 API(8-2~8-6) 전이라 "혼자 하기"만. 짝꿍과 함께는 준비 중으로 막아 둠
+//  - 습관 카드는 하나만 고르는 radio (방향키로 옮기면 바로 선택, #127과 같은 방식). 목록을 못 불러오면 다시 시도
 //  - 보내기 전엔 습관 선택, 제목 길이, 날짜 순서만 막고 나머지는 서버 400 문구를 그대로 보여 줌
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createChallenge, dateInSeoul, listChallengeTemplates, type ChallengeTemplate } from '../api/challenges'
 import { ApiError } from '../api/client'
@@ -11,6 +12,7 @@ import Button from '../components/common/Button'
 import Chip from '../components/common/Chip'
 import Input from '../components/common/Input'
 import TopBar from '../components/common/TopBar'
+import { moveRadioFocus } from '../components/common/radioKeys'
 import HabitIcon from '../components/challenge/HabitIcon'
 import '../components/challenge/challenge.css'
 import {
@@ -28,6 +30,7 @@ export default function ChallengeCreatePage() {
   const [today] = useState(() => dateInSeoul())
   const [templates, setTemplates] = useState<ChallengeTemplate[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadKey, setLoadKey] = useState(0) // 다시 시도하면 늘려서 목록을 다시 부름
   const [form, setForm] = useState<ChallengeForm>({
     templateId: null,
     templateTitle: '',
@@ -60,7 +63,18 @@ export default function ChallengeCreatePage() {
         setLoadError(problem instanceof ApiError ? problem.message : '습관 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.')
       })
     return () => controller.abort()
-  }, [])
+  }, [loadKey])
+
+  function retryLoad() {
+    setLoadError(null)
+    setTemplates(null)
+    setLoadKey((key) => key + 1)
+  }
+
+  function handleHabitKeys(event: KeyboardEvent<HTMLDivElement>) {
+    const next = moveRadioFocus(event)
+    if (next !== null && templates) pick(templates[next])
+  }
 
   function pick(template: ChallengeTemplate) {
     setForm((prev) => ({
@@ -95,23 +109,31 @@ export default function ChallengeCreatePage() {
       <TopBar title="챌린지 만들기" onBack={back} />
       <form className="challenge-form" onSubmit={(event) => void submit(event)} noValidate>
         <fieldset>
-          <legend>어떤 습관을 만들까요?</legend>
+          <legend id="habit-legend">어떤 습관을 만들까요?</legend>
           {templates === null && !loadError && <p role="status">습관 목록을 불러오고 있어요.</p>}
           {loadError && (
-            <p className="challenge-alert" role="alert">
-              {loadError}
-            </p>
+            <div className="challenge-retry">
+              <p className="challenge-alert" role="alert">
+                {loadError}
+              </p>
+              <Button variant="secondary" onClick={retryLoad}>
+                다시 시도
+              </Button>
+            </div>
           )}
           {templates && (
-            <div className="habit-grid">
-              {templates.map((template) => {
+            <div className="habit-grid" role="radiogroup" aria-labelledby="habit-legend" onKeyDown={handleHabitKeys}>
+              {templates.map((template, index) => {
                 const selected = form.templateId === template.id
+                const tabbable = form.templateId === null ? index === 0 : selected
                 return (
                   <button
                     key={template.id}
                     type="button"
                     className="habit-tile"
-                    aria-pressed={selected}
+                    role="radio"
+                    aria-checked={selected}
+                    tabIndex={tabbable ? 0 : -1}
                     onClick={() => pick(template)}
                   >
                     <HabitIcon category={template.category} selected={selected} />
