@@ -6,12 +6,12 @@
 //  - 5-3은 PredictionPage가 요인 때문에 이미 부르므로 새 호출 없음
 
 import type { Disease, PredictionDetail } from '../api/predictions'
-import { dropNote } from '../records/riskTrend'
+import { dropNote, type ChangeRow } from '../records/riskTrend'
 import type { DiseaseCard } from './view'
 
 export interface CompareGroup {
   disease: Disease
-  changes: string // "달라진 응답: 체중 80 → 78.2kg"
+  changes: ChangeRow[] // 항목마다 한 줄 (체중 | 80 → 78.2kg)
 }
 
 /**

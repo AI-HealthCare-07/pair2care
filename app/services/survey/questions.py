@@ -264,6 +264,18 @@ WEEKLY_COPIED_FIELDS: Final = tuple(q["field"] for q in QUESTIONS if q["field"] 
 # WEEKLY에서 직전에 비해당(8·888)이었다가 이번에 해당될 때만 다시 묻는 문항 (13·16번)
 ASK_WHEN_APPLICABLE_FIELDS: Final = ("binge_frequency", "cigarettes_per_day")
 
+# 한 번 이 답이면 다시 바뀔 수 없는 문항 (12/4 팀 결정): 10번 술 마셔 본 적 "있다", 14번 담배 "5갑 이상".
+# WEEKLY에서 직전 답이 이 값이면 안 묻고 직전 값 복사 (ask_when_applicable false), 아니면 지금처럼 물음 (키 없음).
+# 물을 때 true를 안 붙이는 건 화면이 13·16번 규칙(true = 직전 비해당이라 채울 답 없음)으로 미리 채운 답을 지우지 않게 (현지 리뷰)
+# 질문·보기는 그대로고 언제 묻는지만 바뀌어서 SURVEY_VERSION은 안 올림. 예측 입력(features.py)도 그대로
+SETTLED_ANSWER_BY_FIELD: Final[dict[str, int]] = {"alcohol_ever": 2, "smoking_lifetime": 2}
+
+
+def is_settled_answer(field: str, value: Any) -> bool:
+    """직전 답이 다시 바뀔 수 없는 값인지 (10번 2 = 있다, 14번 2 = 5갑 이상)."""
+    return field in SETTLED_ANSWER_BY_FIELD and value == SETTLED_ANSWER_BY_FIELD[field]
+
+
 # 건너뛰기로 서버가 채우는 비해당 코드. 여기 없는 문항은 8
 SKIPPED_CODE_BY_FIELD: Final[dict[str, int]] = {"cigarettes_per_day": 888}
 DEFAULT_SKIPPED_CODE: Final = 8
@@ -285,7 +297,8 @@ FULL_SURVEY_KINDS: Final = frozenset({SurveyKind.ONBOARDING, SurveyKind.EDIT})
 def build_questions(kind: SurveyKind, previous: dict[str, Any] | None = None) -> dict[str, Any]:
     """3-6 응답 본문을 만든다.
 
-    ONBOARDING·EDIT는 21문항 전부, WEEKLY는 재설문 문항만 남기고 13·16번에 직전 행을 보고 ask_when_applicable을 붙인다.
+    ONBOARDING·EDIT는 21문항 전부, WEEKLY는 재설문 문항만 남기고 직전 행을 보고 ask_when_applicable을 붙인다
+    (13·16번: 직전에 비해당이었으면 true, 10·14번: 직전 답이 다시 바뀔 수 없는 값일 때만 false, 물으면 키 없음).
     previous: 사용자의 직전 설문 행 값 (WEEKLY에 필요, 없는 경우는 호출 쪽에서 409로 막음)
     """
     if kind in FULL_SURVEY_KINDS:
@@ -298,4 +311,6 @@ def build_questions(kind: SurveyKind, previous: dict[str, Any] | None = None) ->
             field = question["field"]
             if field in ASK_WHEN_APPLICABLE_FIELDS:
                 question["ask_when_applicable"] = is_not_applicable_code(field, previous.get(field))
+            elif is_settled_answer(field, previous.get(field)):
+                question["ask_when_applicable"] = False
     return {"survey_version": SURVEY_VERSION, "kind": kind.value, "questions": questions}

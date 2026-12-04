@@ -11,11 +11,21 @@ import { getRiskTrend, type TrendPoint } from '../../api/dashboard'
 import { predictionsApi } from '../../api/predictionsApi'
 import type { Disease } from '../../api/predictions'
 import { DISEASE_LABEL, LEVEL_LABEL } from '../../prediction/labels'
-import { barPercent, DROP_TITLE, dropNote, droppedPrediction, healthAgeTrendText, TREND_WEEKS, weekLabel } from '../../records/riskTrend'
+import {
+  barPercent,
+  DROP_TITLE,
+  dropNote,
+  droppedPrediction,
+  healthAgeTrendText,
+  TREND_WEEKS,
+  weekLabel,
+  type ChangeRow,
+} from '../../records/riskTrend'
+import ChangeList from '../common/ChangeList'
 
 interface Trend {
   points: TrendPoint[]
-  dropNote: string | null // 낮아졌을 때만 "달라진 응답: …"
+  dropNote: ChangeRow[] | null // 낮아졌을 때만 달라진 응답 줄들
 }
 
 export default function RiskTrendCard({ disease }: { disease: Disease }) {
@@ -27,7 +37,7 @@ export default function RiskTrendCard({ disease }: { disease: Disease }) {
       const series = (await getRiskTrend(TREND_WEEKS)).find((s) => s.disease === disease)
       if (!series || series.managed || series.points.length === 0) return null
       const droppedId = droppedPrediction(series.points)
-      let note: string | null = null
+      let note: ChangeRow[] | null = null
       if (droppedId !== null) {
         try {
           note = dropNote(await predictionsApi.getPrediction(droppedId))
@@ -77,11 +87,10 @@ export default function RiskTrendCard({ disease }: { disease: Disease }) {
       </ol>
       {ageText && <p className="trend-age">{ageText}</p>}
       {trend.dropNote && (
-        <p className="trend-note">
-          {DROP_TITLE}
-          <br />
-          {trend.dropNote}
-        </p>
+        <div className="trend-note">
+          <p className="trend-note__title">{DROP_TITLE}</p>
+          <ChangeList rows={trend.dropNote} />
+        </div>
       )}
     </section>
   )

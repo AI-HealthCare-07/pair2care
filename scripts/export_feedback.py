@@ -7,7 +7,11 @@
   - 짝: 검진 1건마다 앞뒤 30일 안 가장 가까운 설문 1개 (같은 거리면 앞쪽). 같은 설문의 여러 MODEL 행은 첫 행만
   - 정답: 하나라도 기준 이상 → 1, 0은 수치가 둘 다 있고 둘 다 정상일 때만, 그 외는 쌍 안 만듦
   - 제외: @example.com 계정(데모·테스트), 탈퇴(비활성) 계정. 진단·임신·나이 밖은 원래 MODEL 행이 없음
-출력: user_id 대신 순번만 쓴 CSV (레포·공개 저장소에 올리지 않음, 학습 끝나면 바로 지움). 로그엔 개수만.
+출력: user_id 없이 seq(행 순번)·person(사람 번호)만 쓴 CSV (레포·공개 저장소에 올리지 않음, 학습 끝나면 바로 지움). 로그엔 개수만.
+  - person은 뽑을 때마다 시드 없이 사람 목록을 무작위로 섞어 1부터 매김 (④ 사람 단위로 나눌 때 씀)
+  - 해시·고정 시드가 아니라 person만으로는 다른 날 뽑은 파일의 같은 사람을 맞출 수 없음. 입력값·정답 같은 내용을 비교하면 맞출 수도 있어서
+    파일은 서버 안에서만 쓰고 학습이 끝나면 바로 지움 (docs/feedback-loop.md ⑤)
+  - 행도 섞은 뒤 seq를 매겨서 seq 순서로 같은 사람·가입 순서가 보이지 않음
 
 실행 (서버, 데모 시드와 같은 방식): EXPORT_PATH=/tmp/feedback.csv uv run python -m scripts.export_feedback
 """
@@ -15,6 +19,7 @@
 import asyncio
 import csv
 import os
+import random
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -37,7 +42,7 @@ FEEDBACK_AGREEMENT: Final = Agreement.MODEL_IMPROVEMENT  # 선택 동의 (#163, 
 MAX_GAP_DAYS: Final = 30
 TEST_EMAIL_DOMAIN: Final = "@example.com"
 DEFAULT_EXPORT_PATH: Final = "/tmp/feedback_pairs.csv"
-CSV_COLUMNS: Final = ("seq", "disease", *FEATURE_NAMES, "label", "gap_days")
+CSV_COLUMNS: Final = ("seq", "person", "disease", *FEATURE_NAMES, "label", "gap_days")
 
 SYSTOLIC_MIN: Final = 130
 DIASTOLIC_MIN: Final = 80
@@ -166,11 +171,31 @@ def candidates_from_rows(rows: Iterable[RiskPrediction], since: datetime) -> lis
     return candidates
 
 
-def to_csv_rows(pairs: Iterable[FeedbackPair]) -> list[dict[str, Any]]:
-    """user_id 없이 순번만. 같은 사람이 여러 줄이어도 연결할 수 없게 섞지 않고 순서대로 번호."""
+def to_csv_rows(
+    pairs_by_person: Iterable[Sequence[FeedbackPair]], rng: random.Random | None = None
+) -> list[dict[str, Any]]:
+    """사람별 쌍 목록 → CSV 행. user_id는 쓰지 않음 (docs/feedback-loop.md ⑤).
+
+    - person: 뽑을 때마다 사람 목록을 무작위로 섞어 1부터 매긴 번호. ④ 사람 단위 부트스트랩·학습/평가 나누기용이고,
+            user_id 해시가 아니라서 번호만으로는 다른 날 뽑은 파일의 같은 사람을 맞출 수 없음 (내용 비교로는 가능해서 파일은 바로 지움, 12/4 현영)
+    - seq: 행 순서도 섞은 뒤 1부터. seq 순서로 같은 사람의 쌍이나 가입 순서가 보이지 않음
+    - 쌍이 없는 사람은 번호를 받지 않음
+    """
+    rng = rng or random.SystemRandom()
+    people = [list(pairs) for pairs in pairs_by_person if pairs]
+    rng.shuffle(people)
+    rows = [(person, pair) for person, pairs in enumerate(people, start=1) for pair in pairs]
+    rng.shuffle(rows)
     return [
-        {"seq": seq, "disease": pair.disease.value, **pair.model_inputs, "label": pair.label, "gap_days": pair.gap_days}
-        for seq, pair in enumerate(pairs, start=1)
+        {
+            "seq": seq,
+            "person": person,
+            "disease": pair.disease.value,
+            **pair.model_inputs,
+            "label": pair.label,
+            "gap_days": pair.gap_days,
+        }
+        for seq, (person, pair) in enumerate(rows, start=1)
     ]
 
 
@@ -198,18 +223,19 @@ async def pairs_for_user(user_id: int, since: datetime) -> list[FeedbackPair]:
 async def export(path: Path) -> dict[str, int]:
     consents = await consent_times_by_user()
     users = await User.filter(id__in=list(consents), is_active=True).values_list("id", "email")
-    pairs: list[FeedbackPair] = []
+    pairs_by_user: list[list[FeedbackPair]] = []
     skipped_test = 0
     for user_id, email in users:
         if is_test_account(email):
             skipped_test += 1
             continue
-        pairs.extend(await pairs_for_user(user_id, consents[user_id]))
+        pairs_by_user.append(await pairs_for_user(user_id, consents[user_id]))
+    pairs = [pair for user_pairs in pairs_by_user for pair in user_pairs]
 
     with path.open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=CSV_COLUMNS)
         writer.writeheader()
-        writer.writerows(to_csv_rows(pairs))
+        writer.writerows(to_csv_rows(pairs_by_user))
     return {
         "consented_users": len(consents),
         "skipped_test_accounts": skipped_test,

@@ -180,7 +180,7 @@ export default function MealPickPage() {
       <TopBar title="음식 고르기" onBack={goBack} />
 
       <div className="meal-screen__body">
-        <MealPhoto key={meal.image_url} src={meal.image_url} />
+        <MealPhoto key={meal.id} src={meal.image_url} onExpired={() => void load()} />
 
         {/* 분석 중 (PENDING·PROCESSING) */}
         {waiting && (

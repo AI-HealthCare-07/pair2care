@@ -77,7 +77,24 @@ def test_weekly_asks_again_only_when_previously_not_applicable() -> None:
     assert [q["no"] for q in body["questions"]] == [2, 3, 10, 11, 12, 13, 14, 15, 16, 19, 20, 21]
     assert flags["binge_frequency"] is True
     assert flags["cigarettes_per_day"] is False
-    assert flags["weight_kg"] is None  # 13·16번에만 붙음
+    assert flags["weight_kg"] is None  # 13·16번, 그리고 안 물을 때의 10·14번에만 붙음
+
+
+def test_weekly_skips_settled_answers() -> None:
+    # 12/4 결정: 10번 "있다"(2)·14번 "5갑 이상"(2)은 다시 바뀔 수 없어서 안 물음(false) → 서버가 직전 값 복사
+    settled = build_questions(SurveyKind.WEEKLY, {"alcohol_ever": 2, "smoking_lifetime": 2, "binge_frequency": 3})
+    flags = {q["field"]: q.get("ask_when_applicable") for q in settled["questions"]}
+    assert (flags["alcohol_ever"], flags["smoking_lifetime"]) == (False, False)
+
+    # "없다"(1)·"피운 적 없음"(3)·"5갑 미만"(1)은 이번 주에 바뀔 수 있어서 계속 물음 → 키를 안 붙임
+    # (true면 화면이 13·16번 규칙대로 미리 채운 답을 지워서 매주 빈칸이 됨, 현지 리뷰)
+    for alcohol, smoking in ((1, 3), (1, 1)):
+        body = build_questions(SurveyKind.WEEKLY, {"alcohol_ever": alcohol, "smoking_lifetime": smoking})
+        flags = {q["field"]: q.get("ask_when_applicable") for q in body["questions"]}
+        assert (flags["alcohol_ever"], flags["smoking_lifetime"]) == (None, None)
+        asked = {q["field"]: q for q in body["questions"]}
+        assert "ask_when_applicable" not in asked["alcohol_ever"]
+        assert "ask_when_applicable" not in asked["smoking_lifetime"]
 
 
 def test_weekly_888_means_not_applicable() -> None:
