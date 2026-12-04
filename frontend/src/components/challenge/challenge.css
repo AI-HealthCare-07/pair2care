@@ -34,3 +34,9 @@
 .habit-grid--list { margin: 0; padding: 0; list-style: none; }
 .habit-grid--list .habit-tile { height: 100%; box-sizing: border-box; text-decoration: none; text-align: center; }
 .habit-tile__sub { font-size: 13px; color: var(--color-muted); }
+
+/* S-15 챌린지 상세 (12/4): 상단 바 + 카드 사이 간격. 109 안내 카드와 상세 카드가 붙지 않게 */
+.challenge-detail__body { display: grid; gap: 16px; padding: 16px 16px 32px; }
+.challenge-detail__card { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--color-line); border-radius: 20px; background: var(--color-surface); }
+.challenge-detail__card p { margin: 0; }
+.challenge-detail__title { margin: 0; font-size: 22px; line-height: 1.4; }
