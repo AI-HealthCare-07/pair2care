@@ -106,8 +106,9 @@ export default function ChallengeCreatePage() {
     setServerError(null)
     setSaving(true)
     try {
-      const id = await createChallenge(toCreateRequest(form))
-      if (mounted.current) navigate(`/challenges/${id}`, { replace: true })
+      const { id, crisisNotice } = await createChallenge(toCreateRequest(form))
+      // 109 안내는 상세 화면 위에 띄움 (만들자마자 넘어가서 여기선 보일 틈이 없음, REQ-NFR-015)
+      if (mounted.current) navigate(`/challenges/${id}`, { replace: true, state: { crisis_notice: crisisNotice } })
     } catch (problem) {
       if (!mounted.current) return
       setServerError(problem instanceof ApiError ? problem.message : '챌린지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.')

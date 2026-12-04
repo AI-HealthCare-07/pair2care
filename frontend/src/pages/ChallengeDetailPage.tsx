@@ -1,11 +1,20 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { readCrisisNotice } from '../api/crisisNotice'
+import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Button from '../components/common/Button'
+import TopBar from '../components/common/TopBar'
 import { checkChallenge, readChallenge, undoChallengeCheck } from '../api/challenges'
-import '../components/recommendation/recommendation.css'
+import '../components/challenge/challenge.css'
 
 export default function ChallengeDetailPage() {
   const { id } = useParams()
+  const navigate = useNavigate()
+  const location = useLocation()
+  // 만들기(S-14)에서 넘겨준 109 안내 (REQ-NFR-015). 새로고침하거나 목록에서 들어오면 없음
+  const crisisNotice = readCrisisNotice(location.state)
+  // 온 곳(홈, 목록)으로 돌아감. 주소로 바로 열어 앞 화면이 없으면 챌린지 목록으로 (12/4)
+  const back = () => (location.key === 'default' ? navigate('/challenges') : navigate(-1))
   const [result, setResult] = useState<Awaited<ReturnType<typeof readChallenge>>>()
   const [error, setError] = useState('')
   const [saveError, setSaveError] = useState('')
@@ -41,25 +50,43 @@ export default function ChallengeDetailPage() {
 
   const validId = Number.isSafeInteger(challengeId) && challengeId > 0
   return (
-    <section className="daily-page">
-      <Link to="/home">← 홈으로</Link>
-      <div className="daily-card">
-        <h1>챌린지 상세</h1>
-        {!validId || error ? <p role="alert">{error || '챌린지를 찾을 수 없어요.'}</p>
-          : result?.id === challengeId ? (
+    <div className="challenge-detail">
+      <TopBar title="챌린지" onBack={back} />
+      <div className="challenge-detail__body">
+        {crisisNotice && <CrisisNoticeCard notice={crisisNotice} />}
+        <section className="challenge-detail__card" aria-live="polite">
+          {!validId || error ? (
+            <p className="challenge-alert" role="alert">
+              {error || '챌린지를 찾을 수 없어요.'}
+            </p>
+          ) : result?.id === challengeId ? (
             <>
-              <h2>{result.title}</h2>
-              <p>기본 목표 주 {result.timesPerWeek}회</p>
+              <h1 className="challenge-detail__title">{result.title}</h1>
+              <p className="challenge-muted">주 {result.timesPerWeek}회</p>
               {result.checkedToday && <p role="status">오늘 완료했어요.</p>}
               {result.canCheck && (
-                <Button variant={result.checkedToday ? 'secondary' : 'primary'} loading={saving} onClick={() => { void toggleCheck() }}>
+                <Button
+                  variant={result.checkedToday ? 'secondary' : 'primary'}
+                  fullWidth
+                  loading={saving}
+                  onClick={() => {
+                    void toggleCheck()
+                  }}
+                >
                   {result.checkedToday ? '완료 체크 취소' : '오늘 완료 체크'}
                 </Button>
               )}
-              {saveError && <p role="alert">{saveError}</p>}
+              {saveError && (
+                <p className="challenge-alert" role="alert">
+                  {saveError}
+                </p>
+              )}
             </>
-          ) : <p role="status">챌린지를 불러오고 있어요.</p>}
+          ) : (
+            <p role="status">챌린지를 불러오고 있어요.</p>
+          )}
+        </section>
       </div>
-    </section>
+    </div>
   )
 }

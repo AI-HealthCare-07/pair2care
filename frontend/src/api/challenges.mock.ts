@@ -1,4 +1,5 @@
 import type { Challenge, ChallengeCreateBody, ChallengeTemplate, NextChallenge } from './challenges'
+import type { CrisisNotice } from './crisisNotice'
 import { ApiError } from './client'
 
 const demoChallenges: Challenge[] = [
@@ -75,7 +76,15 @@ export function listChallengeTemplates(): ChallengeTemplate[] {
   return demoTemplates.map((template) => ({ ...template }))
 }
 
-export function createChallenge(body: ChallengeCreateBody): number {
+// 가짜 모드에서 109 안내를 볼 수 있게 서버 키워드 몇 개만 (진짜 검사는 서버 crisis_notice.py)
+const DEMO_CRISIS_WORDS = ['자살', '자해', '죽고싶']
+const DEMO_CRISIS_NOTICE: CrisisNotice = {
+  title: '혹시 마음이 힘드신가요?',
+  message: '혹시 힘든 마음이 있다면 자살예방 상담전화 109에 전화해 보세요. 24시간 이야기를 들어 드려요.',
+  phone: '109',
+}
+
+export function createChallenge(body: ChallengeCreateBody): { id: number; crisisNotice: CrisisNotice | null } {
   const template = demoTemplates.find((item) => item.id === body.challenge_template_id)
   const id = Math.max(0, ...demoChallenges.map((item) => item.id)) + 1
   demoChallenges.push({
@@ -91,6 +100,7 @@ export function createChallenge(body: ChallengeCreateBody): number {
     total_checked: 0,
     streak_weeks: 0,
   })
-  return id
+  const compact = (body.title ?? '').replace(/\s/g, '')
+  return { id, crisisNotice: DEMO_CRISIS_WORDS.some((word) => compact.includes(word)) ? DEMO_CRISIS_NOTICE : null }
 }
 

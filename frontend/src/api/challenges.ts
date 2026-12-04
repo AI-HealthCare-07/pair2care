@@ -1,4 +1,5 @@
 import { apiFetch, toApiError } from './client'
+import { readCrisisNotice, type CrisisNotice } from './crisisNotice'
 
 export function dateInSeoul(offset = 0): string {
   const seoulDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date())
@@ -63,12 +64,13 @@ export async function listChallengeTemplates(signal: AbortSignal): Promise<Chall
 }
 
 /** 8-7 챌린지 만들기 → 만든 챌린지 id (응답은 8-9 상세와 같은 모양) */
-export async function createChallenge(body: ChallengeCreateBody): Promise<number> {
+/** 8-7 만들기. 직접 쓴 제목에 위기 표현이 있으면 SOLO는 만들고 109 안내를 같이 줌 (REQ-NFR-015, #274) */
+export async function createChallenge(body: ChallengeCreateBody): Promise<{ id: number; crisisNotice: CrisisNotice | null }> {
   if (isChallengeDemo) return (await loadMock()).createChallenge(body)
   const response = await apiFetch('/challenges', { method: 'POST', body: JSON.stringify(body) })
   if (!response.ok) throw await toApiError(response)
   const created: { id: number } = await response.json()
-  return created.id
+  return { id: created.id, crisisNotice: readCrisisNotice(created) }
 }
 
 export async function readChallenge(id: number, signal: AbortSignal) {
