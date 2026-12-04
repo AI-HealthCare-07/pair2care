@@ -2,6 +2,7 @@
 // 기록 탭 위험도 추이 카드(Figma M07 "고혈압 위험도 추이") 규칙 — 순수 함수
 //  - "낮아졌어요"는 직전 점보다 점수가 실제로 내려갔을 때만, 달라진 응답과 같이 (REQ-NFR-003, api.md 7-1)
 //  - 인과 표현("~해서 낮아졌어요")은 쓰지 않고, 달라진 응답을 나란히 보여 줌
+//  - 달라진 응답은 항목마다 한 줄씩 (이름 | 전 → 후). 한 문단으로 이어 쓰면 읽기 어려워서 바꿈 (12/4 현지 님 제안)
 
 import type { ChangedInput, ModelPredictionDetail, CheckupPredictionDetail } from '../api/predictions'
 import type { TrendPoint } from '../api/dashboard'
@@ -31,15 +32,22 @@ export function droppedPrediction(points: TrendPoint[]): number | null {
 /** 점수가 실제로 내려갔을 때 첫 줄 (기록 탭 추이 카드, S-09 "지난번과 비교"에도 같이 씀) */
 export const DROP_TITLE = '지난번보다 위험도가 낮아졌어요.'
 
+/** 달라진 응답 한 줄: 체중 | 80.6 → 79.5kg */
+export interface ChangeRow {
+  name: string
+  before: string
+  after: string
+}
+
 /**
- * "낮아졌어요" 문구. 막대는 주별 마지막 점끼리라, 5-3 changed_inputs의 기준(직전 예측 previous)과 어긋날 수 있음
+ * "낮아졌어요"와 같이 보여 줄 달라진 응답 줄들. 막대는 주별 마지막 점끼리라, 5-3 changed_inputs의 기준(직전 예측 previous)과 어긋날 수 있음
  * 예) 1주차 60 → 2주차 WEEKLY 50 → 같은 주 EDIT 58: 막대는 60→58(내려감)인데 응답은 50→58(올라감)
  * → 문구와 응답 기준을 맞추려고 previous보다도 낮을 때만 띄움 (#147 현영 님 리뷰, REQ-NFR-003)
  */
-export function dropNote(detail: ModelPredictionDetail | CheckupPredictionDetail): string | null {
+export function dropNote(detail: ModelPredictionDetail | CheckupPredictionDetail): ChangeRow[] | null {
   if (detail.method !== 'MODEL' || detail.previous?.score == null || detail.score >= detail.previous.score) return null
-  const changes = changedInputText(detail.changed_inputs ?? [])
-  return changes ? `달라진 응답: ${changes}` : null
+  const rows = changedInputRows(detail.changed_inputs ?? [])
+  return rows.length > 0 ? rows : null
 }
 
 // changed_inputs에 오는 설문 값 11개 (서버 SURVEY_INPUT_FIELDS)의 짧은 이름
@@ -67,8 +75,8 @@ function answerText(field: string, value: ChangedInput['before']): string {
   return `${value}${UNIT[field] ?? ''}`
 }
 
-/** "체중 80 → 78.2kg · 술 마시는 횟수 주 2~3회 → 월 2~4회" (모르는 항목은 건너뜀) */
-export function changedInputText(changes: ChangedInput[]): string {
+/** 항목마다 한 줄 { 체중, 80, 78.2kg } (모르는 항목은 건너뜀) */
+export function changedInputRows(changes: ChangedInput[]): ChangeRow[] {
   return changes
     .filter((change) => INPUT_NAME[change.feature])
     .map((change) => {
@@ -77,9 +85,8 @@ export function changedInputText(changes: ChangedInput[]): string {
       // 숫자 항목은 단위를 뒤에 한 번만: "80 → 78.2kg"
       const unit = UNIT[change.feature]
       const shortBefore = unit && before.endsWith(unit) ? before.slice(0, -unit.length) : before
-      return `${INPUT_NAME[change.feature]} ${shortBefore} → ${after}`
+      return { name: INPUT_NAME[change.feature], before: shortBefore, after }
     })
-    .join(' · ')
 }
 
 /**

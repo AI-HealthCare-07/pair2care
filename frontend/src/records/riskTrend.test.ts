@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TrendPoint } from '../api/dashboard'
 import type { ModelPredictionDetail } from '../api/predictions'
-import { barPercent, changedInputText, dropNote, droppedPrediction, healthAgeTrendText, weekLabel } from './riskTrend'
+import { barPercent, changedInputRows, dropNote, droppedPrediction, healthAgeTrendText, weekLabel } from './riskTrend'
 
 const point = (score: number, id: number): TrendPoint => ({
   week_start: '2026-11-16',
@@ -23,19 +23,24 @@ describe('droppedPrediction (REQ-NFR-003)', () => {
   })
 })
 
-describe('changedInputText', () => {
+describe('changedInputRows (항목마다 한 줄, 12/4)', () => {
   it('숫자는 단위를 뒤에 한 번, 보기는 설문 문구로', () => {
     expect(
-      changedInputText([
+      changedInputRows([
         { feature: 'weight_kg', before: 80, after: 78.2 },
         { feature: 'alcohol_frequency', before: 5, after: 4 },
       ]),
-    ).toBe('체중 80 → 78.2kg · 술 마시는 횟수 주 2~3회 → 월 2~4회')
+    ).toEqual([
+      { name: '체중', before: '80', after: '78.2kg' },
+      { name: '술 마시는 횟수', before: '주 2~3회', after: '월 2~4회' },
+    ])
   })
 
   it('모르는 항목은 건너뛰고, null은 "응답 없음"', () => {
-    expect(changedInputText([{ feature: 'sex', before: 1, after: 2 }])).toBe('')
-    expect(changedInputText([{ feature: 'alcohol_amount', before: null, after: 1 }])).toBe('한 번에 마시는 양 응답 없음 → 1~2잔')
+    expect(changedInputRows([{ feature: 'sex', before: 1, after: 2 }])).toEqual([])
+    expect(changedInputRows([{ feature: 'alcohol_amount', before: null, after: 1 }])).toEqual([
+      { name: '한 번에 마시는 양', before: '응답 없음', after: '1~2잔' },
+    ])
   })
 })
 
@@ -67,7 +72,7 @@ describe('dropNote (#147 리뷰: 문구와 달라진 응답의 기준을 맞춤)
   })
 
   it('직전 예측(previous)보다 낮을 때만 문구', () => {
-    expect(dropNote(detail(55, 60))).toBe('달라진 응답: 체중 80 → 78kg')
+    expect(dropNote(detail(55, 60))).toEqual([{ name: '체중', before: '80', after: '78kg' }])
   })
 
   it('막대는 60→58로 내려가도 직전(같은 주 WEEKLY 50)보다 오르면 문구 없음', () => {

@@ -1,0 +1,23 @@
+// frontend/src/components/common/ChangeList.tsx
+// "달라진 응답" 항목별 줄 (이름 | 전 → 후). 기록 탭 추이 카드와 S-09 지난번과 비교에서 같이 씀 (12/4 현지 님 제안)
+// 한 문단에 · 로 이어 쓰면 읽기 어려워서 표처럼 한 줄씩. 바뀐 뒤 값만 굵게
+import type { ChangeRow } from '../../records/riskTrend'
+import './common.css'
+
+export default function ChangeList({ rows }: { rows: ChangeRow[] }) {
+  return (
+    <div className="change-list">
+      <p className="change-list__title">달라진 응답</p>
+      <dl>
+        {rows.map((row) => (
+          <div className="change-list__row" key={row.name}>
+            <dt>{row.name}</dt>
+            <dd>
+              {row.before} → <strong>{row.after}</strong>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
+}

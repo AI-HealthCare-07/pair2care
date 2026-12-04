@@ -120,3 +120,5 @@
 
 /* 기록 탭 "이번 주 설문" 카드 (S-11 진입) */
 .weekly-survey__done { font-size: 14px; font-weight: 700; color: var(--color-primary); }
+.trend-note__title { margin: 0; font-weight: 700; color: var(--color-primary); } /* 낮아졌을 때만 나오는 문구라 파랑 (12/4) */
+.trend-note .change-list__row { border-top-color: rgba(0, 0, 0, 0.08); }

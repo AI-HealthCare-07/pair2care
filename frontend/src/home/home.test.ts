@@ -34,7 +34,29 @@ describe('pickHomeHealthAge (높은 쪽 하나)', () => {
     expect(picked?.line.level).toBe('50대 수준')
   })
 
-  it('단계가 같으면 점수 높은 쪽, 그것도 같으면 당뇨', () => {
+  it('단계가 같으면 점수보다 건강 나이 높은 쪽 (12/4, 둘 다 낮음인데 30대 쪽이 보이던 문제)', () => {
+    const picked = pickHomeHealthAge(
+      latest([
+        row({ level: 'LOW', score: 15, health_age: { decade: 30, actual_age: 45, out_of_range: null } }),
+        row({ id: 2, disease: 'HYPERTENSION', level: 'LOW', score: 12, health_age: { decade: 40, actual_age: 45, out_of_range: null } }),
+      ]),
+    )
+    expect(picked?.disease).toBe('HYPERTENSION')
+    expect(picked?.line.level).toBe('40대 수준')
+  })
+
+  it('69세 초과가 가장 높고 30세 미만이 가장 낮음', () => {
+    const above = { decade: null, actual_age: 65, out_of_range: 'ABOVE' as const }
+    const below = { decade: null, actual_age: 35, out_of_range: 'BELOW' as const }
+    expect(
+      pickHomeHealthAge(latest([row({ score: 90, health_age: { decade: 60, actual_age: 65, out_of_range: null } }), row({ id: 2, disease: 'HYPERTENSION', score: 10, health_age: above })]))?.disease,
+    ).toBe('HYPERTENSION')
+    expect(
+      pickHomeHealthAge(latest([row({ score: 10 }), row({ id: 2, disease: 'HYPERTENSION', score: 90, health_age: below })]))?.disease,
+    ).toBe('DIABETES')
+  })
+
+  it('단계와 건강 나이가 같으면 점수 높은 쪽, 그것도 같으면 당뇨', () => {
     expect(pickHomeHealthAge(latest([row({ score: 31 }), row({ id: 2, disease: 'HYPERTENSION', score: 40 })]))?.disease).toBe(
       'HYPERTENSION',
     )
