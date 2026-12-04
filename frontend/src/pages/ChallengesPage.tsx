@@ -44,9 +44,13 @@ export default function ChallengesPage() {
     return () => controller.abort()
   }, [])
 
+  // 내 목록을 기다리는 동안은 보여 주지 않음 (진행 중인 습관이 잠깐 섞여 보이지 않게, #264 CodeRabbit).
   // 내 목록을 못 불러왔으면 빼지 않고 7종을 다 보여 줌
+  const waitingMine = view.kind === 'loading'
   const offered =
-    templates.kind === 'ready' ? availableTemplates(templates.items, view.kind === 'ready' ? view.items : []) : []
+    templates.kind === 'ready' && !waitingMine
+      ? availableTemplates(templates.items, view.kind === 'ready' ? view.items : [])
+      : []
 
   return (
     <section className="challenge-page" aria-labelledby="challenge-title">
@@ -89,7 +93,9 @@ export default function ChallengesPage() {
 
       <div className="challenge-section">
         <h2 className="challenge-section__title">해 볼 수 있는 챌린지</h2>
-        {templates.kind === 'loading' && <p role="status">습관 목록을 불러오고 있어요.</p>}
+        {(templates.kind === 'loading' || (templates.kind === 'ready' && waitingMine)) && (
+          <p role="status">습관 목록을 불러오고 있어요.</p>
+        )}
         {templates.kind === 'error' && (
           <>
             <p className="challenge-alert" role="alert">
@@ -100,7 +106,7 @@ export default function ChallengesPage() {
             </Link>
           </>
         )}
-        {templates.kind === 'ready' && offered.length === 0 && (
+        {templates.kind === 'ready' && !waitingMine && offered.length === 0 && (
           <p className="challenge-muted">기본 습관을 모두 하고 있어요. 멋져요!</p>
         )}
         {templates.kind === 'ready' && offered.length > 0 && (

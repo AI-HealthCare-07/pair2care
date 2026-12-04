@@ -44,9 +44,12 @@ export default function MealsPage() {
     try {
       setData(await mealsApi.listMeals(date))
       setLoadError(null)
+      setUnavailable(false) // 준비 중이었다가 API가 생겼으면 원래 화면으로 (#264 CodeRabbit)
     } catch (err) {
-      if (isMealFeatureMissing(err)) setUnavailable(true)
-      else setLoadError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
+      if (isMealFeatureMissing(err)) {
+        setUnavailable(true)
+        setLoadError(null) // 오류 안내와 준비 중 안내가 같이 보이지 않게
+      } else setLoadError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
     } finally {
       setLoading(false)
     }
@@ -64,8 +67,10 @@ export default function MealsPage() {
       })
       .catch((err) => {
         if (ignore) return
-        if (isMealFeatureMissing(err)) setUnavailable(true)
-        else setLoadError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
+        if (isMealFeatureMissing(err)) {
+          setUnavailable(true)
+          setLoadError(null)
+        } else setLoadError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
       })
       .finally(() => {
         if (!ignore) setLoading(false)
@@ -106,6 +111,7 @@ export default function MealsPage() {
     } catch (err) {
       if (isMealFeatureMissing(err)) {
         setUnavailable(true)
+        setLoadError(null)
       } else if (err instanceof MealApiError) {
         setUploadError(err.message)
         // 503: 기록은 FAILED로 남아 있으므로 목록을 다시 불러와 보여 줌 (api.md 10-1)
