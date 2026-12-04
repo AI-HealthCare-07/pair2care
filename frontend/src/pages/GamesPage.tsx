@@ -82,7 +82,7 @@ export default function GamesPage() {
           <div className="games-reward-actions">
             <button className="ui-btn ui-btn--secondary ui-btn--full" type="button" disabled={rewards.checkedIn}
               onClick={() => { if (rewards.checkIn()) setRewardMessage('출석으로 물방울 1개를 받았어요.') }}>
-              {rewards.checkedIn ? '오늘 출석 완료' : '오늘 출석하기 · +1'}
+              {rewards.checkedIn ? '오늘 출석 완료' : '오늘 출석하기 (+1)'}
             </button>
           </div>
           {rewardMessage && <p className="games-reward-status" role="status">{rewardMessage}</p>}
@@ -164,7 +164,7 @@ function GameScreen({ game, balance, spendDrop }: {
         )}
         {!started ? (
           <button className="ui-btn ui-btn--primary ui-btn--full" type="button"
-            disabled={balance === 0} onClick={() => startRound(level)}>게임 시작 · 물방울 1개</button>
+            disabled={balance === 0} onClick={() => startRound(level)}>게임 시작 (물방울 1개)</button>
         ) : <>
           <p className="games-level">레벨 {level}</p>
           {!success && (

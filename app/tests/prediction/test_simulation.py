@@ -21,7 +21,7 @@ def test_other_fields_are_400() -> None:
     with pytest.raises(HTTPException) as exc:
         check_simulatable_keys({"weight_kg": 75.0, "height_cm": 180.0})
     assert exc.value.status_code == 400
-    assert exc.value.detail == "체중·음주·흡연만 바꿔 볼 수 있어요."
+    assert exc.value.detail == "체중, 음주, 흡연만 바꿔 볼 수 있어요."
 
 
 def test_empty_changes_are_400() -> None:

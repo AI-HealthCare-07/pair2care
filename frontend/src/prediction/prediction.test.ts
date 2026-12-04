@@ -522,7 +522,7 @@ describe('대사증후군 카드 (api.md 5-1)', () => {
   })
 
   it('문구: Figma 예시 그대로, 을/를은 받침으로', () => {
-    expect(metabolicMessage('UNKNOWN', 2, ['중성지방', 'HDL'])).toBe('5개 기준 중 2개 해당. 중성지방·HDL을 넣으면 알 수 있어요')
+    expect(metabolicMessage('UNKNOWN', 2, ['중성지방', 'HDL'])).toBe('5개 기준 중 2개 해당. 중성지방, HDL을 넣으면 알 수 있어요')
     expect(metabolicMessage('UNKNOWN', 1, ['허리둘레'])).toBe('5개 기준 중 1개 해당. 허리둘레를 넣으면 알 수 있어요')
     expect(metabolicMessage('UNKNOWN', 2, ['공복혈당'])).toBe('5개 기준 중 2개 해당. 공복혈당을 넣으면 알 수 있어요')
     expect(metabolicMessage('NOT_MET', 1, ['waist'])).toBe('5개 기준 중 1개 해당')

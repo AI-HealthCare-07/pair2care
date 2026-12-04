@@ -5,7 +5,7 @@
 
 import './prediction.css'
 
-const TIPS = ['몸 상태에 맞게 걷기 같은 운동을 꾸준히 (일주일에 150분 이상이 권장돼요)', '국·찌개 국물은 덜 먹기', '1년에 한 번 혈압·혈당 재 보기']
+const TIPS = ['몸 상태에 맞게 걷기 같은 운동을 꾸준히 (일주일에 150분 이상이 권장돼요)', '국, 찌개 국물은 덜 먹기', '1년에 한 번 혈압, 혈당 재 보기']
 
 export default function GeneralGuide() {
   return (

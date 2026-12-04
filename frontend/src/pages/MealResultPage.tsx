@@ -82,7 +82,7 @@ export default function MealResultPage() {
   return (
     <div className="meal-screen">
       {/* name은 식약처 이름(예: 육개장_간편조리세트_닭개장)이라 목록·S-22처럼 model_label을 씀 (#183 리뷰: 제목 넘침) */}
-      <TopBar title={`${meal.food.model_label ?? meal.food.name} · ${portionLabel(meal.portion)}`} onBack={goList} />
+      <TopBar title={`${meal.food.model_label ?? meal.food.name} ${portionLabel(meal.portion)}`} onBack={goList} />
       <div className="meal-screen__body meal-result">
         <p className="meal-result__kcal">
           {kcal == null ? (
@@ -126,7 +126,7 @@ export default function MealResultPage() {
                     <span className="meal-nutrient__value">
                       {i.meal_value == null || i.meal_percent == null
                         ? '정보 없음'
-                        : `${formatAmount(i.meal_value)}${NUTRIENT_UNIT[i.key]} · ${formatPercent(i.meal_percent)}%`}
+                        : `${formatAmount(i.meal_value)}${NUTRIENT_UNIT[i.key]} (${formatPercent(i.meal_percent)}%)`}
                     </span>
                   </div>
                   {i.meal_percent != null && (

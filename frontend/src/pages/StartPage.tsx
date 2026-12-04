@@ -18,7 +18,7 @@ export default function StartPage() {
           <br />
           함께하면 나의 습관
         </h1>
-        <p className="start__desc">혈압·혈당 경계 판정을 받았다면, 사진 한 장과 짝꿍 한 명으로 생활습관을 바꿔 보세요.</p>
+        <p className="start__desc">혈압, 혈당 경계 판정을 받았다면, 사진 한 장과 짝꿍 한 명으로 생활습관을 바꿔 보세요.</p>
       </div>
       <div className="start__actions">
         <Link to="/signup" className="ui-btn ui-btn--primary ui-btn--full">
@@ -27,7 +27,7 @@ export default function StartPage() {
         <Link to="/login" className="ui-btn ui-btn--ghost ui-btn--full">
           로그인
         </Link>
-        <p className="start__note">가입하면 이용약관·개인정보·건강정보 처리에 각각 동의를 받아요</p>
+        <p className="start__note">가입하면 이용약관, 개인정보, 건강정보 처리에 각각 동의를 받아요</p>
       </div>
     </main>
   )

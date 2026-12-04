@@ -6,7 +6,7 @@ import './survey.css'
 export default function SurveyProgress({ percent }: { percent: number }) {
   return (
     <div className="survey-progress">
-      <p className="survey-progress__label">{percent}% · 남은 질문 기준</p>
+      <p className="survey-progress__label">{percent}% (남은 질문 기준)</p>
       <div
         className="survey-progress__bar"
         role="progressbar"

@@ -11,9 +11,9 @@ export function portionLabel(p: number): string {
   return `${p}인분`
 }
 
-/** '1인분 515mL · 499kcal'. kcal이 null이면 '1인분 515mL'만 */
+/** '1인분 515mL (499kcal)'. kcal이 null이면 '1인분 515mL'만 */
 export function servingText(size: number, unit: ServingUnit, kcal: number | null): string {
   const u = unit === 'ML' ? 'mL' : 'g'
   const base = `1인분 ${Math.round(size).toLocaleString('ko-KR')}${u}`
-  return kcal == null ? base : `${base} · ${Math.round(kcal)}kcal`
+  return kcal == null ? base : `${base} (${Math.round(kcal)}kcal)`
 }

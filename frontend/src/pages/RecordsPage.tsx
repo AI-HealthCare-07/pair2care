@@ -66,7 +66,7 @@ function RecordCard({ type }: { type: RecordType }) {
       <div className="record-card__head">
         <h2 id={titleId} className="record-card__title">
           {type.title}
-          {type.logType === 'BLOOD_PRESSURE' && ' · 집에서 잰 값'}
+          {type.logType === 'BLOOD_PRESSURE' && ' (집에서 잰 값)'}
         </h2>
         <span className="record-muted">최근 2주</span>
       </div>

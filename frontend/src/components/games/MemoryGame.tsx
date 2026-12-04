@@ -52,7 +52,7 @@ export default function MemoryGame({ level, revealed, onFinish }: GameRound) {
 
   return (
     <>
-      <p role="status">{matched.length === cards.length ? '모든 짝을 찾았어요! · ' : ''}찾은 짝 {matched.length / 2}/{count} · 시도 {attempts}회</p>
+      <p role="status">{matched.length === cards.length ? '모든 짝을 찾았어요! ' : ''}찾은 짝 {matched.length / 2}/{count}, 시도 {attempts}회</p>
       <div className="games-memory">
         {cards.map(([symbol, name], index) => {
           const isMatched = matched.includes(index)

@@ -177,7 +177,7 @@ export const CHECKUP_ADVICE = '보건소나 병원에서 한 번 확인해 보�
 export const HIGH_MESSAGE_WITH_NORMAL_CHECKUP = '최근 검진 수치는 전단계 기준 아래예요. 다만 지금 습관이 이어지면 위험이 높아질 수 있어요'
 
 /** 검진 기준표 행이 있는 카드에만 건강 나이 줄 아래 작은 회색 한 줄 (11/30 팀장님 확정, 건강 나이 7문항엔 가족력도 있음) */
-export const HEALTH_AGE_SURVEY_ONLY_NOTE = '설문 답(체중·습관·가족력)으로 계산한 나이예요. 검진 수치는 안 들어가요'
+export const HEALTH_AGE_SURVEY_ONLY_NOTE = '설문 답(체중, 습관, 가족력)으로 계산한 나이예요. 검진 수치는 안 들어가요'
 
 /** 검진 줄 머리 (날짜 = 5-2 checkup_bands.checked_on). 날짜가 없으면 날짜 없이 */
 export function checkupHeading(checkedOn: string | null): string {
@@ -191,7 +191,7 @@ export const CHECKUP_PROMPT_TEXT = {
 } as const
 
 /** 설문만으로는 알 수 없는 것 (REQ-PRED-002, wireframe.md S-09). 요인 카드 아래 ℹ️ */
-export const SURVEY_LIMIT_NOTICE = '위험도는 설문 답으로 계산해요. 실제 혈압·혈당 수치는 설문만으로는 알 수 없어요'
+export const SURVEY_LIMIT_NOTICE = '위험도는 설문 답으로 계산해요. 실제 혈압, 혈당 수치는 설문만으로는 알 수 없어요'
 
 export type MetabolicStatus = MetabolicSyndrome['status']
 
@@ -213,7 +213,7 @@ export const METABOLIC_CRITERION_LABEL: Record<string, string> = {
   fasting_glucose: '공복혈당',
 }
 
-export const METABOLIC_INFO = '허리둘레·중성지방·HDL·혈압·공복혈당 5개 기준 중 3개 이상이면 해당돼요'
+export const METABOLIC_INFO = '허리둘레, 중성지방, HDL, 혈압, 공복혈당 5개 기준 중 3개 이상이면 해당돼요'
 
 /** 받침 있으면 "을", 없으면 "를". 한글이 아니면(HDL) "을" */
 function objectParticle(word: string): string {
@@ -227,6 +227,6 @@ export function metabolicMessage(status: MetabolicStatus, metCount: number, miss
   const count = `5개 기준 중 ${metCount}개 해당`
   if (status === 'MET') return `${count}. ${CHECKUP_ADVICE}`
   if (status === 'NOT_MET' || missingLabels.length === 0) return count
-  const names = missingLabels.join('·')
+  const names = missingLabels.join(', ')
   return `${count}. ${names}${objectParticle(names)} 넣으면 알 수 있어요`
 }

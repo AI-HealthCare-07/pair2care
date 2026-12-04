@@ -107,7 +107,9 @@ export default function DiseaseCard({ card, checkedOn = null }: Props) {
 
       {age && (
         <p className="pred-card__note">
-          건강 나이 <strong>{age.level}</strong> · {age.compareText}
+          건강 나이 <strong>{age.level}</strong>
+          <br />
+          {age.compareText}
         </p>
       )}
       {/* 검진 줄이 같이 보일 때만: 건강 나이에는 검진 수치가 안 들어간다는 것 (11/30 확정, #211 리뷰로 기준표 행 → 검진 줄) */}

@@ -99,7 +99,7 @@ export default function TodayChallenges() {
           전체 보기
         </Link>
       </div>
-      {isChallengeDemo && <p className="home-muted">체험 모드 · 예시 챌린지</p>}
+      {isChallengeDemo && <p className="home-muted">체험 모드 (예시 챌린지)</p>}
 
       {!loading && !error && !recommending && checking === undefined && recommended && next && (
         <div className="home-card" aria-live="polite">

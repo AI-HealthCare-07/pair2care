@@ -170,7 +170,7 @@ export interface FeedbackItem {
 }
 
 export interface MealFeedback {
-  basis: string // "2,000kcal 기준 · 기록한 끼니 기준"
+  basis: string // "2,000kcal 기준, 기록한 끼니 기준"
   focus: FeedbackKey[] // 설문 진단 "예"만. 진단 없으면 []
   notice: string | null // 임신 중이면 안내 문구 (focus는 [])
   items: FeedbackItem[]
