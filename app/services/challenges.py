@@ -5,6 +5,8 @@ from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
 
+from app.core import default_logger as logger
+from app.core.exceptions import AppError, ErrorCode
 from app.dtos.challenges import ChallengeCreateRequest
 from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
 from app.models.challenges import Challenge, ChallengeStatus
@@ -12,8 +14,13 @@ from app.models.users import User
 from app.repositories.challenge_repository import ChallengeRepository
 from app.repositories.challenge_template_repository import ChallengeTemplateRepository
 from app.services.challenge_progress import week_progress
+from app.services.crisis_notice import crisis_notice_for
 
 KST = ZoneInfo("Asia/Seoul")
+# 함께하는 챌린지 제목은 짝꿍에게 보여서 위기 표현이면 만들지 않음 (REQ-NFR-015, 12/4 지연 결정: 거절처럼 안 들리게)
+CRISIS_TITLE_SHARED_DETAIL = (
+    "함께하는 챌린지 이름은 짝꿍에게 보여서 이 표현은 쓸 수 없어요. 혼자 하기로 만들거나 이름을 바꿔 주세요."
+)
 
 
 def challenge_mode(challenge: Challenge, participants: list[ChallengeParticipant]) -> str:
@@ -44,6 +51,19 @@ def streak_weeks(checked_dates: list[date], starts_on: date, week_start: date, t
 class ChallengeService:
     async def create(self, user: User, data: ChallengeCreateRequest) -> dict:
         """8-7. SOLO 챌린지 생성."""
+
+        # REQ-NFR-015: 직접 쓴 제목에 위기 표현이 있으면 109 안내. 함께하는 챌린지는 짝꿍에게 보여서 만들지 않음
+        # (템플릿 제목은 우리가 쓴 글이라 검사하지 않음). SOLO 제한보다 먼저 봐서 PAIR·GROUP에도 안내가 나가게
+        crisis_notice = crisis_notice_for(data.title)
+        if crisis_notice is not None:
+            logger.info("위기 표현 안내 1건 (챌린지 제목)")  # 내용은 남기지 않음
+            if data.mode != "SOLO":
+                raise AppError(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=CRISIS_TITLE_SHARED_DETAIL,
+                    code=ErrorCode.CRISIS_TITLE_SHARED,
+                    extra={"crisis_notice": crisis_notice},
+                )
 
         # 1차 PR에서는 SOLO만 지원
         if data.mode != "SOLO" or data.invite_user_ids:
@@ -114,6 +134,7 @@ class ChallengeService:
                 }
             ],
             "my_checks": [],
+            "crisis_notice": crisis_notice,
         }
 
     async def get_detail(self, user: User, challenge_id: int) -> dict:

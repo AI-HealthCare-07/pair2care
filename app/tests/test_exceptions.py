@@ -61,3 +61,23 @@ async def test_app_error_with_field() -> None:
         "code": "SURVEY_FIELD_INVALID",
         "field": "alcohol_amount",
     }
+
+
+async def test_app_error_extra_fields_at_same_level() -> None:
+    # 8-7 위기 표현 400: detail·code 옆에 crisis_notice를 같은 높이로 (REQ-NFR-015)
+    app = FastAPI()
+    register_exception_handlers(app)
+
+    @app.get("/extra")
+    async def raise_with_extra() -> None:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="안내",
+            code=ErrorCode.CRISIS_TITLE_SHARED,
+            extra={"crisis_notice": {"phone": "109"}},
+        )
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/extra")
+
+    assert response.json() == {"detail": "안내", "code": "CRISIS_TITLE_SHARED", "crisis_notice": {"phone": "109"}}
