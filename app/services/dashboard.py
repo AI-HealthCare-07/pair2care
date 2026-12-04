@@ -30,7 +30,7 @@ UNKNOWN_TYPE_DETAIL: Final = "알 수 없는 기록 종류예요."
 WEEKLY_TYPE_DETAIL: Final = "주간 기록은 주간 기록 API로 조회해 주세요."
 DATE_ORDER_DETAIL: Final = "시작 날짜가 끝 날짜보다 늦어요."
 TOO_LONG_DETAIL: Final = "한 번에 366일까지 조회할 수 있어요."
-TOO_MANY_DETAIL: Final = "기록이 너무 많아요. 기간을 줄이거나 day·week로 묶어 주세요."
+TOO_MANY_DETAIL: Final = "기록이 너무 많아요. 기간을 줄이거나 day나 week로 묶어 주세요."
 NOT_MONDAY_DETAIL: Final = "week_start는 그 주 월요일 날짜로 보내 주세요."
 
 MAX_RANGE_DAYS: Final = 366

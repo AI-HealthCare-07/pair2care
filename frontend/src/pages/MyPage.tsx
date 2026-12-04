@@ -81,7 +81,7 @@ export default function MyPage() {
         <Link className="ui-btn ui-btn--secondary" to="/checkup">
           검진 수치 입력하기
         </Link>
-        <p className="home-muted">키·몸무게·가족력이 바뀌었으면 설문을 고쳐 주세요. 위험도를 다시 계산해요.</p>
+        <p className="home-muted">키, 몸무게, 가족력이 바뀌었으면 설문을 고쳐 주세요. 위험도를 다시 계산해요.</p>
         <Link className="ui-btn ui-btn--secondary" to="/survey/edit">
           설문 고치기
         </Link>
@@ -98,7 +98,7 @@ export default function MyPage() {
           예측 모델 개선에 내 데이터 활용
         </Checkbox>
         <p className="home-muted">
-          동의한 뒤의 설문·검진만 이름 없이 학습에 사용해요. 체크를 해제하면 다음 학습부터 사용하지 않아요.
+          동의한 뒤의 설문과 검진만 이름 없이 학습에 사용해요. 체크를 해제하면 다음 학습부터 사용하지 않아요.
         </p>
         {/* status 문단은 항상 두고 글자만 바꿈: 문단이 글자와 같이 새로 생기면 VoiceOver가 안 읽을 때가 있음 (#193 현지 리뷰) */}
         <p className="home-muted home-live" role="status">
@@ -114,7 +114,7 @@ export default function MyPage() {
         <h2 id="my-notify-title" className="home-section-title">
           알림
         </h2>
-        <p className="home-muted">앱을 닫아 두어도 챌린지·짝꿍 소식을 알려 드려요.</p>
+        <p className="home-muted">앱을 닫아 두어도 챌린지와 짝꿍 소식을 알려 드려요.</p>
         <Button ref={pushButtonRef} variant="secondary" onClick={() => setPushNotice(needsHomeScreenHere() ? 'guide' : 'soon')}>
           알림 켜기
         </Button>

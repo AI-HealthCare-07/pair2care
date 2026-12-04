@@ -85,7 +85,7 @@ export default function CatMemoryGame({ level, revealed, onFinish }: GameRound) 
     <>
       <p role="status">
         {!reviewing && phase === 'memorize' && `고양이 ${count}마리의 위치를 기억하세요.`}
-        {!reviewing && phase === 'pick' && `고양이가 있던 칸 선택 · ${selected.length}/${count}`}
+        {!reviewing && phase === 'pick' && `고양이가 있던 칸 선택 (${selected.length}/${count})`}
         {reviewing && `고양이 ${count}마리 중 ${correct}마리를 찾았어요.`}
       </p>
       <div className="games-cats" role="group" aria-label="고양이 찾기 5×5 보드">

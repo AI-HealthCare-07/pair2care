@@ -23,14 +23,14 @@ const PASSWORD_HINT = '8자 이상, 영문+숫자+특수문자(!@#$ 등)'
 
 const TERMS: { key: Agreement; label: string; required: boolean; detail?: string }[] = [
   { key: 'TERMS', label: '(필수) 이용약관', required: true },
-  { key: 'PRIVACY', label: '(필수) 개인정보 수집·이용', required: true },
+  { key: 'PRIVACY', label: '(필수) 개인정보 수집 및 이용', required: true },
   { key: 'SENSITIVE_HEALTH', label: '(필수) 건강정보(민감정보) 처리', required: true },
   // 기본 해제, 안 해도 가입됨. 마이에서 켜고 끌 수 있음 (2-6, docs/feedback-loop.md)
   {
     key: 'MODEL_IMPROVEMENT',
     label: '(선택) 예측 모델 개선에 내 데이터 활용',
     required: false,
-    detail: '동의한 뒤의 설문·검진만 이름 없이 학습에 사용해요. 마이에서 언제든 체크를 해제할 수 있어요.',
+    detail: '동의한 뒤의 설문과 검진만 이름 없이 학습에 사용해요. 마이에서 언제든 체크를 해제할 수 있어요.',
   },
 ]
 const NONE_AGREED: Record<Agreement, boolean> = { TERMS: false, PRIVACY: false, SENSITIVE_HEALTH: false, MODEL_IMPROVEMENT: false }
@@ -238,7 +238,7 @@ export default function SignupPage() {
         label="닉네임"
         name="nickname"
         autoComplete="nickname"
-        placeholder="2~20자 · 짝꿍에게 보이는 이름"
+        placeholder="2~20자, 짝꿍에게 보이는 이름"
         maxLength={20}
         value={nickname}
         onChange={(e) => {

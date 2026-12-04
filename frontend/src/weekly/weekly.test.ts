@@ -53,7 +53,7 @@ describe('주간 기록 6종 (survey-mapping.md 기록·챌린지용 문항)', (
     const [walk, , sitting] = WEEKLY_ITEMS
     expect(walk).toMatchObject({
       title: '지난 1주일 동안 한 번에 10분 이상 걸은 날은 며칠인가요?',
-      help: '출퇴근·이동·운동으로 걸은 것 모두 포함해요',
+      help: '출퇴근, 이동, 운동으로 걸은 것 모두 포함해요',
     })
     expect(sitting.title).toBe('평소 하루에 앉아 있거나 누워 있는 시간은 몇 시간인가요? (자는 시간은 빼고)')
     expect(SLEEP_LABEL).toEqual({ sleep_weekday_hours: '주중(일하는 날)', sleep_weekend_hours: '주말(쉬는 날)' })

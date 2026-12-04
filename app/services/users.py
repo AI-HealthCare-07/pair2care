@@ -18,7 +18,7 @@ class UserManageService:
         if data.gender is not None or data.birthday is not None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="성별·생년월일은 바꿀 수 없어요. 고치려면 관리자에게 요청해 주세요.",
+                detail="성별과 생년월일은 바꿀 수 없어요. 고치려면 관리자에게 요청해 주세요.",
             )
         async with in_transaction():
             await self.repo.update_instance(user=user, data=self._changes(data))

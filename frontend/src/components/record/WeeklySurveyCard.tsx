@@ -36,7 +36,7 @@ export default function WeeklySurveyCard() {
         <p className="record-muted">이번 주 설문을 마쳤어요. 다음 주 월요일부터 다시 할 수 있어요.</p>
       ) : (
         <>
-          <p className="record-muted">몸무게·음주·흡연이 달라졌는지 알려 주시면 위험도를 다시 계산해 드려요.</p>
+          <p className="record-muted">몸무게, 음주, 흡연이 달라졌는지 알려 주시면 위험도를 다시 계산해 드려요.</p>
           <Link className="ui-btn ui-btn--primary ui-btn--full" to={WEEKLY_SURVEY_PATH}>
             이번 주 설문하기
           </Link>

@@ -79,7 +79,7 @@ function RecordForm({ type }: { type: RecordType }) {
         </div>
 
         <Input
-          label="날짜·시간"
+          label="날짜와 시간"
           type="datetime-local"
           value={measuredAt}
           max={now}

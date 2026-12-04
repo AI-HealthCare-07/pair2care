@@ -32,7 +32,7 @@ UNKNOWN_TYPE_DETAIL: Final = "알 수 없는 기록 종류예요."
 DATE_ORDER_DETAIL: Final = "시작 날짜가 끝 날짜보다 늦어요."
 TOO_LONG_DETAIL: Final = "한 번에 366일까지 조회할 수 있어요."
 TOO_MANY_DETAIL: Final = "기록이 너무 많아요. 기간을 줄여 주세요."
-SLEEP_PAIR_DETAIL: Final = "수면 시간은 주중·주말을 함께 입력해 주세요."
+SLEEP_PAIR_DETAIL: Final = "수면 시간은 주중과 주말을 함께 입력해 주세요."
 MISSING_MEASURED_AT_DETAIL: Final = "측정 시각을 입력해 주세요."
 
 MAX_RANGE_DAYS: Final = 366

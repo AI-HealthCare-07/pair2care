@@ -106,7 +106,7 @@ export default function DifferenceGame({ round, level, revealed, onFinish }: Gam
         <button type="button" aria-pressed={zoomed} aria-controls="games-scene-viewport"
           onClick={() => setZoomed(!zoomed)}>{zoomed ? '원래 크기' : '그림 확대'}</button>
       </div>
-      <p role="status">찾은 곳 {found.length}/{differences}{message && ` · ${message}`}</p>
+      <p role="status">찾은 곳 {found.length}/{differences}{message && `, ${message}`}</p>
       {zoomed && <p className="games-zoom-note">좌우로 밀어서 그림을 살펴보세요.</p>}
       <div id="games-scene-viewport" className="games-scene-viewport" data-zoomed={zoomed}
         role={zoomed ? 'region' : undefined} aria-label={zoomed ? '확대한 비교 그림' : undefined}

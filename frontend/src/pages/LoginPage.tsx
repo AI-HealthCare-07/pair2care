@@ -58,7 +58,7 @@ export default function LoginPage() {
             <button type="button" className="auth__link-button" aria-expanded={forgotOpen} onClick={() => setForgotOpen(true)}>
               비밀번호를 잊으셨나요?
             </button>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true">|</span>
             <Link to="/signup">회원가입</Link>
           </div>
           {forgotOpen && (

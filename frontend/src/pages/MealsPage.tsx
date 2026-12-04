@@ -138,7 +138,7 @@ export default function MealsPage() {
       <section className="meal-card" aria-labelledby="meal-today-title">
         <div className="meal-card__head">
           <h2 className="meal-card__title" id="meal-today-title">
-            오늘 식단 · {formatMonthDay(date)}
+            오늘 식단 ({formatMonthDay(date)})
           </h2>
           <span className="meal-card__hint">사진 3장까지</span>
         </div>

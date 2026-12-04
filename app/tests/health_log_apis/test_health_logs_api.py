@@ -275,7 +275,7 @@ class TestHealthLogsAPI(TestCase):
             out_of_range = await client.put(f"{URL}/weekly/{monday}", json={"walk_days": 8})
             old_get = await client.get(f"{URL}/weekly/{monday - timedelta(days=14)}")
 
-        assert one_side.json() == mixed.json() == {"detail": "수면 시간은 주중·주말을 함께 입력해 주세요."}
+        assert one_side.json() == mixed.json() == {"detail": "수면 시간은 주중과 주말을 함께 입력해 주세요."}
         assert not_monday.json() == {"detail": "주간 기록은 그 주 월요일 날짜로 보내 주세요."}
         assert too_old.json() == {"detail": "주간 기록은 이번 주와 지난주만 저장할 수 있어요."}
         assert last_week.status_code == status.HTTP_200_OK

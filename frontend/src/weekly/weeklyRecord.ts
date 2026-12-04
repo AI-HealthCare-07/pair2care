@@ -41,13 +41,13 @@ export const WEEKLY_ITEMS: WeeklyItem[] = [
     kind: 'CHOICE',
     field: 'walk_days',
     title: '지난 1주일 동안 한 번에 10분 이상 걸은 날은 며칠인가요?',
-    help: '출퇴근·이동·운동으로 걸은 것 모두 포함해요',
+    help: '출퇴근, 이동, 운동으로 걸은 것 모두 포함해요',
     options: days('7일(매일)'),
   },
   {
     kind: 'CHOICE',
     field: 'strength_days',
-    title: '지난 1주일 동안 근력운동(팔굽혀펴기·아령 등)을 한 날은 며칠인가요?',
+    title: '지난 1주일 동안 근력운동(팔굽혀펴기, 아령 등)을 한 날은 며칠인가요?',
     options: [
       { label: '전혀 하지 않음', value: 0 },
       ...[1, 2, 3, 4].map((n) => ({ label: `${n}일`, value: n })),

@@ -129,7 +129,7 @@ export default function CheckupPage() {
         {basic.map(renderField)}
 
         <details className="checkup-more" open={showMore} onToggle={(event) => setShowMore(event.currentTarget.open)}>
-          <summary>더 입력하기 (중성지방 · HDL · 당화혈색소)</summary>
+          <summary>더 입력하기 (중성지방, HDL, 당화혈색소)</summary>
           <div className="checkup-more__fields">{CHECKUP_FIELDS.filter((field) => field.more).map(renderField)}</div>
         </details>
 

@@ -12,7 +12,7 @@ from app.services.survey.validation import MISSING_DETAIL_BY_FIELD, SKIP_VIOLATI
 # 위험도를 바꾸는 생활 요인 = 체중·음주·흡연 (운동은 체중 변화로 보여줌)
 SIMULATABLE_FIELDS: Final = ("weight_kg", "alcohol_frequency", "alcohol_amount", "smoking_current")
 
-NOT_SIMULATABLE_DETAIL: Final = "체중·음주·흡연만 바꿔 볼 수 있어요."
+NOT_SIMULATABLE_DETAIL: Final = "체중, 음주, 흡연만 바꿔 볼 수 있어요."
 NOT_APPLICABLE_DETAIL: Final = "지금 해당하지 않는 습관은 바꿔 볼 수 없어요."
 
 
