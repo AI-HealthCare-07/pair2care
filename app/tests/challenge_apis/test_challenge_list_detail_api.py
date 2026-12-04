@@ -9,6 +9,7 @@ from tortoise.contrib.test import TestCase
 
 from app.main import app
 from app.models.challenge_checks import ChallengeCheck
+from app.models.challenge_templates import ChallengeCategory, ChallengeTemplate
 from app.models.challenges import Challenge
 from app.repositories.challenge_repository import ChallengeRepository
 from app.services.challenges import KST
@@ -77,6 +78,29 @@ class TestChallengeListDetailAPI(TestCase):
         assert item["this_week"] == {"checked": 0, "target": 3}
         assert item["total_checked"] == 0
         assert item["is_owner"] is True
+        assert item["challenge_template_id"] is None  # 직접 만든 챌린지
+
+    async def test_list_shows_template_id(self) -> None:
+        """기본 습관으로 만든 챌린지는 목록에 challenge_template_id가 온다 (S-13에서 진행 중인 습관 빼기)."""
+        template = await ChallengeTemplate.create(
+            category=ChallengeCategory.WALK,
+            title="10분 걷기",
+            default_times_per_week=3,
+        )
+        async with new_client() as client:
+            await login(client, "chal-list-template@example.com")
+            created = await client.post(
+                URL,
+                json={"challenge_template_id": template.id, "times_per_week": 3, "mode": "SOLO"},
+            )
+            assert created.status_code == status.HTTP_201_CREATED
+
+            response = await client.get(URL, params={"status": "ACTIVE"})
+
+        assert response.status_code == status.HTTP_200_OK
+        [item] = response.json()["items"]
+        assert item["challenge_template_id"] == template.id
+        assert item["title"] == "10분 걷기"
 
     async def test_list_many_challenges_without_per_challenge_queries(self) -> None:
         """챌린지가 여러 개여도 챌린지마다 상세·참여자·체크를 따로 부르지 않고 같은 값을 줌 (#235)."""

@@ -195,6 +195,8 @@ class ChallengeService:
                 {
                     "id": challenge.id,
                     "title": challenge.title,
+                    # 어느 기본 습관(8-1)으로 만들었는지. S-13이 진행 중인 습관을 "해 볼 수 있는 챌린지"에서 뺄 때 씀 (12/4)
+                    "challenge_template_id": challenge.challenge_template_id,
                     "mode": challenge_mode(challenge, participants),
                     "status": str(challenge.status),
                     "my_status": str(me.status),

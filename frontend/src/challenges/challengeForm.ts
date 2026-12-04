@@ -1,6 +1,6 @@
 // frontend/src/challenges/challengeForm.ts
 // S-13 챌린지 목록 한 줄 문구와 S-14 챌린지 만들기 폼 → 8-7 요청 (화면과 떼어 테스트하려고 순수 함수로 둠)
-import type { Challenge, ChallengeCreateBody } from '../api/challenges'
+import type { Challenge, ChallengeCreateBody, ChallengeTemplate } from '../api/challenges'
 
 export const MIN_TIMES_PER_WEEK = 1
 export const MAX_TIMES_PER_WEEK = 7
@@ -53,4 +53,10 @@ export function challengeSubText(challenge: Challenge): string {
   if (challenge.total_checked !== undefined) parts.push(`누적 ${challenge.total_checked}회`)
   if (challenge.streak_weeks) parts.push(`연속 ${challenge.streak_weeks}주`)
   return parts.join(', ')
+}
+
+/** S-13 "해 볼 수 있는 챌린지": 이미 진행 중인 기본 습관은 뺌 (12/4). 직접 만든 챌린지(id 없음)는 영향 없음 */
+export function availableTemplates(templates: ChallengeTemplate[], challenges: Challenge[]): ChallengeTemplate[] {
+  const inUse = new Set(challenges.map((challenge) => challenge.challenge_template_id).filter((id) => id != null))
+  return templates.filter((template) => !inUse.has(template.id))
 }

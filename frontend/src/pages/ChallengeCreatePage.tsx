@@ -3,9 +3,10 @@
 //  - 1차는 기본 목록 7종에서 고르기만 (직접 만들기는 뒤로 미룸)
 //  - 짝꿍 API(8-2~8-6) 전이라 "혼자 하기"만. 짝꿍과 함께는 준비 중으로 막아 둠
 //  - 습관 카드는 하나만 고르는 radio (방향키로 옮기면 바로 선택, #127과 같은 방식). 목록을 못 불러오면 다시 시도
+//  - S-13 목록에서 습관을 눌러 오면 ?template=<id>로 그 습관이 골라진 채로 시작 (12/4)
 //  - 보내기 전엔 습관 선택, 제목 길이, 날짜 순서만 막고 나머지는 서버 400 문구를 그대로 보여 줌
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { createChallenge, dateInSeoul, listChallengeTemplates, type ChallengeTemplate } from '../api/challenges'
 import { ApiError } from '../api/client'
 import Button from '../components/common/Button'
@@ -27,6 +28,8 @@ import {
 
 export default function ChallengeCreatePage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const presetId = Number(searchParams.get('template')) || null
   const [today] = useState(() => dateInSeoul())
   const [templates, setTemplates] = useState<ChallengeTemplate[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -56,14 +59,22 @@ export default function ChallengeCreatePage() {
     const controller = new AbortController()
     listChallengeTemplates(controller.signal)
       .then((items) => {
-        if (!controller.signal.aborted) setTemplates(items)
+        if (controller.signal.aborted) return
+        setTemplates(items)
+        const preset = items.find((template) => template.id === presetId)
+        if (preset)
+          setForm((prev) =>
+            prev.templateId === null
+              ? { ...prev, templateId: preset.id, templateTitle: preset.title, timesPerWeek: preset.default_times_per_week }
+              : prev,
+          )
       })
       .catch((problem: unknown) => {
         if (controller.signal.aborted) return
         setLoadError(problem instanceof ApiError ? problem.message : '습관 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.')
       })
     return () => controller.abort()
-  }, [loadKey])
+  }, [loadKey, presetId])
 
   function retryLoad() {
     setLoadError(null)
