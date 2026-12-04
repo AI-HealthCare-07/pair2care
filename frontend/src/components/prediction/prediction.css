@@ -180,16 +180,11 @@
 .pred-compare__title {
   margin: 0;
   font-size: 17px;
+  font-weight: 700;
   line-height: 1.5;
-  color: var(--color-text);
+  color: var(--color-primary); /* 낮아졌을 때만 나오는 문구라 파랑 (12/4) */
 }
 
-.pred-compare__changes {
-  margin: 4px 0 0;
-  font-size: 15px;
-  line-height: 1.5;
-  color: var(--color-muted);
-}
 
 /* ───── 영향을 준 요인 ───── */
 .pred-factors__group + .pred-factors__group { margin-top: 16px; }

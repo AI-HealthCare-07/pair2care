@@ -315,3 +315,12 @@ button.ui-row__body:focus-visible {
 .coming-soon__badge { display: grid; place-items: center; width: 80px; height: 80px; border-radius: 50%; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); }
 .coming-soon__headline { margin: 4px 0 0; font-size: 20px; font-weight: 700; }
 .coming-soon__text { margin: 0 0 8px; font-size: 16px; line-height: 1.6; color: var(--color-muted); }
+
+/* ───── 달라진 응답 (ChangeList, 12/4) ───── */
+.change-list { margin-top: 8px; }
+.change-list__title { margin: 0 0 4px; font-size: 14px; color: var(--color-muted); }
+.change-list dl { margin: 0; }
+.change-list__row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--color-line); font-size: 15px; line-height: 1.5; }
+.change-list__row dt { flex-shrink: 0; color: var(--color-muted); }
+.change-list__row dd { margin: 0; text-align: right; color: var(--color-text); }
+.change-list__value { white-space: nowrap; } /* 값 안에서 안 끊기고 화살표 뒤에서만 줄바꿈 (#266) */
