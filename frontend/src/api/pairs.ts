@@ -1,0 +1,79 @@
+// frontend/src/api/pairs.ts
+// 짝꿍 초대와 관리 (api.md 8-2~8-6, S-16). 짝꿍에게 보이는 건 닉네임뿐 (REQ-PAIR-003)
+import { apiFetch, toApiError } from './client'
+import { isChallengeDemo } from './challenges'
+
+// 짝꿍 API(8-2~8-6, 8-11)가 서버에 생기면 true로. 그 전엔 실서버에서 짝꿍 화면 대신 "준비 중"을 보여 줌 (12/4)
+export const PAIR_API_READY = false
+/** 짝꿍 화면을 열어도 되는지 (가짜 모드는 늘 열림) */
+export const isPairEnabled = isChallengeDemo || PAIR_API_READY
+
+export interface PairPartner {
+  user_id: number
+  nickname: string
+}
+
+export interface Pair {
+  pair_id: number
+  status: 'PENDING' | 'ACCEPTED' | 'ENDED'
+  partner: PairPartner | null // PENDING(내가 보낸 초대)이면 아직 없음
+  invite_url?: string // PENDING에만
+  created_at?: string
+  accepted_at?: string | null
+}
+
+export interface CreatedInvite {
+  pair_id: number
+  invite_code: string
+  invite_url: string
+  status: 'PENDING'
+  created_at: string
+}
+
+export interface InvitePreview {
+  requester_nickname: string
+  status: 'PENDING' | 'ACCEPTED' | 'ENDED' | 'EXPIRED'
+  expires_at: string
+}
+
+const loadMock = () => import('./pairs.mock')
+
+/** 8-2 초대 링크 만들기 */
+export async function createInvite(): Promise<CreatedInvite> {
+  if (isChallengeDemo) return (await loadMock()).createInvite()
+  const response = await apiFetch('/pairs/invites', { method: 'POST' })
+  if (!response.ok) throw await toApiError(response)
+  return response.json()
+}
+
+/** 8-3 초대 미리보기 (링크를 연 사람) */
+export async function readInvite(code: string, signal: AbortSignal): Promise<InvitePreview> {
+  if (isChallengeDemo) return (await loadMock()).readInvite(code)
+  const response = await apiFetch('/pairs/invites/' + encodeURIComponent(code), { signal })
+  if (!response.ok) throw await toApiError(response)
+  return response.json()
+}
+
+/** 8-4 초대 수락 → 새 짝꿍 */
+export async function acceptInvite(code: string): Promise<{ pair_id: number; partner: PairPartner }> {
+  if (isChallengeDemo) return (await loadMock()).acceptInvite(code)
+  const response = await apiFetch('/pairs/invites/' + encodeURIComponent(code) + '/accept', { method: 'POST' })
+  if (!response.ok) throw await toApiError(response)
+  return response.json()
+}
+
+/** 8-5 내 짝꿍(ACCEPTED) 또는 보낸 초대(PENDING) */
+export async function listPairs(status: 'ACCEPTED' | 'PENDING', signal: AbortSignal): Promise<Pair[]> {
+  if (isChallengeDemo) return (await loadMock()).listPairs(status)
+  const response = await apiFetch('/pairs?status=' + status, { signal })
+  if (!response.ok) throw await toApiError(response)
+  const payload: { items: Pair[] } = await response.json()
+  return payload.items
+}
+
+/** 8-6 보낸 초대 취소, 짝꿍 끊기 */
+export async function endPair(pairId: number): Promise<void> {
+  if (isChallengeDemo) return (await loadMock()).endPair(pairId)
+  const response = await apiFetch('/pairs/' + pairId + '/end', { method: 'POST' })
+  if (!response.ok) throw await toApiError(response)
+}

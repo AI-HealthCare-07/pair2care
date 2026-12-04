@@ -1,12 +1,20 @@
-import type { Challenge, ChallengeCreateBody, ChallengeTemplate, NextChallenge } from './challenges'
+import { dateInSeoul, type Challenge, type ChallengeCreateBody, type ChallengeProgress, type ChallengeTemplate, type NextChallenge, type Weekday } from './challenges'
 import type { CrisisNotice } from './crisisNotice'
 import { ApiError } from './client'
+import { partnerNickname } from './pairs.mock'
+import { WEEKDAYS, weekdayOf } from '../challenges/progress'
 
 const demoChallenges: Challenge[] = [
   { id: 1, title: '점심 후 10분 걷기', challenge_template_id: 1, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 2, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 9, streak_weeks: 2 },
   { id: 2, title: '물 6잔 마시기', challenge_template_id: 2, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 3, target: 7 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 15, streak_weeks: 0 },
   { id: 3, title: '단 음료 대신 아메리카노', challenge_template_id: null, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 4, streak_weeks: 1 },
+  { id: 4, title: '저녁 먹고 같이 걷기', challenge_template_id: 3, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false, mode: 'PAIR', total_checked: 6, streak_weeks: 1 },
 ]
+
+// 짝꿍 챌린지의 상대 (8-9 participants 중 내가 아닌 사람). 짝꿍에게는 닉네임과 체크한 요일만 보임 (REQ-PAIR-003)
+const partners: Record<number, { nickname: string; target: number; checkedDays: Weekday[] }> = {
+  4: { nickname: '현영', target: 2, checkedDays: ['MON'] },
+}
 
 export function listChallenges(): Challenge[] {
   return demoChallenges.map((challenge) => ({ ...challenge }))
@@ -100,7 +108,31 @@ export function createChallenge(body: ChallengeCreateBody): { id: number; crisis
     total_checked: 0,
     streak_weeks: 0,
   })
+  // shortcut: 가짜 모드는 초대받은 짝꿍이 바로 함께하는 것으로 둠 (실서버는 상대가 8-8 join 해야 JOINED). 수락 대기 화면은 API 나온 뒤
+  const partnerName = body.mode === 'PAIR' && body.invite_user_ids[0] !== undefined ? partnerNickname(body.invite_user_ids[0]) : null
+  if (partnerName) partners[id] = { nickname: partnerName, target: body.times_per_week, checkedDays: [] }
   const compact = (body.title ?? '').replace(/\s/g, '')
   return { id, crisisNotice: DEMO_CRISIS_WORDS.some((word) => compact.includes(word)) ? DEMO_CRISIS_NOTICE : null }
 }
 
+/** 내 이번 주 체크 요일 : 가짜 데이터엔 횟수만 있어서, 오늘 체크했으면 오늘을 넣고 나머지는 월요일부터 채움 */
+function myCheckedDays(challenge: Challenge): Weekday[] {
+  const today = weekdayOf(dateInSeoul())
+  const before = WEEKDAYS.slice(0, WEEKDAYS.indexOf(today))
+  const others = challenge.this_week.checked - (challenge.checked_today ? 1 : 0)
+  return [...before.slice(0, Math.max(0, others)), ...(challenge.checked_today ? [today] : [])]
+}
+
+export function readChallengeProgress(id: number, weekStart: string): ChallengeProgress {
+  const challenge = findChallenge(id)
+  const meDays = myCheckedDays(challenge)
+  const members = [{ nickname: '데모', is_me: true, filled: Math.min(meDays.length, challenge.this_week.target), target: challenge.this_week.target, checked_days: meDays }]
+  const partner = partners[id]
+  if (partner) members.push({ nickname: partner.nickname, is_me: false, filled: Math.min(partner.checkedDays.length, partner.target), target: partner.target, checked_days: [...partner.checkedDays] })
+  return {
+    week_start: weekStart,
+    filled: members.reduce((sum, member) => sum + member.filled, 0),
+    total: members.reduce((sum, member) => sum + member.target, 0),
+    members,
+  }
+}

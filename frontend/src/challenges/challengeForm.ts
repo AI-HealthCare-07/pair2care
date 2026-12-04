@@ -15,9 +15,13 @@ export interface ChallengeForm {
   startsOn: string
   /** '' = 기한 없음 */
   endsOn: string
+  /** 누구와 할지. 없으면 혼자 (SOLO) */
+  mode?: 'SOLO' | 'PAIR'
+  /** PAIR일 때 함께할 짝꿍 (8-5 partner.user_id) */
+  partnerUserId?: number | null
 }
 
-export type ChallengeFormErrors = Partial<Record<'template' | 'title' | 'startsOn' | 'endsOn', string>>
+export type ChallengeFormErrors = Partial<Record<'template' | 'title' | 'startsOn' | 'endsOn' | 'partner', string>>
 
 export function clampTimesPerWeek(value: number): number {
   return Math.min(MAX_TIMES_PER_WEEK, Math.max(MIN_TIMES_PER_WEEK, Math.round(value)))
@@ -30,10 +34,11 @@ export function formErrors(form: ChallengeForm, today: string): ChallengeFormErr
   if (form.title.trim().length > MAX_TITLE_LENGTH) errors.title = `제목은 ${MAX_TITLE_LENGTH}자까지 쓸 수 있어요.`
   if (!form.startsOn || form.startsOn < today) errors.startsOn = '시작 날짜는 오늘 이후로 선택해 주세요.' // 서버(8-7) 문구와 같게 (#258 현지 리뷰)
   if (form.endsOn && form.startsOn && form.endsOn < form.startsOn) errors.endsOn = '종료 날짜는 시작 날짜보다 빠를 수 없어요.'
+  if (form.mode === 'PAIR' && form.partnerUserId == null) errors.partner = '함께할 짝꿍을 골라 주세요.'
   return errors
 }
 
-/** 8-7 요청. 짝꿍 API 전이라 혼자 하기(SOLO, 초대 없음)만 보냄 */
+/** 8-7 요청. 짝꿍과 하면 PAIR + 그 짝꿍 한 명, 아니면 혼자(SOLO, 초대 없음) */
 export function toCreateRequest(form: ChallengeForm): ChallengeCreateBody {
   const title = form.title.trim()
   return {
@@ -42,8 +47,9 @@ export function toCreateRequest(form: ChallengeForm): ChallengeCreateBody {
     times_per_week: clampTimesPerWeek(form.timesPerWeek),
     starts_on: form.startsOn,
     ends_on: form.endsOn || null,
-    mode: 'SOLO',
-    invite_user_ids: [],
+    ...(form.mode === 'PAIR' && form.partnerUserId != null
+      ? { mode: 'PAIR' as const, invite_user_ids: [form.partnerUserId] }
+      : { mode: 'SOLO' as const, invite_user_ids: [] }),
   }
 }
 

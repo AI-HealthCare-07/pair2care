@@ -5,8 +5,11 @@ import { hasPreviousEntry, withoutRouteState } from '../navigation/historyState'
 import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
-import { checkChallenge, readChallenge, undoChallengeCheck } from '../api/challenges'
+import { checkChallenge, dateInSeoul, readChallenge, readChallengeProgress, undoChallengeCheck, type ChallengeProgress } from '../api/challenges'
+import { isPairEnabled } from '../api/pairs'
+import { memberSummary, slots, weekStartOf } from '../challenges/progress'
 import '../components/challenge/challenge.css'
+import '../components/pair/pair.css'
 
 export default function ChallengeDetailPage() {
   const { id } = useParams()
@@ -28,6 +31,22 @@ export default function ChallengeDetailPage() {
   const [saveError, setSaveError] = useState('')
   const [saving, setSaving] = useState(false)
   const challengeId = Number(id)
+  // 8-11 함께 채운 칸 (짝꿍 API와 같이 생김). 못 불러와도 상세는 그대로 보이게 카드만 뺌
+  const [progress, setProgress] = useState<ChallengeProgress | null>(null)
+  const [progressKey, setProgressKey] = useState(0) // 체크를 바꾸면 늘려서 다시 부름
+
+  useEffect(() => {
+    if (!isPairEnabled || !Number.isSafeInteger(challengeId) || challengeId < 1) return
+    const controller = new AbortController()
+    readChallengeProgress(challengeId, weekStartOf(dateInSeoul()), controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setProgress(value)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setProgress(null)
+      })
+    return () => controller.abort()
+  }, [challengeId, progressKey])
 
   useEffect(() => {
     if (!Number.isSafeInteger(challengeId) || challengeId < 1) return
@@ -49,6 +68,7 @@ export default function ChallengeDetailPage() {
       if (checkedToday) await undoChallengeCheck(challengeId)
       else await checkChallenge(challengeId)
       setResult((current) => current?.id === challengeId ? { ...current, checkedToday: !checkedToday } : current)
+      setProgressKey((key) => key + 1)
     } catch (problem) {
       setSaveError(problem instanceof Error ? problem.message : '완료 체크를 저장하지 못했어요.')
     } finally {
@@ -94,6 +114,29 @@ export default function ChallengeDetailPage() {
             <p role="status">챌린지를 불러오고 있어요.</p>
           )}
         </section>
+        {progress && validId && result?.id === challengeId && (
+          <section className="challenge-detail__card" aria-labelledby="progress-title">
+            <h2 id="progress-title" className="challenge-section__title">
+              {progress.members.length > 1 ? '이번 주 함께 채운 칸' : '이번 주 채운 칸'}
+            </h2>
+            <p className="pair-progress__total">
+              {progress.total}칸 중 {progress.filled}칸
+            </p>
+            {progress.members.map((member) => (
+              <div key={member.nickname + String(member.is_me)} className="pair-progress__member" aria-label={memberSummary(member)} role="group">
+                <span className="pair-progress__who" aria-hidden="true">
+                  {member.is_me ? '나' : member.nickname}
+                </span>
+                <span className="pair-slots" aria-hidden="true">
+                  {slots(member.filled, member.target).map((filled, index) => (
+                    <span key={index} className={filled ? 'pair-slot is-filled' : 'pair-slot'} />
+                  ))}
+                </span>
+              </div>
+            ))}
+            {progress.members.length > 1 && <p className="challenge-muted">짝꿍에게는 날짜별 완료 여부만 보여요.</p>}
+          </section>
+        )}
       </div>
     </div>
   )

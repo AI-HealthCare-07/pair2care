@@ -1,0 +1,31 @@
+/* S-16 짝꿍 초대, 초대 받은 화면 (Figma M09, M17), S-15 함께 채운 칸 (12/4) */
+.pair-page { display: grid; gap: 20px; padding: 24px 16px 32px; }
+.pair-page h1 { margin: 0; font-size: 24px; line-height: 1.4; }
+.pair-page p { margin: 0; }
+.pair-section { display: grid; gap: 12px; }
+.pair-section__title { margin: 0; font-size: 18px; font-weight: 700; }
+.pair-muted { font-size: 15px; line-height: 1.5; color: var(--color-muted); word-break: keep-all; }
+.pair-alert { font-size: 15px; line-height: 1.5; color: var(--color-warn); }
+.pair-card { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--color-line); border-radius: 20px; background: var(--color-surface); }
+.pair-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.pair-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 12px; padding: 16px; border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-surface); }
+.pair-row__actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.pair-row__name { font-size: 17px; font-weight: 700; }
+.pair-avatar { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); font-size: 18px; font-weight: 700; }
+.pair-link { padding: 12px; border-radius: 12px; background: var(--color-bg); font-size: 14px; line-height: 1.4; word-break: break-all; }
+.pair-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pair-actions .ui-btn { flex: 1 1 0; min-width: 0; }
+
+.pair-screen { max-width: 375px; min-height: 100dvh; margin: 0 auto; background: var(--color-bg); }
+.pair-screen__body { display: grid; gap: 16px; padding: 24px 16px 32px; }
+.pair-screen p { margin: 0; }
+.pair-invite__headline { margin: 0; font-size: 22px; line-height: 1.4; word-break: keep-all; }
+
+/* 함께 채운 칸 (8-11). 순위, 막대 비교 없이 사람마다 칸만 (S-17) */
+.pair-progress__total { font-size: 15px; color: var(--color-muted); }
+.pair-progress__member { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; }
+.pair-progress__who { font-size: 16px; font-weight: 600; }
+.pair-progress__days { grid-column: 1 / -1; font-size: 13px; color: var(--color-muted); }
+.pair-slots { display: flex; gap: 6px; }
+.pair-slot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--color-primary); box-sizing: border-box; }
+.pair-slot.is-filled { background: var(--color-primary); }
