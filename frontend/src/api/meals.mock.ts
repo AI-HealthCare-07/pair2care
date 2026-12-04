@@ -215,7 +215,7 @@ function computeFeedback(meal: MealDetail): MealFeedback | null {
     notice = '임신 중에는 의료진 안내를 따르세요.'
   }
 
-  return { basis: '2,000kcal 기준 · 기록한 끼니 기준', focus, notice, items }
+  return { basis: '2,000kcal 기준, 기록한 끼니 기준', focus, notice, items }
 }
 
 function withFeedback(meal: MealDetail): MealDetail {

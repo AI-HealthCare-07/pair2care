@@ -14,7 +14,7 @@ const item = (over: Partial<FeedbackItem> & Pick<FeedbackItem, 'key'>): Feedback
 })
 
 const fb = (items: FeedbackItem[], focus: MealFeedback['focus'] = []): MealFeedback => ({
-  basis: '2,000kcal 기준 · 기록한 끼니 기준',
+  basis: '2,000kcal 기준, 기록한 끼니 기준',
   focus,
   notice: null,
   items,
