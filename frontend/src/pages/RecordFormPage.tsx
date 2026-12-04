@@ -5,7 +5,7 @@
 //  - 저장하면 그 항목 탭으로 돌아감. 메모에 위기 표현이 있으면 돌아가지 않고 저장했다는 말 + 109 안내 카드를 보여 줌 (REQ-NFR-015, #259)
 // 빠진 것: Figma의 아침·저녁 칩은 저장할 칸이 없어서(6-1에 필드 없음) 이번엔 시각으로만 구분
 
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import type { CrisisNotice } from '../api/crisisNotice'
@@ -36,6 +36,14 @@ function RecordForm({ type }: { type: RecordType }) {
   const [serverError, setServerError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const back = () => navigate(`/records/${type.kind}`, { replace: true })
+  // 저장 중에 취소나 뒤로가기로 떠났으면 응답이 와도 이 화면 상태를 바꾸거나 다시 이동하지 않음 (CodeRabbit #280)
+  const isActiveRef = useRef(true)
+  useEffect(() => {
+    isActiveRef.current = true // StrictMode가 effect를 두 번 돌려도 다시 켜지게
+    return () => {
+      isActiveRef.current = false
+    }
+  }, [])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -60,6 +68,7 @@ function RecordForm({ type }: { type: RecordType }) {
         measured_at: measuredAt,
         ...(trimmedMemo ? { memo: trimmedMemo } : {}),
       })
+      if (!isActiveRef.current) return
       if (notice) {
         setSavedNotice(notice) // 바로 돌아가면 안내를 못 봐서 이 화면에 머묾
         setSaving(false)
@@ -67,6 +76,7 @@ function RecordForm({ type }: { type: RecordType }) {
       }
       back()
     } catch (error) {
+      if (!isActiveRef.current) return
       setServerError(error instanceof ApiError ? error.message : '저장하지 못했어요. 잠시 후 다시 시도해 주세요.')
       setSaving(false)
     }
