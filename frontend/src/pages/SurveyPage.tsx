@@ -19,6 +19,7 @@ import NumberAnswer from '../components/survey/NumberAnswer'
 import OptionList from '../components/survey/OptionList'
 import SurveyProgress from '../components/survey/SurveyProgress'
 import { loadSurvey, type LoadedSurvey } from '../survey/loadSurvey'
+import { AUTO_ADVANCE_DELAY_MS, autoAdvanceTarget } from '../survey/autoAdvance'
 import { firstQuestion, nextQuestion, previousQuestion, progressPercent } from '../survey/navigation'
 import { answersFromProfile, buildSurveyRequest, validateAnswers, weeklyAnswersFromProfile } from '../survey/payload'
 import type { AnswerValue, Gender, SurveyAnswers, SurveyDefinition } from '../survey/types'
@@ -144,6 +145,10 @@ function SurveyFlow({ gender, kind, initialDef, initialAnswers, intro }: SurveyF
   const [notice, setNotice] = useState<string | null>(null)
   const [serverError, setServerError] = useState<ServerError | null>(null)
 
+  // 보기를 누르면 잠깐 뒤 다음 문항으로 (survey/autoAdvance.ts). 그 사이 문항이 바뀌거나 화면을 떠나면 취소
+  const advanceTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(advanceTimer.current), [currentField])
+
   // 문항이 바뀌면 제목으로 포커스를 옮겨 스크린리더가 새 질문을 읽게 함
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true })
@@ -164,6 +169,16 @@ function SurveyFlow({ gender, kind, initialDef, initialAnswers, intro }: SurveyF
     setNotice(null)
     // 앞 문항을 바꿔서 뒤 문항이 숨겨지면 그 답은 지움 (3-1이 건너뛸 문항에 값이 오면 400)
     setAnswers((prev) => pruneHiddenAnswers(def, { ...prev, [field]: value }, gender))
+  }
+
+  function pickOption(field: string, value: AnswerValue) {
+    window.clearTimeout(advanceTimer.current)
+    const target = autoAdvanceTarget(def, answers, field, value, gender)
+    if (!target || submitting) return
+    advanceTimer.current = window.setTimeout(() => {
+      setServerError(null)
+      setCurrentField((current) => (current === field ? target : current))
+    }, AUTO_ADVANCE_DELAY_MS)
   }
 
   function goPrevious() {
@@ -276,6 +291,8 @@ function SurveyFlow({ gender, kind, initialDef, initialAnswers, intro }: SurveyF
             value={answers[question.field]}
             onChange={(v) => setAnswer(question.field, v)}
             error={typed ? fieldError?.message : undefined}
+            onEnter={() => void handleNext()}
+            enterKeyHint={next ? 'next' : 'done'}
           />
         ) : (
           <OptionList
@@ -283,6 +300,7 @@ function SurveyFlow({ gender, kind, initialDef, initialAnswers, intro }: SurveyF
             options={question.options ?? []}
             value={answers[question.field]}
             onChange={(v) => setAnswer(question.field, v)}
+            onPick={(v) => pickOption(question.field, v)}
           />
         )}
 
