@@ -34,7 +34,7 @@ export interface ChallengeTemplate {
   default_times_per_week: number
 }
 
-/** 8-7 만들기 요청. 짝꿍 API(8-2~8-6) 전이라 화면에선 SOLO만 보냄 */
+/** 8-7 만들기 요청. 짝꿍 1명과 하면 PAIR + 그 짝꿍 user_id (1:N GROUP은 아직 안 씀) */
 export interface ChallengeCreateBody {
   challenge_template_id: number | null
   title?: string
@@ -118,6 +118,23 @@ export interface NextChallenge {
 export async function readNextChallenge(signal: AbortSignal): Promise<NextChallenge | null> {
   if (isChallengeDemo) return (await loadMock()).readNextChallenge()
   const response = await apiFetch('/recommendations/challenges/next', { signal, cache: 'no-store' })
+  if (!response.ok) throw await toApiError(response)
+  return response.json()
+}
+
+export type Weekday = 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI' | 'SAT' | 'SUN'
+
+/** 8-11 함께 채운 칸 (S-15, S-17). SOLO도 같은 모양(멤버 1명). 짝꿍은 닉네임과 체크한 요일만 (REQ-PAIR-003) */
+export interface ChallengeProgress {
+  week_start: string
+  filled: number
+  total: number
+  members: { nickname: string; is_me: boolean; filled: number; target: number; checked_days: Weekday[] }[]
+}
+
+export async function readChallengeProgress(id: number, weekStart: string, signal: AbortSignal): Promise<ChallengeProgress> {
+  if (isChallengeDemo) return (await loadMock()).readChallengeProgress(id, weekStart)
+  const response = await apiFetch(`/challenges/${id}/progress?week_start=${weekStart}`, { signal })
   if (!response.ok) throw await toApiError(response)
   return response.json()
 }
