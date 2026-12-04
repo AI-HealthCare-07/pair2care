@@ -1,12 +1,34 @@
 // frontend/src/components/meal/MealPhoto.tsx
 // 올린 사진. 주소가 비었거나 불러오지 못하면 자리 표시(카메라 아이콘)를 보여 줌
+//  - image_url은 조회마다 바뀌는 10분 서명 URL(#265) → 잘 보이는 동안은 처음 주소를 계속 씀 (mealPhotoSrc.ts)
+//  - 못 불러오면(10분 지남) onExpired로 한 번만 다시 조회를 부탁함. 새 주소가 오면 그걸로 바꿈
+//    (진짜로 없는 사진이면 다시 조회해도 또 실패하므로, 새 주소가 잘 뜰 때까지는 한 번만 부탁해서 반복 조회를 막음)
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { nextPhotoState, type PhotoState } from './mealPhotoSrc'
 
-export default function MealPhoto({ src }: { src: string }) {
-  const [broken, setBroken] = useState(false)
+interface Props {
+  src: string
+  onExpired?: () => void
+}
 
-  if (!src || broken) {
+export default function MealPhoto({ src, onExpired }: Props) {
+  const [photo, setPhoto] = useState<PhotoState>({ shown: src, broken: false })
+  const askedAgain = useRef(false)
+
+  // props가 바뀐 렌더에서 바로 상태를 맞춤 (effect 안 setState 대신, React 문서의 "props 변화에 맞춰 상태 조정")
+  const next = nextPhotoState(photo, src)
+  if (next !== photo) setPhoto(next)
+
+  function handleError() {
+    setPhoto((prev) => ({ ...prev, broken: true }))
+    if (onExpired && !askedAgain.current) {
+      askedAgain.current = true
+      onExpired()
+    }
+  }
+
+  if (!next.shown || next.broken) {
     return (
       <div className="meal-photo meal-photo--empty">
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -17,5 +39,5 @@ export default function MealPhoto({ src }: { src: string }) {
       </div>
     )
   }
-  return <img className="meal-photo" src={src} alt="업로드한 사진" onError={() => setBroken(true)} />
+  return <img className="meal-photo" src={next.shown} alt="업로드한 사진" onError={handleError} onLoad={() => (askedAgain.current = false)} />
 }
