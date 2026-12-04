@@ -61,8 +61,10 @@ def test_combine() -> None:
 
 def test_judge_auroc_gain_needs_lower_end_above_zero() -> None:
     assert judge_auroc_gain((0.001, 0.03)) == PASS
-    assert judge_auroc_gain((0.0, 0.03)) == FAIL  # 0은 "유의하게 높음"이 아님
-    assert judge_auroc_gain((-0.02, 0.03)) == FAIL
+    assert judge_auroc_gain((0.0, 0.03)) == UNDECIDED  # 위 끝이 0보다 커서 탈락도 아님
+    assert judge_auroc_gain((-0.02, 0.03)) == UNDECIDED  # 0에 걸침
+    assert judge_auroc_gain((-0.03, 0.0)) == FAIL  # 위 끝 0도 탈락
+    assert judge_auroc_gain((-0.05, -0.01)) == FAIL
     assert judge_auroc_gain((np.nan, np.nan)) == UNDECIDED
     assert judge_auroc_gain((0.01, np.nan)) == UNDECIDED  # 아래 끝만 보고 통과시키지 않음
     assert judge_auroc_gain((0.03, 0.01)) == UNDECIDED

@@ -105,10 +105,14 @@ def combine(judgements: Iterable[Judgement]) -> Judgement:
 
 
 def judge_auroc_gain(difference: Interval) -> Judgement:
-    """(새 − 지금) AUROC 차이 구간의 아래 끝 > 0이면 통과. 0 이하면 나아졌다는 근거가 없어 탈락, 잘못된 구간은 판단 불가."""
+    """(새 − 지금) AUROC 차이 구간의 아래 끝 > 0이면 통과, 위 끝 ≤ 0이면 탈락, 0에 걸치면 판단 불가. 잘못된 구간도 판단 불가."""
     if not is_valid_interval(difference):
         return Judgement.UNDECIDED
-    return Judgement.PASS if difference[0] > 0 else Judgement.FAIL
+    if difference[0] > 0:
+        return Judgement.PASS
+    if difference[1] <= 0:
+        return Judgement.FAIL
+    return Judgement.UNDECIDED
 
 
 def judge_slope(slope: Interval) -> Judgement:
