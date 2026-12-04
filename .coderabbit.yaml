@@ -9,20 +9,26 @@ reviews:
     drafts: false                   # Draft PR은 리뷰 안 함 (Ready for review로 바꾸면 시작)
     base_branches:
       - develop                     # 기본 브랜치라 원래 포함되지만, 기본 브랜치가 바뀌어도 유지되게 명시함
-  # 폴더마다 볼 관점을 나눔 (12/4 하네스·CodeRabbit 회고). 문서 한 줄에 재시도 테이블 같은 무거운 제안이 오던 것 줄이기
+  # 폴더마다 볼 관점을 나눔 (12/4 하네스, CodeRabbit 회고). 문서 한 줄에 재시도 테이블 같은 무거운 제안이 오던 것 줄이기
   path_instructions:
     - path: "docs/**"
       instructions: |
-        명세 문서다. 코드 설계 제안(재시도 큐, 새 테이블, 인프라 추가)은 하지 않는다.
-        대신 이것만 본다: 문서끼리 서로 다른 곳(api.md, erd.md, survey-mapping.md, requirements.md),
+        명세 문서다. 이것만 본다: 문서끼리 서로 다른 곳(api.md, erd.md, survey-mapping.md, requirements.md),
         따옴표 안 응답 문구가 app/ 코드의 실제 문구와 다른 곳, 숫자와 표가 본문 설명과 맞지 않는 곳,
         "정할 것" 표의 확정 여부와 본문이 어긋난 곳.
+        코드 설계 제안(재시도 큐, 새 테이블, 인프라 추가) 대신 문서 일치만 본다.
     - path: "scripts/**"
       instructions: |
         운영 서버와 운영 DB에서 직접 돌리는 스크립트다. 다음을 우선 본다:
         실수로 운영 데이터를 지우거나 덮을 수 있는지, 다시 실행해도 안전한지(멱등), 중간에 끊기면 어떤 상태로 남는지,
         비밀번호, 키, 토큰이 명령줄, 로그, 화면에 남는지, 사용자 입력을 검증 없이 원격 명령에 넣는지.
         스타일 지적은 줄인다.
+    - path: "infra/**"
+      instructions: |
+        운영 서버 배포 설정이다(docker-compose.prod.yml, nginx). 다음을 우선 본다:
+        비밀값이 파일에 직접 들어가는지(envs/의 .env로 빼야 함), 포트나 DB, Redis가 밖으로 열리는지,
+        nginx의 HTTPS 리다이렉트, 업로드 크기 제한, 타임아웃이 SSE나 사진 업로드를 끊지 않는지,
+        이미지 태그가 latest라서 버전이 바뀌어도 모르는지.
     - path: "frontend/src/**"
       instructions: |
         모바일 한 화면(375px) 기준 React 앱이다. 다음을 우선 본다:
@@ -34,7 +40,19 @@ reviews:
         FastAPI 서버다. 응답 모양과 에러 문구는 docs/api.md와 같아야 한다(AGENTS.md).
         로그에 건강 수치, 메모, 제목 같은 사용자 입력을 남기지 않는다(REQ-NFR-006, REQ-NFR-015).
         남의 데이터를 볼 수 있는지(소유자 확인), N+1 쿼리, 트랜잭션 밖 외부 호출을 본다.
+        예측 결과는 "위험 참고치"로만 쓰고 "진단", "확정" 표현을 쓰지 않는다(AGENTS.md 5장).
+        테스트 데이터는 @example.com 가짜 값만 쓴다. 테스트에서 asyncio.run을 쓰지 않는다(이벤트 루프가 닫혀 뒤 DB 테스트가 깨짐).
     - path: "ai_worker/**"
       instructions: |
         Redis Stream 워커와 LLM 추천이다. 실제 LLM 호출은 테스트에서 모킹한다(CI에 실호출을 넣지 않음).
         가드레일과 서버 우선순위를 우회하는 경로, 실패 시 재시도와 dead-letter 처리, 프롬프트에 개인정보가 들어가는지 본다.
+    - path: "ml/**"
+      instructions: |
+        예측 모델 학습과 평가다. 다음을 우선 본다:
+        target leakage(정답이나 같은 시점에서 나온 입력), 같은 사람이 학습셋과 평가셋에 섞이는지,
+        to_score와 to_level이 서버(app/services/prediction/model.py)와 같은지, 판정 기준과 숫자가 docs/feedback-loop.md와 맞는지,
+        원본 데이터, 모델 가중치(.pkl), 개인 PC 경로가 코드나 커밋에 들어가는지, 학습 기록을 MLflow에 남기는지.
+        결과 문구는 진단이 아니라 위험도 참고값이어야 한다.
+    - path: "shared/**"
+      instructions: |
+        서버와 워커가 같이 쓰는 스키마다. pydantic만 쓰고 app, ai_worker를 import하지 않는다(AGENTS.md 2장).
