@@ -1,5 +1,5 @@
 /* ───── 109 안내 (CrisisNoticeCard, REQ-NFR-015) ───── */
-.crisis-card { display: grid; gap: 8px; padding: 16px; border-radius: 16px; background: #fff8e6; border: 1px solid #f3dfa8; }
+.crisis-card { display: grid; word-break: keep-all; /* "109"와 "에" 사이처럼 단어 중간에서 줄이 안 끊기게 */ gap: 8px; padding: 16px; border-radius: 16px; background: #fff8e6; border: 1px solid #f3dfa8; }
 .crisis-card__title { margin: 0; font-size: 16px; font-weight: 700; }
 .crisis-card__message { margin: 0; font-size: 15px; line-height: 1.5; }
 .crisis-card__call { justify-self: start; }

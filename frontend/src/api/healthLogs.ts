@@ -4,6 +4,7 @@
 //  - 기록 탭(S-19): 일일 기록 6종 조회·저장 (값 범위·소수점은 서버가 검사하고 400 문구를 줌)
 
 import { apiFetch, toApiError } from './client'
+import { readCrisisNotice, type CrisisNotice } from './crisisNotice'
 import { dateInSeoul } from './challenges'
 
 export type ConditionValue = 0 | 1 | 2
@@ -55,6 +56,7 @@ export interface NewHealthLog {
   value: number
   value2?: number
   measured_at: string // "2026-11-19T07:40" (시간대 없으면 서버가 KST로 봄)
+  memo?: string // 선택, 500자까지. 위기 표현이 있으면 응답에 crisis_notice (REQ-NFR-015)
 }
 
 // 가짜 모드: 저장한 값을 메모리에만 둠 (새로고침하면 사라짐)
@@ -69,14 +71,27 @@ export async function listHealthLogs(logType: DailyLogType, from: string, to: st
   return ((await res.json()) as { items: HealthLog[] }).items
 }
 
-/** 6-1 저장. 걸음 수는 같은 날이면 서버가 덮어씀(200). 범위 밖 등은 ApiError(400, 서버 문구) */
-export async function createHealthLog(body: NewHealthLog): Promise<void> {
+// 가짜 모드에서 109 안내를 볼 수 있게 서버 키워드 몇 개만 (진짜 검사는 서버 crisis_notice.py)
+const DEMO_CRISIS_WORDS = ['자살', '자해', '죽고싶']
+const DEMO_CRISIS_NOTICE: CrisisNotice = {
+  title: '혹시 마음이 힘드신가요?',
+  message: '혹시 힘든 마음이 있다면 자살예방 상담전화 109에 전화해 보세요. 24시간 이야기를 들어 드려요.',
+  phone: '109',
+}
+
+/**
+ * 6-1 저장. 걸음 수는 같은 날이면 서버가 덮어씀(200). 범위 밖 등은 ApiError(400, 서버 문구).
+ * 메모에 위기 표현이 있으면 109 안내를 돌려줌, 없으면 null (REQ-NFR-015, #259)
+ */
+export async function createHealthLog(body: NewHealthLog): Promise<CrisisNotice | null> {
   if (useMock) {
     mockLogs.push({ id: mockLogs.length + 1, value2: null, unit: null, memo: null, ...body, measured_at: `${body.measured_at}:00+09:00` })
-    return
+    const compact = (body.memo ?? '').replace(/\s/g, '')
+    return DEMO_CRISIS_WORDS.some((word) => compact.includes(word)) ? DEMO_CRISIS_NOTICE : null
   }
   const res = await apiFetch('/health-logs', { method: 'POST', body: JSON.stringify(body) })
   if (!res.ok) throw await toApiError(res)
+  return readCrisisNotice(await res.json().catch(() => null))
 }
 
 // ─────────────────────────────────────────────

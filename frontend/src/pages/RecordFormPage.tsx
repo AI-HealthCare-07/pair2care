@@ -2,14 +2,16 @@
 // 기록 입력 (Figma M07-c 혈압 기록, 다른 항목도 같은 틀) · api.md 6-1
 //  - 칸이 비었거나 숫자가 아니면 보내기 전에 막음. 범위·소수점은 서버가 검사하고 400 문구를 그대로 보여 줌
 //  - 날짜·시간 기본값은 지금(서울), 미래는 못 고르게 max (서버도 5분 여유 두고 막음)
-//  - 저장하면 그 항목 탭으로 돌아감
+//  - 저장하면 그 항목 탭으로 돌아감. 메모에 위기 표현이 있으면 돌아가지 않고 저장했다는 말 + 109 안내 카드를 보여 줌 (REQ-NFR-015, #259)
 // 빠진 것: Figma의 아침·저녁 칩은 저장할 칸이 없어서(6-1에 필드 없음) 이번엔 시각으로만 구분
 
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
+import type { CrisisNotice } from '../api/crisisNotice'
 import { createHealthLog } from '../api/healthLogs'
 import Button from '../components/common/Button'
+import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Input from '../components/common/Input'
 import TopBar from '../components/common/TopBar'
 import '../components/record/record.css'
@@ -28,10 +30,20 @@ function RecordForm({ type }: { type: RecordType }) {
   const [now] = useState(nowInSeoulInput)
   const [texts, setTexts] = useState<Record<RecordField['key'], string>>({ value: '', value2: '' })
   const [measuredAt, setMeasuredAt] = useState(now)
+  const [memo, setMemo] = useState('')
+  const [savedNotice, setSavedNotice] = useState<CrisisNotice | null>(null) // 저장했고 109 안내가 온 경우
   const [missing, setMissing] = useState<RecordField['key'] | null>(null) // 비어 있는 첫 칸
   const [serverError, setServerError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const back = () => navigate(`/records/${type.kind}`, { replace: true })
+  // 저장 중에 취소나 뒤로가기로 떠났으면 응답이 와도 이 화면 상태를 바꾸거나 다시 이동하지 않음 (CodeRabbit #280)
+  const isActiveRef = useRef(true)
+  useEffect(() => {
+    isActiveRef.current = true // StrictMode가 effect를 두 번 돌려도 다시 켜지게
+    return () => {
+      isActiveRef.current = false
+    }
+  }, [])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -48,12 +60,43 @@ function RecordForm({ type }: { type: RecordType }) {
     setSaving(true)
     try {
       const [[, value], second] = values as [readonly ['value', number], (readonly ['value2', number])?]
-      await createHealthLog({ log_type: type.logType, value, ...(second ? { value2: second[1] } : {}), measured_at: measuredAt })
+      const trimmedMemo = memo.trim()
+      const notice = await createHealthLog({
+        log_type: type.logType,
+        value,
+        ...(second ? { value2: second[1] } : {}),
+        measured_at: measuredAt,
+        ...(trimmedMemo ? { memo: trimmedMemo } : {}),
+      })
+      if (!isActiveRef.current) return
+      if (notice) {
+        setSavedNotice(notice) // 바로 돌아가면 안내를 못 봐서 이 화면에 머묾
+        setSaving(false)
+        return
+      }
       back()
     } catch (error) {
+      if (!isActiveRef.current) return
       setServerError(error instanceof ApiError ? error.message : '저장하지 못했어요. 잠시 후 다시 시도해 주세요.')
       setSaving(false)
     }
+  }
+
+  if (savedNotice) {
+    return (
+      <div className="record-form-screen">
+        <TopBar title={`오늘 ${type.title} 기록`} onBack={back} />
+        <div className="record-form">
+          <p className="record-form__title" role="status">
+            {type.title} 기록을 저장했어요.
+          </p>
+          <CrisisNoticeCard notice={savedNotice} />
+          <Button type="button" variant="secondary" fullWidth onClick={back}>
+            기록으로 돌아가기
+          </Button>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -84,6 +127,14 @@ function RecordForm({ type }: { type: RecordType }) {
           value={measuredAt}
           max={now}
           onChange={(event) => setMeasuredAt(event.target.value)}
+        />
+
+        <Input
+          label="메모 (선택)"
+          placeholder="예) 아침 약 먹기 전"
+          maxLength={500}
+          value={memo}
+          onChange={(event) => setMemo(event.target.value)}
         />
 
         {serverError && (
