@@ -6,6 +6,7 @@
 .challenge-empty { display: grid; justify-items: center; gap: 12px; padding: 40px 20px; border: 1px solid var(--color-line); border-radius: 20px; background: var(--color-surface); text-align: center; }
 .challenge-muted { font-size: 15px; line-height: 1.5; color: var(--color-muted); }
 .challenge-alert { font-size: 15px; line-height: 1.5; color: var(--color-warn); }
+.challenge-retry { display: grid; justify-items: start; gap: 8px; }
 
 .challenge-form-screen { min-height: 100dvh; background: var(--color-bg); }
 .challenge-form { display: flex; flex-direction: column; gap: 24px; padding: 24px 16px 32px; }
@@ -14,7 +15,7 @@
 
 .habit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .habit-tile { display: grid; justify-items: center; gap: 10px; padding: 18px 8px; border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 16px; cursor: pointer; }
-.habit-tile[aria-pressed='true'] { border: 2px solid var(--color-primary); padding: 17px 7px; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); font-weight: 700; }
+.habit-tile[aria-checked='true'] { border: 2px solid var(--color-primary); padding: 17px 7px; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); font-weight: 700; }
 .habit-tile:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
 .habit-badge { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); }
 .habit-badge.is-selected { background: var(--color-primary); color: #fff; }

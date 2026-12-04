@@ -28,8 +28,8 @@ export function formErrors(form: ChallengeForm, today: string): ChallengeFormErr
   const errors: ChallengeFormErrors = {}
   if (form.templateId === null) errors.template = '어떤 습관으로 할지 골라 주세요.'
   if (form.title.trim().length > MAX_TITLE_LENGTH) errors.title = `제목은 ${MAX_TITLE_LENGTH}자까지 쓸 수 있어요.`
-  if (!form.startsOn || form.startsOn < today) errors.startsOn = '시작일은 오늘부터 고를 수 있어요.'
-  if (form.endsOn && form.startsOn && form.endsOn < form.startsOn) errors.endsOn = '종료일은 시작일과 같거나 뒤여야 해요.'
+  if (!form.startsOn || form.startsOn < today) errors.startsOn = '시작 날짜는 오늘 이후로 선택해 주세요.' // 서버(8-7) 문구와 같게 (#258 현지 리뷰)
+  if (form.endsOn && form.startsOn && form.endsOn < form.startsOn) errors.endsOn = '종료 날짜는 시작 날짜보다 빠를 수 없어요.'
   return errors
 }
 
