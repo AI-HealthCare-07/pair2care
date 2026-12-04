@@ -35,7 +35,7 @@
 | 숫자 | decimal 컬럼(체중·허리둘레·기록 값)은 JSON number로 주고받음 (소수 둘째 자리까지) |
 | 목록 | `?limit=20&cursor=<마지막 id>` 커서 방식, 최신순. 응답 `{ "items": [...], "next_cursor": 123 \| null }` |
 | 에러 | 기존 코드처럼 FastAPI 기본 형식 `{ "detail": "한국어 메시지" }`. 입력 검사 실패는 FastAPI 기본 422 (`detail`이 배열)<br>**프론트가 종류로 갈라 처리해야 하는 에러에만** `code`를 붙임: `{ "detail": "한국어 메시지", "code": "SURVEY_VERSION_MISMATCH" }` → 프론트는 문구 글자가 아니라 `code`로 분기 (문구는 바뀔 수 있음)<br>구현: `app/core/exceptions.py`의 `AppError` + 전용 핸들러 (`HTTPException(detail={...})`는 `detail`이 한 번 더 감싸져서 쓰지 않음). `code` 목록은 아래 표와 `ErrorCode`를 같이 고침 |
-| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 400 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 400 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 400 (2-1, `field: consents`) |
+| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 400 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 400 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 400 (2-1, `field: consents`) · `CRISIS_TITLE_SHARED` 400 (8-7, 함께하는 챌린지 제목에 위기 표현 → 같은 높이의 `crisis_notice`로 109 카드, REQ-NFR-015) |
 | 상태 코드 | 200 조회·수정 / 201 생성 / 204 삭제 / 400 규칙 위반 / 401 인증 / 404 없음 / 403 권한 없음(예: 호스트만 가능) / 409 중복·순서 충돌 / 410 만료(예: 초대 링크 7일) / 422 형식 오류 / 429 횟수 제한(예: 응원 하루 1번) |
 | 로그 | 요청·응답 본문의 건강 수치는 서버 로그에 남기지 않음 (REQ-NFR-006) |
 | 오래 걸리는 작업 | LLM·식단 사진·결과지 OCR은 `202 + task_id` (AI 워커 TaskMessage·SSE와 같은 이름) → Redis Stream 워커 → 공통 SSE(12-6)의 `event: task`로 결과 알림 → 프론트가 해당 조회 API로 다시 가져옴 (REQ-NFR-005). 결과 내용은 이벤트에 넣지 않음 |
@@ -962,7 +962,12 @@ S-14, S-10 "이걸로 챌린지 만들기"
 2. `challenge_participants`: **만든 사람(= 호스트)은 `JOINED` + `joined_at = 지금`**, 초대한 사람은 `INVITED`
 3. 초대 알림 생성 (알림 담당과 맞춤)
 
-응답: 8-9 상세와 같은 형태
+응답: 8-9 상세와 같은 형태 + `crisis_notice` (아래)
+
+**위기 표현 (REQ-NFR-015, 12/4 지연 결정)**: 사용자가 직접 쓴 `title`에 자해·자살 표현이 있으면 (6-1과 같은 서버 키워드 목록, 템플릿 제목은 검사 안 함)
+- `SOLO`: 나만 보여서 그대로 만들고 201 응답에 `crisis_notice` (6-1과 같은 모양 `{ "title", "message", "phone": "109" }`). 없으면 `null`. 8-9 상세·목록에는 안 붙임
+- `PAIR`·`GROUP`: 제목이 짝꿍에게 보여서 **만들지 않음** → 400 `"함께하는 챌린지 이름은 짝꿍에게 보여서 이 표현은 쓸 수 없어요. 혼자 하기로 만들거나 이름을 바꿔 주세요."` + `code: CRISIS_TITLE_SHARED` + 같은 높이 `crisis_notice` (1장 `AppError`). 다른 검사보다 먼저 봄
+- 서버 로그엔 "위기 표현 안내 1건 (챌린지 제목)"만, 제목은 남기지 않음
 
 ### 8-8. 챌린지 초대 수락·거절·나가기·종료 (11/19 확정)
 | API | 누가 | 바뀌는 상태 | 규칙 |
@@ -1609,6 +1614,7 @@ S-26 · REQ-NOTI-009
 | `PATCH /api/v1/custom-reminders/{id}` | `title`·`days`·`remind_at`·`is_enabled` 중 보낸 것만 |
 | `DELETE /api/v1/custom-reminders/{id}` → 204 | 실제 삭제 (ERD) |
 - `title` 1~100자. **약 이름·용량을 적도록 유도하지 않음**(화면 예시는 "영양제 먹기·혈압 재기·물 마시기"), 짝꿍에게 안 보임, 로그 금지
+- 위기 표현 (REQ-NFR-015, 12/4 지연 결정): `title`에 자해·자살 표현이 있으면 **저장은 그대로** 하고 POST·PATCH 응답에 `crisis_notice` (6-1과 같은 모양, 없으면 `null`). 짝꿍에게 안 보여서 막지 않음. 구현은 `app/services/crisis_notice.py`의 `crisis_notice_for(title)` 한 줄, 로그엔 건수만
 - 1인당 10개 → 넘으면 409 `"리마인더는 10개까지 만들 수 있어요."`
 - `remind_at`은 `HH:MM`(10분 단위, 12-3 주기와 맞춤). 방해 금지 시간과 겹치면 저장하고 `warnings`로 안내 (ERD Note)
 

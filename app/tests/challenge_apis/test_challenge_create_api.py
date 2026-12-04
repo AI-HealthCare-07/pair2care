@@ -86,3 +86,40 @@ class TestChallengeCreateAPI(TestCase):
             )
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    async def test_solo_crisis_title_is_created_with_109_notice(self) -> None:
+        """REQ-NFR-015: 혼자 하는 챌린지는 나만 보여서 만들고 109 안내만 붙인다 (12/4 지연 결정)."""
+        async with new_client() as client:
+            await login(client, "chal-crisis-solo@example.com")
+            crisis = await client.post(
+                URL, json={"title": "죽고 싶 은 날에도 걷기", "times_per_week": 3, "mode": "SOLO"}
+            )
+            calm = await client.post(URL, json={"title": "10분 걷기", "times_per_week": 3, "mode": "SOLO"})
+
+        assert crisis.status_code == status.HTTP_201_CREATED
+        assert crisis.json()["title"] == "죽고 싶 은 날에도 걷기"  # 막거나 고치지 않음
+        assert crisis.json()["crisis_notice"]["phone"] == "109"
+        assert calm.json()["crisis_notice"] is None
+
+    async def test_shared_crisis_title_is_400_with_109_notice(self) -> None:
+        """PAIR·GROUP은 제목이 짝꿍에게 보여서 만들지 않고 400 + 109 안내 + code (12/4 지연 결정)."""
+        async with new_client() as client:
+            await login(client, "chal-crisis-pair@example.com")
+            responses = [
+                await client.post(
+                    URL,
+                    json={"title": "자해 안 하기", "times_per_week": 3, "mode": mode, "invite_user_ids": [999]},
+                )
+                for mode in ("PAIR", "GROUP")
+            ]
+            listed = await client.get(URL)
+
+        for response in responses:
+            assert response.status_code == status.HTTP_400_BAD_REQUEST
+            body = response.json()
+            assert body["code"] == "CRISIS_TITLE_SHARED"
+            assert body["detail"] == (
+                "함께하는 챌린지 이름은 짝꿍에게 보여서 이 표현은 쓸 수 없어요. 혼자 하기로 만들거나 이름을 바꿔 주세요."
+            )
+            assert body["crisis_notice"]["phone"] == "109"
+        assert listed.json()["items"] == []  # 아무것도 만들어지지 않음

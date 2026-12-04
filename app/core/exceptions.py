@@ -4,12 +4,15 @@
 프론트가 문구 글자가 아니라 종류로 갈라서 처리해야 하는 에러에만 AppError로 `code`를 붙임
 → `{"detail": "한국어 문구", "code": "SURVEY_VERSION_MISMATCH"}`
 어느 문항인지 알려야 하는 400은 `field`도 같이 → `{"detail": ..., "code": "SURVEY_FIELD_INVALID", "field": "alcohol_amount"}`
+화면에 더 보여 줄 값이 있으면 `extra`로 같은 높이에 → `{"detail": ..., "code": "CRISIS_TITLE_SHARED", "crisis_notice": {...}}`
 
 HTTPException(detail={...})로 던지면 `{"detail": {"detail": ..., "code": ...}}`로 한 번 더 감싸지므로
 AppError + 전용 핸들러로 같은 높이에 내려줌.
 """
 
+from collections.abc import Mapping
 from enum import StrEnum
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import ORJSONResponse
@@ -24,17 +27,28 @@ class ErrorCode(StrEnum):
     SURVEY_FIELD_INVALID = "SURVEY_FIELD_INVALID"  # 3-1 문항 규칙 위반, field 문항으로 이동
     SIGNUP_UNDER_14 = "SIGNUP_UNDER_14"  # 2-1 만 14세 미만, field=birthday
     SIGNUP_TERMS_REQUIRED = "SIGNUP_TERMS_REQUIRED"  # 2-1 필수 약관 미동의·옛 버전, field=consents
+    CRISIS_TITLE_SHARED = (
+        "CRISIS_TITLE_SHARED"  # 8-7 함께하는 챌린지 제목에 위기 표현, crisis_notice 같이 (REQ-NFR-015)
+    )
 
 
 class AppError(Exception):
     """`code`가 필요한 에러. code가 필요 없으면 HTTPException을 그대로 씀."""
 
-    def __init__(self, status_code: int, detail: str, code: ErrorCode, field: str | None = None) -> None:
+    def __init__(
+        self,
+        status_code: int,
+        detail: str,
+        code: ErrorCode,
+        field: str | None = None,
+        extra: Mapping[str, Any] | None = None,
+    ) -> None:
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
         self.code = code
         self.field = field  # 프론트가 이동할 문항 이름 (없으면 응답에서 뺌)
+        self.extra = dict(extra or {})  # 화면에 더 보여 줄 값 (예: crisis_notice). detail·code·field 키는 덮지 않음
 
 
 async def app_error_handler(_: Request, exc: Exception) -> ORJSONResponse:
@@ -42,7 +56,7 @@ async def app_error_handler(_: Request, exc: Exception) -> ORJSONResponse:
     # assert는 python -O에서 사라지므로 쓰지 않고 그대로 다시 던짐
     if not isinstance(exc, AppError):
         raise exc
-    content: dict[str, str] = {"detail": exc.detail, "code": exc.code.value}
+    content: dict[str, Any] = {**exc.extra, "detail": exc.detail, "code": exc.code.value}
     if exc.field is not None:
         content["field"] = exc.field
     return ORJSONResponse(status_code=exc.status_code, content=content)
