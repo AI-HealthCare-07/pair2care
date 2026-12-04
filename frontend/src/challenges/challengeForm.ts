@@ -1,0 +1,62 @@
+// frontend/src/challenges/challengeForm.ts
+// S-13 챌린지 목록 한 줄 문구와 S-14 챌린지 만들기 폼 → 8-7 요청 (화면과 떼어 테스트하려고 순수 함수로 둠)
+import type { Challenge, ChallengeCreateBody, ChallengeTemplate } from '../api/challenges'
+
+export const MIN_TIMES_PER_WEEK = 1
+export const MAX_TIMES_PER_WEEK = 7
+export const MAX_TITLE_LENGTH = 100
+
+export interface ChallengeForm {
+  templateId: number | null
+  templateTitle: string
+  /** 비우면 템플릿 제목을 씀 (8-7 "title 생략하면 템플릿 제목") */
+  title: string
+  timesPerWeek: number
+  startsOn: string
+  /** '' = 기한 없음 */
+  endsOn: string
+}
+
+export type ChallengeFormErrors = Partial<Record<'template' | 'title' | 'startsOn' | 'endsOn', string>>
+
+export function clampTimesPerWeek(value: number): number {
+  return Math.min(MAX_TIMES_PER_WEEK, Math.max(MIN_TIMES_PER_WEEK, Math.round(value)))
+}
+
+/** 보내기 전에 막을 것만 (나머지는 서버 400 문구를 그대로 보여 줌). 날짜는 YYYY-MM-DD 문자열 비교 */
+export function formErrors(form: ChallengeForm, today: string): ChallengeFormErrors {
+  const errors: ChallengeFormErrors = {}
+  if (form.templateId === null) errors.template = '어떤 습관으로 할지 골라 주세요.'
+  if (form.title.trim().length > MAX_TITLE_LENGTH) errors.title = `제목은 ${MAX_TITLE_LENGTH}자까지 쓸 수 있어요.`
+  if (!form.startsOn || form.startsOn < today) errors.startsOn = '시작 날짜는 오늘 이후로 선택해 주세요.' // 서버(8-7) 문구와 같게 (#258 현지 리뷰)
+  if (form.endsOn && form.startsOn && form.endsOn < form.startsOn) errors.endsOn = '종료 날짜는 시작 날짜보다 빠를 수 없어요.'
+  return errors
+}
+
+/** 8-7 요청. 짝꿍 API 전이라 혼자 하기(SOLO, 초대 없음)만 보냄 */
+export function toCreateRequest(form: ChallengeForm): ChallengeCreateBody {
+  const title = form.title.trim()
+  return {
+    challenge_template_id: form.templateId,
+    ...(title ? { title } : {}),
+    times_per_week: clampTimesPerWeek(form.timesPerWeek),
+    starts_on: form.startsOn,
+    ends_on: form.endsOn || null,
+    mode: 'SOLO',
+    invite_user_ids: [],
+  }
+}
+
+/** 목록 한 줄 아래 문구 (11/19 결정 : 이번 주 N회, 누적 먼저, 연속은 뒤). 값이 없으면 그 조각만 뺌 */
+export function challengeSubText(challenge: Challenge): string {
+  const parts = [`주 ${challenge.this_week.target}회`]
+  if (challenge.total_checked !== undefined) parts.push(`누적 ${challenge.total_checked}회`)
+  if (challenge.streak_weeks) parts.push(`연속 ${challenge.streak_weeks}주`)
+  return parts.join(', ')
+}
+
+/** S-13 "해 볼 수 있는 챌린지": 이미 진행 중인 기본 습관은 뺌 (12/4). 직접 만든 챌린지(id 없음)는 영향 없음 */
+export function availableTemplates(templates: ChallengeTemplate[], challenges: Challenge[]): ChallengeTemplate[] {
+  const inUse = new Set(challenges.map((challenge) => challenge.challenge_template_id).filter((id) => id != null))
+  return templates.filter((template) => !inUse.has(template.id))
+}

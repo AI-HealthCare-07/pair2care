@@ -20,6 +20,7 @@ import type { PredictionDetail } from '../api/predictions'
 import { predictionsApi } from '../api/predictionsApi'
 import Button from '../components/common/Button'
 import MedicalNotice from '../components/common/MedicalNotice'
+import { HomeIcon } from '../components/common/NavIcons'
 import TopBar from '../components/common/TopBar'
 import { GeneralCheckupCard } from '../components/prediction/CheckupLines'
 import CompareCard from '../components/prediction/CompareCard'
@@ -139,7 +140,15 @@ export default function PredictionPage() {
 
   return (
     <div className="pred-screen">
-      <TopBar title={isGeneral ? '건강 안내' : '나의 위험도'} onBack={goHome} />
+      {/* 처음 쓰는 사람은 ‹가 홈으로 간다는 걸 모름 → 화살표 대신 오른쪽 위 집 아이콘 + 내용 끝 "홈으로 가기" (12/4 운영 확인) */}
+      <TopBar
+        title={isGeneral ? '건강 안내' : '나의 위험도'}
+        right={
+          <button type="button" className="ui-topbar__icon" onClick={goHome} aria-label="홈으로 가기">
+            <HomeIcon size={24} />
+          </button>
+        }
+      />
       <main className="pred-body">
         {predictionsApi.isMock && (
           <p className="pred-dev">가짜 데이터 ({mockScenario ?? 'normal'}) · 주소 뒤 ?mock=이름 으로 바꿀 수 있어요</p>
@@ -156,9 +165,14 @@ export default function PredictionPage() {
             <p className="pred-error" role="alert">
               {state.message}
             </p>
-            <Button variant="secondary" fullWidth onClick={reload}>
-              다시 불러오기
-            </Button>
+            <div className="pred-actions">
+              <Button variant="secondary" fullWidth onClick={reload}>
+                다시 불러오기
+              </Button>
+              <Button variant="secondary" fullWidth onClick={goHome}>
+                홈으로 가기
+              </Button>
+            </div>
           </>
         )}
 
@@ -169,6 +183,11 @@ export default function PredictionPage() {
             {state.view.metabolic && <MetabolicCard metabolic={state.view.metabolic} />}
             <GeneralGuide />
             <MedicalNotice />
+            <div className="pred-actions">
+              <Button fullWidth onClick={goHome}>
+                홈으로 가기
+              </Button>
+            </div>
           </>
         )}
 
@@ -209,6 +228,11 @@ export default function PredictionPage() {
               <span>{SURVEY_LIMIT_NOTICE}</span>
             </p>
             <MedicalNotice />
+            <div className="pred-actions">
+              <Button fullWidth onClick={goHome}>
+                홈으로 가기
+              </Button>
+            </div>
           </>
         )}
       </main>

@@ -10,7 +10,6 @@ export const NUTRIENT_LABEL: Record<FeedbackKey, string> = { sodium_mg: '나트�
 const SUBJECT: Record<FeedbackKey, string> = { sodium_mg: '나트륨이', carbs_g: '탄수화물이', sugar_g: '당류가' }
 const OBJECT: Record<FeedbackKey, string> = { sodium_mg: '나트륨을', carbs_g: '탄수화물을', sugar_g: '당류를' }
 export const NUTRIENT_UNIT: Record<FeedbackKey, string> = { sodium_mg: 'mg', carbs_g: 'g', sugar_g: 'g' }
-export const NUTRIENT_EMOJI: Record<FeedbackKey, string> = { sodium_mg: '🧂', carbs_g: '🍚', sugar_g: '🍬' }
 const DIAGNOSIS: Record<FeedbackKey, string> = { sodium_mg: '고혈압', carbs_g: '당뇨', sugar_g: '당뇨' }
 
 /** 영양소 카드 순서 (Figma M11: 나트륨 → 탄수화물 → 당류) */

@@ -13,7 +13,6 @@ import Button from '../components/common/Button'
 import MedicalNotice from '../components/common/MedicalNotice'
 import TopBar from '../components/common/TopBar'
 import {
-  NUTRIENT_EMOJI,
   NUTRIENT_LABEL,
   NUTRIENT_UNIT,
   formatAmount,
@@ -104,7 +103,6 @@ export default function MealResultPage() {
         {cards.map((h) => (
           <section key={h.key} className="meal-highlight" aria-labelledby={`meal-highlight-${h.key}`}>
             <h2 id={`meal-highlight-${h.key}`} className="meal-highlight__title">
-              <span aria-hidden="true">{NUTRIENT_EMOJI[h.key]} </span>
               {h.title}
             </h2>
             <p className="meal-highlight__detail">{h.detail}</p>

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { mealsApi } from '../api/mealsApi'
-import { MealApiError, type MealListResponse } from '../api/meals'
+import { MealApiError, isMealFeatureMissing, type MealListResponse } from '../api/meals'
 import Button from '../components/common/Button'
 import ChallengeRateCard from '../components/record/ChallengeRateCard'
 import RecordTabs from '../components/record/RecordTabs'
@@ -20,6 +20,7 @@ import {
   todayKst,
 } from '../components/meal/mealSlots'
 import '../components/meal/meal.css'
+import { CameraIcon } from '../components/common/UiIcons'
 
 // api.md 10-1: jpg / png / webp, 최대 10MB (정할 것 16번 제안값)
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -36,13 +37,19 @@ export default function MealsPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
+  // 서버에 식단 API가 아직 없음 (404) → 오류 대신 준비 중 안내, 올리기 막음
+  const [unavailable, setUnavailable] = useState(false)
 
   const load = useCallback(async () => {
     try {
       setData(await mealsApi.listMeals(date))
       setLoadError(null)
+      setUnavailable(false) // 준비 중이었다가 API가 생겼으면 원래 화면으로 (#264 CodeRabbit)
     } catch (err) {
-      setLoadError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
+      if (isMealFeatureMissing(err)) {
+        setUnavailable(true)
+        setLoadError(null) // 오류 안내와 준비 중 안내가 같이 보이지 않게
+      } else setLoadError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
     } finally {
       setLoading(false)
     }
@@ -59,7 +66,11 @@ export default function MealsPage() {
         setLoadError(null)
       })
       .catch((err) => {
-        if (!ignore) setLoadError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
+        if (ignore) return
+        if (isMealFeatureMissing(err)) {
+          setUnavailable(true)
+          setLoadError(null)
+        } else setLoadError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
       })
       .finally(() => {
         if (!ignore) setLoading(false)
@@ -98,7 +109,10 @@ export default function MealsPage() {
       const res = await mealsApi.uploadMeal(file)
       navigate(`/records/meals/${res.meal_id}`) // S-22에서 분석 결과를 기다림
     } catch (err) {
-      if (err instanceof MealApiError) {
+      if (isMealFeatureMissing(err)) {
+        setUnavailable(true)
+        setLoadError(null)
+      } else if (err instanceof MealApiError) {
         setUploadError(err.message)
         // 503: 기록은 FAILED로 남아 있으므로 목록을 다시 불러와 보여 줌 (api.md 10-1)
         if (err.status === 503) void load()
@@ -158,7 +172,13 @@ export default function MealsPage() {
           </p>
         )}
 
-        {!loading && !loadError && (
+        {unavailable && (
+          <p className="meal-status" role="status">
+            식단 기록은 준비 중이에요. 곧 사진으로 기록할 수 있어요.
+          </p>
+        )}
+
+        {!loading && !loadError && !unavailable && (
           <>
             {items.length > 0 && (
               <ul className="meal-list">
@@ -201,8 +221,22 @@ export default function MealsPage() {
           </>
         )}
 
-        <Button variant="secondary" fullWidth className="meal-mt-16" onClick={openPicker} loading={uploading}>
-          {uploading ? '사진을 올리고 있어요' : '📷 식단 사진 올리기'}
+        <Button
+          variant="secondary"
+          fullWidth
+          className="meal-mt-16"
+          onClick={openPicker}
+          loading={uploading}
+          disabled={unavailable}
+        >
+          {uploading ? (
+            '사진을 올리고 있어요'
+          ) : (
+            <span className="ui-icon-label">
+              <CameraIcon />
+              식단 사진 올리기
+            </span>
+          )}
         </Button>
         <input
           ref={fileRef}

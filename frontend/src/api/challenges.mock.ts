@@ -1,10 +1,10 @@
-import type { Challenge, NextChallenge } from './challenges'
+import type { Challenge, ChallengeCreateBody, ChallengeTemplate, NextChallenge } from './challenges'
 import { ApiError } from './client'
 
 const demoChallenges: Challenge[] = [
-  { id: 1, title: '점심 후 10분 걷기', status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 2, target: 3 }, checked_today: false, decision_required: false },
-  { id: 2, title: '물 6잔 마시기', status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 3, target: 7 }, checked_today: false, decision_required: false },
-  { id: 3, title: '단 음료 대신 아메리카노', status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false },
+  { id: 1, title: '점심 후 10분 걷기', challenge_template_id: 1, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 2, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 9, streak_weeks: 2 },
+  { id: 2, title: '물 6잔 마시기', challenge_template_id: 2, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 3, target: 7 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 15, streak_weeks: 0 },
+  { id: 3, title: '단 음료 대신 아메리카노', challenge_template_id: null, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 4, streak_weeks: 1 },
 ]
 
 export function listChallenges(): Challenge[] {
@@ -33,6 +33,7 @@ export function checkChallenge(id: number) {
   if (!challenge.checked_today) {
     challenge.checked_today = true
     challenge.this_week = { ...challenge.this_week, checked: challenge.this_week.checked + 1 }
+    challenge.total_checked = (challenge.total_checked ?? 0) + 1 // 실제로 체크가 바뀔 때만 누적도 (#258 CodeRabbit)
   }
   return challenge.this_week
 }
@@ -42,6 +43,7 @@ export function undoChallengeCheck(id: number) {
   if (challenge.checked_today) {
     challenge.checked_today = false
     challenge.this_week = { ...challenge.this_week, checked: Math.max(0, challenge.this_week.checked - 1) }
+    challenge.total_checked = Math.max(0, (challenge.total_checked ?? 0) - 1)
   }
 }
 
@@ -57,3 +59,38 @@ export function readNextChallenge(): NextChallenge | null {
     source_url: null,
   }
 }
+
+// 백엔드 scripts/seed_challenge_templates.py와 같은 7종
+const demoTemplates: ChallengeTemplate[] = [
+  { id: 1, title: '10분 걷기', category: 'WALK', default_times_per_week: 3 },
+  { id: 2, title: '물 6잔 마시기', category: 'WATER', default_times_per_week: 5 },
+  { id: 3, title: '30분 운동하기', category: 'EXERCISE', default_times_per_week: 3 },
+  { id: 4, title: '5분 스트레칭', category: 'STRETCH', default_times_per_week: 5 },
+  { id: 5, title: '술 없는 날', category: 'LESS_ALCOHOL', default_times_per_week: 4 },
+  { id: 6, title: '체중 재기', category: 'WEIGHT', default_times_per_week: 2 },
+  { id: 7, title: '금연', category: 'NO_SMOKING', default_times_per_week: 7 },
+]
+
+export function listChallengeTemplates(): ChallengeTemplate[] {
+  return demoTemplates.map((template) => ({ ...template }))
+}
+
+export function createChallenge(body: ChallengeCreateBody): number {
+  const template = demoTemplates.find((item) => item.id === body.challenge_template_id)
+  const id = Math.max(0, ...demoChallenges.map((item) => item.id)) + 1
+  demoChallenges.push({
+    id,
+    title: body.title ?? template?.title ?? '새 챌린지',
+    challenge_template_id: template?.id ?? null,
+    status: 'ACTIVE',
+    my_status: 'JOINED',
+    this_week: { checked: 0, target: body.times_per_week },
+    checked_today: false,
+    decision_required: false,
+    mode: body.mode,
+    total_checked: 0,
+    streak_weeks: 0,
+  })
+  return id
+}
+

@@ -82,9 +82,19 @@
   font-weight: 700;
 }
 .home-condition {
-  display: flex;
-  flex-wrap: wrap;
+  /* 좋음, 보통, 나쁨을 한 줄에 같은 너비로 (아이콘이 붙어 폭이 늘어 나쁨이 아래로 떨어지던 것, 12/3) */
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+
+.home-condition .ui-chip {
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.home-condition .ui-icon-label {
+  gap: 6px;
 }
 
 .home-muted {
@@ -118,3 +128,8 @@
 
 /* 항상 두는 알림 문단(role=status)이 비어 있을 때: 화면·카드 간격에서는 빠지고 스크린리더 트리에는 남음 (display:none이면 안 읽힘) */
 .home-live:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* 오늘 할 챌린지가 없을 때 카드 (12/4) */
+.home-challenges__empty { justify-items: center; text-align: center; }
+.home-challenges__empty p { margin: 0; }
+.home-challenges__empty .ui-btn { justify-self: stretch; }

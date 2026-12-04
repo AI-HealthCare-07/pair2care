@@ -82,7 +82,7 @@
   position: absolute; top: 5px; right: 5px; width: 44px; border-color: transparent;
   background: transparent; color: var(--color-muted); font-size: 25px;
 }
-.games-success-icon { margin-bottom: 4px; font-size: 38px; line-height: 1.25; }
+.games-success-icon { margin-bottom: 4px; font-size: 38px; line-height: 1.25; color: var(--color-primary); }
 .games-success-panel h2 { margin: 0 0 5px; font-size: 32px; color: #5337ab; }
 .games-choices { display: grid; gap: 8px; }
 .games-confetti {
