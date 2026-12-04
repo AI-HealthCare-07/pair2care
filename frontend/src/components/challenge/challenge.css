@@ -8,7 +8,7 @@
 .challenge-alert { font-size: 15px; line-height: 1.5; color: var(--color-warn); }
 .challenge-retry { display: grid; justify-items: start; gap: 8px; }
 
-.challenge-form-screen { min-height: 100dvh; background: var(--color-bg); }
+.challenge-form-screen { max-width: 375px; min-height: 100dvh; margin: 0 auto; background: var(--color-bg); } /* PC에서도 폰 폭으로 가운데 (meal-screen과 같음) */
 .challenge-form { display: flex; flex-direction: column; gap: 24px; padding: 24px 16px 32px; }
 .challenge-form fieldset { display: grid; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .challenge-form legend { padding: 0; margin-bottom: 12px; font-size: 18px; font-weight: 700; }

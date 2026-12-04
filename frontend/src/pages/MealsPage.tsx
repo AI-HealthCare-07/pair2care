@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { mealsApi } from '../api/mealsApi'
-import { MealApiError, type MealListResponse } from '../api/meals'
+import { MealApiError, isMealFeatureMissing, type MealListResponse } from '../api/meals'
 import Button from '../components/common/Button'
 import ChallengeRateCard from '../components/record/ChallengeRateCard'
 import RecordTabs from '../components/record/RecordTabs'
@@ -37,13 +37,16 @@ export default function MealsPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
+  // 서버에 식단 API가 아직 없음 (404) → 오류 대신 준비 중 안내, 올리기 막음
+  const [unavailable, setUnavailable] = useState(false)
 
   const load = useCallback(async () => {
     try {
       setData(await mealsApi.listMeals(date))
       setLoadError(null)
     } catch (err) {
-      setLoadError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
+      if (isMealFeatureMissing(err)) setUnavailable(true)
+      else setLoadError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
     } finally {
       setLoading(false)
     }
@@ -60,7 +63,9 @@ export default function MealsPage() {
         setLoadError(null)
       })
       .catch((err) => {
-        if (!ignore) setLoadError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
+        if (ignore) return
+        if (isMealFeatureMissing(err)) setUnavailable(true)
+        else setLoadError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
       })
       .finally(() => {
         if (!ignore) setLoading(false)
@@ -99,7 +104,9 @@ export default function MealsPage() {
       const res = await mealsApi.uploadMeal(file)
       navigate(`/records/meals/${res.meal_id}`) // S-22에서 분석 결과를 기다림
     } catch (err) {
-      if (err instanceof MealApiError) {
+      if (isMealFeatureMissing(err)) {
+        setUnavailable(true)
+      } else if (err instanceof MealApiError) {
         setUploadError(err.message)
         // 503: 기록은 FAILED로 남아 있으므로 목록을 다시 불러와 보여 줌 (api.md 10-1)
         if (err.status === 503) void load()
@@ -159,7 +166,13 @@ export default function MealsPage() {
           </p>
         )}
 
-        {!loading && !loadError && (
+        {unavailable && (
+          <p className="meal-status" role="status">
+            식단 기록은 준비 중이에요. 곧 사진으로 기록할 수 있어요.
+          </p>
+        )}
+
+        {!loading && !loadError && !unavailable && (
           <>
             {items.length > 0 && (
               <ul className="meal-list">
@@ -202,7 +215,14 @@ export default function MealsPage() {
           </>
         )}
 
-        <Button variant="secondary" fullWidth className="meal-mt-16" onClick={openPicker} loading={uploading}>
+        <Button
+          variant="secondary"
+          fullWidth
+          className="meal-mt-16"
+          onClick={openPicker}
+          loading={uploading}
+          disabled={unavailable}
+        >
           {uploading ? (
             '사진을 올리고 있어요'
           ) : (
