@@ -1,6 +1,7 @@
 """scripts/export_feedback.py: 재학습 쌍 규칙 (#148) — 순수 규칙은 DB 없이, 뽑기는 데모 시드(가상 데이터)로."""
 
 import csv
+import random
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -128,11 +129,38 @@ def test_build_pairs_one_pair_per_checkup_and_disease() -> None:
     assert list(pairs[0].model_inputs) == list(FEATURE_NAMES)  # 학습과 같은 12개 입력
 
 
-def test_csv_rows_have_sequence_not_user() -> None:
-    pair = FeedbackPair(Disease.DIABETES, dict.fromkeys(FEATURE_NAMES, 0), 1, 3)
-    rows = to_csv_rows([pair, pair])
-    assert [row["seq"] for row in rows] == [1, 2]
-    assert set(rows[0]) == set(CSV_COLUMNS) and "user_id" not in rows[0]
+def pair_of(person: int, disease: Disease = Disease.DIABETES) -> FeedbackPair:
+    """gap_days에 원래 사람(목록 순서)을 넣어 두고, 번호를 매긴 뒤에도 같은 사람끼리 묶이는지 봄."""
+    return FeedbackPair(disease, dict.fromkeys(FEATURE_NAMES, 0), 1, person)
+
+
+def test_csv_rows_have_no_user_id() -> None:
+    rows = to_csv_rows([[pair_of(0)], [pair_of(1)]], random.Random(0))
+    assert all(set(row) == set(CSV_COLUMNS) for row in rows)
+    assert "user_id" not in CSV_COLUMNS and "user_id" not in rows[0]
+
+
+def test_same_person_pairs_get_same_number() -> None:
+    by_person = [[pair_of(i, Disease.DIABETES), pair_of(i, Disease.HYPERTENSION)] for i in range(20)]
+    rows = to_csv_rows([*by_person, []], random.Random(0))  # 쌍이 없는 사람은 번호 없음
+    numbers: dict[int, set[int]] = {}
+    for row in rows:
+        numbers.setdefault(row["gap_days"], set()).add(row["person"])
+    assert all(len(found) == 1 for found in numbers.values())  # 같은 사람 → 같은 번호
+    assert sorted(found.pop() for found in numbers.values()) == list(range(1, 21))  # 1부터 빈틈없이
+    assert [row["seq"] for row in rows] == list(range(1, 41))
+
+
+def test_person_numbers_and_rows_are_shuffled() -> None:
+    by_person = [[pair_of(i), pair_of(i)] for i in range(30)]
+    rows = to_csv_rows(by_person, random.Random(0))
+    original = [row["gap_days"] for row in rows]
+    assert original != sorted(original)  # seq 순서로 목록(가입) 순서가 보이지 않음
+    assert [row["person"] for row in rows] != sorted(row["person"] for row in rows)  # 같은 사람 행이 붙어 있지 않음
+    numbering = {row["gap_days"]: row["person"] for row in rows}
+    assert numbering != {i: i + 1 for i in range(30)}  # 목록 순서대로 번호를 매기지 않음
+    other = {row["gap_days"]: row["person"] for row in to_csv_rows(by_person, random.Random(1))}
+    assert numbering != other  # 섞는 난수가 다르면 번호도 달라짐 (번호가 사람에 고정되지 않음)
 
 
 # ───── DB에서 뽑기 (데모 시드 가상 사용자) ─────
@@ -214,8 +242,8 @@ class TestExportFeedbackWithConsent(TestCase):
                 "pairs_diabetes": 0,
                 "pairs_hypertension": 1,
             }
-            assert [(row["seq"], row["disease"], row["label"], row["gap_days"]) for row in rows] == [
-                ("1", "HYPERTENSION", "1", "0")
+            assert [(row["seq"], row["person"], row["disease"], row["label"], row["gap_days"]) for row in rows] == [
+                ("1", "1", "HYPERTENSION", "1", "0")
             ]
             assert "user_id" not in rows[0] and "email" not in rows[0]
 
