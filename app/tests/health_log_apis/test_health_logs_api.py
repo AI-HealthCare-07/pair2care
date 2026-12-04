@@ -62,6 +62,26 @@ class TestHealthLogsAPI(TestCase):
         body = response.json()
         assert (body["value"], body["value2"], body["unit"], body["memo"]) == (132, 84, "mmHg", "아침 약 먹기 전")
         assert body["measured_at"].endswith("+09:00")
+        assert body["crisis_notice"] is None  # 위기 표현 없음
+
+    async def test_crisis_memo_is_saved_with_109_notice(self) -> None:
+        # REQ-NFR-015: 메모는 그대로 저장하고 응답에 109 안내만 붙임 (6-2 조회에는 안 붙임)
+        async with new_client() as client:
+            await self.login(client, "hl-crisis@example.com")
+            created = await self.post(client, log_type="CONDITION", value=2, memo="요즘 너무 지쳐서 죽고 싶 어요")
+            listed = await client.get(
+                URL, params={"log_type": "CONDITION", "from": str(kst_now().date()), "to": str(kst_now().date())}
+            )
+            log_id = created.json()["id"]
+            calm = await client.patch(f"{URL}/{log_id}", json={"memo": "오늘은 좀 나아요"})
+            again = await client.patch(f"{URL}/{log_id}", json={"memo": "자해하고 싶은 마음이 들어요"})
+
+        assert created.status_code == status.HTTP_201_CREATED
+        assert created.json()["memo"] == "요즘 너무 지쳐서 죽고 싶 어요"  # 막거나 지우지 않음
+        assert created.json()["crisis_notice"]["phone"] == "109"
+        assert "crisis_notice" not in listed.json()["items"][0]
+        assert calm.json()["crisis_notice"] is None
+        assert again.json()["crisis_notice"]["phone"] == "109"
 
     async def test_measured_at_defaults_to_now_and_decimal_kept(self) -> None:
         async with new_client() as client:
