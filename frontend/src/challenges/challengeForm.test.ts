@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Challenge } from '../api/challenges'
-import { challengeSubText, clampTimesPerWeek, formErrors, toCreateRequest, type ChallengeForm } from './challengeForm'
+import type { Challenge, ChallengeTemplate } from '../api/challenges'
+import { availableTemplates, challengeSubText, clampTimesPerWeek, formErrors, toCreateRequest, type ChallengeForm } from './challengeForm'
 
 const TODAY = '2026-12-03'
 const form = (overrides: Partial<ChallengeForm> = {}): ChallengeForm => ({
@@ -72,5 +72,32 @@ describe('목록 한 줄 문구 (8-9)', () => {
 
   it('값이 없는 예전 응답이면 주 횟수만', () => {
     expect(challengeSubText(challenge)).toBe('주 3회')
+  })
+})
+
+describe('해 볼 수 있는 챌린지 (S-13)', () => {
+  const templates: ChallengeTemplate[] = [
+    { id: 1, title: '10분 걷기', category: 'WALK', default_times_per_week: 3 },
+    { id: 2, title: '물 6잔 마시기', category: 'WATER', default_times_per_week: 5 },
+    { id: 7, title: '금연', category: 'NO_SMOKING', default_times_per_week: 7 },
+  ]
+  const base: Challenge = {
+    id: 10,
+    title: '점심 먹고 걷기',
+    status: 'ACTIVE',
+    my_status: 'JOINED',
+    this_week: { checked: 0, target: 3 },
+    checked_today: false,
+    decision_required: false,
+  }
+
+  it('진행 중인 기본 습관은 빼고, 이름을 바꿔 만들어도 id로 뺌', () => {
+    const result = availableTemplates(templates, [{ ...base, challenge_template_id: 1 }])
+    expect(result.map((template) => template.id)).toEqual([2, 7])
+  })
+
+  it('직접 만든 챌린지(null)나 id가 없는 예전 응답은 아무것도 안 뺌', () => {
+    const result = availableTemplates(templates, [{ ...base, challenge_template_id: null }, { ...base, id: 11 }])
+    expect(result).toHaveLength(3)
   })
 })

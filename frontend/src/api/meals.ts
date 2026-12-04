@@ -39,6 +39,14 @@ export class MealApiError extends Error {
   }
 }
 
+/**
+ * 식단 API(10-x)가 서버에 아직 없으면 목록 조회도 404 → 화면은 "준비 중"으로 보여 줌 (12/4 운영 확인).
+ * 10-3 목록은 데이터가 없어도 200 + 빈 목록이라, 404는 라우터가 없다는 뜻으로만 씀
+ */
+export function isMealFeatureMissing(err: unknown): boolean {
+  return err instanceof MealApiError && err.status === 404
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await apiFetch(path, options)
   if (!res.ok) {

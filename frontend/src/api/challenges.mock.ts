@@ -2,9 +2,9 @@ import type { Challenge, ChallengeCreateBody, ChallengeTemplate, NextChallenge }
 import { ApiError } from './client'
 
 const demoChallenges: Challenge[] = [
-  { id: 1, title: '점심 후 10분 걷기', status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 2, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 9, streak_weeks: 2 },
-  { id: 2, title: '물 6잔 마시기', status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 3, target: 7 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 15, streak_weeks: 0 },
-  { id: 3, title: '단 음료 대신 아메리카노', status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 4, streak_weeks: 1 },
+  { id: 1, title: '점심 후 10분 걷기', challenge_template_id: 1, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 2, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 9, streak_weeks: 2 },
+  { id: 2, title: '물 6잔 마시기', challenge_template_id: 2, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 3, target: 7 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 15, streak_weeks: 0 },
+  { id: 3, title: '단 음료 대신 아메리카노', challenge_template_id: null, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 4, streak_weeks: 1 },
 ]
 
 export function listChallenges(): Challenge[] {
@@ -81,6 +81,7 @@ export function createChallenge(body: ChallengeCreateBody): number {
   demoChallenges.push({
     id,
     title: body.title ?? template?.title ?? '새 챌린지',
+    challenge_template_id: template?.id ?? null,
     status: 'ACTIVE',
     my_status: 'JOINED',
     this_week: { checked: 0, target: body.times_per_week },

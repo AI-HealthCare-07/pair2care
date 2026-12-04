@@ -69,7 +69,9 @@
   color: var(--color-text);
 }
 
-.ui-topbar__back {
+/* 오른쪽 아이콘 버튼(홈 등)도 뒤로 가기와 같은 40px 터치 영역 */
+.ui-topbar__back,
+.ui-topbar__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -82,6 +84,8 @@
 }
 
 .ui-topbar__title { margin: 0; flex: 1; font-size: 18px; font-weight: 700; }
+/* 뒤로 가기가 없으면 제목을 본문 왼쪽 선(24px)에 맞춤 (12/4 위험도 화면) */
+.ui-topbar__title:first-child { padding-left: 12px; }
 .ui-topbar__right { flex-shrink: 0; }
 
 /* ───── Input ───── */
@@ -238,6 +242,7 @@ button.ui-row__body { cursor: pointer; }
 .ui-btn:focus-visible,
 .ui-chip:focus-visible,
 .ui-topbar__back:focus-visible,
+.ui-topbar__icon:focus-visible,
 .ui-field__input:focus-visible,
 .ui-row__toggle:focus-visible,
 button.ui-row__body:focus-visible {

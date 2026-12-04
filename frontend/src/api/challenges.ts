@@ -17,6 +17,7 @@ export interface Challenge {
   checked_today: boolean
   decision_required: boolean
   // 8-9 목록에 같이 오는 값 (S-13 챌린지 목록에서 씀). 가짜 데이터나 예전 응답엔 없을 수 있어 선택
+  challenge_template_id?: number | null // 기본 습관(8-1)으로 만들었으면 그 id, 직접 만들었으면 null (12/4)
   mode?: 'SOLO' | 'PAIR' | 'GROUP'
   total_checked?: number
   streak_weeks?: number

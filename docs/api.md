@@ -1001,7 +1001,7 @@ POST /api/v1/challenges/{id}/leave
 `GET /api/v1/challenges?status=ACTIVE` (S-13, 홈 S-12) — 내가 INVITED·JOINED인 것
 ```json
 { "items": [ {
-  "id": 30, "title": "점심 먹고 10분 걷기", "mode": "PAIR", "status": "ACTIVE",
+  "id": 30, "title": "점심 먹고 10분 걷기", "challenge_template_id": 1, "mode": "PAIR", "status": "ACTIVE",
   "my_status": "JOINED", "my_times_per_week": 3,
   "this_week": { "checked": 2, "target": 3 }, "total_checked": 9,
   "streak_weeks": 2, "checked_today": false,
@@ -1021,6 +1021,7 @@ POST /api/v1/challenges/{id}/leave
 }
 ```
 - 화면 순서(11/19 결정): **"이번 주 N회·누적" 먼저, 연속은 아래**
+- `challenge_template_id`: 어느 기본 습관(8-1)으로 만들었는지, 직접 만들었으면 null. S-13 "해 볼 수 있는 챌린지"에서 진행 중인 습관을 뺄 때 씀 (12/4)
 - 연속 = **목표를 채운 주가 몇 주 연속인지**(`streak_weeks`, 11/19 확정). 이번 주는 진행 중이라 지난주까지로 셈
 
 ### 8-10. 완료 체크 (S-12, S-15)
