@@ -1091,6 +1091,7 @@ S-21 · REQ-FOOD-001
 
 **사진 사전 점검** (12/4 확정, 2주차 멘토링 "쓰레기 사진은 앞단에서 거르기")
 - 공통 함수 `app/services/meal_precheck.py` 하나로 검사 (OpenCV·Pillow, DB 없음). 10-1이 형식·크기 검사 뒤, 저장 전에 부름
+- 의존성: fastapi에서 돌아서 `pyproject.toml` `app` 그룹에 `opencv-python-headless`, `pillow` 추가 필요 (검사 함수 PR에서. 지금 `app` 그룹엔 둘 다 없고, Pillow는 `ai` 그룹 torchvision을 따라 들어온 것뿐. 일반 `opencv-python`은 서버 컨테이너에서 libGL 오류라 headless)
 - CPU 작업이라 10-1은 `run_in_threadpool`로 부름 (#256 비밀번호 해시와 같음, 이벤트 루프를 막지 않게)
 - 걸리면 **400** `{ "detail": "..." }`, `code` 없음 (화면은 문구만 보여 줌). 분석 횟수(`retry_count`)와 상관없음
 
