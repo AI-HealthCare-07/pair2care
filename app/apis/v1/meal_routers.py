@@ -1,0 +1,41 @@
+"""10장 식단 API (10-4 상세, 10-5 음식·인분 고르기)."""
+
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.dependencies.security import get_request_user
+from app.dtos.meals import MealUpdateRequest
+from app.models.meals import Meal
+from app.models.users import User
+from app.repositories.meal_repository import MealRepository
+from app.services.meals import MEAL_NOT_FOUND_DETAIL, MealService
+
+meal_router = APIRouter(prefix="/meals", tags=["meals"])
+
+
+async def get_owned_meal(meal_id: int, user: Annotated[User, Depends(get_request_user)]) -> Meal:
+    """내 식단만 통과. 없거나 남의 식단이면 404 (남의 식단이 있는지도 알 수 없게 같은 응답)."""
+    meal = await MealRepository().get_owned(meal_id, user.id)
+    if meal is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MEAL_NOT_FOUND_DETAIL)
+    return meal
+
+
+@meal_router.get("/{meal_id}")
+async def get_meal(
+    meal: Annotated[Meal, Depends(get_owned_meal)],
+    service: Annotated[MealService, Depends(MealService)],
+) -> dict[str, Any]:
+    """10-4 식단 한 건."""
+    return await service.get_detail(meal)
+
+
+@meal_router.patch("/{meal_id}")
+async def update_meal(
+    data: MealUpdateRequest,
+    meal: Annotated[Meal, Depends(get_owned_meal)],
+    service: Annotated[MealService, Depends(MealService)],
+) -> dict[str, Any]:
+    """10-5 음식·인분 고르기."""
+    return await service.update(meal, data)
