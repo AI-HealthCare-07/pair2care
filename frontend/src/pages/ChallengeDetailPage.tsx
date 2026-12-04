@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { readCrisisNotice } from '../api/crisisNotice'
+import { hasPreviousEntry, withoutRouteState } from '../navigation/historyState'
 import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
@@ -11,10 +12,15 @@ export default function ChallengeDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
-  // 만들기(S-14)에서 넘겨준 109 안내 (REQ-NFR-015). 새로고침하거나 목록에서 들어오면 없음
-  const crisisNotice = readCrisisNotice(location.state)
-  // 온 곳(홈, 목록)으로 돌아감. 주소로 바로 열어 앞 화면이 없으면 챌린지 목록으로 (12/4)
-  const back = () => (location.key === 'default' ? navigate('/challenges') : navigate(-1))
+  // 만들기(S-14)에서 넘겨준 109 안내 (REQ-NFR-015). 처음 열 때 한 번 담아 두고, 브라우저 기록에선 바로 지움
+  // → 새로고침하거나 목록에서 다시 들어오면 안 나옴 (#275 CodeRabbit)
+  const [crisisNotice] = useState(() => readCrisisNotice(location.state))
+  useEffect(() => {
+    const cleared = withoutRouteState(window.history.state)
+    if (cleared) window.history.replaceState(cleared, '') // key, idx는 그대로라 뒤로 가기 판단이 안 바뀜
+  }, [])
+  // 온 곳(홈, 목록)으로 돌아감. 이 탭에 앞 화면이 없으면(주소로 바로 열거나 새 탭에서 만들기) 챌린지 목록으로
+  const back = () => (hasPreviousEntry(window.history.state) ? navigate(-1) : navigate('/challenges'))
   const [result, setResult] = useState<Awaited<ReturnType<typeof readChallenge>>>()
   const [error, setError] = useState('')
   const [saveError, setSaveError] = useState('')
