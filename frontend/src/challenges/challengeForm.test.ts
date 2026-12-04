@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest'
+import type { Challenge } from '../api/challenges'
+import { challengeSubText, clampTimesPerWeek, formErrors, toCreateRequest, type ChallengeForm } from './challengeForm'
+
+const TODAY = '2026-12-03'
+const form = (overrides: Partial<ChallengeForm> = {}): ChallengeForm => ({
+  templateId: 1,
+  templateTitle: '10분 걷기',
+  title: '',
+  timesPerWeek: 3,
+  startsOn: TODAY,
+  endsOn: '',
+  ...overrides,
+})
+
+describe('챌린지 만들기 요청 (api.md 8-7)', () => {
+  it('혼자 하기만 보냄 (짝꿍 API 전)', () => {
+    expect(toCreateRequest(form())).toEqual({
+      challenge_template_id: 1,
+      times_per_week: 3,
+      starts_on: TODAY,
+      ends_on: null,
+      mode: 'SOLO',
+      invite_user_ids: [],
+    })
+  })
+
+  it('제목을 비우면 title을 빼서 서버가 템플릿 제목을 씀, 쓰면 앞뒤 공백을 지움', () => {
+    expect(toCreateRequest(form())).not.toHaveProperty('title')
+    expect(toCreateRequest(form({ title: '  점심 먹고 걷기 ' })).title).toBe('점심 먹고 걷기')
+  })
+
+  it('종료일이 있으면 그대로, 주 횟수는 1~7로 맞춤', () => {
+    const request = toCreateRequest(form({ endsOn: '2026-12-31', timesPerWeek: 9 }))
+    expect(request.ends_on).toBe('2026-12-31')
+    expect(request.times_per_week).toBe(7)
+    expect(clampTimesPerWeek(0)).toBe(1)
+  })
+})
+
+describe('보내기 전 검사', () => {
+  it('정상이면 오류 없음', () => {
+    expect(formErrors(form(), TODAY)).toEqual({})
+  })
+
+  it('습관을 안 골랐거나 날짜가 어긋나면 막음', () => {
+    const errors = formErrors(form({ templateId: null, startsOn: '2026-12-02', endsOn: '2026-12-01' }), TODAY)
+    expect(Object.keys(errors).sort()).toEqual(['endsOn', 'startsOn', 'template'])
+  })
+
+  it('제목은 100자까지', () => {
+    expect(formErrors(form({ title: '가'.repeat(101) }), TODAY).title).toBeDefined()
+    expect(formErrors(form({ title: '가'.repeat(100) }), TODAY).title).toBeUndefined()
+  })
+})
+
+describe('목록 한 줄 문구 (8-9)', () => {
+  const challenge: Challenge = {
+    id: 1,
+    title: '점심 후 10분 걷기',
+    status: 'ACTIVE',
+    my_status: 'JOINED',
+    this_week: { checked: 2, target: 3 },
+    checked_today: false,
+    decision_required: false,
+  }
+
+  it('주 N회, 누적, 연속 순서 (연속 0주는 뺌)', () => {
+    expect(challengeSubText({ ...challenge, total_checked: 9, streak_weeks: 2 })).toBe('주 3회, 누적 9회, 연속 2주')
+    expect(challengeSubText({ ...challenge, total_checked: 9, streak_weeks: 0 })).toBe('주 3회, 누적 9회')
+  })
+
+  it('값이 없는 예전 응답이면 주 횟수만', () => {
+    expect(challengeSubText(challenge)).toBe('주 3회')
+  })
+})

@@ -11,6 +11,7 @@ import { login } from '../api/auth'
 import { ApiError } from '../api/client'
 import { afterLoginPath, fromState } from '../auth/redirect'
 import { useAuth } from '../auth/useAuth'
+import { AlertIcon } from '../components/common/UiIcons'
 
 export default function LoginPage() {
   const navigate = useNavigate()
@@ -45,7 +46,7 @@ export default function LoginPage() {
   return (
     <AuthLayout
       title="로그인"
-      greeting={['다시 만나서 반가워요 👋', '오늘 습관도 이어가 볼까요?']}
+      greeting={['다시 만나서 반가워요', '오늘 습관도 이어가 볼까요?']}
       onSubmit={handleSubmit}
       actions={
         <>
@@ -90,7 +91,8 @@ export default function LoginPage() {
       />
       {alert && (
         <p className="auth__alert" role="alert">
-          ⚠️ {alert[0]}
+          <AlertIcon size={16} className="ui-icon--inline" />
+          {alert[0]}
           {alert[1] && (
             <>
               <br />

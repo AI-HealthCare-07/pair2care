@@ -11,6 +11,7 @@ import SudokuGame from '../components/games/SudokuGame'
 import { maxGameLevel } from '../components/games/GameRound'
 import { usePreviewRewards } from '../components/games/previewRewards'
 import './games.css'
+import { DropIcon, TrophyIcon } from '../components/common/UiIcons'
 
 const games = [
   { id: 'cats', title: '고양이 찾기', rule: '고양이들이 숨기 전에 위치를 기억하고 다시 찾아요.', Board: CatMemoryGame },
@@ -75,7 +76,7 @@ export default function GamesPage() {
         <section className="games-rewards" aria-labelledby="games-rewards-title">
           <div className="games-wallet">
             <h2 id="games-rewards-title">내 물방울</h2>
-            <strong><span aria-hidden="true">💧</span> {rewards.balance}개</strong>
+            <strong><DropIcon size={18} className="ui-icon--inline" /> {rewards.balance}개</strong>
           </div>
           <p>게임에 다시 들어와 시작할 때 물방울 1개를 써요. 이어서 플레이하는 동안은 무료예요.</p>
           <div className="games-reward-actions">
@@ -154,7 +155,7 @@ function GameScreen({ game, balance, spendDrop }: {
       <TopBar title={title} onBack={() => goBack(navigate, hasHistory, '/games')} />
       <div className="games-content">
         <p>{rule}</p>
-        <p className="games-balance"><span aria-hidden="true">💧</span> 남은 물방울 {balance}개</p>
+        <p className="games-balance"><DropIcon size={18} className="ui-icon--inline" /> 남은 물방울 {balance}개</p>
         {balance === 0 && !started && (
           <p className="games-no-drops" role="status">
             {noDrops ? '물방울이 부족해 게임을 시작할 수 없어요. ' : ''}
@@ -189,10 +190,10 @@ function GameScreen({ game, balance, spendDrop }: {
               <div className="games-success-panel">
                 <button className="games-success-close" type="button" aria-label="성공 결과 닫기"
                   onClick={() => dialog.current?.close()}>×</button>
-                <div className="games-success-icon" aria-hidden="true">🏆</div>
+                <div className="games-success-icon" aria-hidden="true"><TrophyIcon size={44} /></div>
                 <h2 id="games-success-title">성공~!</h2>
                 <p id="games-success-message">{level === maxGameLevel ? '최고 레벨 완료!' : `레벨 ${level} 완료!`}</p>
-                <p className="games-balance"><span aria-hidden="true">💧</span> 남은 물방울 {balance}개</p>
+                <p className="games-balance"><DropIcon size={18} className="ui-icon--inline" /> 남은 물방울 {balance}개</p>
                 <div className="games-choices">
                   <button className="ui-btn ui-btn--secondary ui-btn--full" type="button" onClick={() => startRound(level)}>
                     같은 레벨로 계속하기

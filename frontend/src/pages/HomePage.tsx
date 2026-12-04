@@ -14,6 +14,7 @@ import TodayChallenges from '../components/home/TodayChallenges'
 import MedicalNotice from '../components/common/MedicalNotice'
 import { homeDateLabel } from '../home/homeView'
 import '../components/home/home.css'
+import { CameraIcon, GameIcon } from '../components/common/UiIcons'
 
 export default function HomePage() {
   const { state } = useAuth()
@@ -32,10 +33,16 @@ export default function HomePage() {
       <ConditionPicker />
       <TodayChallenges />
       <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/games">
-        미니게임 둘러보기
+        <span className="ui-icon-label">
+          <GameIcon />
+          미니게임 둘러보기
+        </span>
       </Link>
       <Link className="ui-btn ui-btn--secondary ui-btn--full home-meal" to="/records/meals">
-        📷 오늘 식단 기록하기
+        <span className="ui-icon-label">
+          <CameraIcon />
+          오늘 식단 기록하기
+        </span>
       </Link>
       {/* 추천·건강 나이가 어떤 상태든 항상 보이게 한 번 (C-01) */}
       <MedicalNotice />

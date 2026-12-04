@@ -297,3 +297,16 @@ button.ui-row__body:focus-visible {
 .home-screen-guide { display: flex; flex-direction: column; gap: 8px; padding: 18px; border-radius: 16px; background: #eef0fd; }
 .home-screen-guide__title { margin: 0; word-break: keep-all; font-size: 17px; font-weight: 700; line-height: 24px; color: var(--color-text); }
 .home-screen-guide__steps { margin: 0 0 8px; padding-left: 20px; font-size: 15px; line-height: 21px; color: var(--color-text); }
+
+/* UiIcons (화면 이모지 대신 쓰는 선 아이콘, 12/3) */
+.ui-icon { flex: none; }
+.ui-icon-label { display: inline-flex; align-items: center; gap: 8px; }
+.ui-icon--inline { vertical-align: -0.2em; margin-right: 4px; }
+
+/* ComingSoon (아직 만들지 않은 탭, 12/3) */
+.coming-soon { display: grid; gap: 16px; padding: 24px 16px 32px; }
+.coming-soon__page-title { margin: 0; font-size: 24px; line-height: 1.4; }
+.coming-soon__body { display: grid; justify-items: center; gap: 12px; padding: 48px 20px; border: 1px solid var(--color-line); border-radius: 20px; background: var(--color-surface); text-align: center; }
+.coming-soon__badge { display: grid; place-items: center; width: 80px; height: 80px; border-radius: 50%; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); }
+.coming-soon__headline { margin: 4px 0 0; font-size: 20px; font-weight: 700; }
+.coming-soon__text { margin: 0 0 8px; font-size: 16px; line-height: 1.6; color: var(--color-muted); }
