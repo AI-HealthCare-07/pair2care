@@ -4,6 +4,8 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from app.models.risk_predictions import Disease, PredictionMethod
 from app.services.prediction.criteria import MetabolicSyndromeResult, MetabolicSyndromeStatus
 from app.services.prediction.features import build_input_snapshot
@@ -232,7 +234,7 @@ def test_zero_coefficient_change_is_none() -> None:
     model = load_model(Disease.DIABETES)
     zero_fields = [f for f in BASE_INPUTS if f.endswith("_history") and model.coefficients.get(f, 0.0) == 0.0]
     if not zero_fields:
-        return
+        pytest.skip("지금 당뇨 모델엔 계수 0인 가족력이 없음")
     field = zero_fields[0]
     body = detail_of(scored_row(45, {**BASE_INPUTS, field: 1}), scored_row(45, BASE_INPUTS, row_id=1))
     assert body["changed_inputs"] == [{"feature": field, "before": 0, "after": 1, "direction": "NONE"}]
