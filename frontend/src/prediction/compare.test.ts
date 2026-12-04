@@ -46,11 +46,11 @@ describe('compareGroups (S-09 지난번과 비교)', () => {
   it('낮아진 질환만, 카드 순서(고혈압 → 당뇨) 그대로', () => {
     const cards = [result('HYPERTENSION', 2), result('DIABETES', 1)]
     expect(compareGroups(cards, [detail('HYPERTENSION', 41, 52), detail('DIABETES', 30, 35)])).toEqual([
-      { disease: 'HYPERTENSION', changes: '달라진 응답: 체중 82 → 78.5kg' },
-      { disease: 'DIABETES', changes: '달라진 응답: 체중 82 → 78.5kg' },
+      { disease: 'HYPERTENSION', changes: [{ name: '체중', before: '82', after: '78.5kg' }] },
+      { disease: 'DIABETES', changes: [{ name: '체중', before: '82', after: '78.5kg' }] },
     ])
     expect(compareGroups(cards, [detail('HYPERTENSION', 41, 52), detail('DIABETES', 34, 30)])).toEqual([
-      { disease: 'HYPERTENSION', changes: '달라진 응답: 체중 82 → 78.5kg' },
+      { disease: 'HYPERTENSION', changes: [{ name: '체중', before: '82', after: '78.5kg' }] },
     ])
   })
 

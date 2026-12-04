@@ -1,14 +1,22 @@
 // frontend/src/home/homeView.ts
 // 홈(S-12, Figma M05) 화면 규칙. 화면 컴포넌트는 이 결과만 보고 그림
 
-import type { Disease, LatestPrediction, LatestPredictionsResponse, RiskLevel } from '../api/predictions'
+import type { Disease, HealthAge, LatestPrediction, LatestPredictionsResponse, RiskLevel } from '../api/predictions'
 import { healthAgeLine, type HealthAgeLine } from '../prediction/healthAge'
 import { bloodPressureText, checkupHeading } from '../prediction/labels'
 import { isSevere } from '../prediction/view'
 
 const LEVEL_RANK: Record<RiskLevel, number> = { LOW: 0, CAUTION: 1, HIGH: 2 }
-// 단계·점수가 같으면 당뇨 먼저 (서버 7-3 priority_disease와 같은 순서)
+// 단계·건강 나이·점수가 다 같으면 당뇨 먼저
 const DISEASE_RANK: Record<Disease, number> = { DIABETES: 0, HYPERTENSION: 1 }
+
+// 건강 나이 높은 순서: 69세 초과 > 60대 > … > 30대 > 30세 미만 (decade와 out_of_range는 둘 중 하나만 값이 있음)
+function ageRank(age: HealthAge | null): number {
+  if (!age) return -1
+  if (age.out_of_range === 'ABOVE') return 100
+  if (age.out_of_range === 'BELOW') return 0
+  return age.decade ?? -1
+}
 
 export interface HomeHealthAge {
   disease: Disease
@@ -16,7 +24,9 @@ export interface HomeHealthAge {
 }
 
 /**
- * 홈 건강 나이는 "높은 쪽 하나"만 (11/25 결정): 단계 높은 쪽 → 점수 높은 쪽 → 당뇨.
+ * 홈 건강 나이는 "높은 쪽 하나"만: 단계 높은 쪽 → 건강 나이 높은 쪽 → 점수 높은 쪽 → 당뇨 (12/4 팀 결정).
+ *  - 점수는 질환마다 기준(유병률)이 달라 서로 비교하기 어려워서, 같은 단계면 사용자가 보는 건강 나이로 먼저 비교
+ *  - 11/25엔 단계 → 점수였음. 둘 다 낮음인데 점수 때문에 30대(낮게) 쪽이 40대(비슷) 대신 보이던 문제
  * 진단받은 질환은 MODEL 행이 없어서 자연히 빠짐 (7-3 priority_disease는 관리 중 우선이라 그대로 못 씀, #108 리뷰).
  * 건강 나이가 null인 행은 후보에서 빼고, 하나도 없으면 null → 카드 숨김
  */
@@ -26,7 +36,10 @@ export function pickHomeHealthAge(latest: LatestPredictionsResponse): HomeHealth
   )
   candidates.sort(
     (a, b) =>
-      LEVEL_RANK[b.level] - LEVEL_RANK[a.level] || b.score - a.score || DISEASE_RANK[a.disease] - DISEASE_RANK[b.disease],
+      LEVEL_RANK[b.level] - LEVEL_RANK[a.level] ||
+      ageRank(b.health_age) - ageRank(a.health_age) ||
+      b.score - a.score ||
+      DISEASE_RANK[a.disease] - DISEASE_RANK[b.disease],
   )
   const top = candidates[0]
   const line = top ? healthAgeLine(top.health_age) : null

@@ -7,6 +7,8 @@
 - 건너뛴 비해당 문항은 서버가 8 / 888로 채움 (프론트는 null로 보냄)
 - WEEKLY에서 안 묻는 문항(키·가족력·전자담배)은 온 값을 무시하고 직전 행 값 복사
 - WEEKLY 13·16번은 직전에 비해당이었다가 이번에 해당될 때만 받고, 계속 해당이면 직전 값 복사
+- WEEKLY 10·14번은 직전 답이 다시 바뀔 수 없는 값(있다·5갑 이상)이면 온 값을 무시하고 직전 값 복사.
+  11·15·16번 건너뛰기도 복사한 값 기준으로 봄 (예전 화면이 10번을 "없다"로 보내도 11번을 건너뛰지 않게)
 DB와 상관없는 순수 함수라 직전 행은 dict로 받는다.
 """
 
@@ -20,8 +22,10 @@ from app.models.users import Gender
 from app.services.survey.questions import (
     ASK_WHEN_APPLICABLE_FIELDS,
     QUESTIONS,
+    SETTLED_ANSWER_BY_FIELD,
     WEEKLY_COPIED_FIELDS,
     is_not_applicable_code,
+    is_settled_answer,
     skipped_code,
 )
 
@@ -112,12 +116,22 @@ def resolve_answers(
         raise ValueError("WEEKLY 저장은 직전 설문 행이 있어야 함")
 
     check_pregnancy(gender, answers)
+    if kind == SurveyKind.WEEKLY and previous is not None:
+        answers = with_settled_answers(answers, previous)
 
     resolved: dict[str, Any] = {}
     for question in QUESTIONS:  # 배열 순서 = 문항 번호 순
         field = str(question["field"])
         resolved[field] = resolve_field(kind, question, answers, previous or {})
     return resolved
+
+
+def with_settled_answers(answers: dict[str, Any], previous: dict[str, Any]) -> dict[str, Any]:
+    """WEEKLY: 직전 답이 다시 바뀔 수 없는 문항(10·14번)은 온 값 대신 직전 값으로 (건너뛰기 판단도 이 값으로)."""
+    settled = {
+        field: previous[field] for field in SETTLED_ANSWER_BY_FIELD if is_settled_answer(field, previous.get(field))
+    }
+    return {**answers, **settled}
 
 
 def resolve_field(

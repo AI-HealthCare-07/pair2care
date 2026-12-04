@@ -299,3 +299,52 @@ def test_weekly_without_previous_is_programming_error() -> None:
     # 직전 행 없는 WEEKLY는 서비스가 409로 먼저 막아야 함
     with pytest.raises(ValueError):
         resolve_answers(SurveyKind.WEEKLY, Gender.MALE, make_weekly_answers())
+
+
+# ---------- WEEKLY 10·14번: 다시 바뀔 수 없는 답 (12/4 팀 결정) ----------
+
+
+def test_weekly_settled_answers_are_copied_even_if_old_screen_sends_other_value() -> None:
+    # 직전 10번 "있다"·14번 "5갑 이상" → 안 묻고 복사. 예전 화면이 10번을 "없다"(1)로 보내도 무시하고,
+    # 11번 건너뛰기도 복사한 "있다" 기준이라 11·12번 답을 그대로 받음 (복사한 값 기준)
+    previous = make_previous(alcohol_ever=2, alcohol_frequency=3, alcohol_amount=2, binge_frequency=2)
+    answers = make_weekly_answers(alcohol_ever=1, alcohol_frequency=4, alcohol_amount=3, smoking_lifetime=1)
+
+    resolved = resolve_answers(SurveyKind.WEEKLY, Gender.MALE, answers, previous)
+
+    assert (resolved["alcohol_ever"], resolved["smoking_lifetime"]) == (2, 2)
+    assert (resolved["alcohol_frequency"], resolved["alcohol_amount"]) == (4, 3)
+
+
+def test_weekly_settled_answers_can_be_left_out() -> None:
+    # 새 화면은 안 묻는 문항을 보내지 않음 → 직전 값으로 채움
+    previous = make_previous(alcohol_ever=2, alcohol_frequency=3, alcohol_amount=2, binge_frequency=2)
+    answers = make_weekly_answers(alcohol_ever=None, alcohol_frequency=2, alcohol_amount=1, smoking_lifetime=None)
+
+    resolved = resolve_answers(SurveyKind.WEEKLY, Gender.MALE, answers, previous)
+
+    assert (resolved["alcohol_ever"], resolved["smoking_lifetime"]) == (2, 2)
+    assert resolved["alcohol_frequency"] == 2
+
+
+def test_weekly_unsettled_answers_are_still_asked() -> None:
+    # 직전 "없다"(1)·"5갑 미만"(1)은 바뀔 수 있음 → 이번 답대로 저장 (처음 마셨으면 11번부터 받음)
+    previous = make_previous(smoking_lifetime=1, smoking_current=3, cigarettes_per_day=888)
+    answers = make_weekly_answers(
+        alcohol_ever=2, alcohol_frequency=2, alcohol_amount=1, binge_frequency=1, smoking_lifetime=2, smoking_current=3
+    )
+
+    resolved = resolve_answers(SurveyKind.WEEKLY, Gender.MALE, answers, previous)
+
+    assert (resolved["alcohol_ever"], resolved["alcohol_frequency"]) == (2, 2)
+    assert resolved["smoking_lifetime"] == 2
+
+
+def test_onboarding_and_edit_never_copy_settled_answers() -> None:
+    # 가입·고치기는 21문항 전부 받음 → 지난번 답을 잘못 골랐으면 설문 고치기에서 바꿀 수 있음
+    resolved = resolve_answers(
+        SurveyKind.EDIT,
+        Gender.MALE,
+        make_answers(alcohol_ever=1, alcohol_frequency=None, alcohol_amount=None, binge_frequency=None),
+    )
+    assert resolved["alcohol_ever"] == 1
