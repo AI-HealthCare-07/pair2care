@@ -25,8 +25,18 @@ def onboarding_body(**overrides: Any) -> dict[str, Any]:
     return {"kind": "ONBOARDING", "survey_version": SURVEY_VERSION, **make_answers(**overrides)}
 
 
+# 가입 설문(onboarding_body)이 술을 마셔 본 사람이라, 재설문에서 10번은 안 묻고(직전 "있다" 복사, 12/4) 11·12번부터 답함.
+# 13번은 직전에도 해당이라 안 물음
+DRINKER_WEEKLY: dict[str, Any] = {
+    "alcohol_ever": None,
+    "alcohol_frequency": 4,
+    "alcohol_amount": 2,
+    "binge_frequency": None,
+}
+
+
 def weekly_body(**overrides: Any) -> dict[str, Any]:
-    return {"kind": "WEEKLY", "survey_version": SURVEY_VERSION, **make_weekly_answers(**overrides)}
+    return {"kind": "WEEKLY", "survey_version": SURVEY_VERSION, **make_weekly_answers(**DRINKER_WEEKLY | overrides)}
 
 
 def new_client() -> AsyncClient:
@@ -143,7 +153,8 @@ class TestCreateHealthProfileAPI(TestCase):
         assert profile["height_cm"] == 172.5  # 안 묻는 문항 → 보낸 190은 무시하고 복사
         assert profile["father_diabetes_history"] == 1
         assert profile["weight_kg"] == 76.0
-        assert profile["alcohol_frequency"] == 8  # 이번엔 마셔 본 적 없음
+        assert profile["alcohol_ever"] == 2  # 직전 "있다"는 다시 안 묻고 복사 (12/4)
+        assert profile["alcohol_frequency"] == 4  # 이번 주 답
 
     async def test_diagnosed_disease_is_managed(self) -> None:
         async with new_client() as client:
