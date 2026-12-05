@@ -13,6 +13,21 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
+from ai_worker.tasks.guardrails import (
+    G_IN_ALREADY_DOING,
+    G_IN_FACTS,
+    G_IN_NO_EVIDENCE,
+    G_IN_PRIORITY,
+    G_IN_RISK_SIGNAL,
+    G_OUT_ALLOWED,
+    G_OUT_FORMAT,
+    G_OUT_PHRASE,
+    HOLD_GUARDRAIL,
+    HOLD_NO_EVIDENCE,
+    GuardrailCheck,
+    find_forbidden_phrases,
+)
+
 MODEL = os.getenv("CLAUDE_MODEL", "claude-haiku-5-5")
 PROMPT_VERSION = "llm_verified_actions_v6"
 NO_EVIDENCE = "지금은 근거가 충분하지 않아 추천하기 어려워요."
@@ -48,6 +63,8 @@ SYSTEM_PROMPT = Path(__file__).resolve().parent.parent / "prompts" / "recommenda
 class ClaudeCallError(RuntimeError):
     """전송을 시도한 호출의 오류. 설정 오류와 구분해 사용량을 기록한다."""
 
+    guardrails: tuple[GuardrailCheck, ...] = ()  # 실패 때 그때까지의 가드레일 기록 (벤치, 로그용)
+
 
 @dataclass(frozen=True)
 class Evidence:
@@ -72,6 +89,8 @@ class RecommendationResult:
     cache_read_tokens: int = 0
     # 실제 API 호출이 없었다면 False. llm_usage_logs에는 호출이 있을 때만 기록한다.
     called_model: bool = False
+    guardrails: tuple[GuardrailCheck, ...] = ()
+    hold_reason: str | None = None
 
 
 class Selector(Protocol):
@@ -92,6 +111,12 @@ def clean_facts(raw: dict[str, Any]) -> dict[str, int | float | bool | str]:
             if cleaned is not None:
                 safe[key] = cleaned
     return safe
+
+
+def facts_check(raw: dict[str, Any], cleaned: dict[str, Any]) -> GuardrailCheck:
+    """G-IN-1: clean_facts가 버린 키 이름만 남김 (값은 안 남김)."""
+    dropped = tuple(sorted(key for key in raw if key not in cleaned))
+    return GuardrailCheck(G_IN_FACTS, "input", "filtered" if dropped else "pass", dropped)
 
 
 def clean_server_only_fact(key: str, value: Any) -> int | str | None:
@@ -198,22 +223,50 @@ def _daily_priority(guide: Evidence, facts: dict[str, Any]) -> int | None:
     return 2 if facts[f"{disease}_risk_level"] == "HIGH" else 3
 
 
+def select_candidates_with_checks(
+    kind: str, facts: dict[str, Any], guides: list[Evidence], limit: int = 5
+) -> tuple[list[Evidence], list[GuardrailCheck]]:
+    """서버 순위로 Claude 후보를 고르고, 빠진 이유를 G-IN-2, 3, 4로 남긴다 (식단은 순위 규칙 없음)."""
+    if kind != "DAILY_ACTION":
+        return retrieve_guides(kind, facts, guides, limit=limit), []
+    unverified = tuple(
+        sorted(
+            signal
+            for signal, disease in _ELEVATED_SIGNALS.items()
+            if facts.get(signal) is True and facts.get(f"{disease}_risk_level") not in ("HIGH", "CAUTION")
+        )
+    )
+    matched = retrieve_guides(kind, facts, guides, limit=len(guides))
+    walk_blocked = tuple(sorted(guide.id for guide in matched if not _walking_candidate_allowed(guide.id, facts)))
+    ranked = [(rank, guide) for guide in matched if (rank := _daily_priority(guide, facts)) is not None]
+    selected: list[Evidence] = []
+    if ranked:
+        best = min(rank for rank, _ in ranked)
+        selected = [guide for rank, guide in ranked if rank == best][: max(0, limit)]
+    selected_ids = {guide.id for guide in selected}
+    priority_dropped = tuple(
+        sorted(guide.id for guide in matched if guide.id not in selected_ids and guide.id not in walk_blocked)
+    )
+
+    def check(rule_id: str, detail: tuple[str, ...]) -> GuardrailCheck:
+        return GuardrailCheck(rule_id, "input", "filtered" if detail else "pass", detail)
+
+    return selected, [
+        check(G_IN_RISK_SIGNAL, unverified),
+        check(G_IN_ALREADY_DOING, walk_blocked),
+        check(G_IN_PRIORITY, priority_dropped),
+    ]
+
+
 def select_recommendation_candidates(
     kind: str, facts: dict[str, Any], guides: list[Evidence], limit: int = 5
 ) -> list[Evidence]:
     """검색 전체 집합에서 서버 최상위 순위를 먼저 정한 뒤 Claude 후보를 제한한다.
 
     retrieve_guides는 전체 허용 검색 후보를 평가하는 기존 인터페이스로 유지한다.
-    식단 추천에는 일일 행동 우선순위가 적용되지 않는다.
+    식단 추천에는 일일 행동 우선순위가 적용되지 않는다. 가드레일 기록이 필요하면 select_candidates_with_checks를 씀.
     """
-    if kind != "DAILY_ACTION":
-        return retrieve_guides(kind, facts, guides, limit=limit)
-    matched = retrieve_guides(kind, facts, guides, limit=len(guides))
-    ranked = [(rank, guide) for guide in matched if (rank := _daily_priority(guide, facts)) is not None]
-    if not ranked:
-        return []
-    best = min(rank for rank, _ in ranked)
-    return [guide for rank, guide in ranked if rank == best][: max(0, limit)]
+    return select_candidates_with_checks(kind, facts, guides, limit)[0]
 
 
 def build_prompt(kind: str, facts: dict[str, Any], candidates: list[Evidence]) -> str:
@@ -229,6 +282,24 @@ def build_prompt(kind: str, facts: dict[str, Any], candidates: list[Evidence]) -
         },
         ensure_ascii=False,
     )
+
+
+_FORMAT_ERRORS = (json.JSONDecodeError, KeyError, TypeError)
+
+
+def output_failure_check(exc: ClaudeCallError) -> GuardrailCheck | None:
+    """Claude 실패를 G-OUT-1(형식), G-OUT-2(허용 후보)로 나눔. 타임아웃, 네트워크는 규칙 위반이 아니라 None."""
+    cause, message = exc.__cause__, str(exc)
+    # JSONDecodeError도 ValueError라서 문구까지 봐야 G-OUT-2로 잘못 세지 않음
+    if isinstance(cause, ValueError) and "허용되지 않은 근거 ID" in str(cause):
+        return GuardrailCheck(G_OUT_ALLOWED, "output", "blocked", ("outside_id",))
+    if "max_tokens" in message:
+        return GuardrailCheck(G_OUT_FORMAT, "output", "blocked", ("max_tokens",))
+    if "text 블록" in message:
+        return GuardrailCheck(G_OUT_FORMAT, "output", "blocked", ("no_text",))
+    if isinstance(cause, _FORMAT_ERRORS):
+        return GuardrailCheck(G_OUT_FORMAT, "output", "blocked", (type(cause).__name__,))
+    return None
 
 
 class AnthropicSelector:
@@ -261,7 +332,10 @@ class AnthropicSelector:
                 raise ClaudeCallError("Claude 추천 응답에 text 블록이 없음")
             content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content)
             selected = json.loads(content)["selected_id"]
-            if not isinstance(selected, str) or selected not in allowed_ids:
+            # 문자열이 아니면 형식 문제(G-OUT-1), 문자열인데 후보 밖이면 허용 후보 문제(G-OUT-2)
+            if not isinstance(selected, str):
+                raise TypeError("모델 selected_id가 문자열이 아님")
+            if selected not in allowed_ids:
                 raise ValueError("모델이 허용되지 않은 근거 ID를 선택함")
         except ClaudeCallError:
             raise
@@ -284,24 +358,58 @@ async def generate_recommendation(
     guides: list[Evidence] | None = None,
 ) -> RecommendationResult:
     sanitized = clean_facts(facts)
+    checks = [facts_check(facts, sanitized)]
     version = MEAL_PROMPT_VERSION if kind == "MEAL_ALTERNATIVE" else PROMPT_VERSION
-    candidates = select_recommendation_candidates(kind, sanitized, guides if guides is not None else load_guides())
+    candidates, candidate_checks = select_candidates_with_checks(
+        kind, sanitized, guides if guides is not None else load_guides()
+    )
+    checks.extend(candidate_checks)
     if not sanitized or not candidates:
-        return RecommendationResult(NO_EVIDENCE, [], None, version)
+        checks.append(GuardrailCheck(G_IN_NO_EVIDENCE, "input", "blocked"))
+        return RecommendationResult(
+            NO_EVIDENCE, [], None, version, guardrails=tuple(checks), hold_reason=HOLD_NO_EVIDENCE
+        )
+    checks.append(GuardrailCheck(G_IN_NO_EVIDENCE, "input", "pass"))
     chooser = selector or AnthropicSelector()
-    chosen_id, usage = await chooser.choose(build_prompt(kind, sanitized, candidates), [g.id for g in candidates])
+    try:
+        chosen_id, usage = await chooser.choose(build_prompt(kind, sanitized, candidates), [g.id for g in candidates])
+    except ClaudeCallError as exc:
+        # 실패 처리(재시도, 사용량 기록)는 그대로 두고, 어떤 규칙에 걸렸는지만 실어 보냄
+        failed = output_failure_check(exc)
+        exc.guardrails = tuple(checks + ([failed] if failed else []))
+        raise
     if chosen_id not in {g.id for g in candidates}:
         raise ValueError("허용되지 않은 근거 ID")
     guide = next(g for g in candidates if g.id == chosen_id)
+    checks += [GuardrailCheck(G_OUT_FORMAT, "output", "pass"), GuardrailCheck(G_OUT_ALLOWED, "output", "pass")]
+    tokens = {
+        "input_tokens": usage.get("input_tokens", 0),
+        "output_tokens": usage.get("output_tokens", 0),
+        "cache_creation_tokens": usage.get("cache_creation_tokens", 0),
+        "cache_read_tokens": usage.get("cache_read_tokens", 0),
+    }
+    hits = find_forbidden_phrases(guide.action)
+    if hits:
+        checks.append(GuardrailCheck(G_OUT_PHRASE, "output", "blocked", (guide.id, *hits)))
+        # G-OUT-3: 재시도해도 같은 문장이라 실패 대신 보류. Claude는 불렀으니 사용량은 기록
+        return RecommendationResult(
+            NO_EVIDENCE,
+            [],
+            MODEL,
+            version,
+            **tokens,
+            called_model=True,
+            guardrails=tuple(checks),
+            hold_reason=HOLD_GUARDRAIL,
+        )
+    checks.append(GuardrailCheck(G_OUT_PHRASE, "output", "pass"))
     # 출처 번호와 추천 문구는 서버가 확정: 잘못된 URL이나 의료 문구 생성 차단.
     return RecommendationResult(
         content=f"{guide.action} [1]",
         sources=[{"number": 1, "title": guide.title, "url": guide.url}],
         model=MODEL,
         prompt_version=version,
-        input_tokens=usage.get("input_tokens", 0),
-        output_tokens=usage.get("output_tokens", 0),
-        cache_creation_tokens=usage.get("cache_creation_tokens", 0),
-        cache_read_tokens=usage.get("cache_read_tokens", 0),
+        **tokens,
         called_model=True,
+        guardrails=tuple(checks),
     )
