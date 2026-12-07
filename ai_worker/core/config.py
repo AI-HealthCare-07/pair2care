@@ -15,4 +15,7 @@ class Config(BaseSettings):
     # 워커 이름(Consumer 이름). 비워 두면 호스트명을 씀 → 워커가 여러 대여도 이름이 겹치지 않음
     WORKER_NAME: str = ""
 
+    # 식단 분류 모델 체크포인트 (#175, compose가 ./ml_models를 /app/ml_models로 읽기 전용 연결)
+    MEAL_MODEL_PATH: str = "/app/ml_models/meal/linear_head.pt"
+
     TIMEZONE: zoneinfo.ZoneInfo = field(default_factory=lambda: zoneinfo.ZoneInfo("Asia/Seoul"))
