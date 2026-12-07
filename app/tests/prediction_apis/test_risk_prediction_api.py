@@ -125,9 +125,11 @@ class TestRiskPredictionAPI(TestCase):
         assert body["disease"] == "DIABETES"
         assert body["model_version"] == "diabetes_risk:fixed"
         assert body["factors"] == []  # 고정 모델은 계수가 0
-        assert body["changed_inputs"] == [{"feature": "weight_kg", "before": 78.2, "after": 76.0}]
+        # 고정 모델은 계수가 0이라 몸무게가 바뀌어도 확률이 그대로 → 방향 NONE, 비교 SAME (#271)
+        assert body["changed_inputs"] == [{"feature": "weight_kg", "before": 78.2, "after": 76.0, "direction": "NONE"}]
         assert body["previous"]["id"] == first.json()["predictions"][0]["id"]
         assert body["previous"]["score"] == 34
+        assert body["previous"]["comparable_score"] == 34 and body["previous"]["change"] == "SAME"
 
     async def test_first_detail_has_no_previous(self) -> None:
         async with new_client() as client:
