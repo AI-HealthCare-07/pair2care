@@ -31,8 +31,12 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   // 세션 만료(refresh 실패) → guest. loggedOut이 아니라서 가드가 보던 화면을 from에 담아 로그인 뒤 돌려보냄
   useEffect(() => {
     onSessionExpired(() => {
-      clearPendingInvite()
-      setState((prev) => (prev.status === 'guest' ? prev : { status: 'guest' }))
+      setState((prev) => {
+        // 로그인했던 사람의 세션이 끝났을 때만 지움. 처음 앱을 열 때(로그인 전) 불리는 경우엔 초대 링크로
+        // 받아 둔 코드를 남겨야 가입, 설문 뒤 S-09 카드가 뜸 (가입 화면 새로고침, #287 CodeRabbit)
+        if (prev.status === 'authed') clearPendingInvite()
+        return prev.status === 'guest' ? prev : { status: 'guest' }
+      })
     })
     return () => onSessionExpired(null)
   }, [])
