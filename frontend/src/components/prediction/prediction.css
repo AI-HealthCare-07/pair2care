@@ -340,3 +340,12 @@
 
 /* 요인 카드 아래(카드 밖) ℹ️ 한 줄: 설문만으로는 알 수 없는 것 */
 .pred-info--page { margin: 16px 4px; }
+
+/* ───── 초대 링크로 가입한 사람: 짝꿍 초대 이어 주기 (#283 후속) ───── */
+.pred-invite__text {
+  margin: 8px 0 16px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--color-muted);
+  word-break: keep-all;
+}

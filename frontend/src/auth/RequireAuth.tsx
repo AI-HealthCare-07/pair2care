@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import Button from '../components/common/Button'
+import { inviteCodeFromPath, savePendingInvite } from './pendingInvite'
 import { guardRedirect } from './redirect'
 import { useAuth } from './useAuth'
 import './auth.css'
@@ -29,9 +30,13 @@ export default function RequireAuth() {
     )
   // 로그인 안 한 사람: 로그인 뒤 다시 여기로 오도록 지금 주소를 넘김 (LoginPage가 afterLoginPath로 씀)
   // 직접 로그아웃한 경우는 그 화면(마이)으로 돌아올 이유가 없어서 안 넘김
+  const redirectTo = state.status === 'guest' ? '/login' : guardRedirect(pathname, state.me.has_health_profile, useMock)
+  // 초대 링크(/invite/코드)에서 로그인이나 가입 설문으로 보낼 땐 코드를 잠깐 저장 → 가입 설문 뒤 S-09가 초대로 이어 줌 (pendingInvite.ts)
+  // 로그인만 하면 from으로 바로 돌아오지만, 로그인 화면에서 "회원가입"을 누르면 from이 사라져서 (#283 현지 리뷰)
+  const inviteCode = redirectTo ? inviteCodeFromPath(pathname) : null
+  if (inviteCode) savePendingInvite(inviteCode)
   if (state.status === 'guest')
     return <Navigate to="/login" replace state={state.loggedOut ? undefined : { from: pathname + search }} />
-  const redirectTo = guardRedirect(pathname, state.me.has_health_profile, useMock)
   if (redirectTo) return <Navigate to={redirectTo} replace /> // 설문 안 한 사람 → 설문, 설문 끝낸 사람이 설문 화면 → 예측 화면
   return <Outlet /> // 로그인+설문 했음
 }

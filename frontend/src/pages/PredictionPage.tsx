@@ -8,20 +8,23 @@
 //   · 요인 카드 아래 "설문만으로는 알 수 없는 것" ℹ️. 12/1: 관리 중 카드·나이 범위 밖 일반 안내에도 검진 줄·대사증후군 (#203)
 // S-11 PR2: 질환 카드 아래 "지난번과 비교"(같은 5-3 previous·changed_inputs, 낮아졌을 때만, prediction/compare.ts)
 // 하단 버튼(챌린지 만들기 · 습관 바꾸면)은 화면이 생기면 붙임.
+// 초대 링크로 들어와 가입한 사람: 결과 맨 아래(홈으로 가기 위)에 "짝꿍 초대가 와 있어요" 카드 (#283 후속, auth/pendingInvite.ts)
 // 예측 실패 → "다시 계산하기"(5-5): 200·409면 5-2를 다시 부르고, 503·시간 초과면 실패 화면 그대로 + 안내.
 //
 // 개발용: VITE_USE_MOCK=true일 때 주소 뒤에 ?mock=failed 처럼 붙이면 가짜 응답 경우가 바뀜
 //         (이름 목록: api/predictions.mockScenarios.ts. 다시 계산 성공은 failed, 또 실패는 failed_again)
 
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
+import { isPairEnabled } from '../api/pairs'
 import type { PredictionDetail } from '../api/predictions'
 import { predictionsApi } from '../api/predictionsApi'
 import Button from '../components/common/Button'
 import MedicalNotice from '../components/common/MedicalNotice'
 import { HomeIcon } from '../components/common/NavIcons'
 import TopBar from '../components/common/TopBar'
+import { readPendingInvite } from '../auth/pendingInvite'
 import { GeneralCheckupCard } from '../components/prediction/CheckupLines'
 import CompareCard from '../components/prediction/CompareCard'
 import DiseaseCard from '../components/prediction/DiseaseCard'
@@ -32,6 +35,9 @@ import '../components/prediction/prediction.css'
 import {
   FAILED_MESSAGE,
   FAILED_TITLE,
+  INVITE_CARD_BUTTON,
+  INVITE_CARD_TEXT,
+  INVITE_CARD_TITLE,
   RETRY_BUSY,
   RETRY_BUTTON,
   RETRY_FAILED_AGAIN,
@@ -135,7 +141,21 @@ export default function PredictionPage() {
   }
 
   const goHome = () => navigate(HOME_PATH)
+  const [pendingInvite] = useState(() => (isPairEnabled ? readPendingInvite() : null))
   const isGeneral = state.status === 'ready' && state.view.kind === 'GENERAL'
+  // 결과를 먼저 보여 주고, 다음 할 일로 초대를 이어 줌 (설문 뒤 바로 초대로 보내면 #255 가드와 목적지가 갈라짐, 12/7 결정)
+  // 결과 맨 아래라 위험도 보는 데 방해가 안 돼서, 홈에 다녀와도 초대 화면을 열 때까지 남김 (성은 님, 12/7)
+  const inviteCard = pendingInvite && (
+    <section className="pred-card pred-invite" aria-labelledby="pred-invite-title">
+      <h3 className="pred-card__name" id="pred-invite-title">
+        {INVITE_CARD_TITLE}
+      </h3>
+      <p className="pred-invite__text">{INVITE_CARD_TEXT}</p>
+      <Link className="ui-btn ui-btn--accent ui-btn--full" to={`/invite/${encodeURIComponent(pendingInvite)}`}>
+        {INVITE_CARD_BUTTON}
+      </Link>
+    </section>
+  )
   const checkedOn = state.status === 'ready' && state.view.kind === 'RESULT' ? state.view.checkedOn : null
 
   return (
@@ -183,6 +203,7 @@ export default function PredictionPage() {
             {state.view.metabolic && <MetabolicCard metabolic={state.view.metabolic} />}
             <GeneralGuide />
             <MedicalNotice />
+            {inviteCard}
             <div className="pred-actions">
               <Button fullWidth onClick={goHome}>
                 홈으로 가기
@@ -196,6 +217,7 @@ export default function PredictionPage() {
             <h2 className="pred-title">{FAILED_TITLE}</h2>
             <p className="pred-status">{FAILED_MESSAGE}</p>
             <MedicalNotice />
+            {inviteCard}
             <div className="pred-actions">
               {retryError && (
                 <p className="pred-error" role="alert">
@@ -228,6 +250,7 @@ export default function PredictionPage() {
               <span>{SURVEY_LIMIT_NOTICE}</span>
             </p>
             <MedicalNotice />
+            {inviteCard}
             <div className="pred-actions">
               <Button fullWidth onClick={goHome}>
                 홈으로 가기
