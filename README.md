@@ -1,18 +1,18 @@
 ![Pair n Care — 만성질환 생활습관 챌린지 AI](docs/images/banner_pair-n-care.png)
 
 <p align="center">
-  <b>[오즈코딩스쿨 AI 헬스케어 7기]</b> · 2026.11.16 ~ 12.30 
+  <b>[오즈코딩스쿨 AI 헬스케어 7기]</b> 2026.11.16 ~ 12.30 
     <br>
-   <b> 2조 -</b> 김지연 · 여현지 · 이지희 · 장성은 · 김민준 · 최현영
+   <b> 2조 -</b> 김지연, 여현지, 이지희, 장성은, 김민준, 최현영
 </p>
 
 <p align="center">
-  <a href="https://claude.ai/artifact/EToXiUFZwfQ38Lc1KVqVNZ">📋 스프린트 보드</a> ·
-  <a href="https://claude.ai/artifact/8vt3Yg6uFBNkN2EaBRUSWq">📄 기획문서</a> ·
-  <a href="https://claude.ai/artifact/YQzTCo6Zb9XvCHTcxLn5cX">🔗 링크 모음</a> ·
-  <a href="docs/00_프로젝트_정리.md">📁 프로젝트 정리</a> ·
-  <a href="docs/requirements.md">📝 요구사항 정의서</a> ·
-  <a href="docs/setup_로컬세팅.md">🛠 로컬 세팅</a> ·
+  <a href="https://claude.ai/artifact/EToXiUFZwfQ38Lc1KVqVNZ">📋 스프린트 보드</a> &nbsp;|&nbsp;
+  <a href="https://claude.ai/artifact/8vt3Yg6uFBNkN2EaBRUSWq">📄 기획문서</a> &nbsp;|&nbsp;
+  <a href="https://claude.ai/artifact/YQzTCo6Zb9XvCHTcxLn5cX">🔗 링크 모음</a> &nbsp;|&nbsp;
+  <a href="docs/00_프로젝트_정리.md">📁 프로젝트 정리</a> &nbsp;|&nbsp;
+  <a href="docs/requirements.md">📝 요구사항 정의서</a> &nbsp;|&nbsp;
+  <a href="docs/setup_로컬세팅.md">🛠 로컬 세팅</a> &nbsp;|&nbsp;
   <a href="docs/README.md">📚 전체 문서 목록</a>
 </p>
 
