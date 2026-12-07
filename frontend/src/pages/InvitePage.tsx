@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
+import { clearPendingInvite } from '../auth/pendingInvite'
 import { acceptInvite, isPairEnabled, readInvite, type InvitePreview, type PairPartner } from '../api/pairs'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
@@ -40,6 +41,7 @@ function Invite({ code }: { code: string }) {
   // 수락을 기다리는 동안 화면을 떠났으면 결과로 상태를 바꾸지 않음
   const mounted = useRef(true)
   useEffect(() => {
+    clearPendingInvite() // 초대 화면까지 왔으니 S-09의 "짝꿍 초대가 와 있어요" 카드는 더 안 띄움 (pendingInvite.ts)
     mounted.current = true
     return () => {
       mounted.current = false
