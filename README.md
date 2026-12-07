@@ -149,7 +149,6 @@ docker compose up -d --build ai_worker
 ```bash
 ./scripts/deployment.sh
 ```
-쉽게 정리한 절차 : [테스트 서버 배포 한눈에](https://claude.ai/artifact/1DhKzQe83jkisjTLQprKzm)
 스크립트 실행 시 다음 정보를 입력해야 합니다:
 1. 도커 허브 계정 정보 (Username, PAT)
 2. 이미지를 업로드할 레포지토리 이름
