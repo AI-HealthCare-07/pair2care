@@ -188,4 +188,4 @@ jobs:
         shell: bash
         run: |
           uv run --group app --group ml pytest app/tests/ml_training -rs | tee ml_test.log
-          ! grep -qi "skipped" ml_test.log
+          tail -n 1 ml_test.log | grep -qi skipped && exit 1 || true
