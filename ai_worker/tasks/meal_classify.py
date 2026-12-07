@@ -9,6 +9,10 @@
     → 특징 = CLS(pooler_output) + 패치 평균(CLS 뒤 레지스터 토큰은 건너뜀) → (특징 - mu) / sd → 헤드 → softmax
   - 모델은 워커 시작 때 한 번만 불러옴(load_classifier). classify()는 CPU를 오래 쓰는 동기 함수라
     워커에서는 asyncio.to_thread로 부름 (이벤트 루프를 막지 않게)
+  - 백본은 Hugging Face 커밋(revision)까지 고정해서 읽음 (MEAL_BACKBONE_REVISION).
+    고정하지 않으면 모델 저장소가 갱신될 때 같은 체크포인트인데 특징이 달라질 수 있음
+  - 아주 큰 사진은 풀기 전에 막음: 헤더의 가로 × 세로가 MAX_IMAGE_PIXELS를 넘으면 MealImageError,
+    JPEG는 draft()로 img_size의 4배 근처까지만 풀어서 메모리를 아낌 (어차피 224로 줄임)
 
 이 모듈이 하지 않는 것 (워커 연결 단계에서)
   - 사진 읽기(meal_storage.get), model_label → foods.id 바꾸기(시작 때 foods를 한 번 읽고 18종 확인),
@@ -20,7 +24,7 @@
 import io
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 import torch
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -30,10 +34,16 @@ from transformers import AutoModel
 from ai_worker.tasks.meal_candidates import Candidate, top_candidates
 
 # ImageNet 평균·표준편차 (DINOv3 기본 전처리, 학습 때와 같음)
-IMAGE_MEAN = (0.485, 0.456, 0.406)
-IMAGE_STD = (0.229, 0.224, 0.225)
+IMAGE_MEAN: Final = (0.485, 0.456, 0.406)
+IMAGE_STD: Final = (0.229, 0.224, 0.225)
 
-CHECKPOINT_KEYS = ("head", "mu", "sd", "class_names", "model_id", "img_size", "num_register_tokens")
+CHECKPOINT_KEYS: Final = ("head", "mu", "sd", "class_names", "model_id", "img_size", "num_register_tokens")
+
+# 풀기 전 픽셀 상한. api.md 10-1 사전 점검(#262)과 같은 값 (48MP 아이폰 약 4,880만, 50MP 갤럭시 약 4,990만은 통과)
+# 사전 점검이 붙기 전에도 워커가 스스로 막도록 여기서 한 번 더 봄
+MAX_IMAGE_PIXELS: Final = 60_000_000
+# JPEG는 img_size × 이 배수 이상으로만 풀기 (224 → 896, 최종 크기보다 커서 정확도 영향 없음)
+DRAFT_SCALE: Final = 4
 
 
 class MealModelError(Exception):
@@ -121,10 +131,17 @@ def missing_keys(obj: dict[str, Any]) -> list[str]:
 def decode_image(image_bytes: bytes, img_size: int) -> torch.Tensor:
     """사진 바이트 → [1, 3, img_size, img_size] 텐서 (학습 때와 같은 전처리)"""
     try:
+        # Image.open은 헤더만 읽음. 약 1억 8천만 픽셀이 넘으면 여기서 DecompressionBombError
         with Image.open(io.BytesIO(image_bytes)) as opened:
-            # 10-1 사전 점검이 방향을 맞춰 다시 저장하지만, 한 번 더 해도 결과는 같음 (EXIF가 없으면 그대로)
+            width, height = opened.size
+            if width * height > MAX_IMAGE_PIXELS:
+                raise MealImageError(f"사진이 너무 커요 ({width}×{height})")
+            # JPEG만 작게 풀림 (PNG, WebP는 그대로라 위 픽셀 상한이 막음)
+            opened.draft("RGB", (img_size * DRAFT_SCALE, img_size * DRAFT_SCALE))
+            # EXIF 방향 반영. 10-1 사전 점검(예정)이 방향을 맞춰 다시 저장하면 EXIF가 없어서 그대로 지나감
             image = ImageOps.exif_transpose(opened).convert("RGB")
-    except (UnidentifiedImageError, OSError, ValueError) as error:
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as error:
+        # DecompressionBombError는 OSError가 아니라서 따로 받음 (안 받으면 재시도 대상 오류로 나감)
         raise MealImageError(f"사진을 열 수 없어요 ({type(error).__name__})") from error
 
     transform = transforms.Compose(
@@ -173,10 +190,15 @@ class MealClassifier:
         return top_candidates(probs, self.labels)
 
 
-def load_classifier(path: str | Path) -> MealClassifier:
-    """워커 시작 때 한 번: 체크포인트 + DINOv3 백본 (백본은 HF_HOME 캐시, 처음 한 번만 받음, HF_TOKEN 필요)"""
+def load_classifier(path: str | Path, revision: str) -> MealClassifier:
+    """워커 시작 때 한 번: 체크포인트 + DINOv3 백본 (백본은 HF_HOME 캐시, 처음 한 번만 받음, HF_TOKEN 필요).
+
+    revision = 학습 때 쓴 백본 커밋 (config.MEAL_BACKBONE_REVISION). 빈 값이면 최신을 받게 되니 막음
+    """
+    if not revision:
+        raise MealModelError("백본 revision이 비어 있어요 (MEAL_BACKBONE_REVISION)")
     checkpoint = load_checkpoint(path)
-    backbone = AutoModel.from_pretrained(checkpoint.model_id).eval()
+    backbone = AutoModel.from_pretrained(checkpoint.model_id, revision=revision).eval()
     hidden_size = getattr(backbone.config, "hidden_size", None)
     if hidden_size is not None and hidden_size * 2 != checkpoint.mu.numel():
         raise MealModelError(
