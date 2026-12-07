@@ -35,6 +35,9 @@ import '../components/prediction/prediction.css'
 import {
   FAILED_MESSAGE,
   FAILED_TITLE,
+  INVITE_CARD_BUTTON,
+  INVITE_CARD_TEXT,
+  INVITE_CARD_TITLE,
   RETRY_BUSY,
   RETRY_BUTTON,
   RETRY_FAILED_AGAIN,
@@ -141,14 +144,15 @@ export default function PredictionPage() {
   const [pendingInvite] = useState(() => (isPairEnabled ? readPendingInvite() : null))
   const isGeneral = state.status === 'ready' && state.view.kind === 'GENERAL'
   // 결과를 먼저 보여 주고, 다음 할 일로 초대를 이어 줌 (설문 뒤 바로 초대로 보내면 #255 가드와 목적지가 갈라짐, 12/7 결정)
+  // 결과 맨 아래라 위험도 보는 데 방해가 안 돼서, 홈에 다녀와도 초대 화면을 열 때까지 남김 (성은 님, 12/7)
   const inviteCard = pendingInvite && (
     <section className="pred-card pred-invite" aria-labelledby="pred-invite-title">
       <h3 className="pred-card__name" id="pred-invite-title">
-        짝꿍 초대가 와 있어요
+        {INVITE_CARD_TITLE}
       </h3>
-      <p className="pred-invite__text">받은 초대 링크를 이어서 볼 수 있어요. 수락하면 짝꿍과 함께 챌린지를 할 수 있어요.</p>
+      <p className="pred-invite__text">{INVITE_CARD_TEXT}</p>
       <Link className="ui-btn ui-btn--accent ui-btn--full" to={`/invite/${encodeURIComponent(pendingInvite)}`}>
-        초대 보러 가기
+        {INVITE_CARD_BUTTON}
       </Link>
     </section>
   )

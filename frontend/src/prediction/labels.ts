@@ -193,6 +193,11 @@ export const CHECKUP_PROMPT_TEXT = {
 /** 설문만으로는 알 수 없는 것 (REQ-PRED-002, wireframe.md S-09). 요인 카드 아래 ℹ️ */
 export const SURVEY_LIMIT_NOTICE = '위험도는 설문 답으로 계산해요. 실제 혈압, 혈당 수치는 설문만으로는 알 수 없어요'
 
+/** 초대 링크로 들어와 가입한 사람에게 결과 맨 아래 카드 (#287, 성은 님 문구 12/7). 초대 화면을 열 때까지 남김 */
+export const INVITE_CARD_TITLE = '짝꿍 초대가 와 있어요'
+export const INVITE_CARD_TEXT = '수락하면 짝꿍과 함께 챌린지를 할 수 있어요'
+export const INVITE_CARD_BUTTON = '초대 확인하기'
+
 export type MetabolicStatus = MetabolicSyndrome['status']
 
 export const METABOLIC_TITLE = '대사증후군'
