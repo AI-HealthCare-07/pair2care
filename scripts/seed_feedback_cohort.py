@@ -6,7 +6,8 @@
   - 일부는 혈압만 넣어서 당뇨 정답이 없는 경우(쌍 안 만듦)도 섞음
   - 이메일 도메인 COHORT_DOMAIN으로 구분, 다시 돌리면 지우고 새로 만듦 (같은 시드면 같은 결과)
   - 이탈 시나리오 (COHORT_DROPOUT=1, 12/7 Talos 특강 후속 "재학습 이탈 편향"): 모두가 동의하고 검진을 넣는 대신
-    건강 관심이 적은 사람(지금 흡연, 잦은 음주)은 동의와 검진 입력을 덜 하고, 가족력이 있으면 더 한다고 **가정**함.
+    건강 관심이 적은 사람은 덜 남고 가족력이 있으면 더 남는다고 **가정**함: 지금 흡연은 동의와 검진 입력을 둘 다 덜 하고,
+    잦은 음주는 검진 입력만 덜 함 (동의는 가입할 때 한 번이라 음주는 뒤에 떠나는 쪽으로만 둠, #296 성은 리뷰).
     쌍 있는 사람 vs 전체 차이를 재는 방법(check_input_drift)을 보여 주려는 것이고, 실제 이탈 양상을 잰 값이 아님.
     옵션을 안 켜면 지난번과 같은 무리 (난수를 더 쓰지 않음)
 **ENV=local에서만** 돌아감 (가상 사용자가 실제 사용자처럼 세어져서 운영·개발 서버에 넣으면 안 됨).
@@ -170,7 +171,7 @@ def clamp_probability(value: float) -> float:
 
 
 def consent_probability(answers: dict[str, Any]) -> float:
-    """이탈 시나리오 가정: 모델 개선에 동의할 확률."""
+    """이탈 시나리오 가정: 모델 개선에 동의할 확률 (흡연만 감점, 음주는 검진 입력에서만)."""
     value = (
         BASE_CONSENT - SMOKER_PENALTY * is_current_smoker(answers) + FAMILY_HISTORY_BONUS * has_family_history(answers)
     )

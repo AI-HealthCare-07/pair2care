@@ -217,8 +217,13 @@ async def service_user_ids() -> list[int]:
 
 async def latest_model_inputs(disease: Disease, user_ids: Sequence[int]) -> list[Mapping[str, float]]:
     """사용자마다 이 질환의 가장 최근 MODEL 행의 model_inputs."""
+    return list((await latest_model_inputs_by_user(disease, user_ids)).values())
+
+
+async def latest_model_inputs_by_user(disease: Disease, user_ids: Sequence[int]) -> dict[int, Mapping[str, float]]:
+    """latest_model_inputs와 같고 user_id를 남김 (쌍 있는 사람을 같은 조회 결과에서 고르려고, #296 CodeRabbit)."""
     if not user_ids:
-        return []
+        return {}
     rows = await RiskPrediction.filter(user_id__in=list(user_ids), disease=disease, method=PredictionMethod.MODEL)
     latest: dict[int, RiskPrediction] = {}
     for row in rows:
@@ -226,11 +231,11 @@ async def latest_model_inputs(disease: Disease, user_ids: Sequence[int]) -> list
         current = latest.get(user_id)
         if current is None or (row.created_at, row.id) > (current.created_at, current.id):
             latest[user_id] = row
-    inputs = []
-    for row in latest.values():
+    inputs: dict[int, Mapping[str, float]] = {}
+    for user_id, row in latest.items():
         snapshot: Any = row.input_snapshot
         if isinstance(snapshot, dict) and isinstance(snapshot.get("model_inputs"), dict):
-            inputs.append(snapshot["model_inputs"])
+            inputs[user_id] = snapshot["model_inputs"]
     return inputs
 
 
@@ -248,8 +253,12 @@ async def build_group_report(user_ids: Sequence[int]) -> str:
     paired = await paired_user_ids(user_ids)
     sections = []
     for disease in (Disease.DIABETES, Disease.HYPERTENSION):
-        all_inputs = await latest_model_inputs(disease, user_ids)
-        group_inputs = await latest_model_inputs(disease, sorted(paired[disease]))
+        # 전체와 쌍 있는 사람을 한 번 조회한 결과에서 나눔 (두 번 조회하면 그 사이 새 설문으로 같은 사람 값이 어긋남, #296 CodeRabbit).
+        # 쌍 있는 사람 값도 쌍을 만든 그때 설문이 아니라 가장 최근 설문 값 → "지금 누가 남았나"를 봄.
+        # 재설문이 쌓이면 학습에 실제로 들어간 값과는 조금 다를 수 있음 (#296 지연 리뷰)
+        inputs_by_user = await latest_model_inputs_by_user(disease, user_ids)
+        all_inputs = list(inputs_by_user.values())
+        group_inputs = [inputs for user_id, inputs in inputs_by_user.items() if user_id in paired[disease]]
         coefficients = read_model_file(disease)["coefficients"]
         rows = compare_groups(all_inputs, group_inputs, coefficients) if len(group_inputs) >= MIN_USERS else []
         sections.append(group_report(disease, len(all_inputs), len(group_inputs), rows))
