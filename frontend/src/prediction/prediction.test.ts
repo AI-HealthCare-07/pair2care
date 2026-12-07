@@ -43,6 +43,7 @@ import {
   levelMessageTone,
   metabolicView,
   factorLines,
+  factorsByDirection,
   GAUGE_LABEL_PERCENT,
   gaugePercent,
   HIGH_MIN_SCORE,
@@ -778,5 +779,22 @@ describe('60대 안내 줄 (12/7 특강 반영)', () => {
   })
   it('일반 안내 화면에는 안 보임', () => {
     expect(showsSixtiesNotice(buildPredictionView(latest({ skipped_reason: 'AGE_OUT_OF_RANGE' })))).toBe(false)
+  })
+})
+
+describe('factorsByDirection (12/7 올린 것 / 낮춘 것)', () => {
+  const line = (feature: string, direction: 'UP' | 'DOWN') => ({ feature, direction, text: feature, years: null, yearsSpoken: null })
+
+  it('올린 것 먼저, 낮춘 것 다음, 묶음 안 순서는 그대로', () => {
+    const groups = factorsByDirection([line('a', 'DOWN'), line('b', 'UP'), line('c', 'UP')])
+    expect(groups.map((g) => [g.direction, g.lines.map((l) => l.feature)])).toEqual([
+      ['UP', ['b', 'c']],
+      ['DOWN', ['a']],
+    ])
+  })
+
+  it('한쪽만 있으면 그 묶음만, 비면 []', () => {
+    expect(factorsByDirection([line('a', 'DOWN')]).map((g) => g.direction)).toEqual(['DOWN'])
+    expect(factorsByDirection([])).toEqual([])
   })
 })
