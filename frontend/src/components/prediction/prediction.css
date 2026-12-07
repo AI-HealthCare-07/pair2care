@@ -211,6 +211,12 @@
   line-height: 1.5;
 }
 
+/* 올린 것 / 낮춘 것 묶음 제목 (12/7). 화살표와 같은 색 */
+.pred-factors__dir + .pred-factors__dir { margin-top: 8px; }
+.pred-factors__dir-title { margin: 4px 0 2px; font-size: 14px; font-weight: 700; }
+.pred-factors__dir-title--UP { color: var(--pred-caution-text); }
+.pred-factors__dir-title--DOWN { color: var(--pred-low-text); }
+
 .pred-factors__arrow { flex-shrink: 0; font-size: 14px; }
 .pred-factors__text { flex: 1; min-width: 0; }
 

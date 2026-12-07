@@ -304,6 +304,13 @@ export function factorLines(factors: Factor[] | null): FactorLine[] {
   return lines.slice(0, 3)
 }
 
+/** 요인 줄을 "올린 것 / 낮춘 것" 두 묶음으로 (12/7 특강, ANRISK 결과지처럼). 빈 묶음은 빼고, 묶음 안 순서는 그대로 */
+export function factorsByDirection(lines: FactorLine[]): { direction: Factor['direction']; lines: FactorLine[] }[] {
+  return (['UP', 'DOWN'] as const)
+    .map((direction) => ({ direction, lines: lines.filter((line) => line.direction === direction) }))
+    .filter((group) => group.lines.length > 0)
+}
+
 /**
  * 5-5 다시 계산이 실패했을 때 화면이 할 일 (api.md 5-5)
  *  - 409 이미 계산됨(다른 탭·두 번 누름) → 5-2 다시 불러오기 (200과 같음)
