@@ -15,8 +15,9 @@ from tortoise import Tortoise
 from tortoise.exceptions import OperationalError
 from tortoise.transactions import in_transaction
 
-from ai_worker.core import config
+from ai_worker.core import config, default_logger
 from ai_worker.tasks.daily_action_facts import gather_daily_action_facts
+from ai_worker.tasks.guardrails import format_guardrail_log
 from ai_worker.tasks.llm_recommendation import MODEL, ClaudeCallError, RecommendationResult, generate_recommendation
 from ai_worker.tasks.meal_recommendation_facts import is_broth_model_label, is_non_broth_model_label
 from app.core.db.databases import TORTOISE_ORM
@@ -111,7 +112,9 @@ async def _generate_and_save(task: TaskMessage, task_id: UUID) -> None:
         return
     try:
         result = await generate_recommendation(rec.rec_type.value, await _gather_facts(rec))
-    except ClaudeCallError:
+    except ClaudeCallError as exc:
+        # 규칙 ID, 가이드 ID만 남김 (건강 값 없음)
+        default_logger.warning("추천 가드레일 rec_id=%s 실패 %s", rec.id, format_guardrail_log(exc.guardrails))
         await LlmUsageLog.create(
             user_id=rec.user_id,
             recommendation_id=rec.id,
@@ -121,6 +124,9 @@ async def _generate_and_save(task: TaskMessage, task_id: UUID) -> None:
             is_success=False,
         )
         raise
+    guardrail_line = format_guardrail_log(result.guardrails)
+    if guardrail_line or result.hold_reason:
+        default_logger.info("추천 가드레일 rec_id=%s hold=%s %s", rec.id, result.hold_reason, guardrail_line)
 
     async with in_transaction(Recommendation._meta.default_connection) as conn:
         rec = await query.using_db(conn).select_for_update().first()

@@ -10,10 +10,11 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from tortoise.contrib.test import TruncationTestCase
 from tortoise.transactions import in_transaction
 
-from ai_worker.core import config
+from ai_worker.core import config, default_logger
 from ai_worker.main import ensure_group, process_message
 from ai_worker.tasks.daily_action_facts import gather_daily_action_facts, week_start
-from ai_worker.tasks.llm_recommendation import NO_EVIDENCE, ClaudeCallError
+from ai_worker.tasks.guardrails import HOLD_GUARDRAIL, GuardrailCheck
+from ai_worker.tasks.llm_recommendation import MODEL, NO_EVIDENCE, PROMPT_VERSION, ClaudeCallError, RecommendationResult
 from ai_worker.tasks.recommendation_runner import run_recommendation
 from app.main import app
 from app.models.foods import Food
@@ -142,6 +143,35 @@ class TestRecommendations(TruncationTestCase):
         assert saved["content"] != NO_EVIDENCE
         assert saved["sources"][0]["url"].endswith("cntnts_sn=5293")
         selector.assert_awaited_once()
+
+    async def test_guardrail_hold_completes_and_logs_usage(self) -> None:
+        # G-OUT-3 금지어 보류: 실패가 아니라 근거 없음 문구로 COMPLETED, Claude를 불렀으니 사용량은 성공으로 기록
+        held = RecommendationResult(
+            NO_EVIDENCE,
+            [],
+            MODEL,
+            PROMPT_VERSION,
+            input_tokens=10,
+            output_tokens=2,
+            called_model=True,
+            guardrails=(GuardrailCheck("G-OUT-3", "output", "blocked", ("prevention_walk", "치료")),),
+            hold_reason=HOLD_GUARDRAIL,
+        )
+        self.enterContext(
+            patch("ai_worker.tasks.recommendation_runner.generate_recommendation", AsyncMock(return_value=held))
+        )
+        response = await self.client.post(DAILY)
+        assert response.status_code == 202
+        message_id, fields = await read_task(self.redis)
+        with self.assertLogs(default_logger, level="INFO") as logs:
+            await process_message(self.redis, message_id, fields)
+        saved = (await self.client.get(DAILY)).json()
+        assert saved["status"] == "COMPLETED"
+        assert saved["content"] == NO_EVIDENCE
+        assert await LlmUsageLog.filter(recommendation_id=saved["id"], is_success=True).count() == 1
+        assert any(
+            "hold=guardrail_blocked" in line and "G-OUT-3:blocked:prevention_walk,치료" in line for line in logs.output
+        )
 
     async def test_queue_error_does_not_count_as_model_failure(self) -> None:
         client = self.client

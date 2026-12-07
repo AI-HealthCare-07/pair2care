@@ -14,6 +14,7 @@ from ai_worker.tasks.llm_recommendation import (
     clean_facts,
     generate_recommendation,
     load_guides,
+    output_failure_check,
     retrieve_guides,
 )
 
@@ -279,6 +280,14 @@ class SelectorResponseTests(unittest.IsolatedAsyncioTestCase):
         for text in ("not JSON", "{}", '{"selected_id":"unknown"}', '{"selected_id":123}'):
             with self.subTest(text=text), self.assertRaises(ClaudeCallError):
                 await self.choose_response([SimpleNamespace(type="text", text=text)])
+
+    async def test_non_string_id_is_format_rule_not_allowed_rule(self):
+        # selected_id가 null이면 형식 문제(G-OUT-1), 문자열인데 후보 밖이면 G-OUT-2 (#247 CodeRabbit)
+        expected = {'{"selected_id":null}': "G-OUT-1", '{"selected_id":"unknown"}': "G-OUT-2"}
+        for text, rule_id in expected.items():
+            with self.subTest(text=text), self.assertRaises(ClaudeCallError) as caught:
+                await self.choose_response([SimpleNamespace(type="text", text=text)])
+            self.assertEqual(output_failure_check(caught.exception).rule_id, rule_id)
 
     async def test_real_sdk_signature_and_both_kinds(self):
         # ai dependency가 없는 기본 CI에서는 건너뛰고, ai 환경에서는 실제 SDK로 검사한다.
