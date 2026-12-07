@@ -110,6 +110,18 @@ export function showsSurveyOnlyNote(card: Extract<DiseaseCard, { kind: 'RESULT' 
 }
 
 /**
+ * 60대 안내 줄을 띄울지: 모델 결과 카드 중 하나라도 예측할 때 만 나이가 60~69세면 (SIXTIES_NOTICE).
+ * shortcut: 나이는 모델 행의 health_age.actual_age로 봄. health_age가 null인 행(예전 버전 보관 파일 없음)은 안내 없이 넘어감
+ */
+export function showsSixtiesNotice(view: PredictionView): boolean {
+  if (view.kind !== 'RESULT') return false
+  return view.cards.some((c) => {
+    const age = c.kind === 'RESULT' ? c.model.health_age?.actual_age : undefined
+    return age !== undefined && age >= 60 && age <= 69
+  })
+}
+
+/**
  * 병원 권유 "보건소나 병원에서 한 번 확인해 보길 권해요" (api.md 5-1)
  *  - 그 질환 기준표 level이 CAUTION·HIGH일 때 (넣은 값 중 하나라도 전단계 이상)
  *  - 모델도 HIGH면 단계 한 줄과 같은 말이라 생략 (#157)

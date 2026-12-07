@@ -48,6 +48,7 @@ import {
   HIGH_MIN_SCORE,
   retryFailureAction,
   shouldShowAdvice,
+  showsSixtiesNotice,
   showsSurveyOnlyNote,
 } from './view'
 
@@ -759,5 +760,23 @@ describe('검진 줄 (api.md 5-1 #208, 5-2 checkup_bands #205)', () => {
   it('checkup_bands 키가 없는 응답(#205 전 서버)은 null과 같음', () => {
     const view = buildPredictionView(latest({ predictions: [dmModel, htnModel('CAUTION'), htnCriteria('CAUTION')] }))
     expect(view.kind === 'RESULT' && view.cards[0].kind === 'RESULT' && view.cards[0].checkup).toBeNull()
+  })
+})
+
+describe('60대 안내 줄 (12/7 특강 반영)', () => {
+  const viewWith = (actual: number | null) =>
+    buildPredictionView(
+      latest({ predictions: [row({ health_age: actual === null ? null : age(null, null, actual) })] }),
+    )
+  it('예측할 때 60~69세면 보임', () => {
+    expect(showsSixtiesNotice(viewWith(60))).toBe(true)
+    expect(showsSixtiesNotice(viewWith(69))).toBe(true)
+  })
+  it('59세 이하나 건강 나이 행이 없으면 안 보임', () => {
+    expect(showsSixtiesNotice(viewWith(59))).toBe(false)
+    expect(showsSixtiesNotice(viewWith(null))).toBe(false)
+  })
+  it('일반 안내 화면에는 안 보임', () => {
+    expect(showsSixtiesNotice(buildPredictionView(latest({ skipped_reason: 'AGE_OUT_OF_RANGE' })))).toBe(false)
   })
 })

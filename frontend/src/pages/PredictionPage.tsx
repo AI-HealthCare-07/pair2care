@@ -41,10 +41,11 @@ import {
   RETRY_BUSY,
   RETRY_BUTTON,
   RETRY_FAILED_AGAIN,
+  SIXTIES_NOTICE,
   SURVEY_LIMIT_NOTICE,
 } from '../prediction/labels'
 import { compareGroups, type CompareGroup } from '../prediction/compare'
-import { buildPredictionView, factorLines, retryFailureAction, type PredictionView } from '../prediction/view'
+import { buildPredictionView, factorLines, retryFailureAction, showsSixtiesNotice, type PredictionView } from '../prediction/view'
 
 type LoadState =
   | { status: 'loading' }
@@ -249,6 +250,14 @@ export default function PredictionPage() {
               </span>
               <span>{SURVEY_LIMIT_NOTICE}</span>
             </p>
+            {showsSixtiesNotice(state.view) && (
+              <p className="pred-info pred-info--page">
+                <span className="pred-info__icon" aria-hidden="true">
+                  i
+                </span>
+                <span>{SIXTIES_NOTICE}</span>
+              </p>
+            )}
             <MedicalNotice />
             {inviteCard}
             <div className="pred-actions">

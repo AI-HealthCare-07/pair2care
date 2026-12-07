@@ -193,6 +193,12 @@ export const CHECKUP_PROMPT_TEXT = {
 /** 설문만으로는 알 수 없는 것 (REQ-PRED-002, wireframe.md S-09). 요인 카드 아래 ℹ️ */
 export const SURVEY_LIMIT_NOTICE = '위험도는 설문 답으로 계산해요. 실제 혈압, 혈당 수치는 설문만으로는 알 수 없어요'
 
+/**
+ * 60대(예측할 때 만 60~69세)에게만 결과 아래 한 줄 (12/7 Talos 특강 반영, "어떤 조건에서 덜 맞는지 알리기").
+ * 근거: v2 평가 세트 60대 AUROC 당뇨 0.619 / 고혈압 0.594, 전체 0.743 / 0.722 (docs/prediction-story.md 6. 한계)
+ */
+export const SIXTIES_NOTICE = '60대에서는 이 점수가 전체 평균보다 덜 정확해요. 점수는 참고로만 보시고, 검진 수치와 전문가 상담으로 함께 확인해 주세요'
+
 /** 초대 링크로 들어와 가입한 사람에게 결과 맨 아래 카드 (#287, 성은 님 문구 12/7). 초대 화면을 열 때까지 남김 */
 export const INVITE_CARD_TITLE = '짝꿍 초대가 와 있어요'
 export const INVITE_CARD_TEXT = '수락하면 짝꿍과 함께 챌린지를 할 수 있어요'
