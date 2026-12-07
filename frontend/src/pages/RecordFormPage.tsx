@@ -3,6 +3,7 @@
 //  - 칸이 비었거나 숫자가 아니면 보내기 전에 막음. 범위·소수점은 서버가 검사하고 400 문구를 그대로 보여 줌
 //  - 날짜·시간 기본값은 지금(서울), 미래는 못 고르게 max (서버도 5분 여유 두고 막음)
 //  - 저장하면 그 항목 탭으로 돌아감. 메모에 위기 표현이 있으면 돌아가지 않고 저장했다는 말 + 109 안내 카드를 보여 줌 (REQ-NFR-015, #259)
+//  - 혈압이 180 또는 120 이상이어도 돌아가지 않고 119, 재측정 안내 카드를 보여 줌 (규칙만, LLM 안 씀)
 // 빠진 것: Figma의 아침·저녁 칩은 저장할 칸이 없어서(6-1에 필드 없음) 이번엔 시각으로만 구분
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -13,9 +14,10 @@ import { createHealthLog } from '../api/healthLogs'
 import Button from '../components/common/Button'
 import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Input from '../components/common/Input'
+import BloodPressureAlertCard from '../components/record/BloodPressureAlertCard'
 import TopBar from '../components/common/TopBar'
 import '../components/record/record.css'
-import { parseFieldValue, recordTypeOf, type RecordField, type RecordType } from '../records/recordTypes'
+import { isSevereBloodPressure, parseFieldValue, recordTypeOf, type RecordField, type RecordType } from '../records/recordTypes'
 import { nowInSeoulInput } from '../records/recordView'
 
 export default function RecordFormPage() {
@@ -31,7 +33,8 @@ function RecordForm({ type }: { type: RecordType }) {
   const [texts, setTexts] = useState<Record<RecordField['key'], string>>({ value: '', value2: '' })
   const [measuredAt, setMeasuredAt] = useState(now)
   const [memo, setMemo] = useState('')
-  const [savedNotice, setSavedNotice] = useState<CrisisNotice | null>(null) // 저장했고 109 안내가 온 경우
+  // 저장했고 안내를 보여 줘야 해서 이 화면에 머무는 경우 (109 안내, 혈압 매우 높음)
+  const [saved, setSaved] = useState<{ notice: CrisisNotice | null; isSevereBp: boolean } | null>(null)
   const [missing, setMissing] = useState<RecordField['key'] | null>(null) // 비어 있는 첫 칸
   const [serverError, setServerError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -69,8 +72,9 @@ function RecordForm({ type }: { type: RecordType }) {
         ...(trimmedMemo ? { memo: trimmedMemo } : {}),
       })
       if (!isActiveRef.current) return
-      if (notice) {
-        setSavedNotice(notice) // 바로 돌아가면 안내를 못 봐서 이 화면에 머묾
+      const isSevereBp = isSevereBloodPressure(type.logType, value, second?.[1])
+      if (notice || isSevereBp) {
+        setSaved({ notice, isSevereBp }) // 바로 돌아가면 안내를 못 봐서 이 화면에 머묾
         setSaving(false)
         return
       }
@@ -82,7 +86,7 @@ function RecordForm({ type }: { type: RecordType }) {
     }
   }
 
-  if (savedNotice) {
+  if (saved) {
     return (
       <div className="record-form-screen">
         <TopBar title={`오늘 ${type.title} 기록`} onBack={back} />
@@ -90,7 +94,8 @@ function RecordForm({ type }: { type: RecordType }) {
           <p className="record-form__title" role="status">
             {type.title} 기록을 저장했어요.
           </p>
-          <CrisisNoticeCard notice={savedNotice} />
+          {saved.isSevereBp && <BloodPressureAlertCard />}
+          {saved.notice && <CrisisNoticeCard notice={saved.notice} />}
           <Button type="button" variant="secondary" fullWidth onClick={back}>
             기록으로 돌아가기
           </Button>

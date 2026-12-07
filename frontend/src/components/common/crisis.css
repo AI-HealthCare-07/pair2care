@@ -3,3 +3,5 @@
 .crisis-card__title { margin: 0; font-size: 16px; font-weight: 700; }
 .crisis-card__message { margin: 0; font-size: 15px; line-height: 1.5; }
 .crisis-card__call { justify-self: start; }
+/* 혈압 매우 높음 (BloodPressureAlertCard). 홈, S-09 빨간 줄과 같은 계열 */
+.crisis-card--danger { background: #fdeeec; border-color: #f2c4be; }

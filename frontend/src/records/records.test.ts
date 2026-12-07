@@ -2,7 +2,7 @@
 // 기록 탭 규칙: 항목 주소·값 문구·입력칸 숫자 읽기, 그래프 좌표, 서울 시각
 
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_RECORD_KIND, formatLogValue, parseFieldValue, RECORD_TYPES, recordTypeOf } from './recordTypes'
+import { DEFAULT_RECORD_KIND, formatLogValue, isSevereBloodPressure, parseFieldValue, RECORD_TYPES, recordTypeOf } from './recordTypes'
 import { chartLines, chartTicks, dayPosition, logTimeLabel, nowInSeoulInput } from './recordView'
 
 describe('recordTypes', () => {
@@ -79,5 +79,17 @@ describe('서울 시각', () => {
 
   it('입력칸 기본값은 서울 지금 (datetime-local 형식)', () => {
     expect(nowInSeoulInput(new Date('2026-11-18T22:40:00Z'))).toBe('2026-11-19T07:40')
+  })
+})
+
+describe('isSevereBloodPressure', () => {
+  it('수축기 180 이상 또는 이완기 120 이상이면 응급 안내 (검진 SEVERE와 같은 경계)', () => {
+    expect(isSevereBloodPressure('BLOOD_PRESSURE', 180, 90)).toBe(true)
+    expect(isSevereBloodPressure('BLOOD_PRESSURE', 150, 120)).toBe(true)
+    expect(isSevereBloodPressure('BLOOD_PRESSURE', 179, 119)).toBe(false)
+  })
+
+  it('혈압이 아닌 기록은 값이 커도 안내 없음', () => {
+    expect(isSevereBloodPressure('BLOOD_GLUCOSE', 250)).toBe(false)
   })
 })

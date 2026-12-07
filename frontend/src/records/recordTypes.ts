@@ -100,3 +100,8 @@ export function parseFieldValue(text: string): number | null {
   const value = Number(trimmed)
   return Number.isFinite(value) ? value : null
 }
+
+// 집에서 잰 혈압이 180 또는 120 이상이면 저장 뒤 응급 안내 카드 (검진 구간 SEVERE와 같은 기준, 서버 checkup_bands.py)
+export function isSevereBloodPressure(logType: DailyLogType, value: number, value2?: number): boolean {
+  return logType === 'BLOOD_PRESSURE' && (value >= 180 || (value2 ?? 0) >= 120)
+}
