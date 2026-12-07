@@ -8,6 +8,8 @@
 
 <p align="center">
   <a href="https://claude.ai/artifact/EToXiUFZwfQ38Lc1KVqVNZ">📋 스프린트 보드</a> ·
+  <a href="https://claude.ai/artifact/8vt3Yg6uFBNkN2EaBRUSWq">📄 기획문서</a> ·
+  <a href="https://claude.ai/artifact/YQzTCo6Zb9XvCHTcxLn5cX">🔗 링크 모음</a> ·
   <a href="docs/00_프로젝트_정리.md">📁 프로젝트 정리</a> ·
   <a href="docs/requirements.md">📝 요구사항 정의서</a> ·
   <a href="docs/setup_로컬세팅.md">🛠 로컬 세팅</a> ·
