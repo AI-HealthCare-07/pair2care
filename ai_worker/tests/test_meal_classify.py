@@ -22,6 +22,8 @@ pytest.importorskip("transformers")
 import torch  # noqa: E402
 from PIL import Image  # noqa: E402
 
+from ai_worker.core.config import Config  # noqa: E402
+from ai_worker.tasks import meal_classify  # noqa: E402
 from ai_worker.tasks.meal_candidates import Candidate  # noqa: E402
 from ai_worker.tasks.meal_classify import (  # noqa: E402
     IMAGE_MEAN,
@@ -74,6 +76,12 @@ def _jpeg(color=(200, 80, 40), size=(64, 48), exif_orientation: int | None = Non
         exif = Image.Exif()
         exif[0x0112] = exif_orientation  # Orientation
         image.save(buffer, format="JPEG", exif=exif)
+    return buffer.getvalue()
+
+
+def _png(color=(200, 80, 40), size=(64, 48)) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", size, color).save(buffer, format="PNG")
     return buffer.getvalue()
 
 
@@ -188,6 +196,41 @@ def test_decode_image_broken_bytes() -> None:
         decode_image(b"not an image", 32)
 
 
+def test_decode_image_rejects_too_many_pixels(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 진짜 상한(6,000만)짜리 사진을 만들지 않고 상한을 낮춰서 확인. 64×48 = 3,072픽셀
+    monkeypatch.setattr(meal_classify, "MAX_IMAGE_PIXELS", 64 * 48 - 1)
+    with pytest.raises(MealImageError, match="너무 커요"):
+        decode_image(_png(size=(64, 48)), 32)
+    monkeypatch.setattr(meal_classify, "MAX_IMAGE_PIXELS", 64 * 48)
+    assert tuple(decode_image(_png(size=(64, 48)), 32).shape) == (1, 3, 32, 32)  # 딱 상한이면 통과
+
+
+def test_decode_image_decompression_bomb_is_image_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Pillow는 MAX_IMAGE_PIXELS의 2배가 넘으면 열 때 DecompressionBombError(OSError 아님)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)  # 64×48 = 3,072 > 2,000
+    with pytest.raises(MealImageError, match="DecompressionBombError"):
+        decode_image(_jpeg(size=(64, 48)), 32)
+
+
+def test_decode_image_drafts_large_jpeg(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 1,600×1,200 JPEG → img_size 32면 128×128 이상으로만 풀어야 함 (전체 크기로 풀지 않음)
+    decoded_sizes: list[tuple[int, int]] = []
+    original_convert = Image.Image.convert
+
+    def spy_convert(self, *args, **kwargs):
+        decoded_sizes.append(self.size)
+        return original_convert(self, *args, **kwargs)
+
+    monkeypatch.setattr(Image.Image, "convert", spy_convert)
+    pixels = decode_image(_jpeg(color=(255, 255, 255), size=(1600, 1200)), 32)
+
+    width, height = decoded_sizes[0]
+    assert 128 <= min(width, height) and max(width, height) < 1600
+    assert tuple(pixels.shape) == (1, 3, 32, 32)
+    expected = torch.tensor([(1 - m) / s for m, s in zip(IMAGE_MEAN, IMAGE_STD, strict=True)])
+    assert torch.allclose(pixels[0, :, 16, 16], expected, atol=0.05)  # 색은 그대로 (JPEG 오차만큼)
+
+
 def test_classifier_standardizes_then_ranks(tmp_path: Path) -> None:
     # 패치 평균 첫 칸이 커서 원래는 갈비탕. 그런데 mu가 그 칸을 빼고 CLS 첫 칸 sd가 작아서 간장게장이 1위가 돼야 함
     mu = torch.zeros(8)
@@ -216,6 +259,33 @@ def test_classifier_rejects_backbone_size_mismatch(tmp_path: Path) -> None:
         MealClassifier(ckpt, backbone).classify(_jpeg())
 
 
+def test_load_classifier_pins_backbone_revision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, dict]] = []
+
+    class FakeAutoModel:
+        @staticmethod
+        def from_pretrained(model_id, **kwargs):
+            calls.append((model_id, kwargs))
+            config = SimpleNamespace(hidden_size=HIDDEN, num_register_tokens=REGISTERS)
+            return SimpleNamespace(config=config, eval=lambda: SimpleNamespace(config=config))
+
+    monkeypatch.setattr(meal_classify, "AutoModel", FakeAutoModel)
+    path = _save(tmp_path, _checkpoint())
+
+    load_classifier(path, "abc123")
+    assert calls == [("fake/backbone", {"revision": "abc123"})]
+
+    with pytest.raises(MealModelError, match="revision"):
+        load_classifier(path, "")
+    assert len(calls) == 1  # 빈 값이면 받으러 가지도 않음
+
+
+def test_config_backbone_revision_is_full_commit_hash() -> None:
+    # 브랜치 이름("main")이면 고정 효과가 없음 → 40자리 커밋 해시만
+    revision = Config().MEAL_BACKBONE_REVISION
+    assert len(revision) == 40 and all(ch in "0123456789abcdef" for ch in revision)
+
+
 # ── 실제 모델 (파일과 사진이 있을 때만) ──
 
 
@@ -225,7 +295,7 @@ def test_real_model_top5_shape() -> None:
     if not (model_path and Path(model_path).is_file() and image_path and Path(image_path).is_file()):
         pytest.skip("MEAL_MODEL_PATH 모델 파일과 MEAL_TEST_IMAGE 사진이 있을 때만 (학습 사진은 레포에 없음)")
 
-    classifier = load_classifier(model_path)
+    classifier = load_classifier(model_path, Config().MEAL_BACKBONE_REVISION)
     assert len(classifier.labels) == 18
     result = classifier.classify(Path(image_path).read_bytes())
 
