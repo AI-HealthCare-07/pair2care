@@ -145,13 +145,13 @@ docker compose up -d --build ai_worker
 `scripts/deployment.sh`는 도커 이미지 빌드, 레포지토리 푸시, EC2 접속 및 컨테이너 실행 과정을 자동화합니다.
 
 ```bash
-chmod +x scripts/deployment.sh
 ./scripts/deployment.sh
 ```
+쉽게 정리한 절차 : [테스트 서버 배포 한눈에](https://claude.ai/artifact/1DhKzQe83jkisjTLQprKzm)
 스크립트 실행 시 다음 정보를 입력해야 합니다:
 1. 도커 허브 계정 정보 (Username, PAT)
 2. 이미지를 업로드할 레포지토리 이름
-3. 배포할 서비스 선택 (FastAPI, AI-Worker) 및 버전(Tag)
+3. 배포할 서비스 선택 (FastAPI, AI-Worker, 화면) 및 버전(Tag)
 4. SSH 키 파일명 및 EC2 IP 주소
 5. https 사용여부
    - 5-1. https인 경우 도메인 추가 입력  
