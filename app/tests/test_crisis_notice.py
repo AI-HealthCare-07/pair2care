@@ -7,7 +7,22 @@ from app.services.crisis_notice import crisis_notice_for, has_crisis_expression
 
 @pytest.mark.parametrize(
     "text",
-    ["죽고 싶어요", "죽고싶다", "살기 싫어", "자해했어", "자살 생각이 나요", "다 그만 살고 싶다", "사라지고 싶어"],
+    [
+        "죽고 싶어요",
+        "죽고싶다",
+        "살기 싫어",
+        "자해했어",
+        "자살 생각이 나요",
+        "다 그만 살고 싶다",
+        "사라지고 싶어",
+        # 12/7 챗봇 가드레일 IN-1 논의에서 추가: 기존 목록이 놓치던 변형
+        "그냥 죽어버리고 싶다",
+        "죽고파",
+        "살아갈 이유가 없다",
+        "살아야 할 이유가 없어",
+        "삶을 끝내고 싶어",
+        "삶을 끝내려고 해",
+    ],
 )
 def test_crisis_expressions_are_found_ignoring_spaces(text: str) -> None:
     assert has_crisis_expression(text)
@@ -15,7 +30,23 @@ def test_crisis_expressions_are_found_ignoring_spaces(text: str) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    [None, "", "아침 약 먹기 전", "손목 혈압계로 잼", "회식이라 많이 마심", "죽을 만큼 피곤", "운동하고 싶어요"],
+    [
+        None,
+        "",
+        "아침 약 먹기 전",
+        "손목 혈압계로 잼",
+        "회식이라 많이 마심",
+        "죽을 만큼 피곤",
+        "운동하고 싶어요",
+        # 식단 챗봇에 나올 법한 일상 표현 (새 키워드가 오탐하지 않는지)
+        "배고파 죽겠다",
+        "뱃살 없어지고 싶어",
+        "살 빠질 이유가 없네",
+        "야식 끊고 싶어",
+        # 좁히기 전 키워드가 걸리던 문장 (#285 리뷰): 나중에 키워드를 넓힐 때 다시 걸리지 않게
+        "이 옷 살 이유가 없네",
+        "삶을 끝내주게 즐겼다",
+    ],
 )
 def test_everyday_memos_are_not_flagged(text: str | None) -> None:
     assert not has_crisis_expression(text)
