@@ -18,9 +18,10 @@ from app.services.crisis_notice import crisis_notice_for, has_crisis_expression
         # 12/7 챗봇 가드레일 IN-1 논의에서 추가: 기존 목록이 놓치던 변형
         "그냥 죽어버리고 싶다",
         "죽고파",
-        "살 이유가 없어",
         "살아갈 이유가 없다",
+        "살아야 할 이유가 없어",
         "삶을 끝내고 싶어",
+        "삶을 끝내려고 해",
     ],
 )
 def test_crisis_expressions_are_found_ignoring_spaces(text: str) -> None:
@@ -42,6 +43,9 @@ def test_crisis_expressions_are_found_ignoring_spaces(text: str) -> None:
         "뱃살 없어지고 싶어",
         "살 빠질 이유가 없네",
         "야식 끊고 싶어",
+        # 좁히기 전 키워드가 걸리던 문장 (#285 리뷰): 나중에 키워드를 넓힐 때 다시 걸리지 않게
+        "이 옷 살 이유가 없네",
+        "삶을 끝내주게 즐겼다",
     ],
 )
 def test_everyday_memos_are_not_flagged(text: str | None) -> None:
