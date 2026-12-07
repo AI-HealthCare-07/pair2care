@@ -87,7 +87,7 @@
 .record-list__row:first-child { border-top: 0; }
 
 /* ───── 입력 화면 (M07-c, 하단 탭 없음) ───── */
-.record-form-screen { min-height: 100dvh; background: var(--color-bg); }
+.record-form-screen { max-width: 375px; min-height: 100dvh; margin: 0 auto; background: var(--color-bg); } /* PC에서도 폰 폭으로 가운데 (12/4) */
 .record-form { display: flex; flex-direction: column; gap: 16px; padding: 24px; }
 .record-form__title { margin: 0; font-size: 24px; font-weight: 700; }
 .record-form__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
