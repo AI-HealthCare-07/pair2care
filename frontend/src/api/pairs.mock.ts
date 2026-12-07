@@ -16,6 +16,8 @@ const invites: Record<string, { requester: PairPartner; status: InvitePreview['s
 }
 
 const inviteUrl = (code: string) => `${window.location.origin}/invite/${code}`
+const ME: PairPartner = { user_id: 1, nickname: '데모' } // users.ts MOCK_ME
+const codeOfPair: Record<number, string> = {} // 내가 만든 초대 : pair_id → 코드 (취소하면 미리보기도 ENDED로)
 
 export function partnerNickname(userId: number): string | null {
   return pairs.find((pair) => pair.status === 'ACCEPTED' && pair.partner?.user_id === userId)?.partner?.nickname ?? null
@@ -28,6 +30,9 @@ export function createInvite(): CreatedInvite {
   const pair_id = Math.max(0, ...pairs.map((pair) => pair.pair_id)) + 1
   const created_at = iso(Date.now())
   pairs.push({ pair_id, status: 'PENDING', partner: null, invite_url: inviteUrl(code), created_at })
+  // 만든 링크를 같은 탭에서 열어도 미리보기가 되게 같은 초대 목록에 넣음 (#283 CodeRabbit). 열면 "내가 보낸 초대" 안내가 뜸
+  invites[code] = { requester: ME, status: 'PENDING', createdAt: Date.now() }
+  codeOfPair[pair_id] = code
   return { pair_id, invite_code: code, invite_url: inviteUrl(code), status: 'PENDING', created_at }
 }
 
@@ -42,6 +47,7 @@ export function acceptInvite(code: string): { pair_id: number; partner: PairPart
   if (!invite) throw new ApiError(404, '초대를 찾을 수 없어요.')
   if (invite.status === 'EXPIRED') throw new ApiError(410, '초대 링크가 만료됐어요. 새 링크를 받아 주세요.')
   if (invite.status !== 'PENDING') throw new ApiError(409, '이미 사용된 초대예요.')
+  if (invite.requester.user_id === ME.user_id) throw new ApiError(400, '내가 보낸 초대는 수락할 수 없어요.')
   if (partnerNickname(invite.requester.user_id)) throw new ApiError(409, '이미 짝꿍이에요.')
   invite.status = 'ACCEPTED'
   const pair_id = Math.max(0, ...pairs.map((pair) => pair.pair_id)) + 1
@@ -57,4 +63,6 @@ export function endPair(pairId: number): void {
   const pair = pairs.find((item) => item.pair_id === pairId && item.status !== 'ENDED')
   if (!pair) throw new ApiError(404, '짝꿍을 찾을 수 없어요.')
   pair.status = 'ENDED'
+  const code = codeOfPair[pairId]
+  if (code && invites[code]) invites[code].status = 'ENDED'
 }

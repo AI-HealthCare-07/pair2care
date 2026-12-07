@@ -89,7 +89,14 @@ export default function ChallengeCreatePage() {
     const controller = new AbortController()
     listPairs('ACCEPTED', controller.signal)
       .then((items) => {
-        if (!controller.signal.aborted) setPartners(items)
+        if (controller.signal.aborted) return
+        setPartners(items)
+        // 주소로 넘어온 짝꿍이 내 짝꿍 목록에 없으면 고른 걸 풀어 둠 (초대는 수락된 짝꿍에게만, #283 CodeRabbit)
+        setForm((prev) =>
+          prev.partnerUserId != null && !items.some((pair) => pair.partner?.user_id === prev.partnerUserId)
+            ? { ...prev, partnerUserId: null }
+            : prev,
+        )
       })
       .catch((problem: unknown) => {
         if (!controller.signal.aborted) setPartnersError(problem instanceof ApiError ? problem.message : '짝꿍 목록을 불러오지 못했어요.')
@@ -132,6 +139,8 @@ export default function ChallengeCreatePage() {
     event.preventDefault()
     if (saving) return
     const found = formErrors(form, today)
+    if (form.mode === 'PAIR' && !partners?.some((pair) => pair.partner?.user_id === form.partnerUserId))
+      found.partner = '함께할 짝꿍을 골라 주세요.'
     setErrors(found)
     if (Object.keys(found).length > 0) return
     setServerError(null)

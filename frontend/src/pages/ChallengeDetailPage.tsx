@@ -7,7 +7,7 @@ import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import { checkChallenge, dateInSeoul, readChallenge, readChallengeProgress, undoChallengeCheck, type ChallengeProgress } from '../api/challenges'
 import { isPairEnabled } from '../api/pairs'
-import { memberSummary, slots, weekStartOf } from '../challenges/progress'
+import { WEEKDAY_LABEL, memberSummary, slots, weekStartOf } from '../challenges/progress'
 import '../components/challenge/challenge.css'
 import '../components/pair/pair.css'
 
@@ -32,7 +32,9 @@ export default function ChallengeDetailPage() {
   const [saving, setSaving] = useState(false)
   const challengeId = Number(id)
   // 8-11 함께 채운 칸 (짝꿍 API와 같이 생김). 못 불러와도 상세는 그대로 보이게 카드만 뺌
-  const [progress, setProgress] = useState<ChallengeProgress | null>(null)
+  // 받은 챌린지 id와 같이 저장해서, 다른 챌린지로 넘어갔을 때 앞 챌린지 칸이 남지 않게 (#283 CodeRabbit)
+  const [progressState, setProgress] = useState<{ forId: number; value: ChallengeProgress } | null>(null)
+  const progress = progressState?.forId === challengeId ? progressState.value : null
   const [progressKey, setProgressKey] = useState(0) // 체크를 바꾸면 늘려서 다시 부름
 
   useEffect(() => {
@@ -40,7 +42,7 @@ export default function ChallengeDetailPage() {
     const controller = new AbortController()
     readChallengeProgress(challengeId, weekStartOf(dateInSeoul()), controller.signal)
       .then((value) => {
-        if (!controller.signal.aborted) setProgress(value)
+        if (!controller.signal.aborted) setProgress({ forId: challengeId, value })
       })
       .catch(() => {
         if (!controller.signal.aborted) setProgress(null)
@@ -131,6 +133,9 @@ export default function ChallengeDetailPage() {
                   {slots(member.filled, member.target).map((filled, index) => (
                     <span key={index} className={filled ? 'pair-slot is-filled' : 'pair-slot'} />
                   ))}
+                </span>
+                <span className="pair-progress__days" aria-hidden="true">
+                  {member.checked_days.length > 0 ? member.checked_days.map((day) => WEEKDAY_LABEL[day]).join(', ') + ' 완료' : '이번 주 아직 없음'}
                 </span>
               </div>
             ))}

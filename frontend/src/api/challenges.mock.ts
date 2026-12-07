@@ -115,18 +115,21 @@ export function createChallenge(body: ChallengeCreateBody): { id: number; crisis
   return { id, crisisNotice: DEMO_CRISIS_WORDS.some((word) => compact.includes(word)) ? DEMO_CRISIS_NOTICE : null }
 }
 
-/** 내 이번 주 체크 요일 : 가짜 데이터엔 횟수만 있어서, 오늘 체크했으면 오늘을 넣고 나머지는 월요일부터 채움 */
+/** 내 이번 주 체크 요일 : 가짜 데이터엔 횟수만 있어서 요일은 만들어 냄. 칸 수는 목록과 같은 this_week.checked를 그대로 씀
+ *  shortcut: 오늘 말고 체크한 날은 오늘 앞 요일부터, 모자라면 뒤 요일로 채움 (월요일에도 목록 횟수와 칸이 같게, #283 CodeRabbit) */
 function myCheckedDays(challenge: Challenge): Weekday[] {
   const today = weekdayOf(dateInSeoul())
-  const before = WEEKDAYS.slice(0, WEEKDAYS.indexOf(today))
-  const others = challenge.this_week.checked - (challenge.checked_today ? 1 : 0)
-  return [...before.slice(0, Math.max(0, others)), ...(challenge.checked_today ? [today] : [])]
+  const at = WEEKDAYS.indexOf(today)
+  const others = [...WEEKDAYS.slice(0, at), ...WEEKDAYS.slice(at + 1)]
+  const count = Math.max(0, challenge.this_week.checked - (challenge.checked_today ? 1 : 0))
+  const days = [...others.slice(0, count), ...(challenge.checked_today ? [today] : [])]
+  return WEEKDAYS.filter((day) => days.includes(day))
 }
 
 export function readChallengeProgress(id: number, weekStart: string): ChallengeProgress {
   const challenge = findChallenge(id)
   const meDays = myCheckedDays(challenge)
-  const members = [{ nickname: '데모', is_me: true, filled: Math.min(meDays.length, challenge.this_week.target), target: challenge.this_week.target, checked_days: meDays }]
+  const members = [{ nickname: '데모', is_me: true, filled: Math.min(challenge.this_week.checked, challenge.this_week.target), target: challenge.this_week.target, checked_days: meDays }]
   const partner = partners[id]
   if (partner) members.push({ nickname: partner.nickname, is_me: false, filled: Math.min(partner.checkedDays.length, partner.target), target: partner.target, checked_days: [...partner.checkedDays] })
   return {

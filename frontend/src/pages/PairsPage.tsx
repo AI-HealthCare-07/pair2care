@@ -37,6 +37,7 @@ function Pairs() {
   const [newLink, setNewLink] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(null)
+  const [failedCopy, setFailedCopy] = useState<string | null>(null) // 복사 못 한 링크 : 직접 고를 수 있게 보여 줌
   const reload = () => setReloadKey((key) => key + 1)
 
   useEffect(() => {
@@ -69,9 +70,11 @@ function Pairs() {
   async function copy(url: string) {
     try {
       await navigator.clipboard.writeText(url)
+      setFailedCopy(null)
       setMessage({ text: '링크를 복사했어요. 짝꿍에게 보내 주세요.', isError: false })
     } catch {
-      setMessage({ text: '복사하지 못했어요. 링크를 길게 눌러 직접 복사해 주세요.', isError: true })
+      setFailedCopy(url)
+      setMessage({ text: '복사하지 못했어요. 아래 링크를 길게 눌러 직접 복사해 주세요.', isError: true })
     }
   }
 
@@ -110,6 +113,10 @@ function Pairs() {
         <p className={message.isError ? 'pair-alert' : 'pair-muted'} role={message.isError ? 'alert' : 'status'}>
           {message.text}
         </p>
+      )}
+
+      {failedCopy && failedCopy !== newLink && (
+        <input className="pair-link" readOnly value={failedCopy} aria-label="초대 링크" onFocus={(event) => event.currentTarget.select()} />
       )}
 
       {lists.kind === 'loading' && <p role="status">짝꿍 목록을 불러오고 있어요.</p>}

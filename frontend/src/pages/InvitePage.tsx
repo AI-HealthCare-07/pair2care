@@ -28,6 +28,11 @@ const CLOSED_TEXT: Partial<Record<InvitePreview['status'], string>> = {
 
 export default function InvitePage() {
   const { code = '' } = useParams()
+  // 코드가 바뀌면 화면 상태를 통째로 새로 시작 (앞 초대의 이름과 수락 버튼이 남지 않게, 앞 수락 결과는 버려짐, #283 CodeRabbit)
+  return <Invite key={code} code={code} />
+}
+
+function Invite({ code }: { code: string }) {
   const navigate = useNavigate()
   const [view, setView] = useState<View>({ kind: 'loading' })
   const [accepting, setAccepting] = useState(false)
