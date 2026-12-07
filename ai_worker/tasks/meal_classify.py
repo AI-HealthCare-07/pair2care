@@ -106,6 +106,10 @@ def check_shapes(
         raise MealModelError(f"mu {mu.numel()}·sd {sd.numel()}가 헤드 입력 {n_features}와 달라요")
     if n_features % 2:
         raise MealModelError(f"헤드 입력 {n_features}이 홀수예요 (CLS + 패치 평균이면 백본 차원 × 2)")
+    # NaN·inf가 하나라도 있으면 정상 사진에도 score가 NaN으로 나옴
+    for name, tensor in (("weight", weight), ("bias", bias), ("mu", mu), ("sd", sd)):
+        if not bool(torch.isfinite(tensor).all()):
+            raise MealModelError(f"{name}에 NaN이나 inf가 있어요")
     if bool((sd == 0).any()):
         raise MealModelError("sd에 0이 있어요 (표준화할 때 0으로 나눔)")
 

@@ -119,6 +119,28 @@ def test_load_checkpoint_rejects_mu_size_and_zero_sd(tmp_path: Path) -> None:
         load_checkpoint(_save(tmp_path, _checkpoint(sd=torch.zeros(8))))
 
 
+def _with_bad_value(name: str, bad: float) -> dict:
+    """체크포인트의 name 텐서 첫 칸만 bad(NaN·inf)로 바꿈"""
+    data = _checkpoint()
+    if name in ("weight", "bias"):
+        tensor = data["head"][name].clone()
+        tensor.view(-1)[0] = bad
+        data["head"] = {**data["head"], name: tensor}
+    else:
+        tensor = data[name].clone()
+        tensor.view(-1)[0] = bad
+        data[name] = tensor
+    return data
+
+
+@pytest.mark.parametrize("name", ["weight", "bias", "mu", "sd"])
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_load_checkpoint_rejects_non_finite(tmp_path: Path, name: str, bad: float) -> None:
+    # NaN·inf가 통과하면 정상 사진에도 score가 NaN으로 나옴 → 워커 시작 때 막음
+    with pytest.raises(MealModelError, match=f"{name}에 NaN이나 inf"):
+        load_checkpoint(_save(tmp_path, _with_bad_value(name, bad)))
+
+
 def test_load_checkpoint_missing_file(tmp_path: Path) -> None:
     with pytest.raises(MealModelError, match="파일이 없어요"):
         load_checkpoint(tmp_path / "nope.pt")
