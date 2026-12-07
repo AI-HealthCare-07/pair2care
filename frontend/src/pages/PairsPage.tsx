@@ -103,9 +103,11 @@ function Pairs() {
       await endPair(pair.pair_id)
       setMessage({ text: pair.partner ? '짝꿍을 끊었어요.' : '초대를 취소했어요.', isError: false })
       if (!pair.partner && pair.invite_url) {
-        canceled.current.add(pair.invite_url)
-        if (pair.invite_url === newLink) setNewLink(null)
-        if (pair.invite_url === failedCopy) setFailedCopy(null)
+        const url = pair.invite_url
+        canceled.current.add(url)
+        // 취소 요청이 도는 사이에 바뀐 값도 지우려고 지금 값으로 비교
+        setNewLink((current) => (current === url ? null : current))
+        setFailedCopy((current) => (current === url ? null : current))
       }
       reload()
     } catch (problem) {
@@ -203,6 +205,8 @@ function Pairs() {
           )}
         </div>
       </div>
+
+      {sent.kind === 'loading' && partners.kind !== 'loading' && <p role="status">보낸 초대를 불러오고 있어요.</p>}
 
       {sent.kind === 'error' && (
         <div className="pair-card">
