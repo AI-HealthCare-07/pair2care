@@ -5,11 +5,16 @@
   - 검진 수치(정답)는 그 사람의 설문 예측 확률로 뽑음 → 예측이 잘 맞는 "이상적인" 사용자라 성능 평가용이 아니라 흐름 확인용
   - 일부는 혈압만 넣어서 당뇨 정답이 없는 경우(쌍 안 만듦)도 섞음
   - 이메일 도메인 COHORT_DOMAIN으로 구분, 다시 돌리면 지우고 새로 만듦 (같은 시드면 같은 결과)
+  - 이탈 시나리오 (COHORT_DROPOUT=1, 12/7 Talos 특강 후속 "재학습 이탈 편향"): 모두가 동의하고 검진을 넣는 대신
+    건강 관심이 적은 사람은 덜 남고 가족력이 있으면 더 남는다고 **가정**함: 지금 흡연은 동의와 검진 입력을 둘 다 덜 하고,
+    잦은 음주는 검진 입력만 덜 함 (동의는 가입할 때 한 번이라 음주는 뒤에 떠나는 쪽으로만 둠, #296 성은 리뷰).
+    쌍 있는 사람 vs 전체 차이를 재는 방법(check_input_drift)을 보여 주려는 것이고, 실제 이탈 양상을 잰 값이 아님.
+    옵션을 안 켜면 지난번과 같은 무리 (난수를 더 쓰지 않음)
 **ENV=local에서만** 돌아감 (가상 사용자가 실제 사용자처럼 세어져서 운영·개발 서버에 넣으면 안 됨).
 
 실행 (레포 루트, MySQL이 떠 있는 로컬):
     DB_HOST=localhost uv run --env-file envs/.local.env python -m scripts.seed_feedback_cohort
-    COHORT_SIZE=500 ... (기본 300명)
+    COHORT_SIZE=500 ... (기본 300명), COHORT_DROPOUT=1 ... (이탈 시나리오)
 그다음 쌍 뽑기: DB_HOST=localhost uv run --env-file envs/.local.env python -m scripts.export_feedback
 """
 
@@ -49,11 +54,20 @@ CONSENT_DAYS_AGO: Final = 45
 SURVEY_DAYS_AGO: Final = 30
 MAX_CHECKUP_GAP_DAYS: Final = 25  # 설문 뒤 검진까지 (짝 기준 30일 안)
 BP_ONLY_RATE: Final = 0.15  # 혈당 없이 혈압만 넣는 비율 → 당뇨 정답 없음
+# 이탈 시나리오 가정 (시연용 숫자, 근거 있는 값 아님)
+BASE_CONSENT: Final = 0.7
+BASE_CHECKUP_ENTRY: Final = 0.75
+SMOKER_PENALTY: Final = 0.25
+HEAVY_DRINKING_PENALTY: Final = 0.2  # 음주 빈도 코드 5 이상 (주 2~3번 이상)
+FAMILY_HISTORY_BONUS: Final = 0.1
+MIN_PROBABILITY: Final = 0.05
+MAX_PROBABILITY: Final = 0.95
 
 
 @dataclass(frozen=True)
 class CohortSummary:
     users: int
+    consented: int  # 모델 개선 동의 (이탈 시나리오가 아니면 전원)
     checkups: int
     hypertension_positive: int
     diabetes_positive: int
@@ -140,12 +154,50 @@ def at_day(now: datetime, days_ago: int, hour: int) -> datetime:
     return datetime.combine((now - timedelta(days=days_ago)).date(), time(hour), tzinfo=KST)
 
 
+def is_current_smoker(answers: dict[str, Any]) -> bool:
+    return answers.get("smoking_current") in (1, 2)
+
+
+def is_heavy_drinker(answers: dict[str, Any]) -> bool:
+    return (answers.get("alcohol_frequency") or 0) >= 5
+
+
+def has_family_history(answers: dict[str, Any]) -> bool:
+    return any(value == 1 for key, value in answers.items() if key.endswith("_history"))
+
+
+def clamp_probability(value: float) -> float:
+    return min(max(value, MIN_PROBABILITY), MAX_PROBABILITY)
+
+
+def consent_probability(answers: dict[str, Any]) -> float:
+    """이탈 시나리오 가정: 모델 개선에 동의할 확률 (흡연만 감점, 음주는 검진 입력에서만)."""
+    value = (
+        BASE_CONSENT - SMOKER_PENALTY * is_current_smoker(answers) + FAMILY_HISTORY_BONUS * has_family_history(answers)
+    )
+    return clamp_probability(value)
+
+
+def checkup_entry_probability(answers: dict[str, Any]) -> float:
+    """이탈 시나리오 가정: 동의한 뒤 계속 써서 검진 수치까지 넣을 확률."""
+    value = (
+        BASE_CHECKUP_ENTRY
+        - SMOKER_PENALTY * is_current_smoker(answers)
+        - HEAVY_DRINKING_PENALTY * is_heavy_drinker(answers)
+        + FAMILY_HISTORY_BONUS * has_family_history(answers)
+    )
+    return clamp_probability(value)
+
+
 async def delete_cohort() -> int:
     """이전에 넣은 가상 사용자를 지움 (설문·검진·예측·동의는 CASCADE)."""
     return await User.filter(email__endswith=COHORT_DOMAIN).delete()
 
 
-async def create_member(index: int, rng: random.Random, now: datetime) -> dict[str, Any]:
+async def create_member(
+    index: int, rng: random.Random, now: datetime, is_dropout_scenario: bool = False
+) -> tuple[bool, dict[str, Any] | None]:
+    """가상 사용자 한 명 → (모델 개선 동의 여부, 넣은 검진 수치 또는 None)."""
     gender = rng.choice([Gender.MALE, Gender.FEMALE])
     birthday = date(now.year - rng.randint(31, 69), rng.randint(1, 12), rng.randint(1, 28))  # 만 30~68세 (예측 대상)
     request = SignUpRequest(
@@ -159,9 +211,8 @@ async def create_member(index: int, rng: random.Random, now: datetime) -> dict[s
     user = await AuthService().signup(request)
     await UserConsent.filter(user_id=user.id).update(created_at=at_day(now, CONSENT_DAYS_AGO, 9))
 
-    survey = HealthProfileCreateRequest(
-        kind=SurveyKind.ONBOARDING, survey_version=SURVEY_VERSION, **random_answers(rng, gender)
-    )
+    answers = random_answers(rng, gender)
+    survey = HealthProfileCreateRequest(kind=SurveyKind.ONBOARDING, survey_version=SURVEY_VERSION, **answers)
     created = await HealthProfileService().create(user, survey)
     if created["prediction_error"]:
         raise SystemExit(
@@ -170,6 +221,15 @@ async def create_member(index: int, rng: random.Random, now: datetime) -> dict[s
     surveyed_at = at_day(now, SURVEY_DAYS_AGO, 9)
     await HealthProfile.filter(id=created["health_profile"]["id"]).update(created_at=surveyed_at)
     await RiskPrediction.filter(user_id=user.id).update(created_at=surveyed_at)
+
+    is_consented, is_entering_checkup = True, True
+    if is_dropout_scenario:  # 옵션을 켰을 때만 난수를 더 써서 기본 무리는 그대로
+        is_consented = rng.random() < consent_probability(answers)
+        is_entering_checkup = rng.random() < checkup_entry_probability(answers)
+    if not is_consented:
+        await UserConsent.filter(user_id=user.id, agreement=Agreement.MODEL_IMPROVEMENT).update(is_agreed=False)
+    if not (is_consented and is_entering_checkup):
+        return is_consented, None  # 동의 안 했거나 떠나서 검진(정답)이 없음 → 쌍이 안 생김
 
     risks = model_risks(await RiskPrediction.filter(user_id=user.id, method=PredictionMethod.MODEL))
     values = checkup_values(rng, risks[Disease.HYPERTENSION], risks[Disease.DIABETES])
@@ -182,15 +242,19 @@ async def create_member(index: int, rng: random.Random, now: datetime) -> dict[s
     checked_at = at_day(now, SURVEY_DAYS_AGO - gap, 19)
     await CheckupRecord.filter(id=checkup["checkup_record"]["id"]).update(created_at=checked_at)
     await RiskPrediction.filter(user_id=user.id, id__gt=last_id).update(created_at=checked_at)  # 검진으로 다시 한 예측
-    return values
+    return is_consented, values
 
 
-async def seed_cohort(now: datetime, size: int, seed: int = RANDOM_SEED) -> CohortSummary:
+async def seed_cohort(
+    now: datetime, size: int, seed: int = RANDOM_SEED, is_dropout_scenario: bool = False
+) -> CohortSummary:
     rng = random.Random(seed)
     await delete_cohort()
-    checkups = [await create_member(index, rng, now) for index in range(size)]
+    members = [await create_member(index, rng, now, is_dropout_scenario) for index in range(size)]
+    checkups = [values for _, values in members if values is not None]
     return CohortSummary(
         users=size,
+        consented=sum(is_consented for is_consented, _ in members),
         checkups=len(checkups),
         hypertension_positive=sum(v["systolic_bp"] >= 130 for v in checkups),
         diabetes_positive=sum(v.get("fasting_glucose", 0) >= 100 for v in checkups),
@@ -201,9 +265,10 @@ async def seed_cohort(now: datetime, size: int, seed: int = RANDOM_SEED) -> Coho
 async def main() -> None:
     check_cohort_allowed(config.ENV)
     size = int(os.environ.get("COHORT_SIZE", DEFAULT_SIZE))
+    is_dropout_scenario = os.environ.get("COHORT_DROPOUT") == "1"
     await Tortoise.init(config=TORTOISE_ORM)
     try:
-        summary = await seed_cohort(datetime.now(KST), size)
+        summary = await seed_cohort(datetime.now(KST), size, is_dropout_scenario=is_dropout_scenario)
     finally:
         await Tortoise.close_connections()
     logger.info("가상 사용자 무리 준비 완료: %s (다음: scripts.export_feedback으로 쌍 뽑기)", summary)

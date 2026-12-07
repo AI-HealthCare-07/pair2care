@@ -2,14 +2,18 @@
 
 import json
 import math
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 import pytest
 from tortoise.contrib.test import TestCase
 
+from app.dtos.checkup_records import CheckupRecordCreateRequest
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
+from app.models.user_consents import Agreement, UserConsent
 from app.models.users import User
+from app.services.checkup_records import CheckupRecordService
+from app.services.health_log_rules import KST
 from app.services.prediction.features import FEATURE_NAMES
 from app.services.prediction.model import ARCHIVE_DIR, read_model_file
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
@@ -18,9 +22,12 @@ from app.tests.prediction_apis.test_risk_prediction_api import SURVEY_URL, new_c
 from scripts.check_input_drift import (
     MIN_USERS,
     compare_feature,
+    compare_groups,
     compare_inputs,
+    group_report,
     latest_model_inputs,
     mean_and_sd,
+    paired_user_ids,
     proportion_smd,
     report,
     service_user_ids,
@@ -100,6 +107,36 @@ def test_report_hides_numbers_when_too_few_users() -> None:
     assert "다름" in full
 
 
+# ───── 재학습 쌍에 들어간 사람 vs 전체 사용자 (이탈·동의·검진 입력 편향 크기, 12/7 Talos 특강 후속) ─────
+
+
+def test_group_proportion_compares_paired_to_all() -> None:
+    all_inputs = [user_row(smoking_current=1)] * 4 + [user_row()] * 6  # 전체 흡연 40%
+    paired = [user_row(smoking_current=1)] + [user_row()] * 4  # 쌍 있는 사람 흡연 20%
+    row = next(r for r in compare_groups(all_inputs, paired) if r.feature == "smoking_current")
+    assert (row.train_mean, row.user_mean) == pytest.approx((0.4, 0.2))
+    assert row.smd == pytest.approx(proportion_smd(0.4, 0.2))
+    assert row.is_flagged  # 쌍 쪽에 흡연자가 적음 = 남은 사람 위주로 치우침
+
+
+def test_group_continuous_uses_all_users_sd() -> None:
+    all_inputs = [user_row(age=40), user_row(age=60)]  # 전체 평균 50, 표준편차는 전체 기준
+    paired = [user_row(age=60)]
+    row = next(r for r in compare_groups(all_inputs, paired) if r.feature == "age")
+    _, all_sd = mean_and_sd([40.0, 60.0])
+    assert row.smd == pytest.approx((60 - 50) / all_sd)
+
+
+def test_group_report_needs_enough_paired_users_and_shows_coverage() -> None:
+    small = group_report(Disease.DIABETES, 300, MIN_USERS - 1, [])
+    assert "비교하지 않음" in small and "|" not in small
+
+    rows = compare_groups([user_row(smoking_current=1)] * 2 + [user_row()] * 2, [user_row()] * 2)
+    full = group_report(Disease.DIABETES, 100, MIN_USERS, rows)
+    assert f"쌍 있는 사람 {MIN_USERS}명 / 전체 100명" in full
+    assert "| 현재 흡연 | 50.0% | 0.0% |" in full
+
+
 @patch(LOAD_MODEL_TARGET, new=fixed_model)
 class TestInputDriftQuery(TestCase):
     async def signup_and_survey(self, email: str, weight_kg: float = 78.2) -> int:
@@ -136,3 +173,32 @@ class TestInputDriftQuery(TestCase):
         assert real_id in user_ids and test_id not in user_ids and inactive_id not in user_ids
         assert len(inputs) == 1
         assert inputs[0]["bmi"] != 99.0  # 가장 최근 행
+
+    async def test_paired_user_ids_follow_feedback_pairing(self) -> None:
+        # 재학습 쌍 조건(동의 + 설문 앞뒤 30일 안 검진)을 export_feedback과 같은 함수로 셈
+        paired_id = await self.signup_and_survey("drift-paired@pair2care.kr")
+        no_checkup_id = await self.signup_and_survey("drift-nocheckup@pair2care.kr")
+        no_consent_id = await self.signup_and_survey("drift-noconsent@pair2care.kr")  # 선택 동의 안 함 (가입 기본값)
+        for user_id in (paired_id, no_checkup_id):
+            await self.agree_model_improvement(user_id)
+        for user_id in (paired_id, no_consent_id):
+            await self.add_checkup(user_id)
+
+        ids = await paired_user_ids(await service_user_ids())
+
+        assert ids[Disease.HYPERTENSION] == {paired_id}
+        assert no_checkup_id not in ids[Disease.DIABETES] and no_consent_id not in ids[Disease.DIABETES]
+
+    async def agree_model_improvement(self, user_id: int) -> None:
+        # 설문보다 먼저 동의한 것으로 (동의 전 설문은 쌍에서 빠짐)
+        consent = await UserConsent.create(
+            user_id=user_id, agreement=Agreement.MODEL_IMPROVEMENT, version="v1", is_agreed=True
+        )
+        await UserConsent.filter(id=consent.id).update(created_at=datetime.now(KST) - timedelta(days=1))
+
+    async def add_checkup(self, user_id: int) -> None:
+        user = await User.get(id=user_id)
+        today = datetime.now(KST).date()
+        await CheckupRecordService().create(
+            user, CheckupRecordCreateRequest(checked_on=today, systolic_bp=150, diastolic_bp=95, fasting_glucose=110)
+        )

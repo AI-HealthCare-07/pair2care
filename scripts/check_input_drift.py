@@ -11,12 +11,18 @@
   - 그 질환 모델이 안 쓰는 입력(계수 0, 예: 당뇨 모델의 고혈압 가족력)은 판단 칸을 "모델 미사용"으로 둠 (#249 성은 리뷰)
   - 예전 모델 버전(v1) 행도 같이 비교함: v1·v2 학습 평균(means)이 같음 (같은 국건영 학습 데이터, 12/3 확인, #254 지연 리뷰).
     새 버전에서 means가 바뀌면 test_archived_means_match_current가 실패해서 알려 줌
+두 번째 표: 재학습 쌍에 들어간 사람 vs 전체 사용자 (12/7 Talos 특강 후속 "재학습 이탈 편향")
+  - 쌍은 export_feedback과 같은 함수로 셈 (모델 개선 동의 + 설문 앞뒤 30일 안 검진). 동의 안 한 사람,
+    떠나서 검진을 안 넣은 사람이 빠지면서 남은 사람 쪽으로 얼마나 치우치는지를 입력 평균 차이로 봄
+  - SMD 기준은 위와 같음. 나이·BMI·음주 코드는 전체 사용자 표준편차로 나눔. 쌍 있는 사람이 MIN_USERS명보다 적으면 숫자 안 보임
+  - 치우침이 크면 재학습 전에 가중치나 보정을 검토 (docs/feedback-loop.md 한계). 자동으로 막지는 않음
 출력: 집계 표만 (user_id·이메일·개별 값 없음).
 
 실행
   - 로컬: DB_HOST=localhost uv run --env-file envs/.local.env python -m scripts.check_input_drift
   - 운영 서버 (#249 지연 리뷰): 운영 이미지에는 scripts/가 없어서 데모 시드(seed_demo_on_server.sh)처럼 잠깐 넣고 돌린 뒤 지움.
-    맥에서 `scp scripts/__init__.py scripts/check_input_drift.py ubuntu@<EC2>:~/project/drift/scripts/` 뒤 EC2에서
+    맥에서 `scp scripts/__init__.py scripts/check_input_drift.py scripts/export_feedback.py ubuntu@<EC2>:~/project/drift/scripts/`
+    뒤 EC2에서 (쌍 계산에 export_feedback.py가 같이 필요)
     `cd ~/project && docker compose cp drift/scripts fastapi:/app/scripts && docker compose exec -T fastapi uv run --no-sync python -m scripts.check_input_drift; docker compose exec -T fastapi rm -rf /app/scripts; rm -rf drift`
 """
 
@@ -34,6 +40,7 @@ from app.models.risk_predictions import Disease, PredictionMethod, RiskPredictio
 from app.models.users import User
 from app.services.prediction.features import FEATURE_NAMES
 from app.services.prediction.model import read_model_file
+from scripts.export_feedback import consent_times_by_user, pairs_for_user
 
 TEST_EMAIL_DOMAIN: Final = "@example.com"
 MIN_USERS: Final = 30
@@ -130,18 +137,35 @@ def compare_inputs(
     return rows
 
 
+def compare_groups(
+    all_inputs: Sequence[Mapping[str, float]],
+    group_inputs: Sequence[Mapping[str, float]],
+    coefficients: Mapping[str, float] | None = None,
+) -> list[DriftRow]:
+    """질환 하나: 전체 사용자 평균(train_mean 칸) vs 쌍 있는 사람 평균(user_mean 칸). 연속값은 전체 표준편차로 나눔."""
+    rows = []
+    for name in FEATURE_NAMES:
+        all_values = [float(item[name]) for item in all_inputs]
+        group_values = [float(item[name]) for item in group_inputs]
+        if is_proportion(name):
+            all_mean = sum(as_proportion_value(name, v) for v in all_values) / len(all_values)
+            group_mean = sum(as_proportion_value(name, v) for v in group_values) / len(group_values)
+            smd = proportion_smd(all_mean, group_mean)
+        else:
+            all_mean, all_sd = mean_and_sd(all_values)
+            group_mean, _ = mean_and_sd(group_values)
+            smd = (group_mean - all_mean) / all_sd if all_sd > MIN_SD else None
+        is_used = coefficients is None or float(coefficients.get(name, 0.0)) != 0.0
+        rows.append(DriftRow(name, all_mean, group_mean, smd, is_used))
+    return rows
+
+
 def format_value(feature: str, value: float) -> str:
     return f"{value * 100:.1f}%" if is_proportion(feature) else f"{value:.2f}"
 
 
-def report(disease: Disease, n_users: int, rows: Iterable[DriftRow]) -> str:
-    if n_users < MIN_USERS:
-        return f"### {disease.value}\n사용자 {n_users}명이라 비교하지 않음 ({MIN_USERS}명 이상부터)\n"
-    lines = [
-        f"### {disease.value} (사용자 {n_users}명)",
-        "| 입력 | 학습(국건영) | 사용자 | SMD | 판단 |",
-        "|---|---|---|---|---|",
-    ]
+def table_lines(rows: Iterable[DriftRow], left: str, right: str) -> list[str]:
+    lines = [f"| 입력 | {left} | {right} | SMD | 판단 |", "|---|---|---|---|---|"]
     for row in rows:
         smd = "-" if row.smd is None else f"{row.smd:+.2f}"
         verdict = (
@@ -157,9 +181,29 @@ def report(disease: Disease, n_users: int, rows: Iterable[DriftRow]) -> str:
             f"| {FEATURE_LABELS[row.feature]} | {format_value(row.feature, row.train_mean)} | "
             f"{format_value(row.feature, row.user_mean)} | {smd} | {verdict} |"
         )
+    return lines
+
+
+def report(disease: Disease, n_users: int, rows: Iterable[DriftRow]) -> str:
+    if n_users < MIN_USERS:
+        return f"### {disease.value}\n사용자 {n_users}명이라 비교하지 않음 ({MIN_USERS}명 이상부터)\n"
+    lines = [f"### {disease.value} (사용자 {n_users}명)", *table_lines(rows, "학습(국건영)", "사용자")]
     lines.append(
         f"\n|SMD| {SMD_FLAG} 이상이면 다름. 나이·BMI·음주 코드는 사용자 표준편차로 나눈 참고값, "
         "사용자 값이 모두 같으면 판단 불가, 계수 0인 입력은 모델 미사용"
+    )
+    return "\n".join(lines) + "\n"
+
+
+def group_report(disease: Disease, n_all: int, n_paired: int, rows: Iterable[DriftRow]) -> str:
+    """재학습 쌍에 들어간 사람 vs 전체 사용자 표. 쌍 있는 사람이 적으면 숫자를 안 보임."""
+    coverage = f"쌍 있는 사람 {n_paired}명 / 전체 {n_all}명"
+    if n_paired < MIN_USERS:
+        return f"### {disease.value}\n{coverage}이라 비교하지 않음 ({MIN_USERS}명 이상부터)\n"
+    ratio = n_paired / n_all * 100 if n_all else 0.0
+    lines = [f"### {disease.value} ({coverage}, {ratio:.0f}%)", *table_lines(rows, "전체 사용자", "쌍 있는 사람")]
+    lines.append(
+        f"\n|SMD| {SMD_FLAG} 이상이면 다름 (쌍 있는 사람 쪽으로 치우침). 나이·BMI·음주 코드는 전체 표준편차로 나눈 참고값"
     )
     return "\n".join(lines) + "\n"
 
@@ -173,8 +217,13 @@ async def service_user_ids() -> list[int]:
 
 async def latest_model_inputs(disease: Disease, user_ids: Sequence[int]) -> list[Mapping[str, float]]:
     """사용자마다 이 질환의 가장 최근 MODEL 행의 model_inputs."""
+    return list((await latest_model_inputs_by_user(disease, user_ids)).values())
+
+
+async def latest_model_inputs_by_user(disease: Disease, user_ids: Sequence[int]) -> dict[int, Mapping[str, float]]:
+    """latest_model_inputs와 같고 user_id를 남김 (쌍 있는 사람을 같은 조회 결과에서 고르려고, #296 CodeRabbit)."""
     if not user_ids:
-        return []
+        return {}
     rows = await RiskPrediction.filter(user_id__in=list(user_ids), disease=disease, method=PredictionMethod.MODEL)
     latest: dict[int, RiskPrediction] = {}
     for row in rows:
@@ -182,12 +231,39 @@ async def latest_model_inputs(disease: Disease, user_ids: Sequence[int]) -> list
         current = latest.get(user_id)
         if current is None or (row.created_at, row.id) > (current.created_at, current.id):
             latest[user_id] = row
-    inputs = []
-    for row in latest.values():
+    inputs: dict[int, Mapping[str, float]] = {}
+    for user_id, row in latest.items():
         snapshot: Any = row.input_snapshot
         if isinstance(snapshot, dict) and isinstance(snapshot.get("model_inputs"), dict):
-            inputs.append(snapshot["model_inputs"])
+            inputs[user_id] = snapshot["model_inputs"]
     return inputs
+
+
+async def paired_user_ids(user_ids: Sequence[int]) -> dict[Disease, set[int]]:
+    """질환별로 재학습 쌍이 1개 이상 생기는 사용자 (export_feedback과 같은 조건, 서비스 사용자 안에서만)."""
+    consents = await consent_times_by_user()
+    by_disease: dict[Disease, set[int]] = {Disease.DIABETES: set(), Disease.HYPERTENSION: set()}
+    for user_id in set(user_ids) & set(consents):
+        for pair in await pairs_for_user(user_id, consents[user_id]):
+            by_disease[pair.disease].add(user_id)
+    return by_disease
+
+
+async def build_group_report(user_ids: Sequence[int]) -> str:
+    paired = await paired_user_ids(user_ids)
+    sections = []
+    for disease in (Disease.DIABETES, Disease.HYPERTENSION):
+        # 전체와 쌍 있는 사람을 한 번 조회한 결과에서 나눔 (두 번 조회하면 그 사이 새 설문으로 같은 사람 값이 어긋남, #296 CodeRabbit).
+        # 쌍 있는 사람 값도 쌍을 만든 그때 설문이 아니라 가장 최근 설문 값 → "지금 누가 남았나"를 봄.
+        # 재설문이 쌓이면 학습에 실제로 들어간 값과는 조금 다를 수 있음 (#296 지연 리뷰)
+        inputs_by_user = await latest_model_inputs_by_user(disease, user_ids)
+        all_inputs = list(inputs_by_user.values())
+        group_inputs = [inputs for user_id, inputs in inputs_by_user.items() if user_id in paired[disease]]
+        coefficients = read_model_file(disease)["coefficients"]
+        rows = compare_groups(all_inputs, group_inputs, coefficients) if len(group_inputs) >= MIN_USERS else []
+        sections.append(group_report(disease, len(all_inputs), len(group_inputs), rows))
+        logger.info("쌍 있는 사람 비교 %s: %d명 / %d명", disease.value, len(group_inputs), len(all_inputs))
+    return "## 재학습 쌍에 들어간 사람 vs 전체 사용자 (이탈, 동의, 검진 입력 편향)\n\n" + "\n".join(sections)
 
 
 async def build_report() -> str:
@@ -203,7 +279,8 @@ async def build_report() -> str:
         )
         sections.append(report(disease, len(user_inputs), rows))
         logger.info("입력 분포 비교 %s: 사용자 %d명", disease.value, len(user_inputs))
-    return "## 서비스 입력 vs 학습 데이터(국건영)\n\n" + "\n".join(sections)
+    knhanes = "## 서비스 입력 vs 학습 데이터(국건영)\n\n" + "\n".join(sections)
+    return knhanes + "\n" + await build_group_report(user_ids)
 
 
 async def main() -> None:
