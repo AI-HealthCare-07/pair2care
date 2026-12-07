@@ -232,6 +232,19 @@ def test_decode_image_drafts_large_jpeg(monkeypatch: pytest.MonkeyPatch) -> None
     assert torch.allclose(pixels[0, :, 16, 16], expected, atol=0.05)  # 색은 그대로 (JPEG 오차만큼)
 
 
+def test_decode_image_cmyk_jpeg_becomes_rgb() -> None:
+    # 인쇄용으로 저장된 CMYK JPEG: draft("RGB")는 크기만 줄이고 모드는 CMYK 그대로 → 뒤 convert("RGB")가 맞춤 (#297 리뷰)
+    color = (200, 80, 40)
+    buffer = io.BytesIO()
+    Image.new("RGB", (1600, 1200), color).convert("CMYK").save(buffer, format="JPEG")
+
+    pixels = decode_image(buffer.getvalue(), 32)
+
+    assert tuple(pixels.shape) == (1, 3, 32, 32)
+    expected = torch.tensor([(c / 255 - m) / s for c, m, s in zip(color, IMAGE_MEAN, IMAGE_STD, strict=True)])
+    assert torch.allclose(pixels[0, :, 16, 16], expected, atol=0.05)  # 색이 뒤집히지 않음 (JPEG 오차만큼)
+
+
 def test_classifier_standardizes_then_ranks(tmp_path: Path) -> None:
     # 패치 평균 첫 칸이 커서 원래는 갈비탕. 그런데 mu가 그 칸을 빼고 CLS 첫 칸 sd가 작아서 간장게장이 1위가 돼야 함
     mu = torch.zeros(8)
