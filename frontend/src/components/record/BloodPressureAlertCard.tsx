@@ -7,7 +7,8 @@ import '../common/crisis.css'
 
 export default function BloodPressureAlertCard() {
   return (
-    <aside className="crisis-card crisis-card--danger" aria-labelledby="bp-alert-title">
+    // role="alert": 저장 뒤 동적으로 뜨는 긴급 안내라 화면 읽기에도 바로 읽히게 (CodeRabbit #291)
+    <aside className="crisis-card crisis-card--danger" role="alert" aria-labelledby="bp-alert-title">
       <p className="crisis-card__title" id="bp-alert-title">
         혈압이 매우 높게 나왔어요
       </p>

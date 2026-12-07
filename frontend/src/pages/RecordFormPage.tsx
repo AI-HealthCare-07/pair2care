@@ -14,6 +14,7 @@ import { createHealthLog } from '../api/healthLogs'
 import Button from '../components/common/Button'
 import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Input from '../components/common/Input'
+import MedicalNotice from '../components/common/MedicalNotice'
 import BloodPressureAlertCard from '../components/record/BloodPressureAlertCard'
 import TopBar from '../components/common/TopBar'
 import '../components/record/record.css'
@@ -96,6 +97,7 @@ function RecordForm({ type }: { type: RecordType }) {
           </p>
           {saved.isSevereBp && <BloodPressureAlertCard />}
           {saved.notice && <CrisisNoticeCard notice={saved.notice} />}
+          {saved.isSevereBp && <MedicalNotice />}
           <Button type="button" variant="secondary" fullWidth onClick={back}>
             기록으로 돌아가기
           </Button>
