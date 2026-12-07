@@ -14,7 +14,7 @@ import '../components/pair/pair.css'
 
 type View =
   | { kind: 'loading' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; message: string; retryable: boolean }
   | { kind: 'preview'; invite: InvitePreview }
   | { kind: 'accepted'; partner: PairPartner }
 
@@ -38,10 +38,10 @@ function Invite({ code }: { code: string }) {
   const [view, setView] = useState<View>({ kind: 'loading' })
   const [accepting, setAccepting] = useState(false)
   const [acceptError, setAcceptError] = useState<string | null>(null)
+  const [loadKey, setLoadKey] = useState(0) // 미리보기를 다시 부를 때 늘림
   // 수락을 기다리는 동안 화면을 떠났으면 결과로 상태를 바꾸지 않음
   const mounted = useRef(true)
   useEffect(() => {
-    clearPendingInvite() // 초대 화면까지 왔으니 S-09의 "짝꿍 초대가 와 있어요" 카드는 더 안 띄움 (pendingInvite.ts)
     mounted.current = true
     return () => {
       mounted.current = false
@@ -53,15 +53,29 @@ function Invite({ code }: { code: string }) {
     const controller = new AbortController()
     readInvite(code, controller.signal)
       .then((invite) => {
-        if (!controller.signal.aborted) setView({ kind: 'preview', invite })
+        if (controller.signal.aborted) return
+        // 초대를 봤으니 S-09의 "짝꿍 초대가 와 있어요" 카드는 더 안 띄움 (pendingInvite.ts)
+        // 잠깐 못 불러온 경우엔 지우지 않음 → 다시 시도하거나 S-09에서 다시 들어올 수 있게 (#287 CodeRabbit)
+        clearPendingInvite()
+        setView({ kind: 'preview', invite })
       })
       .catch((problem: unknown) => {
         if (controller.signal.aborted) return
         const notFound = problem instanceof ApiError && problem.status === 404
-        setView({ kind: 'error', message: notFound ? '없는 초대 링크예요. 주소를 다시 확인해 주세요.' : errorText(problem, '초대를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.') })
+        if (notFound) clearPendingInvite() // 없는 초대는 다시 열어도 같아서 지움
+        setView({
+          kind: 'error',
+          message: notFound ? '없는 초대 링크예요. 주소를 다시 확인해 주세요.' : errorText(problem, '초대를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'),
+          retryable: !notFound,
+        })
       })
     return () => controller.abort()
-  }, [code])
+  }, [code, loadKey])
+
+  function retryLoad() {
+    setView({ kind: 'loading' })
+    setLoadKey((key) => key + 1)
+  }
 
   async function accept() {
     if (accepting) return
@@ -92,6 +106,11 @@ function Invite({ code }: { code: string }) {
             <p className="pair-alert" role="alert">
               {view.message}
             </p>
+            {view.retryable && (
+              <Button variant="accent" onClick={retryLoad}>
+                다시 시도
+              </Button>
+            )}
             <Button variant="secondary" onClick={goHome}>
               홈으로 가기
             </Button>
