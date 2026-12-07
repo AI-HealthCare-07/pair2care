@@ -1,14 +1,16 @@
 # 문서 목록 (`docs/`)
 
 > 처음이면 [00_프로젝트_정리.md](00_프로젝트_정리.md)부터 읽음. 결정이 바뀌면 그 문서부터 고침.  
-> 새 문서를 추가하면 이 목록에도 한 줄 추가함.
+> 새 문서를 추가하면 이 목록에도 한 줄 추가함.  
+> 아티팩트(스프린트 보드, 기획문서, 멘토링, 특강 정리)와 Figma 링크는 [🔗 링크 모음](https://claude.ai/artifact/YQzTCo6Zb9XvCHTcxLn5cX)에 한곳으로 모음.
 
 ## 📌 시작하기
 | 문서 | 내용 |
 |---|---|
-| [00_프로젝트_정리.md](00_프로젝트_정리.md) | 프로젝트 한눈에 보기 (개요·일정·결정 사항) |
-| [team.md](team.md) | 팀 구성·담당 파트 |
+| [00_프로젝트_정리.md](00_프로젝트_정리.md) | 프로젝트 한눈에 보기 (개요, 일정, 결정 사항) |
+| [team.md](team.md) | 팀 구성, 담당 파트 |
 | [setup_로컬세팅.md](setup_로컬세팅.md) | 팀원용 로컬 개발 환경 세팅 |
+| [system-design.md](system-design.md) | 코드 스타일, 타입 힌트, 설계 규칙 (사람과 에이전트가 같은 모양으로 짜게, 영어) |
 
 ## 📝 기획
 | 문서 | 내용 |
@@ -16,8 +18,8 @@
 | [topic_talos.md](topic_talos.md) | 참여기업(Talos) 주제 안내 원문 |
 | [requirements.md](requirements.md) | 요구사항 정의서 (`REQ-USER-001` 형식) |
 | [wireframe.md](wireframe.md) | 와이어프레임 화면 목록 (S-01~S-27) + [Figma](https://www.figma.com/design/MFg6KUvPm3vyVEW3Xkd88M) |
-| [erd.md](erd.md) · [erd.dbml](erd.dbml) | ERD·테이블 명세서, 그림은 [images/erd.png](images/erd.png) |
-| [api.md](api.md) | API 명세서 (장마다 담당자, 각 API에 관련 화면·`REQ` 표기) |
+| [erd.md](erd.md), [erd.dbml](erd.dbml) | ERD, 테이블 명세서, 그림은 [images/erd.png](images/erd.png) |
+| [api.md](api.md) | API 명세서 (장마다 담당자, 각 API에 관련 화면, `REQ` 표기) |
 | [survey-mapping.md](survey-mapping.md) | 설문 ↔ 국건영 코드 대응표 (예측 입력값 저장 규칙) |
 | [variables.md](variables.md) | 예측 변수 정리 (저장 위치별, 추가 후보 근거) |
 | [짝꿍챌린지_구체화_제안.md](짝꿍챌린지_구체화_제안.md) | 짝꿍 챌린지 1:N 구조 제안서 (11/19 결정 반영) |
@@ -27,23 +29,22 @@
 ## 🤖 위험도 예측
 | 문서 | 내용 |
 |---|---|
-| [prediction-story.md](prediction-story.md) | 예측 파트 한눈에 보기 — 발표·보고서용 요약 (문제 → 모델 → 증명 → 서빙 → 재학습) |
-| [model-comparison.md](model-comparison.md) | 모델 가치 분석: 단순 기준·XGBoost 비교, 그림 3장 (REQ-NFR-014) |
+| [prediction-story.md](prediction-story.md) | 예측 파트 한눈에 보기 — 발표, 보고서용 요약 (문제 → 모델 → 증명 → 서빙 → 재학습) |
+| [model-comparison.md](model-comparison.md) | 모델 가치 분석: 단순 기준, XGBoost 비교, 그림 3장 (REQ-NFR-014) |
 | [prediction-pipeline.md](prediction-pipeline.md) | 서빙 흐름: 입력 → 전처리 → 모델 → 화면, 건강 나이 |
 | [feedback-loop.md](feedback-loop.md) | 사용자 데이터 재학습 설계 (REQ-NFR-018) |
 
 ## 💬 LLM 추천
 | 문서 | 내용 |
 |---|---|
-| [llm-pipeline.md](llm-pipeline.md) | 추천 흐름: 오늘의 한 가지 · 다음 끼니 · 식단 챗봇(초안), 평가·개선 고리 (REQ-NFR-019) |
+| [LLM_IMPLEMENTATION.md](LLM_IMPLEMENTATION.md) | 추천 구현 : 오늘의 한 가지, 다음 끼니 생성 요청과 조회, 처리 흐름 |
+| [llm-pipeline.md](llm-pipeline.md) | 추천 흐름: 오늘의 한 가지, 다음 끼니, 식단 챗봇(초안), 평가, 개선 고리 (REQ-NFR-019) |
 
 ## 🗓 진행 기록
 | 문서 | 내용 |
 |---|---|
 | [mentoring/week1_사전보고.md](mentoring/week1_사전보고.md) | 1주차 멘토링 사전 보고 |
-
-## 🔜 작성 예정
-- `scrum/YYYY-MM-DD.md` Daily Scrum 기록
+| [링크 모음 : 멘토링](https://claude.ai/artifact/YQzTCo6Zb9XvCHTcxLn5cX) | 2~4주차 멘토링 사전 보고와 결과, Talos 특강 정리 (아티팩트) |
 
 ## 🖼 이미지
-- `images/` README 배너·ERD 그림 등 문서용 이미지
+- `images/` README 배너, ERD 그림 등 문서용 이미지, `images/readme/`는 README 화면 캡처 (가짜 데이터 모드)
