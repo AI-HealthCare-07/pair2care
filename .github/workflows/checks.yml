@@ -135,3 +135,57 @@ jobs:
         run: |
           uv run coverage run -m pytest app ai_worker/tests
           uv run coverage report -m
+
+  # ml 학습 테스트(app/tests/ml_training)는 numpy, sklearn이 있는 ml 그룹이 필요해서 따로 돌림
+  # (test 작업은 app 그룹만 설치해서 이 테스트들이 importorskip으로 건너뛰어짐)
+  test-ml:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: pw1234
+          MYSQL_DATABASE: ai_health
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -ppw1234"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      redis:
+        image: redis:alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      # app/tests 공통 설정(conftest)이 DB, Redis를 쓰므로 app 그룹도 같이 설치. torch 등 ai 그룹은 뺌
+      - name: Install dependencies
+        run: uv sync --group app --group ml --frozen
+
+      - name: Apply Aerich migrations
+        run: uv run --group app aerich upgrade
+
+      # 건너뛴 테스트가 하나라도 있으면 실패 (shell: bash가 있어야 테스트 실패도 그대로 실패로 잡힘)
+      - name: Run ML tests (fail if any skipped)
+        shell: bash
+        run: |
+          uv run --group app --group ml pytest app/tests/ml_training -rs | tee ml_test.log
+          ! grep -qi "skipped" ml_test.log
