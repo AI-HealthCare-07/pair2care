@@ -1,14 +1,13 @@
 """식단 사진 분류 (ai_worker/tasks/meal_classify.py) 테스트.
 
-- 순수 함수(top_candidates)는 torch 없이 돎 → CI(app 그룹)에서도 실행
-- torch 테스트는 작은 가짜 체크포인트와 가짜 백본으로 (torch가 없으면 건너뜀, 로컬은 `uv run --group ai --group app pytest …`)
+- torch, transformers가 없으면(서버 그룹만 깔린 CI) 이 파일은 통째로 건너뜀. 후보 고르기는 test_meal_candidates.py
+- 로컬: `uv run --group ai --group app python -m pytest ai_worker/tests/test_meal_classify.py -rs --noconftest`
+- 작은 가짜 체크포인트와 가짜 백본으로 체크포인트 검사, 특징, 전처리, 순위를 확인
 - 실제 모델 테스트 하나: MEAL_MODEL_PATH 파일과 MEAL_TEST_IMAGE 사진이 있을 때만 (없으면 건너뜀).
   DINOv3 백본은 HF_TOKEN 또는 HF_HOME 캐시가 필요. 학습 사진은 라이선스 때문에 레포에 넣지 않아서 경로로 받음
     MEAL_MODEL_PATH=…/linear_head.pt MEAL_TEST_IMAGE=…/육개장/xxx.jpg MEAL_TEST_LABEL=육개장 \
-      uv run --group ai --group app pytest ai_worker/tests/test_meal_classify.py -k real -rs
+      uv run --group ai --group app python -m pytest ai_worker/tests/test_meal_classify.py -k real -rs --noconftest
 """
-
-from __future__ import annotations
 
 import io
 import os
@@ -17,47 +16,33 @@ from types import SimpleNamespace
 
 import pytest
 
-from ai_worker.tasks.meal_classify import Candidate, top_candidates
+pytest.importorskip("torch")
+pytest.importorskip("transformers")
 
-# ── torch 없이 도는 것 ──
+import torch  # noqa: E402
+from PIL import Image  # noqa: E402
 
+from ai_worker.tasks.meal_candidates import Candidate  # noqa: E402
+from ai_worker.tasks.meal_classify import (  # noqa: E402
+    IMAGE_MEAN,
+    IMAGE_STD,
+    MealClassifier,
+    MealImageError,
+    MealModelError,
+    decode_image,
+    extract_features,
+    load_checkpoint,
+    load_classifier,
+)
 
-def test_top_candidates_keeps_five_in_score_order() -> None:
-    labels = ["가", "나", "다", "라", "마", "바", "사"]
-    probs = [0.05, 0.40, 0.02, 0.25, 0.10, 0.15, 0.03]
-    result = top_candidates(probs, labels)
-    assert [c.model_label for c in result] == ["나", "라", "바", "마", "가"]
-    assert len(result) == 5
-
-
-def test_top_candidates_rounds_score_to_three_digits() -> None:
-    result = top_candidates([0.81234, 0.18766], ["육개장", "닭개장"])
-    assert result == [Candidate("육개장", 0.812), Candidate("닭개장", 0.188)]
-
-
-def test_top_candidates_ties_follow_label_order() -> None:
-    # 확률이 같으면 매번 같은 순서 (라벨 순서가 앞인 것 먼저)
-    result = top_candidates([0.25, 0.25, 0.25, 0.25], ["가", "나", "다", "라"])
-    assert [c.model_label for c in result] == ["가", "나", "다", "라"]
-
-
-def test_top_candidates_fewer_labels_than_k() -> None:
-    assert len(top_candidates([0.7, 0.3], ["가", "나"])) == 2
-
-
-def test_top_candidates_rejects_length_mismatch() -> None:
-    with pytest.raises(ValueError):
-        top_candidates([0.5, 0.5], ["가"])
-
-
-# ── torch로 도는 것 (가짜 체크포인트·가짜 백본) ──
+# ── 가짜 체크포인트, 가짜 백본 ──
 
 HIDDEN = 4  # 가짜 백본 차원 → 헤드 입력 8 (진짜는 384 → 768)
 REGISTERS = 2
 LABELS = ["간장게장", "갈비탕", "감자탕"]
 
 
-def _checkpoint(torch, **override):
+def _checkpoint(**override):
     weight = torch.zeros(len(LABELS), HIDDEN * 2)
     weight[0, 0] = 1.0  # CLS 첫 칸이 크면 간장게장
     weight[1, HIDDEN] = 1.0  # 패치 평균 첫 칸이 크면 갈비탕
@@ -74,15 +59,13 @@ def _checkpoint(torch, **override):
     return data
 
 
-def _save(torch, tmp_path: Path, data) -> Path:
+def _save(tmp_path: Path, data) -> Path:
     path = tmp_path / "linear_head.pt"
     torch.save(data, path)
     return path
 
 
 def _jpeg(color=(200, 80, 40), size=(64, 48), exif_orientation: int | None = None) -> bytes:
-    from PIL import Image
-
     image = Image.new("RGB", size, color)
     buffer = io.BytesIO()
     if exif_orientation is None:
@@ -97,7 +80,7 @@ def _jpeg(color=(200, 80, 40), size=(64, 48), exif_orientation: int | None = Non
 class FakeBackbone:
     """토큰 = CLS 1개 + 레지스터 REGISTERS개 + 패치 3개. 정해 둔 hidden을 돌려주고 받은 입력을 기록"""
 
-    def __init__(self, torch, cls, registers, patches, pooled=None) -> None:
+    def __init__(self, cls, registers, patches, pooled=None) -> None:
         self.hidden = torch.tensor([[cls, *registers, *patches]], dtype=torch.float32)
         self.pooled = None if pooled is None else torch.tensor([pooled], dtype=torch.float32)
         self.seen: list = []
@@ -108,10 +91,7 @@ class FakeBackbone:
 
 
 def test_load_checkpoint_reads_notebook_bundle(tmp_path: Path) -> None:
-    torch = pytest.importorskip("torch")
-    from ai_worker.tasks.meal_classify import load_checkpoint
-
-    ckpt = load_checkpoint(_save(torch, tmp_path, _checkpoint(torch)))
+    ckpt = load_checkpoint(_save(tmp_path, _checkpoint()))
     assert ckpt.class_names == LABELS
     assert tuple(ckpt.head_weight.shape) == (3, 8)
     assert ckpt.mu.shape == (8,)  # 노트북은 [1, 768]로 저장 → 한 줄로 펴서 씀
@@ -128,37 +108,24 @@ def test_load_checkpoint_reads_notebook_bundle(tmp_path: Path) -> None:
     ],
 )
 def test_load_checkpoint_rejects_wrong_shape(tmp_path: Path, override, message) -> None:
-    torch = pytest.importorskip("torch")
-    from ai_worker.tasks.meal_classify import MealModelError, load_checkpoint
-
     with pytest.raises(MealModelError, match=message):
-        load_checkpoint(_save(torch, tmp_path, _checkpoint(torch, **override)))
+        load_checkpoint(_save(tmp_path, _checkpoint(**override)))
 
 
 def test_load_checkpoint_rejects_mu_size_and_zero_sd(tmp_path: Path) -> None:
-    torch = pytest.importorskip("torch")
-    from ai_worker.tasks.meal_classify import MealModelError, load_checkpoint
-
     with pytest.raises(MealModelError, match="mu"):
-        load_checkpoint(_save(torch, tmp_path, _checkpoint(torch, mu=torch.zeros(5))))
+        load_checkpoint(_save(tmp_path, _checkpoint(mu=torch.zeros(5))))
     with pytest.raises(MealModelError, match="sd에 0"):
-        load_checkpoint(_save(torch, tmp_path, _checkpoint(torch, sd=torch.zeros(8))))
+        load_checkpoint(_save(tmp_path, _checkpoint(sd=torch.zeros(8))))
 
 
 def test_load_checkpoint_missing_file(tmp_path: Path) -> None:
-    pytest.importorskip("torch")
-    from ai_worker.tasks.meal_classify import MealModelError, load_checkpoint
-
     with pytest.raises(MealModelError, match="파일이 없어요"):
         load_checkpoint(tmp_path / "nope.pt")
 
 
 def test_extract_features_skips_register_tokens() -> None:
-    torch = pytest.importorskip("torch")
-    from ai_worker.tasks.meal_classify import extract_features
-
     backbone = FakeBackbone(
-        torch,
         cls=[1, 2, 3, 4],
         registers=[[1000, 1000, 1000, 1000]] * REGISTERS,  # 섞이면 평균이 크게 틀어짐
         patches=[[0, 0, 0, 0], [2, 2, 2, 2], [4, 4, 4, 4]],
@@ -168,19 +135,11 @@ def test_extract_features_skips_register_tokens() -> None:
 
 
 def test_extract_features_prefers_pooler_output() -> None:
-    torch = pytest.importorskip("torch")
-    from ai_worker.tasks.meal_classify import extract_features
-
-    backbone = FakeBackbone(
-        torch, cls=[1, 1, 1, 1], registers=[[0] * 4] * REGISTERS, patches=[[0] * 4], pooled=[9, 9, 9, 9]
-    )
+    backbone = FakeBackbone(cls=[1, 1, 1, 1], registers=[[0] * 4] * REGISTERS, patches=[[0] * 4], pooled=[9, 9, 9, 9])
     assert extract_features(backbone, torch.zeros(1, 3, 32, 32), REGISTERS)[0, :4].tolist() == [9, 9, 9, 9]
 
 
 def test_decode_image_matches_training_transform() -> None:
-    torch = pytest.importorskip("torch")
-    from ai_worker.tasks.meal_classify import IMAGE_MEAN, IMAGE_STD, decode_image
-
     pixels = decode_image(_jpeg(color=(255, 255, 255)), 32)
     assert tuple(pixels.shape) == (1, 3, 32, 32)
     # 흰색 = (1 - 평균) / 표준편차
@@ -189,11 +148,6 @@ def test_decode_image_matches_training_transform() -> None:
 
 
 def test_decode_image_applies_exif_orientation() -> None:
-    pytest.importorskip("torch")
-    from PIL import Image
-
-    from ai_worker.tasks.meal_classify import decode_image
-
     # 왼쪽 반은 빨강, 오른쪽 반은 파랑인 가로 사진 + "90도 돌려 보기"(6) → 세로로 서야 함
     image = Image.new("RGB", (64, 32), (255, 0, 0))
     image.paste((0, 0, 255), (32, 0, 64, 32))
@@ -208,24 +162,18 @@ def test_decode_image_applies_exif_orientation() -> None:
 
 
 def test_decode_image_broken_bytes() -> None:
-    pytest.importorskip("torch")
-    from ai_worker.tasks.meal_classify import MealImageError, decode_image
-
     with pytest.raises(MealImageError):
         decode_image(b"not an image", 32)
 
 
 def test_classifier_standardizes_then_ranks(tmp_path: Path) -> None:
-    torch = pytest.importorskip("torch")
-    from ai_worker.tasks.meal_classify import MealClassifier, load_checkpoint
-
     # 패치 평균 첫 칸이 커서 원래는 갈비탕. 그런데 mu가 그 칸을 빼고 CLS 첫 칸 sd가 작아서 간장게장이 1위가 돼야 함
     mu = torch.zeros(8)
     mu[HIDDEN] = 5.0
     sd = torch.ones(8)
     sd[0] = 0.5
-    ckpt = load_checkpoint(_save(torch, tmp_path, _checkpoint(torch, mu=mu, sd=sd)))
-    backbone = FakeBackbone(torch, cls=[1, 0, 0, 0], registers=[[0] * 4] * REGISTERS, patches=[[5, 0, 0, 0]])
+    ckpt = load_checkpoint(_save(tmp_path, _checkpoint(mu=mu, sd=sd)))
+    backbone = FakeBackbone(cls=[1, 0, 0, 0], registers=[[0] * 4] * REGISTERS, patches=[[5, 0, 0, 0]])
 
     result = MealClassifier(ckpt, backbone).classify(_jpeg())
 
@@ -240,11 +188,8 @@ def test_classifier_standardizes_then_ranks(tmp_path: Path) -> None:
 
 
 def test_classifier_rejects_backbone_size_mismatch(tmp_path: Path) -> None:
-    torch = pytest.importorskip("torch")
-    from ai_worker.tasks.meal_classify import MealClassifier, MealModelError, load_checkpoint
-
-    ckpt = load_checkpoint(_save(torch, tmp_path, _checkpoint(torch)))
-    backbone = FakeBackbone(torch, cls=[0, 0], registers=[[0, 0]] * REGISTERS, patches=[[0, 0]])  # 2차원 백본
+    ckpt = load_checkpoint(_save(tmp_path, _checkpoint()))
+    backbone = FakeBackbone(cls=[0, 0], registers=[[0, 0]] * REGISTERS, patches=[[0, 0]])  # 2차원 백본
     with pytest.raises(MealModelError, match="차원"):
         MealClassifier(ckpt, backbone).classify(_jpeg())
 
@@ -253,13 +198,10 @@ def test_classifier_rejects_backbone_size_mismatch(tmp_path: Path) -> None:
 
 
 def test_real_model_top5_shape() -> None:
-    pytest.importorskip("torch")
-    pytest.importorskip("transformers")
     model_path = os.environ.get("MEAL_MODEL_PATH", "")
     image_path = os.environ.get("MEAL_TEST_IMAGE", "")
     if not (model_path and Path(model_path).is_file() and image_path and Path(image_path).is_file()):
         pytest.skip("MEAL_MODEL_PATH 모델 파일과 MEAL_TEST_IMAGE 사진이 있을 때만 (학습 사진은 레포에 없음)")
-    from ai_worker.tasks.meal_classify import load_classifier
 
     classifier = load_classifier(model_path)
     assert len(classifier.labels) == 18

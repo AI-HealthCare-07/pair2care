@@ -13,22 +13,21 @@
 이 모듈이 하지 않는 것 (워커 연결 단계에서)
   - 사진 읽기(meal_storage.get), model_label → foods.id 바꾸기(시작 때 foods를 한 번 읽고 18종 확인),
     meals.candidates·status 저장. 여기서는 이름과 확률만 돌려줌
-  - torch·transformers는 함수 안에서 import: 서버(app) 그룹만 깔린 CI에서도 이 파일의 순수 함수는 테스트됨
+  - 후보 모양(Candidate)과 top-5 고르기는 torch 없이 도는 meal_candidates.py에 따로 둠
+    (서버 그룹만 깔린 CI에서도 테스트되게, 이 파일 테스트는 torch가 없으면 통째로 건너뜀)
 """
-
-from __future__ import annotations
 
 import io
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import Any, Protocol
 
-if TYPE_CHECKING:
-    import torch
+import torch
+from PIL import Image, ImageOps, UnidentifiedImageError
+from torchvision import transforms
+from transformers import AutoModel
 
-MODEL_VERSION = "food-cls-v1"  # meals.model_version (10-2)
-TOP_K = 5  # meals.candidates는 상위 5개 (ERD, 10-4)
-SCORE_DIGITS = 3  # candidates[].score는 소수 셋째 자리 (10-4)
+from ai_worker.tasks.meal_candidates import Candidate, top_candidates
 
 # ImageNet 평균·표준편차 (DINOv3 기본 전처리, 학습 때와 같음)
 IMAGE_MEAN = (0.485, 0.456, 0.406)
@@ -46,20 +45,6 @@ class MealImageError(Exception):
 
 
 @dataclass(frozen=True)
-class Candidate:
-    model_label: str  # foods.model_label (18종 이름)
-    score: float  # softmax 확률, 소수 셋째 자리
-
-
-def top_candidates(probs: list[float], labels: list[str], k: int = TOP_K) -> list[Candidate]:
-    """확률이 높은 순서로 k개. 확률이 같으면 라벨 순서가 앞인 것부터 (매번 같은 결과)"""
-    if len(probs) != len(labels):
-        raise ValueError(f"확률 {len(probs)}개와 라벨 {len(labels)}개 수가 달라요")
-    order = sorted(range(len(probs)), key=lambda i: (-probs[i], i))
-    return [Candidate(labels[i], round(float(probs[i]), SCORE_DIGITS)) for i in order[:k]]
-
-
-@dataclass(frozen=True)
 class Checkpoint:
     head_weight: torch.Tensor  # [라벨 수, 특징 차원]
     head_bias: torch.Tensor  # [라벨 수]
@@ -73,8 +58,6 @@ class Checkpoint:
 
 def load_checkpoint(path: str | Path) -> Checkpoint:
     """linear_head.pt를 읽고 모양을 확인. 틀리면 MealModelError (조용히 다른 값으로 넘어가지 않음)"""
-    import torch
-
     path = Path(path)
     if not path.is_file():
         raise MealModelError(f"식단 분류 모델 파일이 없어요: {path} (MEAL_MODEL_PATH)")
@@ -133,9 +116,6 @@ def missing_keys(obj: dict[str, Any]) -> list[str]:
 
 def decode_image(image_bytes: bytes, img_size: int) -> torch.Tensor:
     """사진 바이트 → [1, 3, img_size, img_size] 텐서 (학습 때와 같은 전처리)"""
-    from PIL import Image, ImageOps, UnidentifiedImageError
-    from torchvision import transforms
-
     try:
         with Image.open(io.BytesIO(image_bytes)) as opened:
             # 10-1 사전 점검이 방향을 맞춰 다시 저장하지만, 한 번 더 해도 결과는 같음 (EXIF가 없으면 그대로)
@@ -161,8 +141,6 @@ class Backbone(Protocol):
 
 def extract_features(backbone: Backbone, pixels: torch.Tensor, num_register_tokens: int) -> torch.Tensor:
     """CLS + 패치 평균 [B, 백본 차원 × 2]. 토큰 순서 = CLS 1개 → 레지스터 → 패치"""
-    import torch
-
     out = backbone(pixel_values=pixels)
     hidden = out.last_hidden_state
     pooled = getattr(out, "pooler_output", None)
@@ -179,8 +157,6 @@ class MealClassifier:
 
     def classify(self, image_bytes: bytes) -> list[Candidate]:
         """사진 바이트 → top-5 후보 (확률 높은 순). 사진을 못 열면 MealImageError"""
-        import torch
-
         ckpt = self.checkpoint
         pixels = decode_image(image_bytes, ckpt.img_size)
         with torch.inference_mode():
@@ -195,8 +171,6 @@ class MealClassifier:
 
 def load_classifier(path: str | Path) -> MealClassifier:
     """워커 시작 때 한 번: 체크포인트 + DINOv3 백본 (백본은 HF_HOME 캐시, 처음 한 번만 받음, HF_TOKEN 필요)"""
-    from transformers import AutoModel
-
     checkpoint = load_checkpoint(path)
     backbone = AutoModel.from_pretrained(checkpoint.model_id).eval()
     hidden_size = getattr(backbone.config, "hidden_size", None)
