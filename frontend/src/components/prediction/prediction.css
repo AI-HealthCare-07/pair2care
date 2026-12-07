@@ -235,6 +235,7 @@
   font-size: 14px;
   line-height: 1.55;
   color: var(--color-muted);
+  word-break: keep-all; /* "점 / 수는"처럼 단어 중간에서 안 끊기게 (60대 안내 줄, 12/7) */
 }
 
 .pred-info + .pred-info { margin-top: 6px; } /* ℹ️ 두 줄이면 붙여서 */

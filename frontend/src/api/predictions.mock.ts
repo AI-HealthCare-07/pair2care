@@ -125,6 +125,17 @@ function build(name: MockPredictionScenario): MockData {
         ],
       }
     }
+    case 'sixties': {
+      const dm = modelRow(55, 'DIABETES', 41, 'CAUTION', AGE(60, null, 63))
+      const htn = modelRow(56, 'HYPERTENSION', 66, 'HIGH', AGE(60, null, 63))
+      return {
+        latest: empty({ predictions: [dm, htn] }),
+        details: [
+          modelDetail(dm, [{ feature: 'bmi', direction: 'UP', years: 3 }]),
+          modelDetail(htn, [{ feature: 'bmi', direction: 'UP', years: 4 }, { feature: 'alcohol_frequency', direction: 'UP', years: 2 }]),
+        ],
+      }
+    }
     case 'similar': {
       const dm = modelRow(61, 'DIABETES', 72, 'HIGH', AGE(null, 'ABOVE', 58))
       const htn = modelRow(62, 'HYPERTENSION', 22, 'LOW', AGE(40, null, 43))
