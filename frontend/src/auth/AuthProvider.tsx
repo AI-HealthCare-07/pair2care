@@ -20,8 +20,9 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     setState(await loadState())
   }, [])
 
-  // 직접 로그아웃: 같은 탭에서 다른 계정으로 들어와도 앞 사람이 받은 초대 카드가 안 보이게 초대 코드도 지움 (#287 지연 님)
-  // 세션 만료(아래)는 같은 사람이 다시 로그인하는 경우라 지우지 않음
+  // 로그아웃과 세션 만료 둘 다 받아 둔 초대 코드를 지움: 같은 탭에서 다른 계정으로 들어오면 앞 사람의
+  // 초대 카드가 S-09에 보이고, 그 사람이 남의 초대를 수락할 수 있어서 (#287 지연 님, CodeRabbit)
+  // 같은 사람이 다시 로그인하면 카드는 없지만 받은 초대 링크를 다시 열면 됨
   const clear = useCallback(() => {
     clearPendingInvite()
     setState({ status: 'guest', loggedOut: true })
@@ -29,7 +30,10 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
 
   // 세션 만료(refresh 실패) → guest. loggedOut이 아니라서 가드가 보던 화면을 from에 담아 로그인 뒤 돌려보냄
   useEffect(() => {
-    onSessionExpired(() => setState((prev) => (prev.status === 'guest' ? prev : { status: 'guest' })))
+    onSessionExpired(() => {
+      clearPendingInvite()
+      setState((prev) => (prev.status === 'guest' ? prev : { status: 'guest' }))
+    })
     return () => onSessionExpired(null)
   }, [])
 
