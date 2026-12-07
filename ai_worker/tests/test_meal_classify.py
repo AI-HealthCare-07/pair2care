@@ -13,6 +13,7 @@ import io
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -217,7 +218,7 @@ def test_decode_image_drafts_large_jpeg(monkeypatch: pytest.MonkeyPatch) -> None
     decoded_sizes: list[tuple[int, int]] = []
     original_convert = Image.Image.convert
 
-    def spy_convert(self, *args, **kwargs):
+    def spy_convert(self: Image.Image, *args: Any, **kwargs: Any) -> Image.Image:
         decoded_sizes.append(self.size)
         return original_convert(self, *args, **kwargs)
 
@@ -264,7 +265,7 @@ def test_load_classifier_pins_backbone_revision(tmp_path: Path, monkeypatch: pyt
 
     class FakeAutoModel:
         @staticmethod
-        def from_pretrained(model_id, **kwargs):
+        def from_pretrained(model_id: str, **kwargs: Any) -> SimpleNamespace:
             calls.append((model_id, kwargs))
             config = SimpleNamespace(hidden_size=HIDDEN, num_register_tokens=REGISTERS)
             return SimpleNamespace(config=config, eval=lambda: SimpleNamespace(config=config))

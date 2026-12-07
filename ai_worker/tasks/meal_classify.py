@@ -24,7 +24,7 @@
 import io
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 import torch
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -34,16 +34,16 @@ from transformers import AutoModel
 from ai_worker.tasks.meal_candidates import Candidate, top_candidates
 
 # ImageNet 평균·표준편차 (DINOv3 기본 전처리, 학습 때와 같음)
-IMAGE_MEAN = (0.485, 0.456, 0.406)
-IMAGE_STD = (0.229, 0.224, 0.225)
+IMAGE_MEAN: Final = (0.485, 0.456, 0.406)
+IMAGE_STD: Final = (0.229, 0.224, 0.225)
 
-CHECKPOINT_KEYS = ("head", "mu", "sd", "class_names", "model_id", "img_size", "num_register_tokens")
+CHECKPOINT_KEYS: Final = ("head", "mu", "sd", "class_names", "model_id", "img_size", "num_register_tokens")
 
 # 풀기 전 픽셀 상한. api.md 10-1 사전 점검(#262)과 같은 값 (48MP 아이폰 약 4,880만, 50MP 갤럭시 약 4,990만은 통과)
 # 사전 점검이 붙기 전에도 워커가 스스로 막도록 여기서 한 번 더 봄
-MAX_IMAGE_PIXELS = 60_000_000
+MAX_IMAGE_PIXELS: Final = 60_000_000
 # JPEG는 img_size × 이 배수 이상으로만 풀기 (224 → 896, 최종 크기보다 커서 정확도 영향 없음)
-DRAFT_SCALE = 4
+DRAFT_SCALE: Final = 4
 
 
 class MealModelError(Exception):
