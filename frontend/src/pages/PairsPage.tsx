@@ -3,7 +3,7 @@
 //  - 위에서부터 내 짝꿍 → 초대 링크 만들기 → 보낸 초대. 짝꿍에게 보이는 건 닉네임과 완료 여부뿐이라고 먼저 알려 줌 (REQ-PAIR-003)
 //  - 짝꿍 API가 서버에 생기기 전(PAIR_API_READY = false)엔 실서버에서 "준비 중"만 보여 주고, 가짜 모드에선 화면이 다 열림
 //  - 링크는 복사하거나, 휴대폰이면 공유 시트로 보냄. 받은 사람은 /invite/<코드>에서 수락 (InvitePage)
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { createInvite, endPair, isPairEnabled, listPairs, type Pair } from '../api/pairs'
@@ -12,7 +12,8 @@ import ComingSoon from '../components/common/ComingSoon'
 import { PairIcon } from '../components/common/NavIcons'
 import '../components/pair/pair.css'
 
-type Lists = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; partners: Pair[]; sent: Pair[] }
+// 짝꿍 목록과 보낸 초대는 따로 불러옴 : 하나가 실패해도 다른 쪽의 끊기, 취소 버튼은 남게 (#283 CodeRabbit)
+type Load = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; items: Pair[] }
 
 const errorText = (problem: unknown, fallback: string) => (problem instanceof ApiError ? problem.message : fallback)
 const DAY = 24 * 60 * 60 * 1000
@@ -32,23 +33,28 @@ export default function PairsPage() {
 }
 
 function Pairs() {
-  const [lists, setLists] = useState<Lists>({ kind: 'loading' })
+  const [partners, setPartners] = useState<Load>({ kind: 'loading' })
+  const [sent, setSent] = useState<Load>({ kind: 'loading' })
   const [reloadKey, setReloadKey] = useState(0)
   const [newLink, setNewLink] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(null)
   const [failedCopy, setFailedCopy] = useState<string | null>(null) // 복사 못 한 링크 : 직접 고를 수 있게 보여 줌
+  const canceled = useRef(new Set<string>()) // 취소한 초대 링크 : 늦게 끝난 복사 실패가 다시 보여 주지 않게
   const reload = () => setReloadKey((key) => key + 1)
 
   useEffect(() => {
     const controller = new AbortController()
-    Promise.all([listPairs('ACCEPTED', controller.signal), listPairs('PENDING', controller.signal)])
-      .then(([partners, sent]) => {
-        if (!controller.signal.aborted) setLists({ kind: 'ready', partners, sent })
-      })
-      .catch((problem: unknown) => {
-        if (!controller.signal.aborted) setLists({ kind: 'error', message: errorText(problem, '짝꿍 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.') })
-      })
+    const load = (status: 'ACCEPTED' | 'PENDING', set: (value: Load) => void, fallback: string) =>
+      listPairs(status, controller.signal)
+        .then((items) => {
+          if (!controller.signal.aborted) set({ kind: 'ready', items })
+        })
+        .catch((problem: unknown) => {
+          if (!controller.signal.aborted) set({ kind: 'error', message: errorText(problem, fallback) })
+        })
+    void load('ACCEPTED', setPartners, '짝꿍 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.')
+    void load('PENDING', setSent, '보낸 초대를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.')
     return () => controller.abort()
   }, [reloadKey])
 
@@ -73,6 +79,7 @@ function Pairs() {
       setFailedCopy(null)
       setMessage({ text: '링크를 복사했어요. 짝꿍에게 보내 주세요.', isError: false })
     } catch {
+      if (canceled.current.has(url)) return
       setFailedCopy(url)
       setMessage({ text: '복사하지 못했어요. 아래 링크를 길게 눌러 직접 복사해 주세요.', isError: true })
     }
@@ -95,7 +102,11 @@ function Pairs() {
     try {
       await endPair(pair.pair_id)
       setMessage({ text: pair.partner ? '짝꿍을 끊었어요.' : '초대를 취소했어요.', isError: false })
-      if (!pair.partner && pair.invite_url === newLink) setNewLink(null)
+      if (!pair.partner && pair.invite_url) {
+        canceled.current.add(pair.invite_url)
+        if (pair.invite_url === newLink) setNewLink(null)
+        if (pair.invite_url === failedCopy) setFailedCopy(null)
+      }
       reload()
     } catch (problem) {
       setMessage({ text: errorText(problem, '처리하지 못했어요. 잠시 후 다시 시도해 주세요.'), isError: true })
@@ -119,11 +130,11 @@ function Pairs() {
         <input className="pair-link" readOnly value={failedCopy} aria-label="초대 링크" onFocus={(event) => event.currentTarget.select()} />
       )}
 
-      {lists.kind === 'loading' && <p role="status">짝꿍 목록을 불러오고 있어요.</p>}
-      {lists.kind === 'error' && (
+      {partners.kind === 'loading' && <p role="status">짝꿍 목록을 불러오고 있어요.</p>}
+      {partners.kind === 'error' && (
         <div className="pair-card">
           <p className="pair-alert" role="alert">
-            {lists.message}
+            {partners.message}
           </p>
           <Button variant="secondary" onClick={reload}>
             다시 시도
@@ -131,10 +142,10 @@ function Pairs() {
         </div>
       )}
 
-      {lists.kind === 'ready' && (
+      {partners.kind === 'ready' && (
         <div className="pair-section">
-          <h2 className="pair-section__title">내 짝꿍 {lists.partners.length > 0 && lists.partners.length}</h2>
-          {lists.partners.length === 0 ? (
+          <h2 className="pair-section__title">내 짝꿍 {partners.items.length > 0 && partners.items.length}</h2>
+          {partners.items.length === 0 ? (
             <div className="pair-card">
               <p>
                 <strong>아직 짝꿍이 없어요</strong>
@@ -143,7 +154,7 @@ function Pairs() {
             </div>
           ) : (
             <ul className="pair-list">
-              {lists.partners.map((pair) => (
+              {partners.items.map((pair) => (
                 <li key={pair.pair_id} className="pair-row">
                   <span className="pair-avatar" aria-hidden="true">
                     {pair.partner?.nickname.slice(0, 1)}
@@ -193,11 +204,22 @@ function Pairs() {
         </div>
       </div>
 
-      {lists.kind === 'ready' && lists.sent.length > 0 && (
+      {sent.kind === 'error' && (
+        <div className="pair-card">
+          <p className="pair-alert" role="alert">
+            {sent.message}
+          </p>
+          <Button variant="secondary" onClick={reload}>
+            다시 시도
+          </Button>
+        </div>
+      )}
+
+      {sent.kind === 'ready' && sent.items.length > 0 && (
         <div className="pair-section">
-          <h2 className="pair-section__title">보낸 초대 {lists.sent.length}</h2>
+          <h2 className="pair-section__title">보낸 초대 {sent.items.length}</h2>
           <ul className="pair-list">
-            {lists.sent.map((pair) => (
+            {sent.items.map((pair) => (
               <li key={pair.pair_id} className="pair-row">
                 <span className="pair-avatar" aria-hidden="true">
                   ?
