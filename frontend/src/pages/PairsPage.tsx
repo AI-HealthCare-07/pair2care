@@ -1,14 +1,252 @@
 // frontend/src/pages/PairsPage.tsx
-// 짝꿍 탭 (S-16~S-18, Figma M08,M09,M17). 짝꿍 API(api.md 8-2~8-6)가 아직 없어 "서비스 준비 중" 안내만 보여 줌 (12/3)
+// 짝꿍 탭 S-16 (Figma M09, api.md 8-2 초대 만들기, 8-5 목록, 8-6 취소와 끊기) (12/4)
+//  - 위에서부터 내 짝꿍 → 초대 링크 만들기 → 보낸 초대. 짝꿍에게 보이는 건 닉네임과 완료 여부뿐이라고 먼저 알려 줌 (REQ-PAIR-003)
+//  - 짝꿍 API가 서버에 생기기 전(PAIR_API_READY = false)엔 실서버에서 "준비 중"만 보여 주고, 가짜 모드에선 화면이 다 열림
+//  - 링크는 복사하거나, 휴대폰이면 공유 시트로 보냄. 받은 사람은 /invite/<코드>에서 수락 (InvitePage)
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { ApiError } from '../api/client'
+import { createInvite, endPair, isPairEnabled, listPairs, type Pair } from '../api/pairs'
+import Button from '../components/common/Button'
 import ComingSoon from '../components/common/ComingSoon'
 import { PairIcon } from '../components/common/NavIcons'
+import '../components/pair/pair.css'
+
+// 짝꿍 목록과 보낸 초대는 따로 불러옴 : 하나가 실패해도 다른 쪽의 끊기, 취소 버튼은 남게 (#283 CodeRabbit)
+type Load = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; items: Pair[] }
+
+const errorText = (problem: unknown, fallback: string) => (problem instanceof ApiError ? problem.message : fallback)
+const DAY = 24 * 60 * 60 * 1000
+const monthDay = (iso: string, plusDays = 0) =>
+  new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' }).format(new Date(new Date(iso).getTime() + plusDays * DAY))
 
 export default function PairsPage() {
+  if (!isPairEnabled)
+    return (
+      <ComingSoon title="짝꿍" icon={<PairIcon size={40} />}>
+        곧 짝꿍을 초대해 함께 챌린지를 하고
+        <br />
+        서로 응원할 수 있어요.
+      </ComingSoon>
+    )
+  return <Pairs />
+}
+
+function Pairs() {
+  const [partners, setPartners] = useState<Load>({ kind: 'loading' })
+  const [sent, setSent] = useState<Load>({ kind: 'loading' })
+  const [reloadKey, setReloadKey] = useState(0)
+  const [newLink, setNewLink] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(null)
+  const [failedCopy, setFailedCopy] = useState<string | null>(null) // 복사 못 한 링크 : 직접 고를 수 있게 보여 줌
+  const canceled = useRef(new Set<string>()) // 취소한 초대 링크 : 늦게 끝난 복사 실패가 다시 보여 주지 않게
+  const reload = () => setReloadKey((key) => key + 1)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const load = (status: 'ACCEPTED' | 'PENDING', set: (value: Load) => void, fallback: string) =>
+      listPairs(status, controller.signal)
+        .then((items) => {
+          if (!controller.signal.aborted) set({ kind: 'ready', items })
+        })
+        .catch((problem: unknown) => {
+          if (!controller.signal.aborted) set({ kind: 'error', message: errorText(problem, fallback) })
+        })
+    void load('ACCEPTED', setPartners, '짝꿍 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.')
+    void load('PENDING', setSent, '보낸 초대를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.')
+    return () => controller.abort()
+  }, [reloadKey])
+
+  async function makeInvite() {
+    if (creating) return
+    setCreating(true)
+    setMessage(null)
+    try {
+      const invite = await createInvite()
+      setNewLink(invite.invite_url)
+      reload()
+    } catch (problem) {
+      setMessage({ text: errorText(problem, '초대 링크를 만들지 못했어요. 잠시 후 다시 시도해 주세요.'), isError: true })
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  async function copy(url: string) {
+    try {
+      await navigator.clipboard.writeText(url)
+      setFailedCopy(null)
+      setMessage({ text: '링크를 복사했어요. 짝꿍에게 보내 주세요.', isError: false })
+    } catch {
+      if (canceled.current.has(url)) return
+      setFailedCopy(url)
+      setMessage({ text: '복사하지 못했어요. 아래 링크를 길게 눌러 직접 복사해 주세요.', isError: true })
+    }
+  }
+
+  async function share(url: string) {
+    try {
+      await navigator.share({ title: 'Pair n Care 짝꿍 초대', text: '같이 건강 습관 만들어요!', url })
+    } catch {
+      // 공유 창을 닫은 경우도 여기로 옴. 따로 알리지 않음
+    }
+  }
+
+  async function end(pair: Pair) {
+    const question = pair.partner
+      ? `${pair.partner.nickname}님과 짝꿍을 끊을까요? 함께하던 챌린지는 남은 사람이 계속할지 고르게 돼요.`
+      : '이 초대를 취소할까요? 보낸 링크는 더 이상 쓸 수 없어요.'
+    if (!window.confirm(question)) return
+    setMessage(null)
+    try {
+      await endPair(pair.pair_id)
+      setMessage({ text: pair.partner ? '짝꿍을 끊었어요.' : '초대를 취소했어요.', isError: false })
+      if (!pair.partner && pair.invite_url) {
+        const url = pair.invite_url
+        canceled.current.add(url)
+        // 취소 요청이 도는 사이에 바뀐 값도 지우려고 지금 값으로 비교
+        setNewLink((current) => (current === url ? null : current))
+        setFailedCopy((current) => (current === url ? null : current))
+      }
+      reload()
+    } catch (problem) {
+      setMessage({ text: errorText(problem, '처리하지 못했어요. 잠시 후 다시 시도해 주세요.'), isError: true })
+    }
+  }
+
+  const canShare = typeof navigator.share === 'function'
+
   return (
-    <ComingSoon title="짝꿍" icon={<PairIcon size={40} />}>
-      곧 짝꿍을 초대해 함께 챌린지를 하고
-      <br />
-      서로 응원할 수 있어요.
-    </ComingSoon>
+    <section className="pair-page" aria-labelledby="pair-title">
+      <h1 id="pair-title">짝꿍</h1>
+      <p className="pair-muted">짝꿍에게는 닉네임과 챌린지 완료 여부만 보여요. 건강 수치나 위험도는 보이지 않아요.</p>
+
+      {message && (
+        <p className={message.isError ? 'pair-alert' : 'pair-muted'} role={message.isError ? 'alert' : 'status'}>
+          {message.text}
+        </p>
+      )}
+
+      {failedCopy && failedCopy !== newLink && (
+        <input className="pair-link" readOnly value={failedCopy} aria-label="초대 링크" onFocus={(event) => event.currentTarget.select()} />
+      )}
+
+      {partners.kind === 'loading' && <p role="status">짝꿍 목록을 불러오고 있어요.</p>}
+      {partners.kind === 'error' && (
+        <div className="pair-card">
+          <p className="pair-alert" role="alert">
+            {partners.message}
+          </p>
+          <Button variant="secondary" onClick={reload}>
+            다시 시도
+          </Button>
+        </div>
+      )}
+
+      {partners.kind === 'ready' && (
+        <div className="pair-section">
+          <h2 className="pair-section__title">내 짝꿍 {partners.items.length > 0 && partners.items.length}</h2>
+          {partners.items.length === 0 ? (
+            <div className="pair-card">
+              <p>
+                <strong>아직 짝꿍이 없어요</strong>
+              </p>
+              <p className="pair-muted">아래에서 초대 링크를 만들어 보내면, 받은 사람이 수락하는 순간 짝꿍이 돼요.</p>
+            </div>
+          ) : (
+            <ul className="pair-list">
+              {partners.items.map((pair) => (
+                <li key={pair.pair_id} className="pair-row">
+                  <span className="pair-avatar" aria-hidden="true">
+                    {pair.partner?.nickname.slice(0, 1)}
+                  </span>
+                  <div>
+                    <p className="pair-row__name">{pair.partner?.nickname}</p>
+                    {pair.accepted_at && <p className="pair-muted">{monthDay(pair.accepted_at)}부터 짝꿍</p>}
+                  </div>
+                  <div className="pair-row__actions">
+                    <Link className="ui-btn ui-btn--accent" to={`/challenges/new?partner=${pair.partner?.user_id}`}>
+                      같이 챌린지 만들기
+                    </Link>
+                    <Button variant="ghost" onClick={() => void end(pair)}>
+                      짝꿍 끊기
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      <div className="pair-section">
+        <h2 className="pair-section__title">짝꿍 초대하기</h2>
+        <div className="pair-card">
+          <p className="pair-muted">링크는 7일 동안 쓸 수 있어요.</p>
+          {newLink ? (
+            <>
+              <p className="pair-link">{newLink}</p>
+              <div className="pair-actions">
+                <Button variant="accent" onClick={() => void copy(newLink)}>
+                  링크 복사
+                </Button>
+                {canShare && (
+                  <Button variant="secondary" onClick={() => void share(newLink)}>
+                    공유하기
+                  </Button>
+                )}
+              </div>
+            </>
+          ) : (
+            <Button variant="accent" fullWidth loading={creating} onClick={() => void makeInvite()}>
+              {creating ? '초대 링크를 만들고 있어요' : '초대 링크 만들기'}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {sent.kind === 'loading' && partners.kind !== 'loading' && <p role="status">보낸 초대를 불러오고 있어요.</p>}
+
+      {sent.kind === 'error' && (
+        <div className="pair-card">
+          <p className="pair-alert" role="alert">
+            {sent.message}
+          </p>
+          <Button variant="secondary" onClick={reload}>
+            다시 시도
+          </Button>
+        </div>
+      )}
+
+      {sent.kind === 'ready' && sent.items.length > 0 && (
+        <div className="pair-section">
+          <h2 className="pair-section__title">보낸 초대 {sent.items.length}</h2>
+          <ul className="pair-list">
+            {sent.items.map((pair) => (
+              <li key={pair.pair_id} className="pair-row">
+                <span className="pair-avatar" aria-hidden="true">
+                  ?
+                </span>
+                <div>
+                  <p className="pair-row__name">수락 기다리는 중</p>
+                  {pair.created_at && <p className="pair-muted">{monthDay(pair.created_at, 7)}까지 쓸 수 있어요</p>}
+                </div>
+                <div className="pair-row__actions">
+                  {pair.invite_url && (
+                    <Button variant="secondary" onClick={() => void copy(pair.invite_url!)}>
+                      링크 복사
+                    </Button>
+                  )}
+                  <Button variant="ghost" onClick={() => void end(pair)}>
+                    초대 취소
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
   )
 }

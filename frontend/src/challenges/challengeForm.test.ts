@@ -14,7 +14,7 @@ const form = (overrides: Partial<ChallengeForm> = {}): ChallengeForm => ({
 })
 
 describe('챌린지 만들기 요청 (api.md 8-7)', () => {
-  it('혼자 하기만 보냄 (짝꿍 API 전)', () => {
+  it('기본은 혼자 하기', () => {
     expect(toCreateRequest(form())).toEqual({
       challenge_template_id: 1,
       times_per_week: 3,
@@ -28,6 +28,17 @@ describe('챌린지 만들기 요청 (api.md 8-7)', () => {
   it('제목을 비우면 title을 빼서 서버가 템플릿 제목을 씀, 쓰면 앞뒤 공백을 지움', () => {
     expect(toCreateRequest(form())).not.toHaveProperty('title')
     expect(toCreateRequest(form({ title: '  점심 먹고 걷기 ' })).title).toBe('점심 먹고 걷기')
+  })
+
+  it('짝꿍과 함께면 PAIR + 그 짝꿍 한 명', () => {
+    const request = toCreateRequest(form({ mode: 'PAIR', partnerUserId: 7 }))
+    expect(request.mode).toBe('PAIR')
+    expect(request.invite_user_ids).toEqual([7])
+  })
+
+  it('짝꿍과 함께를 골랐는데 짝꿍이 없으면 보내기 전에 막음', () => {
+    expect(formErrors(form({ mode: 'PAIR', partnerUserId: null }), TODAY).partner).toBe('함께할 짝꿍을 골라 주세요.')
+    expect(formErrors(form({ mode: 'PAIR', partnerUserId: 7 }), TODAY).partner).toBeUndefined()
   })
 
   it('종료일이 있으면 그대로, 주 횟수는 1~7로 맞춤', () => {

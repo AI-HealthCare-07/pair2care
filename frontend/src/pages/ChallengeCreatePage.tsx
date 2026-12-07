@@ -1,14 +1,17 @@
 // frontend/src/pages/ChallengeCreatePage.tsx
 // S-14 챌린지 만들기 (Figma M06, api.md 8-1 기본 목록 + 8-7 만들기). 저장하면 상세(S-15)로 (12/3)
 //  - 1차는 기본 목록 7종에서 고르기만 (직접 만들기는 뒤로 미룸)
-//  - 짝꿍 API(8-2~8-6) 전이라 "혼자 하기"만. 짝꿍과 함께는 준비 중으로 막아 둠
+//  - "짝꿍과 함께"를 고르면 내 짝꿍(8-5) 중 한 명을 고름 (1:1 PAIR, 1:N은 아직). 짝꿍이 없으면 짝꿍 탭으로 안내 (12/4)
+//    짝꿍 API가 서버에 생기기 전(PAIR_API_READY = false)엔 실서버에서 "준비 중"으로 막아 둠
+//  - 짝꿍 탭이나 초대 수락 화면에서 오면 ?partner=<user_id>로 그 짝꿍이 골라진 채로 시작
 //  - 습관 카드는 하나만 고르는 radio (방향키로 옮기면 바로 선택, #127과 같은 방식). 목록을 못 불러오면 다시 시도
 //  - S-13 목록에서 습관을 눌러 오면 ?template=<id>로 그 습관이 골라진 채로 시작 (12/4)
 //  - 보내기 전엔 습관 선택, 제목 길이, 날짜 순서만 막고 나머지는 서버 400 문구를 그대로 보여 줌
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { createChallenge, dateInSeoul, listChallengeTemplates, type ChallengeTemplate } from '../api/challenges'
 import { ApiError } from '../api/client'
+import { isPairEnabled, listPairs, type Pair } from '../api/pairs'
 import Button from '../components/common/Button'
 import Chip from '../components/common/Chip'
 import Input from '../components/common/Input'
@@ -30,6 +33,9 @@ export default function ChallengeCreatePage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const presetId = Number(searchParams.get('template')) || null
+  const presetPartner = (isPairEnabled && Number(searchParams.get('partner'))) || null
+  const [partners, setPartners] = useState<Pair[] | null>(null)
+  const [partnersError, setPartnersError] = useState<string | null>(null)
   const [today] = useState(() => dateInSeoul())
   const [templates, setTemplates] = useState<ChallengeTemplate[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -41,6 +47,8 @@ export default function ChallengeCreatePage() {
     timesPerWeek: 3,
     startsOn: today,
     endsOn: '',
+    mode: presetPartner ? 'PAIR' : 'SOLO',
+    partnerUserId: presetPartner,
   })
   const [errors, setErrors] = useState<ChallengeFormErrors>({})
   const [serverError, setServerError] = useState<string | null>(null)
@@ -76,6 +84,36 @@ export default function ChallengeCreatePage() {
     return () => controller.abort()
   }, [loadKey, presetId])
 
+  useEffect(() => {
+    if (!isPairEnabled) return
+    const controller = new AbortController()
+    listPairs('ACCEPTED', controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return
+        setPartners(items)
+        // 주소로 넘어온 짝꿍이 내 짝꿍 목록에 없으면 고른 걸 풀어 둠 (초대는 수락된 짝꿍에게만, #283 CodeRabbit)
+        setForm((prev) =>
+          prev.partnerUserId != null && !items.some((pair) => pair.partner?.user_id === prev.partnerUserId)
+            ? { ...prev, partnerUserId: null }
+            : prev,
+        )
+      })
+      .catch((problem: unknown) => {
+        if (!controller.signal.aborted) setPartnersError(problem instanceof ApiError ? problem.message : '짝꿍 목록을 불러오지 못했어요.')
+      })
+    return () => controller.abort()
+  }, [])
+
+  function pickMode(mode: 'SOLO' | 'PAIR') {
+    setForm((prev) => ({ ...prev, mode, partnerUserId: mode === 'SOLO' ? null : prev.partnerUserId }))
+    setErrors((prev) => ({ ...prev, partner: undefined }))
+  }
+
+  function pickPartner(userId: number) {
+    setForm((prev) => ({ ...prev, partnerUserId: userId }))
+    setErrors((prev) => ({ ...prev, partner: undefined }))
+  }
+
   function retryLoad() {
     setLoadError(null)
     setTemplates(null)
@@ -101,6 +139,8 @@ export default function ChallengeCreatePage() {
     event.preventDefault()
     if (saving) return
     const found = formErrors(form, today)
+    if (form.mode === 'PAIR' && !partners?.some((pair) => pair.partner?.user_id === form.partnerUserId))
+      found.partner = '함께할 짝꿍을 골라 주세요.'
     setErrors(found)
     if (Object.keys(found).length > 0) return
     setServerError(null)
@@ -216,13 +256,50 @@ export default function ChallengeCreatePage() {
         <fieldset>
           <legend>누구와 할까요?</legend>
           <div className="mode-choices" role="radiogroup" aria-label="함께하는 사람">
-            <Chip mode="radio" selected>
+            <Chip mode="radio" selected={form.mode !== 'PAIR'} onClick={() => pickMode('SOLO')}>
               혼자 하기
             </Chip>
-            <Chip mode="radio" selected={false} disabled>
-              짝꿍과 함께 (준비 중)
+            <Chip mode="radio" selected={form.mode === 'PAIR'} disabled={!isPairEnabled} onClick={() => pickMode('PAIR')}>
+              {isPairEnabled ? '짝꿍과 함께' : '짝꿍과 함께 (준비 중)'}
             </Chip>
           </div>
+          {form.mode === 'PAIR' && (
+            <>
+              {partners === null && !partnersError && <p role="status">짝꿍 목록을 불러오고 있어요.</p>}
+              {partnersError && (
+                <p className="challenge-alert" role="alert">
+                  {partnersError}
+                </p>
+              )}
+              {partners?.length === 0 && (
+                <p className="challenge-muted">
+                  아직 짝꿍이 없어요. <Link to="/pairs">짝꿍 탭</Link>에서 초대 링크를 보내 보세요.
+                </p>
+              )}
+              {partners && partners.length > 0 && (
+                <div className="mode-choices" role="radiogroup" aria-label="함께할 짝꿍">
+                  {partners.map((pair) =>
+                    pair.partner ? (
+                      <Chip
+                        key={pair.pair_id}
+                        mode="radio"
+                        selected={form.partnerUserId === pair.partner.user_id}
+                        onClick={() => pair.partner && pickPartner(pair.partner.user_id)}
+                      >
+                        {pair.partner.nickname}
+                      </Chip>
+                    ) : null,
+                  )}
+                </div>
+              )}
+              <p className="challenge-muted">짝꿍에게는 닉네임과 날짜별 완료 여부만 보여요.</p>
+              {errors.partner && (
+                <p className="challenge-alert" role="alert">
+                  {errors.partner}
+                </p>
+              )}
+            </>
+          )}
         </fieldset>
 
         {serverError && (

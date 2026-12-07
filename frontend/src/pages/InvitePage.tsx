@@ -1,0 +1,142 @@
+// frontend/src/pages/InvitePage.tsx
+// 초대 링크를 연 사람의 화면 S-16 (Figma M17, api.md 8-3 미리보기, 8-4 수락) (12/4)
+//  - 로그인해야 들어옴. 로그인 안 했으면 로그인 뒤 이 주소로 돌아옴 (RequireAuth)
+//  - 거절 버튼은 따로 없음 (8-4 : 링크를 무시하면 됨). "다음에 할게요"는 홈으로
+//  - 이미 쓴 초대, 만료된 초대는 미리보기 status로 바로 알려 줌. 수락 중 서버 409, 410 문구는 그대로 보여 줌
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ApiError } from '../api/client'
+import { acceptInvite, isPairEnabled, readInvite, type InvitePreview, type PairPartner } from '../api/pairs'
+import Button from '../components/common/Button'
+import TopBar from '../components/common/TopBar'
+import '../components/pair/pair.css'
+
+type View =
+  | { kind: 'loading' }
+  | { kind: 'error'; message: string }
+  | { kind: 'preview'; invite: InvitePreview }
+  | { kind: 'accepted'; partner: PairPartner }
+
+const errorText = (problem: unknown, fallback: string) => (problem instanceof ApiError ? problem.message : fallback)
+const monthDay = (iso: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' }).format(new Date(iso))
+
+const CLOSED_TEXT: Partial<Record<InvitePreview['status'], string>> = {
+  ACCEPTED: '이미 사용된 초대예요.',
+  ENDED: '취소된 초대예요.',
+  EXPIRED: '초대 링크가 만료됐어요. 보낸 분에게 새 링크를 받아 주세요.',
+}
+
+export default function InvitePage() {
+  const { code = '' } = useParams()
+  // 코드가 바뀌면 화면 상태를 통째로 새로 시작 (앞 초대의 이름과 수락 버튼이 남지 않게, 앞 수락 결과는 버려짐, #283 CodeRabbit)
+  return <Invite key={code} code={code} />
+}
+
+function Invite({ code }: { code: string }) {
+  const navigate = useNavigate()
+  const [view, setView] = useState<View>({ kind: 'loading' })
+  const [accepting, setAccepting] = useState(false)
+  const [acceptError, setAcceptError] = useState<string | null>(null)
+  // 수락을 기다리는 동안 화면을 떠났으면 결과로 상태를 바꾸지 않음
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isPairEnabled) return
+    const controller = new AbortController()
+    readInvite(code, controller.signal)
+      .then((invite) => {
+        if (!controller.signal.aborted) setView({ kind: 'preview', invite })
+      })
+      .catch((problem: unknown) => {
+        if (controller.signal.aborted) return
+        const notFound = problem instanceof ApiError && problem.status === 404
+        setView({ kind: 'error', message: notFound ? '없는 초대 링크예요. 주소를 다시 확인해 주세요.' : errorText(problem, '초대를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.') })
+      })
+    return () => controller.abort()
+  }, [code])
+
+  async function accept() {
+    if (accepting) return
+    setAccepting(true)
+    setAcceptError(null)
+    try {
+      const { partner } = await acceptInvite(code)
+      if (mounted.current) setView({ kind: 'accepted', partner })
+    } catch (problem) {
+      if (mounted.current) setAcceptError(errorText(problem, '수락하지 못했어요. 잠시 후 다시 시도해 주세요.'))
+    } finally {
+      if (mounted.current) setAccepting(false)
+    }
+  }
+
+  const goHome = () => navigate('/home', { replace: true })
+
+  return (
+    <div className="pair-screen">
+      <TopBar title="짝꿍 초대" onBack={goHome} />
+      <div className="pair-screen__body">
+        {!isPairEnabled ? (
+          <p className="pair-muted">짝꿍 기능은 준비 중이에요. 곧 이 링크로 짝꿍이 될 수 있어요.</p>
+        ) : view.kind === 'loading' ? (
+          <p role="status">초대를 불러오고 있어요.</p>
+        ) : view.kind === 'error' ? (
+          <div className="pair-card">
+            <p className="pair-alert" role="alert">
+              {view.message}
+            </p>
+            <Button variant="secondary" onClick={goHome}>
+              홈으로 가기
+            </Button>
+          </div>
+        ) : view.kind === 'accepted' ? (
+          <div className="pair-card">
+            <h1 className="pair-invite__headline" role="status">
+              이제 {view.partner.nickname}님과 짝꿍이에요
+            </h1>
+            <p className="pair-muted">같이 할 챌린지를 하나 만들어 볼까요? 서로 완료했는지 볼 수 있어요.</p>
+            <Link className="ui-btn ui-btn--accent ui-btn--full" to={`/challenges/new?partner=${view.partner.user_id}`} replace>
+              {view.partner.nickname}님과 챌린지 만들기
+            </Link>
+            <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/pairs" replace>
+              짝꿍 탭으로
+            </Link>
+          </div>
+        ) : CLOSED_TEXT[view.invite.status] ? (
+          <div className="pair-card">
+            <p className="pair-alert" role="alert">
+              {CLOSED_TEXT[view.invite.status]}
+            </p>
+            <Button variant="secondary" onClick={goHome}>
+              홈으로 가기
+            </Button>
+          </div>
+        ) : (
+          <div className="pair-card">
+            <h1 className="pair-invite__headline">{view.invite.requester_nickname}님이 짝꿍 초대를 보냈어요</h1>
+            <p className="pair-muted">
+              짝꿍이 되면 서로의 챌린지 완료 여부만 볼 수 있어요. 건강 수치나 위험도는 보이지 않아요.
+            </p>
+            <p className="pair-muted">{monthDay(view.invite.expires_at)}까지 수락할 수 있어요.</p>
+            {acceptError && (
+              <p className="pair-alert" role="alert">
+                {acceptError}
+              </p>
+            )}
+            <Button variant="accent" fullWidth loading={accepting} onClick={() => void accept()}>
+              {accepting ? '수락하고 있어요' : '짝꿍 되기'}
+            </Button>
+            <Button variant="ghost" fullWidth onClick={goHome}>
+              다음에 할게요
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
