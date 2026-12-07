@@ -906,7 +906,10 @@ S-13~S-17 · REQ-CHAL-001~004, PAIR-001~004 · 근거: erd.dbml, erd.md "짝꿍 
 { "pair_id": 12, "invite_code": "Xk3...", "invite_url": "https://<도메인>/invite/Xk3...", "status": "PENDING", "created_at": "2026-11-19T11:50:00+09:00" }
 ```
 - 초대 링크는 `created_at` 기준 **7일 지나면 만료** (11/19 확정, 컬럼 추가 없음) → 8-3·8-4에서 만료로 응답
+  - 경계: **만든 지 정확히 7일이 되는 순간부터 만료** (`created_at + 7일 <= 지금`). 8-2 개수 세기·8-3 `EXPIRED`·8-4 410·8-5 PENDING 목록이 모두 같은 기준
+- `invite_url` = `{FRONTEND_BASE_URL}/invite/{invite_code}` (프론트 라우트 `/invite/:code`). `FRONTEND_BASE_URL`은 서버 설정(배포 주소는 배포 `.env`에만), 끝 `/`는 있어도 없어도 같은 링크
 - 보내 놓고 아무도 안 받은 초대(PENDING, 만료 전)는 1인당 최대 5개 → 넘으면 409 `"보낸 초대가 많아요. 안 쓰는 초대를 먼저 취소해 주세요."`
+  - 만료된 PENDING·ACCEPTED·ENDED는 세지 않음. 동시에 여러 번 눌러도 5개를 넘지 않음 (세기와 만들기를 한 트랜잭션에서, 내 회원 행을 잠근 뒤)
 
 ### 8-3. 초대 미리보기 `GET /api/v1/pairs/invites/{invite_code}`
 초대 링크를 연 사람에게 "○○님이 짝꿍 초대를 보냈어요" 화면용
@@ -915,6 +918,8 @@ S-13~S-17 · REQ-CHAL-001~004, PAIR-001~004 · 근거: erd.dbml, erd.md "짝꿍 
 ```
 - 로그인 필요 (닉네임 외 정보 없음). 없는 코드 404, PENDING이 아니면 `status`로 알려 줌 → 프론트가 "이미 사용된 초대예요" 표시
 - 7일이 지난 PENDING은 `status: "EXPIRED"`로 내려줌 (DB 값은 PENDING 그대로, 응답에서만 계산)
+  - `status`: `PENDING` / `EXPIRED` / `ACCEPTED` / `ENDED`(보낸 사람이 취소했거나 끊긴 관계). 없는 코드 404 `"초대를 찾을 수 없어요."`
+  - `expires_at` = `created_at + 7일` (상태와 관계없이 같은 계산). 조회만 하고 DB는 바꾸지 않음
 
 ### 8-4. 초대 수락 `POST /api/v1/pairs/invites/{invite_code}/accept` → 200
 처리 (한 트랜잭션)
@@ -925,6 +930,11 @@ S-13~S-17 · REQ-CHAL-001~004, PAIR-001~004 · 근거: erd.dbml, erd.md "짝꿍 
 ```json
 { "pair_id": 12, "partner": { "user_id": 7, "nickname": "현영" }, "status": "ACCEPTED", "accepted_at": "2026-11-19T12:00:00+09:00" }
 ```
+- 검사 순서: 없는 코드 404 `"초대를 찾을 수 없어요."` → PENDING 아님(ACCEPTED·ENDED) 409 → 만료 410 → 내 초대 400 → 이미 짝꿍 409. 그래서 **내가 보낸 만료된 초대는 410**
+- 만료 판단의 "지금"은 행 잠금을 얻은 뒤에 재고, 같은 값을 `accepted_at`에 씀 (잠금을 기다리는 사이 만료되면 410)
+- `partner`: 수락한 나 기준 상대방(초대한 사람)의 `user_id`·`nickname`만
+- "이미 짝꿍이에요."는 미리 조회하지 않고 `pair_key` 유니크 충돌(MySQL 1062, `pairs.pair_key`)로만 판단. 다른 DB 오류는 409로 바꾸지 않음
+- 수락에 실패하면(4xx) 트랜잭션이 롤백되어 이번 요청으로 바뀌는 값이 없음 → 초대 행은 요청 전 상태와 이력 그대로 (PENDING이면 PENDING, 이미 ACCEPTED·ENDED면 그 값 그대로). 같은 초대를 두 사람이 동시에 수락하면 한 명만 200, 다른 한 명은 409 `"이미 사용된 초대예요."`
 - 거절 API는 따로 두지 않음 (링크를 무시하면 됨). 보낸 사람은 8-6으로 취소
 
 ### 8-5. 내 짝꿍 목록 `GET /api/v1/pairs?status=ACCEPTED`
@@ -933,12 +943,29 @@ S-13~S-17 · REQ-CHAL-001~004, PAIR-001~004 · 근거: erd.dbml, erd.md "짝꿍 
 ```
 - `status=PENDING`: 내가 보낸 미수락 초대 (`invite_url` 포함)
 - `partner`는 내가 requester든 partner든 "상대방"으로 내려줌
+- `status`: `ACCEPTED`(생략하면 이것) / `PENDING`만. 그 밖의 값(`ENDED`·`EXPIRED`·소문자·빈 값 등)은 422
+- 페이지 없이 전부 내려줌: `{ "items": [...] }`만, `next_cursor` 없음 (1장 "목록" 규칙의 예외 — 보낸 초대는 최대 5개, 짝꿍 수도 적음). 없으면 `{ "items": [] }`
+- `ACCEPTED`: 내가 속한 ACCEPTED 관계만 (남의 관계·ENDED 제외). 최근 수락 먼저, 같으면 `pair_id` 큰 것 먼저
+- `PENDING`: **내가 보낸 만료 전** PENDING만 (만료 기준은 8-2와 같음. 만료된 초대·남의 초대 제외). 최근에 만든 것 먼저, 같으면 `pair_id` 큰 것 먼저. 받는 사람이 아직 없어서 `partner: null`, `invite_url`은 8-2와 같은 값, 프론트는 `created_at + 7일`로 만료일을 표시
+```json
+{ "items": [ { "pair_id": 13, "partner": null, "status": "PENDING", "invite_url": "https://<도메인>/invite/Ab9...", "created_at": "2026-11-20T09:00:00+09:00" } ] }
+```
+- 조회만 하고 DB는 바꾸지 않음
 
 ### 8-6. 초대 취소·짝꿍 끊기 `POST /api/v1/pairs/{pair_id}/end` → 200
+```json
+{ "pair_id": 12, "status": "ENDED" }
+```
 - PENDING(내가 보낸 것) → ENDED: 초대 취소
 - ACCEPTED(둘 중 누구나) → ENDED, **`pair_key = null`로 비움** → 나중에 다시 짝꿍 맺기 가능
+- PENDING은 보낸 사람만 취소, **만료된 초대도 취소 가능** (8-5 목록엔 안 보여도 링크는 남아 있음)
+- 없는 `pair_id`·내가 속하지 않은 관계·이미 ENDED는 모두 같은 404 `"짝꿍을 찾을 수 없어요."` (남의 관계가 있는지 알 수 없게)
+- 행은 지우지 않음: `status`·`pair_key`·`updated_at`만 바뀌고 `requester_id`·`partner_id`·`invite_code`·`created_at`·`accepted_at`은 이력으로 남음
+- 행을 잠근 뒤 판단해서, 같은 초대에 수락과 취소가 동시에 와도 최종은 ENDED·`pair_key` null (취소가 먼저면 수락은 409 `"이미 사용된 초대예요."`, 수락이 먼저면 둘 다 200이고 수락 이력이 남음)
+- 끊긴 초대의 코드로는 다시 수락할 수 없음 (8-4 409) → 같은 두 사람은 **새 초대**로 다시 짝꿍 (새 `pair_id`, 같은 `pair_key`)
 - 진행 중인 1:1 챌린지: 끊은 사람은 LEFT, 남은 사람은 **"종료 / 혼자 계속"을 직접 고름** (자동으로 계속하지 않음) → 8-8
 - 1:N 챌린지: 끊은 사람만 LEFT, 나머지는 계속 (11/19 확정)
+- **구현 상태 (12/7)**: 위 두 줄(참여자 LEFT, 남은 사람의 종료 / 혼자 계속 선택)은 **아직 구현하지 않음** (8-6은 짝꿍 관계만 ENDED로 바꿈). 지금 8-7 API는 SOLO만 만듦(`pair_id` 없음). **PAIR 챌린지를 열기 전에** 8-7 PAIR 생성·8-8과 같은 후속 작업에서 반드시 구현
 
 ### 8-7. 챌린지 만들기 `POST /api/v1/challenges` → 201
 S-14, S-10 "이걸로 챌린지 만들기"
