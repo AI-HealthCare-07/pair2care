@@ -3,6 +3,8 @@
 CI test 작업은 app 그룹만 설치해서 sklearn·mlflow·pyreadstat이 없음 → 없으면 건너뜀. 로컬은 --group ml로 실행.
 """
 
+from pathlib import Path
+
 import pytest
 
 pytest.importorskip("numpy")
@@ -11,11 +13,12 @@ pytest.importorskip("sklearn")
 pytest.importorskip("mlflow")
 pytest.importorskip("pyreadstat")
 
+import mlflow  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
-from ml.train import evaluate_holdout  # noqa: E402
+from ml.train import EXPERIMENT, evaluate_holdout, setup_mlflow  # noqa: E402
 
 AUROC_KEYS = ("train_auroc", "cv_auroc_mean", "test_auroc")
 
@@ -51,3 +54,18 @@ def test_train_auroc_close_to_cv_for_simple_logistic() -> None:
     metrics = evaluate_holdout(x, y)
 
     assert abs(metrics["train_auroc"] - metrics["cv_auroc_mean"]) < 0.05
+
+
+def test_setup_mlflow_uses_given_experiment_in_repo_mlruns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 식단 분류 학습(ml/meal_train.py)도 같은 mlruns/에 실험 이름만 따로 씀. 인자를 안 주면 예측 모델 실험 그대로
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("MLFLOW_TRACKING_URI", raising=False)
+    original_uri = mlflow.get_tracking_uri()
+    try:
+        setup_mlflow("pair2care-meal")
+        assert mlflow.get_experiment_by_name("pair2care-meal") is not None
+        setup_mlflow()
+        assert mlflow.get_experiment_by_name(EXPERIMENT) is not None
+        assert (tmp_path / "mlruns" / "mlflow.db").is_file()
+    finally:
+        mlflow.set_tracking_uri(original_uri)
