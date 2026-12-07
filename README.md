@@ -1,16 +1,18 @@
 ![Pair n Care — 만성질환 생활습관 챌린지 AI](docs/images/banner_pair-n-care.png)
 
 <p align="center">
-  <b>[오즈코딩스쿨 AI 헬스케어 7기]</b> · 2026.11.16 ~ 12.30 
+  <b>[오즈코딩스쿨 AI 헬스케어 7기]</b> 2026.11.16 ~ 12.30 
     <br>
-   <b> 2조 -</b> 김지연 · 여현지 · 이지희 · 장성은 · 김민준 · 최현영
+   <b> 2조 -</b> 김지연, 여현지, 이지희, 장성은, 김민준, 최현영
 </p>
 
 <p align="center">
-  <a href="https://claude.ai/artifact/EToXiUFZwfQ38Lc1KVqVNZ">📋 스프린트 보드</a> ·
-  <a href="docs/00_프로젝트_정리.md">📁 프로젝트 정리</a> ·
-  <a href="docs/requirements.md">📝 요구사항 정의서</a> ·
-  <a href="docs/setup_로컬세팅.md">🛠 로컬 세팅</a> ·
+  <a href="https://claude.ai/artifact/EToXiUFZwfQ38Lc1KVqVNZ">📋 스프린트 보드</a> &nbsp;|&nbsp;
+  <a href="https://claude.ai/artifact/8vt3Yg6uFBNkN2EaBRUSWq">📄 기획문서</a> &nbsp;|&nbsp;
+  <a href="https://claude.ai/artifact/YQzTCo6Zb9XvCHTcxLn5cX">🔗 링크 모음</a> &nbsp;|&nbsp;
+  <a href="docs/00_프로젝트_정리.md">📁 프로젝트 정리</a> &nbsp;|&nbsp;
+  <a href="docs/requirements.md">📝 요구사항 정의서</a> &nbsp;|&nbsp;
+  <a href="docs/setup_로컬세팅.md">🛠 로컬 세팅</a> &nbsp;|&nbsp;
   <a href="docs/README.md">📚 전체 문서 목록</a>
 </p>
 
@@ -191,13 +193,12 @@ docker compose up -d --build ai_worker
 `scripts/deployment.sh`는 도커 이미지 빌드, 레포지토리 푸시, EC2 접속 및 컨테이너 실행 과정을 자동화합니다.
 
 ```bash
-chmod +x scripts/deployment.sh
 ./scripts/deployment.sh
 ```
 스크립트 실행 시 다음 정보를 입력해야 합니다:
 1. 도커 허브 계정 정보 (Username, PAT)
 2. 이미지를 업로드할 레포지토리 이름
-3. 배포할 서비스 선택 (FastAPI, AI-Worker) 및 버전(Tag)
+3. 배포할 서비스 선택 (FastAPI, AI-Worker, 화면) 및 버전(Tag). 화면은 버전을 묻지 않고 빌드 결과를 EC2로 복사함 (배포하는 PC에 Node.js와 npm이 있어야 함, 스크립트가 `npm ci`, `npm run build`를 돌림)
 4. SSH 키 파일명 및 EC2 IP 주소
 5. https 사용여부
    - 5-1. https인 경우 도메인 추가 입력  
