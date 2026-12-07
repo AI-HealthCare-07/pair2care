@@ -9,6 +9,7 @@ from app.apis.v1.event_routers import event_router
 from app.apis.v1.health_log_routers import health_log_router
 from app.apis.v1.health_profile_routers import health_profile_router
 from app.apis.v1.meal_routers import meal_router
+from app.apis.v1.pair_routers import pair_router
 from app.apis.v1.recommendation_routers import recommendation_router
 from app.apis.v1.risk_prediction_routers import risk_prediction_router
 from app.apis.v1.user_routers import user_router
@@ -26,3 +27,4 @@ v1_routers.include_router(risk_prediction_router)
 v1_routers.include_router(checkup_record_router)
 v1_routers.include_router(event_router)
 v1_routers.include_router(meal_router)
+v1_routers.include_router(pair_router)

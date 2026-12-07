@@ -1,0 +1,185 @@
+"""8장 짝꿍 관계 (api.md 8-2~8-6). 짝꿍에게 보이는 건 닉네임뿐 (REQ-PAIR-003)."""
+
+import secrets
+from datetime import datetime, timedelta
+from typing import Any, Final, Literal
+
+from fastapi import HTTPException, status
+from tortoise.exceptions import IntegrityError
+from tortoise.transactions import in_transaction
+
+from app.models.pairs import PairStatus
+from app.models.users import User
+from app.repositories.pair_repository import PairRepository, is_pair_key_conflict
+from app.services.health_log_rules import KST
+from app.services.meal_feedback_rules import as_kst
+from app.services.pair_invite_url import invite_url
+
+INVITE_CODE_BYTES: Final = 32  # secrets.token_urlsafe(32) → 43자, 추측 불가능 (api.md 8-2)
+INVITE_TTL: Final = timedelta(days=7)  # created_at 기준, 정확히 7일이 되는 순간부터 만료 (컬럼 없음)
+MAX_VALID_INVITES: Final = 5  # 만료 전 PENDING 초대 1인당 최대 개수
+
+TOO_MANY_INVITES_DETAIL: Final = "보낸 초대가 많아요. 안 쓰는 초대를 먼저 취소해 주세요."
+INVITE_NOT_FOUND_DETAIL: Final = "초대를 찾을 수 없어요."
+INVITE_USED_DETAIL: Final = "이미 사용된 초대예요."
+INVITE_EXPIRED_DETAIL: Final = "초대 링크가 만료됐어요. 새 링크를 받아 주세요."
+OWN_INVITE_DETAIL: Final = "내가 보낸 초대는 수락할 수 없어요."
+ALREADY_PAIRED_DETAIL: Final = "이미 짝꿍이에요."
+PAIR_NOT_FOUND_DETAIL: Final = "짝꿍을 찾을 수 없어요."
+
+
+def now_kst() -> datetime:
+    """지금(KST). 만료 경계 테스트에서 고정하려고 함수로 둠."""
+    return datetime.now(KST)
+
+
+def expired_on_or_before(now: datetime) -> datetime:
+    """이 시각 이하에 만든 초대는 만료 (= 정확히 7일이 되는 순간부터). 8-2 개수 세기·8-3 상태·8-4 410·8-5 PENDING 목록이 같은 기준."""
+    return now - INVITE_TTL
+
+
+def is_expired_invite(created_at: datetime, now: datetime) -> bool:
+    """만든 지 정확히 7일이 되는 순간부터 True (8-3 EXPIRED·8-4 410 공통)."""
+    return as_kst(created_at) <= expired_on_or_before(now)
+
+
+def preview_status(pair_status: PairStatus, created_at: datetime, now: datetime) -> str:
+    """8-3 응답 상태. 만료된 PENDING만 EXPIRED (DB 값은 PENDING 그대로), ACCEPTED·ENDED는 그대로."""
+    if pair_status == PairStatus.PENDING and is_expired_invite(created_at, now):
+        return "EXPIRED"
+    return pair_status
+
+
+type PairListStatus = Literal["ACCEPTED", "PENDING"]  # 8-5 status (그 밖의 값은 422)
+
+
+def make_pair_key(user_id: int, other_user_id: int) -> str:
+    """ "작은 id:큰 id" (숫자 기준). A→B·B→A가 같은 값이 되어 pair_key 유니크가 중복 짝꿍을 막음 (api.md 8-4)."""
+    small, large = sorted((user_id, other_user_id))
+    return f"{small}:{large}"
+
+
+class PairService:
+    def __init__(self) -> None:
+        self._pairs = PairRepository()
+
+    async def create_invite(self, user: User) -> dict[str, Any]:
+        """8-2 초대 링크 만들기. 만료 전 PENDING이 이미 5개면 409.
+
+        세기와 만들기를 한 트랜잭션에서 내 User 행을 잠근 뒤 해서, 동시에 눌러도 5개를 넘지 않음.
+        """
+        invite_code = secrets.token_urlsafe(INVITE_CODE_BYTES)
+        async with in_transaction() as conn:
+            await self._pairs.lock_requester(user.id, conn)
+            valid_count = await self._pairs.count_valid_invites(user.id, expired_on_or_before(now_kst()), conn)
+            if valid_count >= MAX_VALID_INVITES:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TOO_MANY_INVITES_DETAIL)
+            pair = await self._pairs.create_invite(user.id, invite_code, conn)
+        return {
+            "pair_id": pair.id,
+            "invite_code": pair.invite_code,
+            "invite_url": invite_url(pair.invite_code),
+            "status": pair.status,
+            "created_at": as_kst(pair.created_at).isoformat(),
+        }
+
+    async def preview_invite(self, invite_code: str) -> dict[str, Any]:
+        """8-3 초대 미리보기. 링크를 가진 로그인 사용자 누구나, 보낸 사람 닉네임만. 조회만 하고 DB는 안 바꿈."""
+        invite = await self._pairs.find_invite_preview(invite_code)
+        if invite is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
+        return {
+            "requester_nickname": invite["requester_nickname"],
+            "status": preview_status(invite["status"], invite["created_at"], now_kst()),
+            "expires_at": (as_kst(invite["created_at"]) + INVITE_TTL).isoformat(),
+        }
+
+    async def accept_invite(self, user: User, invite_code: str) -> dict[str, Any]:
+        """8-4 초대 수락. 한 트랜잭션에서 초대 행을 잠근 뒤 검사하고 기존 행을 갱신.
+
+        검사 순서(api.md 8-4): 없음 404 → PENDING 아님 409 → 만료 410 → 내 초대 400 (내 만료 초대는 410)
+        → 이미 짝꿍 409 (미리 조회하지 않고 pair_key UNIQUE 충돌로 판단, A→B·B→A 모두 같은 키).
+        지금 시각은 잠금을 얻은 뒤에 재서(잠금 대기 중 만료 반영) 만료 판단과 accepted_at에 같은 값을 씀.
+        partner는 수락한 나 기준 상대방(초대한 사람)의 user_id·닉네임만.
+        """
+        async with in_transaction() as conn:
+            invite = await self._pairs.lock_invite(invite_code, conn)
+            if invite is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
+            accepted_at = now_kst()
+            if invite["status"] != PairStatus.PENDING:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=INVITE_USED_DETAIL)
+            if is_expired_invite(invite["created_at"], accepted_at):
+                raise HTTPException(status_code=status.HTTP_410_GONE, detail=INVITE_EXPIRED_DETAIL)
+            requester_id = invite["requester_id"]
+            if requester_id == user.id:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=OWN_INVITE_DETAIL)
+            pair_key = make_pair_key(user.id, requester_id)
+            try:
+                await self._pairs.accept_invite(invite["id"], user.id, accepted_at, pair_key, conn)
+            except IntegrityError as error:
+                if not is_pair_key_conflict(error):
+                    raise
+                # 트랜잭션 안에서 던져서 롤백됨 → 새 초대는 PENDING 그대로
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ALREADY_PAIRED_DETAIL) from None
+        return {
+            "pair_id": invite["id"],
+            "partner": {"user_id": requester_id, "nickname": await self._pairs.get_nickname(requester_id)},
+            "status": PairStatus.ACCEPTED,
+            "accepted_at": accepted_at.isoformat(),
+        }
+
+    async def list_pairs(self, user: User, pair_status: PairListStatus) -> dict[str, Any]:
+        """8-5 내 짝꿍(ACCEPTED) 또는 내가 보낸 만료 전 초대(PENDING). 조회만 하고 DB는 안 바꿈."""
+        if pair_status == PairStatus.PENDING:
+            invites = await self._pairs.list_valid_invites(user.id, expired_on_or_before(now_kst()))
+            return {"items": [pending_item(invite) for invite in invites]}
+        pairs = await self._pairs.list_accepted(user.id)
+        return {"items": [accepted_item(pair, user.id) for pair in pairs]}
+
+    async def end_pair(self, user: User, pair_id: int) -> dict[str, Any]:
+        """8-6 초대 취소·짝꿍 끊기. 한 트랜잭션에서 행을 잠근 뒤 권한을 보고 ENDED로 (행은 지우지 않음).
+
+        없음·권한 없음·이미 ENDED는 모두 같은 404 (남의 관계가 있는지 알 수 없게).
+        진행 중인 챌린지 참여자 LEFT·남은 사람의 종료/혼자 계속 선택은 8-7 PAIR·8-8과 함께 후속 구현.
+        """
+        async with in_transaction() as conn:
+            pair = await self._pairs.lock_pair(pair_id, conn)
+            if pair is None or not can_end_pair(pair, user.id):
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=PAIR_NOT_FOUND_DETAIL)
+            await self._pairs.end_pair(pair_id, now_kst(), conn)
+        return {"pair_id": pair_id, "status": PairStatus.ENDED}
+
+
+def can_end_pair(pair: dict[str, Any], user_id: int) -> bool:
+    """PENDING은 보낸 사람만(만료돼도 취소 가능), ACCEPTED는 두 사람 누구나, ENDED는 아무도."""
+    if pair["status"] == PairStatus.PENDING:
+        return bool(pair["requester_id"] == user_id)
+    if pair["status"] == PairStatus.ACCEPTED:
+        return user_id in (pair["requester_id"], pair["partner_id"])
+    return False
+
+
+def accepted_item(pair: dict[str, Any], user_id: int) -> dict[str, Any]:
+    """partner는 보는 사람 기준 상대방 (내가 requester면 partner 쪽, 아니면 requester 쪽)."""
+    if pair["requester_id"] == user_id:
+        partner = {"user_id": pair["partner_id"], "nickname": pair["partner_nickname"]}
+    else:
+        partner = {"user_id": pair["requester_id"], "nickname": pair["requester_nickname"]}
+    return {
+        "pair_id": pair["id"],
+        "partner": partner,
+        "status": PairStatus.ACCEPTED,
+        "accepted_at": as_kst(pair["accepted_at"]).isoformat(),
+    }
+
+
+def pending_item(invite: dict[str, Any]) -> dict[str, Any]:
+    """아직 받는 사람이 없어 partner는 null. created_at으로 프론트가 만료 시각을 계산."""
+    return {
+        "pair_id": invite["id"],
+        "partner": None,
+        "status": PairStatus.PENDING,
+        "invite_url": invite_url(invite["invite_code"]),
+        "created_at": as_kst(invite["created_at"]).isoformat(),
+    }
