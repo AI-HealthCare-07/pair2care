@@ -14,9 +14,15 @@ pytest.importorskip("sklearn")
 from ml.meal_data import (  # noqa: E402
     N_LABELS,
     SPLIT_NAMES,
+    BackboneInfo,
+    HeadConfig,
+    MealMetrics,
+    RunRecord,
     compare_split,
+    data_fingerprint,
     make_split,
     read_split_csv,
+    run_record,
     scan_images,
     split_key,
     summarize,
@@ -209,3 +215,78 @@ def test_summarize_rejects_empty_or_mismatched() -> None:
         summarize(["갈비탕"], [], ["갈비탕"])
     with pytest.raises(ValueError, match="라벨"):
         summarize(["없는음식"], [["갈비탕"]], ["갈비탕"])
+
+
+def test_data_fingerprint_ignores_order_but_not_content() -> None:
+    entries = [("갈비탕/a.jpg", "train", "aa"), ("냉면/b.jpg", "test", "bb")]
+
+    base = data_fingerprint(entries)
+
+    assert base == data_fingerprint(list(reversed(entries)))
+    assert len(base) == 64
+    assert base != data_fingerprint([("갈비탕/a.jpg", "train", "ab"), entries[1]])  # 사진 내용이 바뀜
+    assert base != data_fingerprint([("갈비탕/a.jpg", "val", "aa"), entries[1]])  # 분할이 바뀜
+    assert base != data_fingerprint([("갈비탕/c.jpg", "train", "aa"), entries[1]])  # 파일이 바뀜
+
+
+def _metrics(top1_hits: int) -> MealMetrics:
+    labels = ["갈비탕", "냉면"]
+    true_labels = ["갈비탕", "갈비탕", "냉면", "냉면"]
+    top5 = [[t] if i < top1_hits else [labels[1 - labels.index(t)], t] for i, t in enumerate(true_labels)]
+    return summarize(true_labels, top5, labels)
+
+
+def _record(deployed: MealMetrics | None = None) -> RunRecord:
+    return run_record(
+        head=HeadConfig(),
+        backbone=BackboneInfo(
+            model_id="facebook/dinov3-vits16-pretrain-lvd1689m",
+            revision="114c1379950215c8b35dfcd4e90a5c251dde0d32",
+            img_size=224,
+            num_register_tokens=4,
+        ),
+        split_counts={"train": 4306, "val": 538, "test": 539},
+        n_unreadable=0,
+        data_version="f" * 64,
+        val_top1_best=0.86,
+        test=_metrics(top1_hits=3),
+        deployed=deployed,
+        extract_seconds=600.0,
+        num_threads=8,
+        package_versions={"torch": "2.9.0", "transformers": "4.57.0", "pillow": "12.0.0"},
+    )
+
+
+def test_run_record_has_notebook_hyperparameters_and_versions() -> None:
+    record = _record()
+
+    assert record.params["seed"] == 42
+    assert record.params["epochs"] == 100
+    assert record.params["lr"] == 1e-3
+    assert record.params["backbone_revision"] == "114c1379950215c8b35dfcd4e90a5c251dde0d32"
+    assert record.params["device"] == "cpu"
+    assert record.params["torch_num_threads"] == 8
+    assert (record.params["n_train"], record.params["n_val"], record.params["n_test"]) == (4306, 538, 539)
+    assert record.tags["data_version"] == "f" * 64
+    assert record.tags["torch_version"] == "2.9.0"
+    assert record.metrics["test_top1"] == pytest.approx(0.75)
+    assert record.metrics["val_top1_best"] == pytest.approx(0.86)
+    assert "deployed_test_top1" not in record.metrics
+
+
+def test_run_record_compares_with_deployed_checkpoint() -> None:
+    record = _record(deployed=_metrics(top1_hits=2))
+
+    assert record.metrics["deployed_test_top1"] == pytest.approx(0.5)
+    assert record.metrics["test_top1_minus_deployed"] == pytest.approx(0.25)
+
+
+def test_run_record_has_no_paths_or_file_names() -> None:
+    # MLflow에 PC 경로(사용자 이름)나 사진 파일 이름이 들어가면 안 됨
+    record = _record()
+    values = [*record.params.values(), *record.tags.values(), str(record.summary)]
+
+    assert not any(str(value).startswith("/") for value in values)
+    assert not any(".jpg" in str(value) for value in values)
+    assert record.summary["per_label"]["갈비탕"]["n"] == 2
+    assert record.summary["confused_pairs"] == [["냉면", "갈비탕", 1]]

@@ -7,12 +7,13 @@ torch가 필요한 특징 추출과 헤드 학습은 ml/meal_train.py. 이 파�
 """
 
 import csv
+import hashlib
 import unicodedata
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 from sklearn.model_selection import train_test_split
@@ -27,6 +28,10 @@ HOLDOUT_SIZE: Final = 0.2  # train 8 : (val + test) 2
 TEST_SHARE_OF_HOLDOUT: Final = 0.5  # 나머지 2를 val 1 : test 1
 SPLIT_CSV_COLUMNS: Final = ("path", "label", "split")
 N_CONFUSED_PAIRS: Final = 5  # 헷갈린 쌍은 많은 순 5개만 기록
+DEVICE: Final = "cpu"  # 워커와 같은 조건 (노트북은 Colab GPU float16)
+# 배포 중인 food-cls-v1(노트북 체크포인트)과 구분하는 이름. 배포로 바꿀지는 결과를 보고 팀과 정함
+CANDIDATE_VERSION: Final = "food-cls-v2-candidate"
+SOURCE_NOTEBOOK: Final = "food18_dinov3_linear_probe v0.7 (2·5·6·7·8·9·10·12장)"
 # 노트북과 같은 확장자 (bmp 포함: train에 2장 있음, 빼면 5,383장이 안 맞음)
 IMAGE_EXTENSIONS: Final = frozenset({".jpg", ".jpeg", ".png", ".webp", ".bmp"})
 # 맥이 zip이나 외장 디스크에 만드는 AppleDouble 파일 (사진 아님, Colab에선 압축 풀 때 뺌)
@@ -161,6 +166,95 @@ def summarize(true_labels: list[str], top5_labels: list[list[str]], labels: list
         per_label=per_label,
         confused_pairs=[(truth, predicted, count) for (truth, predicted), count in pairs],
     )
+
+
+@dataclass(frozen=True)
+class HeadConfig:
+    """선형 헤드 학습 값 (노트북 2·9장 그대로)"""
+
+    seed: int = SEED
+    epochs: int = 100
+    lr: float = 1e-3
+    weight_decay: float = 1e-2
+    label_smoothing: float = 0.1
+    batch_size: int = 256
+    flip_aug: bool = True  # 학습 사진을 좌우 반전한 특징도 같이 씀
+    sd_epsilon: float = 1e-6  # 표준화할 때 0으로 나누지 않게
+
+
+@dataclass(frozen=True)
+class BackboneInfo:
+    model_id: str
+    revision: str
+    img_size: int
+    num_register_tokens: int
+
+
+@dataclass(frozen=True)
+class RunRecord:
+    params: dict[str, str | int | float | bool]
+    tags: dict[str, str]
+    metrics: dict[str, float]
+    summary: dict[str, Any]  # log_dict로 올릴 음식별 top-1, 헷갈린 쌍 (이름과 개수만)
+
+
+def data_fingerprint(entries: list[tuple[str, str, str]]) -> str:
+    """(split_key, split, 파일 sha256) 목록 → 해시 하나 = 데이터 버전 (파일, 분할, 내용 중 하나라도 바뀌면 달라짐)"""
+    digest = hashlib.sha256()
+    for key, split, file_hash in sorted(entries):
+        digest.update(f"{key}\t{split}\t{file_hash}\n".encode())
+    return digest.hexdigest()
+
+
+def run_record(
+    *,
+    head: HeadConfig,
+    backbone: BackboneInfo,
+    split_counts: dict[str, int],
+    n_unreadable: int,
+    data_version: str,
+    val_top1_best: float,
+    test: MealMetrics,
+    deployed: MealMetrics | None,
+    extract_seconds: float,
+    num_threads: int,
+    package_versions: dict[str, str],
+) -> RunRecord:
+    """MLflow에 남길 값. 경로와 사진 파일 이름은 받지도 않음 (개수, 해시, 음식 이름별 집계만)"""
+    params: dict[str, str | int | float | bool] = {
+        **asdict(head),
+        "model_id": backbone.model_id,
+        "backbone_revision": backbone.revision,
+        "img_size": backbone.img_size,
+        "num_register_tokens": backbone.num_register_tokens,
+        "device": DEVICE,
+        "torch_num_threads": num_threads,
+        **{f"n_{name}": split_counts[name] for name in SPLIT_NAMES},
+    }
+    tags = {
+        "model_version": CANDIDATE_VERSION,
+        "data_version": data_version,
+        "n_unreadable": str(n_unreadable),
+        "source_notebook": SOURCE_NOTEBOOK,
+        **{f"{name}_version": version for name, version in package_versions.items()},
+    }
+    metrics = {
+        "val_top1_best": val_top1_best,
+        "test_top1": test.top1,
+        "test_top5": test.top5,
+        "extract_seconds": extract_seconds,
+    }
+    if deployed is not None:
+        metrics |= {
+            "deployed_test_top1": deployed.top1,
+            "deployed_test_top5": deployed.top5,
+            "test_top1_minus_deployed": test.top1 - deployed.top1,
+        }
+    summary = {
+        "per_label": test.per_label,
+        "confused_pairs": [list(pair) for pair in test.confused_pairs],
+    }
+    return RunRecord(params=params, tags=tags, metrics=metrics, summary=summary)
 
 
 def is_image_file(path: Path) -> bool:
