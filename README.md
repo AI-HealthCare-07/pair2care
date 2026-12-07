@@ -14,23 +14,66 @@
   <a href="docs/README.md">📚 전체 문서 목록</a>
 </p>
 
-# AI Healthcare Project Template
+# Pair n Care
 
-이 프로젝트는 AI 모델 추론(Inference) 워커와 FastAPI API 서버를 통합한 서비스 템플릿입니다. 
-현대적인 Python 패키지 관리 도구인 `uv`와 컨테이너화 도구인 `Docker`를 활용하여 일관된 개발 및 배포 환경을 제공합니다.
+**혼자 하면 작심삼일, 짝꿍과 함께하면 나의 습관.**  
+혈압, 혈당이 경계에 걸렸지만 아직 병원 관리 대상은 아닌 사람을 위한 만성질환(고혈압, 당뇨) 예방 습관 챌린지 웹 서비스입니다.  
+출제 기업 Talos 주제, 팀 Pair 2 Care가 기획부터 모델 학습, 풀스택 웹, AWS 배포까지 직접 만들었습니다.
+
+> 🌐 테스트 서버 : http://43.203.79.238 (데모용 HTTP 서버라 실제 개인정보, 실제 비밀번호는 넣지 말고 가짜 정보로 써 보세요. HTTPS는 배포 단계에서 적용 예정)  
+> ⚠️ 위험도는 의료 진단이 아닌 참고값이며, 정확한 판단은 전문가와 상담해야 합니다.
+
+---
+
+## 💡 왜 만들었나
+
+- 20~39세 고혈압 환자 중 자기 병을 아는 사람은 36%뿐 (출처 : Korea Hypertension Fact Sheet 2024, 국민건강영양조사 2025 잠정치, 12/7 Talos 특강 슬라이드 인용)
+- 경계 단계는 병원 관리 대상이 아니라서, 매일 먹고 움직이는 순간에 피드백을 줄 곳이 없음
+- 혼자 세운 계획은 야근, 회식, 교대 근무에 가장 먼저 밀림
+
+**예측 뒤에 하는 것** : 위험도 참고값 → 오늘의 한 가지 → 짝꿍 챌린지 → 주 1회 재설문으로 변화 확인
 
 ---
 
-## 🚀 주요 특징
+## ✨ 주요 기능
 
-- **FastAPI Framework**: 고성능 비동기 API 서버 구현.
-- **AI Worker**: 모델 추론 및 학습 작업을 API 서버와 분리하여 처리.
-- **UV Package Manager**: 매우 빠른 의존성 설치 및 가상환경 관리.
-- **Tortoise ORM**: 비동기 방식의 데이터베이스 모델링 및 쿼리 관리.
-- **Docker-Compose**: MySQL, Redis, Nginx를 포함한 전체 서비스 스택을 한 번에 실행.
-- **CI/CD Scripts**: 코드 포맷팅(Ruff), 타입 체크(Mypy), 테스트(Pytest)를 위한 자동화 스크립트 제공.
+| 기능 | 내용 |
+|---|---|
+| 🩺 위험도 예측 | 검사 없이 가입 정보(성별, 나이)와 설문만으로 고혈압, 당뇨 위험도 참고값과 건강 나이, 위험을 올린 요인과 낮춘 요인 (국민건강영양조사로 학습한 로지스틱 회귀, XGBoost는 비교용) |
+| 💡 오늘의 한 가지 | 질병관리청 등 공인 가이드 근거 안에서만 Claude가 고르는 하루 한 가지 추천, 가드레일 규칙 8개 |
+| 🤝 짝꿍 챌린지 | 동료나 가족과 "주 N회" 목표를 같이. 짝꿍에게는 완료 여부만 보이고 건강 수치는 안 보임 |
+| 📊 기록과 대시보드 | 집에서 잰 혈압, 혈당, 체중, 걸음 기록, 위험도 주차별 추이, 챌린지 달성률 |
+| 🍱 식단 사진 분류 | 사진 한 장으로 한식 18종 분류(DINOv3, 테스트 top-1 0.853), 하루 기준치 대비 나트륨, 당류, 탄수화물. 분류 함수는 완성, 서비스 연결은 S5 예정이라 지금 테스트 서버 식단 탭은 "준비 중" |
+| 🚨 안전 장치 | 위기 표현이면 109 안내, 혈압 180/120 이상이면 119와 재측정 안내 (규칙 기반, LLM 안 씀) |
+
+## 📱 화면
+
+<p align="center">
+  <img src="docs/images/readme/1_home.jpg" width="160" alt="홈 : 오늘의 한 가지, 건강 나이">
+  <img src="docs/images/readme/2_prediction.jpg" width="160" alt="위험도 결과">
+  <img src="docs/images/readme/3_challenges.jpg" width="160" alt="챌린지 목록">
+  <img src="docs/images/readme/4_pairs.jpg" width="160" alt="짝꿍">
+  <img src="docs/images/readme/5_records.jpg" width="160" alt="기록">
+</p>
+<p align="center"><sub>홈 &nbsp;|&nbsp; 위험도 결과 &nbsp;|&nbsp; 챌린지 &nbsp;|&nbsp; 짝꿍 &nbsp;|&nbsp; 기록 (가짜 데이터 모드 화면)</sub></p>
+
+## 🏗 기술 구조
+
+```text
+브라우저 (React + Vite PWA) → Nginx → FastAPI → MySQL
+                                        └→ Redis Stream → AI 워커 (Claude 추천, 식단 분류) → 결과 저장 → SSE로 완료 알림 → 화면이 결과 조회
+```
+
+- 백엔드 : Python 3.13, FastAPI, Tortoise ORM + aerich, MySQL 8.0, Redis
+- 프론트 : React, Vite, TypeScript (모바일 PWA)
+- AI : scikit-learn 로지스틱 회귀 (위험 예측, XGBoost는 비교용) / Claude API + 근거 문서 (추천) / DINOv3 (식단 분류)
+- 배포 : AWS EC2 + Docker Compose (팀 배포 절차는 레포 밖 팀 문서로 관리)
+- 협업 : Git Flow (develop 기본, PR 리뷰 1명 승인), 커밋 전 자동 검사(하네스), CodeRabbit 리뷰
+- 기술을 고른 이유와 대안 비교 : [docs/00_프로젝트_정리.md](docs/00_프로젝트_정리.md) 5장
 
 ---
+
+> 아래는 개발 환경 안내입니다. 공식 템플릿([OZ-Coding-School/AI_HealthCare_Final_Project_Template](https://github.com/OZ-Coding-School/AI_HealthCare_Final_Project_Template))을 바탕으로 합니다.
 
 ## 📂 프로젝트 구조
 
@@ -48,10 +91,13 @@
 │   ├── models/         # DB 테이블 정의
 │   ├── services/       # 비즈니스 로직
 │   └── main.py         # FastAPI 애플리케이션 진입점
+├── docs/               # 기획, 설계, 예측, LLM 문서 (docs/README.md)
 ├── envs/               # 환경 변수 설정 파일 (.env)
+├── frontend/           # React + Vite 화면 (PWA)
 ├── infra/              # 인프라 설정 관련 디렉터리
 │   ├── docker/         # Docker Compose 설정 (운영용)
 │   └── nginx/          # Nginx 설정 파일 (리버스 프록시)
+├── ml/                 # 위험 예측 모델 학습 (국민건강영양조사)
 ├── scripts/            # 배포 및 CI용 쉘 스크립트
 ├── docker-compose.yml  # 로컬 개발용 서비스 실행 설정
 └── pyproject.toml      # uv 기반 의존성 관리 설정
