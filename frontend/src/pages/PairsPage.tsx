@@ -10,6 +10,7 @@ import { createInvite, endPair, isPairChallengeEnabled, isPairEnabled, listPairs
 import Button from '../components/common/Button'
 import ComingSoon from '../components/common/ComingSoon'
 import { PairIcon } from '../components/common/NavIcons'
+import { copyText } from '../pair/copyText'
 import '../components/pair/pair.css'
 
 // 짝꿍 목록과 보낸 초대는 따로 불러옴 : 하나가 실패해도 다른 쪽의 끊기, 취소 버튼은 남게 (#283 CodeRabbit)
@@ -82,15 +83,14 @@ function Pairs() {
   }
 
   async function copy(url: string) {
-    try {
-      await navigator.clipboard.writeText(url)
+    if (await copyText(url)) {
       setFailedCopy(null)
       setMessage({ text: '링크를 복사했어요. 짝꿍에게 보내 주세요.', isError: false })
-    } catch {
-      if (canceled.current.has(url)) return
-      setFailedCopy(url)
-      setMessage({ text: '복사하지 못했어요. 아래 링크를 길게 눌러 직접 복사해 주세요.', isError: true })
+      return
     }
+    if (canceled.current.has(url)) return
+    setFailedCopy(url)
+    setMessage({ text: '복사하지 못했어요. 아래 링크를 길게 눌러 직접 복사해 주세요.', isError: true })
   }
 
   async function share(url: string) {
