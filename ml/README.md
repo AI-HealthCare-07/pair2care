@@ -1,7 +1,8 @@
-# ml — 예측 모델 학습·검증
+# ml — 예측 모델 학습·검증, 식단 분류 학습
 
 고혈압·당뇨 위험 예측 모델(로지스틱 회귀)을 학습·검증하고 서버용 모델 JSON을 만드는 코드.
 담당: 학습·검증 장성은 / 서빙 구현 최현영 (docs/team.md). 명세는 docs/api.md 5장.
+식단 사진 분류(DINOv3 + 선형 헤드) 학습은 맨 아래 [식단 분류 학습](#식단-분류-학습) 절 (담당 여현지, 명세는 docs/api.md 10장).
 
 ## 원본 데이터 규칙 (꼭 지키기)
 - 국민건강영양조사 원본(.sas7bdat 등)과 거기서 뽑은 개별 자료는 **레포·클라우드·AI·팀원 공유 금지** (이용 서약)
@@ -14,6 +15,8 @@
 |---|---|
 | train.py | 원본 불러오기 → 대상·정답 → 입력 변환 → 평가 → 100% 재학습 → 서버 JSON + MLflow 기록 |
 | evaluate.py | AUROC·AUPRC·Brier·보정 기울기, 연령대별 AUROC, 위험 단계(30/60)별 비율·Recall·Precision, 계수 부호 확인 |
+| meal_data.py | 식단 분류: 사진 폴더 스캔, 노트북과 같은 분할, split.csv 비교, top-1/top-5·음식별 지표, MLflow 기록값 (torch 없음, CI 테스트) |
+| meal_train.py | 식단 분류: 서빙과 같은 특징 → 선형 헤드 학습 → 테스트 평가 → 체크포인트 + MLflow 기록 |
 | serving_json.py | 원래 단위 계수 → 서버 모델 JSON, 같은 성별 평균(건강 나이·요인 7문항, 서버 `ITEM_FIELDS_BY_DISEASE`와 같은 목록) (표준 라이브러리만, CI 테스트) |
 
 - 입력 변환은 서빙과 같은 `app/services/prediction/features.py`를 씀 (학습·서빙 어긋남 방지)
@@ -186,3 +189,28 @@ flowchart TD
 - 재현: 분할·CV 시드 42 고정, MLflow에 파라미터·원본 파일 해시·지표 기록
 - 자세한 근거: docs/survey-mapping.md, docs/variables.md, docs/api.md 5장
 
+## 식단 분류 학습
+학습 노트북(`food18_dinov3_linear_probe` v0.7, Colab)의 학습 부분을 옮긴 것. 노트북은 레포에 올리지 않음 (위 규칙).
+
+- 모델: DINOv3 ViT-S/16(`facebook/dinov3-vits16-pretrain-lvd1689m`, 고정) + 선형 헤드, 18종. 서빙은 `ai_worker/tasks/meal_classify.py`
+- 특징은 서빙과 같은 `decode_image`, `extract_features`로 뽑음 (학습·서빙 어긋남 방지). 백본은 `MEAL_BACKBONE_REVISION`으로 고정
+- 노트북 값 그대로: 분할 8:1:1(stratify, 시드 42), 학습 사진 좌우 반전 특징 추가, AdamW lr 1e-3·wd 1e-2, Cosine, label smoothing 0.1, 100 epoch, 검증 정확도 최고 헤드
+- 노트북과 다른 점: Colab GPU float16 대신 CPU float32, 서빙 전처리(JPEG draft + EXIF). 그래서 새 헤드는 배포 체크포인트와 같지 않음 → 같은 특징으로 배포 체크포인트도 평가해 나란히 기록
+
+### 데이터 (레포에 안 넣음)
+- Kaggle "Korean Food Categories" 중 18종 5,383장. **라이선스 Unknown → 사진은 레포·MLflow에 올리지 않음**
+- 사진, `split.csv`, 특징, `linear_head.pt`는 각자 PC에. MLflow·로그에는 개수, 해시, 지표, 음식 이름별 집계만 (경로·파일 이름 없음)
+- 데이터 버전 = (사진 상대경로, 분할, 파일 sha256) 전체를 묶은 해시 하나 (`data_version` 태그)
+
+### 실행
+`envs/.local.env`에 경로를 넣고 (값은 각자 PC 경로, `envs/example.local.env` 참고) 레포 루트에서:
+```
+HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --group ml --group app python -m ml.meal_train
+```
+- `HF_HOME`을 앞에 붙이는 이유: `.local.env`의 `HF_HOME`은 컨테이너 경로(`/app/...`)라서 맥에서는 덮어씀 (셸 값이 env 파일보다 우선)
+- DINOv3는 Hugging Face 승인 모델이라 처음 받을 때 `HF_TOKEN`(또는 `hf auth login`)이 필요. 한 번 받으면 캐시를 씀
+- 맥 CPU 기준 전체 3~4분 (특징 추출이 대부분)
+- 하는 일: 분할이 `MEAL_SPLIT_PATH`와 같은지 확인(다르면 멈춤) → 학습 → 저장한 체크포인트를 서빙 경로(`load_classifier`)로 다시 읽어 테스트 1위가 같은지 확인(다르면 멈춤) → MLflow 실험 `pair2care-meal`에 기록
+- MLflow 화면은 위 [실행](#실행) 절의 `mlflow ui` 명령 그대로, 실험 `pair2care-meal`에서 run 이름 `food-cls-v2-candidate`
+- 체크포인트는 `MEAL_TRAIN_OUT_DIR/linear_head.pt`와 MLflow artifacts. 서버 `ml_models/meal/` 교체는 결과를 보고 팀과 따로 정함 (바꾸면 `MEAL_BACKBONE_REVISION`도 체크포인트의 `backbone_revision`과 맞추기)
+- 테스트: `app/tests/ml_training/test_meal_data.py`(torch 없음, CI), `ai_worker/tests/test_meal_train.py`(torch, 맥에서 `--noconftest`)

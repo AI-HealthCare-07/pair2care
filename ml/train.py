@@ -268,15 +268,18 @@ def train_one(
         )
 
 
-def setup_mlflow() -> None:
-    """MLflow 기록 위치: 레포의 mlruns/ 안 (sqlite + artifacts, .gitignore로 git에 안 올라감)."""
+def setup_mlflow(experiment: str = EXPERIMENT) -> None:
+    """MLflow 기록 위치: 레포의 mlruns/ 안 (sqlite + artifacts, .gitignore로 git에 안 올라감).
+
+    experiment: 기본은 예측 모델 실험. 식단 분류 학습(ml/meal_train.py)은 같은 위치에 이름만 따로 씀
+    """
     if "MLFLOW_TRACKING_URI" not in os.environ:
         mlruns = Path("mlruns").resolve()
         mlruns.mkdir(exist_ok=True)
         mlflow.set_tracking_uri(f"sqlite:///{(mlruns / 'mlflow.db').as_posix()}")
-        if mlflow.get_experiment_by_name(EXPERIMENT) is None:
-            mlflow.create_experiment(EXPERIMENT, artifact_location=(mlruns / "artifacts").as_uri())
-    mlflow.set_experiment(EXPERIMENT)
+        if mlflow.get_experiment_by_name(experiment) is None:
+            mlflow.create_experiment(experiment, artifact_location=(mlruns / "artifacts").as_uri())
+    mlflow.set_experiment(experiment)
 
 
 def main() -> None:

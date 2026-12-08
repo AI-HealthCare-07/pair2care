@@ -43,7 +43,7 @@ app/                # FastAPI
 ├── core/           # config, db, jwt, logger
 └── tests/
 ai_worker/          # Redis Stream consumer (tasks/, schemas/)
-ml/                 # prediction model training/validation (raw data stays outside the repo, ml/README.md)
+ml/                 # prediction model training/validation + meal classifier training (raw data and photos stay outside the repo, ml/README.md)
 infra/              # nginx config, deploy compose
 envs/               # commit only example.*.env. Never commit .local.env / .prod.env
 scripts/            # ci (ruff, mypy, tests), deploy, certbot
