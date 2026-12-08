@@ -13,6 +13,7 @@ from app.services.meal_precheck import (
     TOO_SMALL_DETAIL,
     MealPrecheckError,
     is_lossless_webp,
+    normalize_mode,
     precheck_meal_image,
     rgb_for_checks,
     storage_size,
@@ -264,6 +265,21 @@ def test_palette_png_is_saved_in_full_color(has_transparency: bool, mode: str) -
 def test_transparency_is_kept_for_storage(image_format: str) -> None:
     clear = Image.new("RGBA", (320, 240), (0, 0, 0, 0))
     assert saved_image(precheck_meal_image(encode(clear, image_format)).image_bytes).mode == "RGBA"
+
+
+@pytest.mark.parametrize(("mode", "transparent"), [("RGB", (0, 0, 0)), ("L", 0)])
+def test_png_transparent_color_counts_as_white(mode: str, transparent: object) -> None:
+    # 알파 채널 없이 "이 색은 투명"(tRNS)만 적은 PNG도 투명으로 봄 (#316 지희 님 리뷰).
+    # 그대로 두면 투명한 검정이 검정으로 보여서 밝기 검사에 잘못 걸림
+    image = Image.new(mode, (320, 240), 0)
+    image.paste(noise_image(100, 240).convert(mode), (220, 0))
+    with Image.open(io.BytesIO(encode(image, "PNG", transparency=transparent))) as opened:
+        opened.load()
+        assert opened.mode == mode  # 원본은 알파 채널이 없음
+        normalized = normalize_mode(opened)
+
+    assert "A" in normalized.getbands()  # 저장할 때도 투명이 남음
+    assert rgb_for_checks(normalized).getpixel((0, 0)) == (255, 255, 255)
 
 
 def test_check_view_puts_transparency_on_white() -> None:

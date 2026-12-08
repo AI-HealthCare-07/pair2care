@@ -35,6 +35,9 @@ STORAGE_QUALITY: Final = 90
 LOSSY_FORMATS: Final = frozenset({"JPEG", "WEBP"})
 WEBP_HEADER_SIZE: Final = 12  # "RIFF" + 크기 + "WEBP"
 
+# 투명색(tRNS)이 있을 때 알파 채널을 붙인 모드
+WITH_ALPHA: Final = {"RGB": "RGBA", "L": "LA"}
+
 # 바꾸지 않고 그대로 저장하는 모드
 KEPT_MODES: Final = frozenset({"RGB", "RGBA", "L", "LA"})
 
@@ -157,7 +160,11 @@ def normalize_mode(image: Image.Image) -> Image.Image:
     - 16비트 회색(I;16 등) → 8비트 L (상위 8비트). 그대로 두면 분류 워커의 convert("RGB")가 255에서 잘라 흰 사진이 됨
     - CMYK, YCbCr → RGB (분류 워커가 RGB로 읽음)
     - 팔레트(P, PA), 1비트 → 풀색. P 그대로 줄이면 Pillow가 NEAREST로 줄여 계단이 생김. 투명색이 있으면 RGBA
+    - 알파 채널 없이 "이 색은 투명"(PNG tRNS)만 적은 RGB, L → RGBA, LA. 그대로 두면 검사에서 투명한 곳이 그 색(흔히 검정)으로
+      보여 밝기에 잘못 걸림 (#316 지희 님 리뷰)
     """
+    if image.mode in WITH_ALPHA and "transparency" in image.info:
+        return image.convert(WITH_ALPHA[image.mode])
     if image.mode in KEPT_MODES:
         return image
     if image.mode.startswith("I"):
