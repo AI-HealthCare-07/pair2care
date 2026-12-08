@@ -214,6 +214,19 @@ def test_animated_webp_keeps_only_first_frame() -> None:
     assert r > 150 and b < 80  # 첫 장면(빨강). 다시 인코딩해서 값이 조금 달라질 수 있음
 
 
+def test_multi_picture_jpeg_is_saved_as_single_jpeg() -> None:
+    """폰 카메라가 만드는 MPO(JPEG 여러 장을 이어 붙인 것)도 JPEG로 받고 첫 장만 저장"""
+    image_bytes = encode(blocky_noise((400, 300)), "MPO", save_all=True, append_images=[blocky_noise((400, 300))])
+    assert Image.open(io.BytesIO(image_bytes)).format == "MPO"
+
+    result = precheck_meal_image(image_bytes)
+
+    assert result.extension == "jpg"
+    with Image.open(io.BytesIO(result.image_bytes)) as saved:
+        assert saved.format == "JPEG"
+        assert getattr(saved, "n_frames", 1) == 1
+
+
 @pytest.mark.parametrize("image_format", ["JPEG", "WEBP"])
 def test_lossy_formats_are_saved_at_quality_90(image_format: str) -> None:
     # Pillow 기본값(JPEG 75, WebP 80)은 화질이 꽤 떨어짐. 같은 픽셀을 quality 90으로 저장한 것과 바이트까지 같아야 함

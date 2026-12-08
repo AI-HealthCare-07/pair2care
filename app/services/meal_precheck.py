@@ -66,6 +66,9 @@ WITH_ALPHA: Final = {"RGB": "RGBA", "L": "LA"}
 # 바꾸지 않고 그대로 저장하는 모드
 KEPT_MODES: Final = frozenset({"RGB", "RGBA", "L", "LA"})
 
+# Pillow가 JPEG로 열었지만 다른 이름을 붙이는 형식. MPO는 폰 카메라가 JPEG 여러 장을 이어 붙인 것으로, JPEG로 첫 장만 저장
+JPEG_ALIASES: Final = frozenset({"MPO"})
+
 # Pillow 형식 이름 → 저장 키 확장자 (올린 파일 이름이 아니라 실제 형식 기준)
 EXTENSIONS: Final = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
 
@@ -92,7 +95,7 @@ def precheck_meal_image(image_bytes: bytes, *, face_detector: FaceDetector | Non
     """face_detector는 테스트에서 가짜 검출기를 넣으려고 둠 (실제 얼굴 사진은 커밋하지 않음). 10-1은 넘기지 않음"""
     image = open_header(image_bytes)
     check_size(*image.size)
-    image_format = image.format or ""
+    image_format = "JPEG" if image.format in JPEG_ALIASES else image.format or ""
     # JPEG는 저장 크기 이상으로만 작게 풂 (2의 거듭제곱 배율, 큰 폰 사진의 메모리와 시간을 줄임). 다른 형식은 그대로
     image.draft(None, storage_size(*image.size))
     load_pixels(image)
