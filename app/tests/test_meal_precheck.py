@@ -2,16 +2,24 @@
 
 import io
 import random
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageFilter
 from PIL.PngImagePlugin import PngInfo
 
 from app.services import meal_precheck
 from app.services.meal_precheck import (
+    BLUR_DETAIL,
+    BRIGHTNESS_DETAIL,
     FORMAT_DETAIL,
+    SELFIE_DETAIL,
     TOO_SMALL_DETAIL,
     MealPrecheckError,
+    check_size_of,
+    detect_faces,
     is_lossless_webp,
     normalize_mode,
     precheck_meal_image,
@@ -24,6 +32,19 @@ def noise_image(width: int, height: int, seed: int = 0) -> Image.Image:
     """무늬가 있는 RGB 사진 (한 색이면 압축이 너무 잘 돼서 자르기, 흐림 테스트가 안 됨)"""
     rng = random.Random(seed)
     return Image.frombytes("RGB", (width, height), rng.randbytes(width * height * 3))
+
+
+def striped(color: tuple[int, int, int], size: tuple[int, int] = (320, 240)) -> Image.Image:
+    """한 색 사진 + 20px마다 어두운 세로줄 (한 색만이면 흐림 검사에 걸림). 줄은 x % 20 == 5라 (0, 0)과 가운데는 원래 색"""
+    image = Image.new("RGB", size, color)
+    for x in range(5, size[0], 20):
+        image.paste((20, 20, 20), (x, 0, x + 2, size[1]))
+    return image
+
+
+def blocky_noise(size: tuple[int, int]) -> Image.Image:
+    """큰 무늬 사진을 빨리 만듦 (작은 무늬를 10배로 키움). 큰 사진을 줄여도 경계가 남음"""
+    return noise_image(size[0] // 10, size[1] // 10).resize(size, Image.Resampling.NEAREST)
 
 
 def encode(image: Image.Image, image_format: str, **params: object) -> bytes:
@@ -165,8 +186,7 @@ def test_storage_size(size: tuple[int, int], expected: tuple[int, int]) -> None:
     ("image_format", "size", "expected"), [("JPEG", (4_000, 3_000), (1_280, 960)), ("PNG", (6_000, 300), (4_480, 224))]
 )
 def test_saved_image_is_shrunk_for_storage(image_format: str, size: tuple[int, int], expected: tuple[int, int]) -> None:
-    # 한 색 사진: 큰 사진을 무늬로 만들면 테스트가 느려짐 (크기만 봄)
-    result = precheck_meal_image(encode(Image.new("RGB", size, (180, 120, 60)), image_format))
+    result = precheck_meal_image(encode(blocky_noise(size), image_format))
     with Image.open(io.BytesIO(result.image_bytes)) as saved:
         assert saved.size == expected
 
@@ -179,8 +199,8 @@ def test_rotated_photo_is_shrunk_in_its_upright_shape() -> None:
 
 
 def test_animated_webp_keeps_only_first_frame() -> None:
-    red = Image.new("RGB", (320, 240), (200, 30, 30))
-    blue = Image.new("RGB", (320, 240), (30, 30, 200))
+    red = striped((200, 30, 30))
+    blue = striped((30, 30, 200))
     animated = encode(red, "WEBP", save_all=True, append_images=[blue], duration=100, lossless=True)
     with Image.open(io.BytesIO(animated)) as source:
         assert getattr(source, "n_frames", 1) == 2  # 원본은 움직이는 사진
@@ -237,14 +257,16 @@ def saved_image(result_bytes: bytes) -> Image.Image:
 
 def test_16_bit_png_is_saved_as_8_bit_gray() -> None:
     # 16비트 회색을 그대로 두면 분류 워커의 convert("RGB")가 255에서 잘라 거의 흰 사진이 됨
-    gray_16 = Image.new("I;16", (320, 240), 32_768)  # 16비트의 가운데 회색
+    stripes = np.full((240, 320), 32_768, dtype=np.uint16)  # 16비트의 가운데 회색
+    stripes[:, 5::20] = 0  # 흐림 검사에 안 걸리게 세로줄 (x % 20 == 5, (0, 0)은 회색 그대로)
+    gray_16 = Image.fromarray(stripes)  # uint16 → I;16
     saved = saved_image(precheck_meal_image(encode(gray_16, "PNG")).image_bytes)
     assert saved.mode == "L"
     assert saved.getpixel((0, 0)) == 128
 
 
 def test_cmyk_jpeg_is_saved_as_rgb_with_same_color() -> None:
-    red = Image.new("RGB", (320, 240), (200, 30, 30)).convert("CMYK")
+    red = striped((200, 30, 30)).convert("CMYK")
     saved = saved_image(precheck_meal_image(encode(red, "JPEG")).image_bytes)
     assert saved.mode == "RGB"
     r, g, b = saved.getpixel((160, 120))  # type: ignore[misc]
@@ -263,8 +285,10 @@ def test_palette_png_is_saved_in_full_color(has_transparency: bool, mode: str) -
 
 @pytest.mark.parametrize("image_format", ["PNG", "WEBP"])
 def test_transparency_is_kept_for_storage(image_format: str) -> None:
-    clear = Image.new("RGBA", (320, 240), (0, 0, 0, 0))
-    assert saved_image(precheck_meal_image(encode(clear, image_format)).image_bytes).mode == "RGBA"
+    # 반쯤 투명한 무늬 (다 투명하면 흰 배경으로 봐서 "너무 밝아요"에 걸림)
+    half_clear = noise_image(320, 240).convert("RGBA")
+    half_clear.putalpha(128)
+    assert saved_image(precheck_meal_image(encode(half_clear, image_format)).image_bytes).mode == "RGBA"
 
 
 @pytest.mark.parametrize(("mode", "transparent"), [("RGB", (0, 0, 0)), ("L", 0)])
@@ -287,6 +311,148 @@ def test_check_view_puts_transparency_on_white() -> None:
     clear = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
     assert rgb_for_checks(clear).getpixel((0, 0)) == (255, 255, 255)
     assert rgb_for_checks(Image.new("L", (10, 10), 90)).getpixel((0, 0)) == (90, 90, 90)
+
+
+# ───── 검사용 사진 (줄이기만, 짧은 변 ≤ 640, 긴 변 ≤ 1,280) ─────
+
+
+@pytest.mark.parametrize(
+    ("size", "expected"),
+    [
+        ((4_000, 3_000), (853, 640)),  # 짧은 변 640으로
+        ((1_000, 800), (800, 640)),
+        ((6_000, 300), (1_280, 64)),  # 가는 사진은 긴 변 1,280 기준이라 검사 크기가 커지지 않음
+        ((600, 400), (600, 400)),  # 작으면 그대로 (키우지 않음)
+    ],
+)
+def test_check_size(size: tuple[int, int], expected: tuple[int, int]) -> None:
+    assert check_size_of(*size) == expected
+
+
+# ───── 너무 어둡거나 밝음 ─────
+
+
+@pytest.mark.parametrize("color", [(5, 5, 5), (250, 250, 250)])
+def test_too_dark_or_too_bright_is_rejected(color: tuple[int, int, int]) -> None:
+    with pytest.raises(MealPrecheckError) as caught:
+        precheck_meal_image(encode(Image.new("RGB", (400, 300), color), "PNG"))
+    assert (
+        caught.value.detail == BRIGHTNESS_DETAIL == "사진이 너무 어둡거나 밝아요. 다시 찍거나 다른 사진을 골라 주세요."
+    )
+
+
+def test_transparent_parts_count_as_white_for_brightness() -> None:
+    # 투명한 곳은 흰 배경으로 봄 → 다 투명한 사진은 "너무 밝아요" (검게 봐서 "너무 어두워요"가 되지 않음)
+    clear = Image.new("RGBA", (400, 300), (0, 0, 0, 0))
+    with pytest.raises(MealPrecheckError) as caught:
+        precheck_meal_image(encode(clear, "PNG"))
+    assert caught.value.detail == BRIGHTNESS_DETAIL
+
+
+# ───── 흐림 ─────
+
+
+def test_blurry_photo_is_rejected() -> None:
+    blurry = noise_image(400, 300).filter(ImageFilter.GaussianBlur(radius=8))
+    with pytest.raises(MealPrecheckError) as caught:
+        precheck_meal_image(encode(blurry, "PNG"))
+    assert caught.value.detail == BLUR_DETAIL == "사진이 흐려요. 초점을 맞춰 다시 찍거나 다른 사진을 골라 주세요."
+
+
+def test_sharp_photo_passes_blur_check() -> None:
+    precheck_meal_image(encode(noise_image(400, 300), "PNG"))
+
+
+def test_dark_photo_gets_brightness_message_not_blur() -> None:
+    # 어두운 사진은 경계도 약해서 흐림에도 걸림 → 밝기를 먼저 봐서 "어두워요"로 안내
+    dark_and_flat = Image.new("RGB", (400, 300), (5, 5, 5))
+    with pytest.raises(MealPrecheckError) as caught:
+        precheck_meal_image(encode(dark_and_flat, "PNG"))
+    assert caught.value.detail == BRIGHTNESS_DETAIL
+
+
+# ───── 셀카 (얼굴이 사진의 큰 부분) ─────
+# 실제 얼굴 사진은 커밋하지 않음 → 얼굴 상자를 돌려주는 가짜 검출기로 비율 판단만 봄
+
+
+def detector_returning(*boxes: tuple[int, int, int, int]) -> Callable[[np.ndarray], list[tuple[int, int, int, int]]]:
+    seen: list[np.ndarray] = []
+
+    def detect(gray: np.ndarray) -> list[tuple[int, int, int, int]]:
+        seen.append(gray)
+        return list(boxes)
+
+    detect.seen = seen  # type: ignore[attr-defined]
+    return detect
+
+
+def test_big_face_is_rejected_as_selfie() -> None:
+    # 검사용 크기 400×300 = 12만 픽셀 중 얼굴 200×200 = 4만 (33%)
+    with pytest.raises(MealPrecheckError) as caught:
+        precheck_meal_image(encode(noise_image(400, 300), "PNG"), face_detector=detector_returning((100, 50, 200, 200)))
+    assert caught.value.detail == SELFIE_DETAIL == "음식이 잘 보이게 다시 찍거나 다른 사진을 골라 주세요."
+
+
+@pytest.mark.parametrize("boxes", [(), ((10, 10, 60, 60),)])  # 얼굴 없음, 작은 얼굴(3%, 뒤에 지나가는 사람)
+def test_no_face_or_small_face_passes(boxes: tuple[tuple[int, int, int, int], ...]) -> None:
+    precheck_meal_image(encode(noise_image(400, 300), "PNG"), face_detector=detector_returning(*boxes))
+
+
+def test_face_detector_sees_shrunk_gray_photo() -> None:
+    detect = detector_returning()
+    precheck_meal_image(encode(blocky_noise((4_000, 3_000)), "JPEG"), face_detector=detect)
+    (gray,) = detect.seen  # type: ignore[attr-defined]
+    assert gray.shape == (640, 853) and gray.dtype == np.uint8  # 검사용 크기(853×640), 회색
+
+
+def test_face_detector_is_not_called_for_blurry_photo() -> None:
+    detect = detector_returning((0, 0, 400, 300))
+    blurry = noise_image(400, 300).filter(ImageFilter.GaussianBlur(radius=8))
+    with pytest.raises(MealPrecheckError) as caught:
+        precheck_meal_image(encode(blurry, "PNG"), face_detector=detect)
+    assert caught.value.detail == BLUR_DETAIL and detect.seen == []  # type: ignore[attr-defined]
+
+
+def test_real_detector_finds_no_face_in_noise_and_works_across_threads() -> None:
+    # 10-1은 run_in_threadpool로 여러 스레드에서 부름 → 검출기는 스레드마다 하나 (CascadeClassifier 동시 사용 보장 없음)
+    gray = np.asarray(noise_image(400, 300).convert("L"))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(detect_faces, [gray] * 8))
+    assert results == [[]] * 8
+
+
+# ───── 걸리는 사진은 다시 인코딩하지 않음 (모든 검사를 통과한 뒤 맨 끝에) ─────
+
+
+def recording_encoder(calls: list[str]) -> Callable[..., bytes]:
+    def fake_encode(*args: object, **kwargs: object) -> bytes:
+        calls.append("encode")
+        return b""
+
+    return fake_encode
+
+
+@pytest.mark.parametrize(
+    "image_bytes",
+    [
+        encode(Image.new("RGB", (400, 300), (5, 5, 5)), "PNG"),  # 밝기
+        encode(noise_image(400, 300).filter(ImageFilter.GaussianBlur(radius=8)), "PNG"),  # 흐림
+    ],
+)
+def test_rejected_photo_is_not_encoded(monkeypatch: pytest.MonkeyPatch, image_bytes: bytes) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(meal_precheck, "encode_for_storage", recording_encoder(calls))
+    with pytest.raises(MealPrecheckError):
+        precheck_meal_image(image_bytes)
+    assert calls == []
+
+
+def test_selfie_is_not_encoded(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(meal_precheck, "encode_for_storage", recording_encoder(calls))
+    with pytest.raises(MealPrecheckError):
+        precheck_meal_image(encode(noise_image(400, 300), "PNG"), face_detector=detector_returning((0, 0, 300, 300)))
+    assert calls == []
 
 
 # ───── 너무 작음: 짧은 변 224px 미만 (모델 입력 크기) ─────

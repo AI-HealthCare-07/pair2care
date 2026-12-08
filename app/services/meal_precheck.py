@@ -7,15 +7,23 @@
 """
 
 import io
+import math
+import os
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
 
+import cv2
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 # 화면 S-21이 사진을 고르기 전에 보여 주는 문장과 같음 (frontend/src/pages/MealsPage.tsx)
 FORMAT_DETAIL: Final = "jpg, png, webp 사진만 올릴 수 있어요."
 TOO_SMALL_DETAIL: Final = "사진이 너무 작아요. 다시 찍거나 더 큰 사진을 골라 주세요."
+SELFIE_DETAIL: Final = "음식이 잘 보이게 다시 찍거나 다른 사진을 골라 주세요."
+BLUR_DETAIL: Final = "사진이 흐려요. 초점을 맞춰 다시 찍거나 다른 사진을 골라 주세요."
+BRIGHTNESS_DETAIL: Final = "사진이 너무 어둡거나 밝아요. 다시 찍거나 다른 사진을 골라 주세요."
 
 # 10MB는 파일 크기라, 잘 압축된 PNG는 풀면 수억 픽셀이 될 수 있음 (#262와 같은 값).
 # 4,800만, 5,000만 화소 폰 사진은 통과
@@ -29,6 +37,23 @@ STORAGE_LONG_SIDE: Final = 1_280
 
 # 사진을 열거나 풀다 나는 오류. DecompressionBombError는 OSError가 아니라서 따로 넣음 (워커 decode_image와 같음)
 READ_ERRORS: Final = (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError)
+
+# 검사용으로 줄이는 크기 (api.md 10-1 검사 순서 4)
+CHECK_SHORT_SIDE: Final = 640
+CHECK_LONG_SIDE: Final = 1_280
+
+# 평균 밝기(회색 0~255) 기준. 임시값: 음식 사진 5,383장으로 실험해서 확정 (잘못 막는 비율 1% 아래)
+DARK_MEAN_MAX: Final = 40
+BRIGHT_MEAN_MIN: Final = 225
+
+# 라플라시안 분산 기준 (검사용 크기, 회색). 임시값: 음식 사진 5,383장으로 실험해서 확정
+BLUR_VARIANCE_MIN: Final = 50.0
+
+# 셀카: 가장 큰 얼굴 상자 ÷ 검사용 사진 면적. 임시값, 셀카 실험 사진이 없어서 보수적으로(얼굴이 아주 클 때만, 12/8 결정).
+# 음식 사진 5,383장에서 얼굴 오탐 비율과 상자 크기를 보고 확정.
+# 한계: 실제 셀카로는 확인하지 못함 (얼굴 사진은 커밋하지 않음, 테스트는 가짜 검출기로 비율 판단만). 옆얼굴, 마스크는 정면 검출기가 놓침
+FACE_AREA_RATIO_MIN: Final = 0.2
+FACE_CASCADE_FILE: Final = "haarcascade_frontalface_default.xml"
 
 # 다시 저장할 때 품질 (JPEG, 손실 WebP). 12/8 결정
 STORAGE_QUALITY: Final = 90
@@ -45,6 +70,12 @@ KEPT_MODES: Final = frozenset({"RGB", "RGBA", "L", "LA"})
 EXTENSIONS: Final = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
 
 
+# 회색 사진 → 얼굴 상자 (x, y, 가로, 세로) 목록
+FaceDetector = Callable[[np.ndarray], list[tuple[int, int, int, int]]]
+
+_thread_local = threading.local()
+
+
 @dataclass(frozen=True)
 class PrecheckedImage:
     image_bytes: bytes
@@ -57,14 +88,20 @@ class MealPrecheckError(Exception):
         self.detail = detail
 
 
-def precheck_meal_image(image_bytes: bytes) -> PrecheckedImage:
+def precheck_meal_image(image_bytes: bytes, *, face_detector: FaceDetector | None = None) -> PrecheckedImage:
+    """face_detector는 테스트에서 가짜 검출기를 넣으려고 둠 (실제 얼굴 사진은 커밋하지 않음). 10-1은 넘기지 않음"""
     image = open_header(image_bytes)
     check_size(*image.size)
     image_format = image.format or ""
     # JPEG는 저장 크기 이상으로만 작게 풂 (2의 거듭제곱 배율, 큰 폰 사진의 메모리와 시간을 줄임). 다른 형식은 그대로
     image.draft(None, storage_size(*image.size))
     load_pixels(image)
-    upright = shrink_for_storage(normalize_mode(apply_orientation(image)))
+    upright = normalize_mode(apply_orientation(image))
+    gray = gray_for_checks(upright)
+    check_brightness(gray)  # 밝기 먼저: 어두운 사진은 경계도 약해서 흐림에도 걸리는데, "어두워요"가 맞는 안내
+    check_blur(gray)
+    check_selfie(gray, face_detector or detect_faces)
+    upright = shrink_for_storage(upright)
     is_lossless = image_format == "WEBP" and is_lossless_webp(image_bytes)
     return PrecheckedImage(
         image_bytes=encode_for_storage(upright, image_format, is_lossless=is_lossless),
@@ -169,7 +206,7 @@ def normalize_mode(image: Image.Image) -> Image.Image:
         return image
     if image.mode.startswith("I"):
         high_bytes = np.asarray(image, dtype=np.uint32) >> 8
-        return Image.fromarray(np.clip(high_bytes, 0, 255).astype(np.uint8), mode="L")
+        return Image.fromarray(np.clip(high_bytes, 0, 255).astype(np.uint8))  # uint8 2차원 → L
     has_alpha = image.mode == "PA" or "transparency" in image.info
     return image.convert("RGBA" if has_alpha else "RGB")
 
@@ -180,3 +217,61 @@ def rgb_for_checks(image: Image.Image) -> Image.Image:
         return image.convert("RGB")
     background = Image.new("RGBA", image.size, (255, 255, 255, 255))
     return Image.alpha_composite(background, image.convert("RGBA")).convert("RGB")
+
+
+def check_size_of(width: int, height: int) -> tuple[int, int]:
+    """검사용 크기. 줄이기만 하고 키우지 않음: 배율 = min(1, 640 ÷ 짧은 변, 1,280 ÷ 긴 변) (api.md 10-1)
+
+    응답 시간을 줄이려고 줄인 사진으로 검사하고, 기준값도 같은 크기로 정함. 가는 사진도 긴 변 기준으로 줄어서 커지지 않음
+    """
+    scale = min(1.0, CHECK_SHORT_SIDE / min(width, height), CHECK_LONG_SIDE / max(width, height))
+    if scale == 1.0:
+        return width, height
+    return max(round(width * scale), 1), max(round(height * scale), 1)
+
+
+def gray_for_checks(image: Image.Image) -> np.ndarray:
+    """검사용 회색 배열 (0~255). 투명한 곳은 흰 배경 (rgb_for_checks)"""
+    rgb = rgb_for_checks(image)
+    size = check_size_of(*rgb.size)
+    if size != rgb.size:
+        rgb = rgb.resize(size, Image.Resampling.BILINEAR)
+    return np.asarray(rgb.convert("L"))
+
+
+def check_brightness(gray: np.ndarray) -> None:
+    """평균 밝기가 너무 낮거나 높으면 걸림"""
+    mean = float(gray.mean())
+    if mean < DARK_MEAN_MAX or mean > BRIGHT_MEAN_MIN:
+        raise MealPrecheckError(BRIGHTNESS_DETAIL)
+
+
+def check_blur(gray: np.ndarray) -> None:
+    """라플라시안 분산(경계가 얼마나 또렷한지)이 낮으면 흐림"""
+    if float(cv2.Laplacian(gray, cv2.CV_64F).var()) < BLUR_VARIANCE_MIN:
+        raise MealPrecheckError(BLUR_DETAIL)
+
+
+def check_selfie(gray: np.ndarray, face_detector: FaceDetector) -> None:
+    """가장 큰 얼굴 상자가 사진 면적의 FACE_AREA_RATIO_MIN 이상이면 셀카로 봄 (뒤에 작게 지나가는 사람은 통과)"""
+    photo_area = gray.shape[0] * gray.shape[1]
+    if any(width * height >= FACE_AREA_RATIO_MIN * photo_area for _, _, width, height in face_detector(gray)):
+        raise MealPrecheckError(SELFIE_DETAIL)
+
+
+def detect_faces(gray: np.ndarray) -> list[tuple[int, int, int, int]]:
+    """OpenCV 기본 정면 얼굴 검출기 (x, y, 가로, 세로). 기준보다 작은 얼굴은 처음부터 찾지 않음 (빠르고 오탐도 줄어듦)"""
+    min_side = int(math.sqrt(FACE_AREA_RATIO_MIN * gray.shape[0] * gray.shape[1]))
+    faces = face_cascade().detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(min_side, min_side))
+    return [(int(x), int(y), int(width), int(height)) for x, y, width, height in faces]
+
+
+def face_cascade() -> cv2.CascadeClassifier:
+    """스레드마다 하나 (10-1은 run_in_threadpool로 여러 스레드에서 부르는데, CascadeClassifier는 동시 사용 보장이 없음)"""
+    cascade = getattr(_thread_local, "face_cascade", None)
+    if cascade is None:
+        cascade = cv2.CascadeClassifier(os.path.join(cv2.data.haarcascades, FACE_CASCADE_FILE))  # type: ignore[attr-defined]  # cv2.data는 타입 정보에 없음
+        if cascade.empty():
+            raise RuntimeError(f"얼굴 검출기 파일을 읽지 못했어요 ({FACE_CASCADE_FILE})")
+        _thread_local.face_cascade = cascade
+    return cascade
