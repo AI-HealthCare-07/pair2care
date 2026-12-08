@@ -122,9 +122,11 @@ class PairService:
                     raise
                 # 트랜잭션 안에서 던져서 롤백됨 → 새 초대는 PENDING 그대로
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ALREADY_PAIRED_DETAIL) from None
+            # 응답용 닉네임도 커밋 전에 같은 트랜잭션에서 읽음 → 조회가 실패하면 수락도 롤백 (api.md 8-4)
+            requester_nickname = await self._pairs.get_nickname(requester_id, conn)
         return {
             "pair_id": invite["id"],
-            "partner": {"user_id": requester_id, "nickname": await self._pairs.get_nickname(requester_id)},
+            "partner": {"user_id": requester_id, "nickname": requester_nickname},
             "status": PairStatus.ACCEPTED,
             "accepted_at": accepted_at.isoformat(),
         }

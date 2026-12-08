@@ -142,7 +142,10 @@ class PairRepository:
             .update(status=PairStatus.ENDED, pair_key=None, updated_at=ended_at)
         )
 
-    async def get_nickname(self, user_id: int) -> str | None:
-        """짝꿍에게 보여 줄 닉네임만 (REQ-PAIR-003, 다른 회원 정보는 가져오지 않음)."""
-        row = await User.filter(id=user_id).first().values("nickname")
+    async def get_nickname(self, user_id: int, using_db: BaseDBAsyncClient) -> str | None:
+        """짝꿍에게 보여 줄 닉네임만 (REQ-PAIR-003, 다른 회원 정보는 가져오지 않음).
+
+        8-4 수락 트랜잭션 안에서 같은 연결로 읽음 → 조회가 실패하면 수락 갱신도 함께 롤백. 잠그지 않는 일반 조회.
+        """
+        row = await User.filter(id=user_id).using_db(using_db).first().values("nickname")
         return None if row is None else row["nickname"]

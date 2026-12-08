@@ -8,7 +8,7 @@ from unittest.mock import patch
 from httpx import ASGITransport, AsyncClient
 from starlette import status
 from tortoise.contrib.test import TestCase
-from tortoise.exceptions import IntegrityError
+from tortoise.exceptions import IntegrityError, OperationalError
 
 from app.core import config
 from app.main import app
@@ -322,6 +322,35 @@ class TestPairInviteAPI(TestCase):
             with self.subTest(label), self.assertRaises(IntegrityError) as raised:
                 await Pair.create(requester=me, status=PairStatus.PENDING, **values)
             assert is_pair_key_conflict(raised.exception) is expected
+
+    async def test_accept_rolls_back_when_nickname_lookup_fails(self) -> None:
+        """응답용 닉네임 조회가 실패하면 수락 갱신도 함께 롤백 (api.md 8-4 "실패하면 바뀌는 값 없음").
+
+        오류는 삼키거나 다른 응답으로 바꾸지 않고 그대로 올라감. 롤백됐으니 같은 초대를 다시 수락하면 200.
+        """
+        async with new_client() as acceptor_client, new_client() as inviter_client:
+            await self.login(acceptor_client, "pair-nick-fail-to@example.com")
+            inviter = await self.login(inviter_client, "pair-nick-fail-from@example.com", nickname="민준")
+            created = (await inviter_client.post(INVITES_URL)).json()
+            accept_url = f"{INVITES_URL}/{created['invite_code']}/accept"
+            before = (await Pair.filter(id=created["pair_id"]).values())[0]
+            with (
+                patch.object(PairRepository, "get_nickname", side_effect=OperationalError("닉네임 조회 실패 (테스트)")),
+                self.assertRaises(OperationalError) as raised,
+            ):
+                await acceptor_client.post(accept_url)
+            after = (await Pair.filter(id=created["pair_id"]).values())[0]
+            retried = await acceptor_client.post(accept_url)
+
+        assert str(raised.exception) == "닉네임 조회 실패 (테스트)"
+        assert after == before
+        assert after["status"] == PairStatus.PENDING
+        assert after["partner_id"] is None
+        assert after["pair_key"] is None
+        assert after["accepted_at"] is None
+        assert after["updated_at"] == before["updated_at"]
+        assert retried.status_code == status.HTTP_200_OK
+        assert retried.json()["partner"] == {"user_id": inviter.id, "nickname": "민준"}
 
     async def test_accept_requires_login(self) -> None:
         async with new_client() as client:
