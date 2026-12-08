@@ -12,7 +12,7 @@ import csv
 import logging
 import math
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Final
 
@@ -97,6 +97,8 @@ def report(results: list[Measurement]) -> None:
     for status in ("format", "too_small", "unreadable"):
         logger.info("%s: %d장", status, sum(result.status == status for result in results))
     logger.info("잰 사진: %d장", len(measured))
+    if not measured:  # 다 작거나 못 읽으면 백분위를 낼 값이 없음
+        return
 
     means = np.array([result.mean for result in measured])
     variances = np.array([result.blur_variance for result in measured])
@@ -150,7 +152,7 @@ def log_percentiles(name: str, values: np.ndarray) -> None:
 
 def write_csv(results: list[Measurement], path: Path) -> None:
     with path.open("w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=list(asdict(results[0])))
+        writer = csv.DictWriter(file, fieldnames=[field.name for field in fields(Measurement)])
         writer.writeheader()
         writer.writerows(asdict(result) for result in results)
     logger.info("저장: %s", path)
@@ -174,6 +176,9 @@ def main() -> None:
 
     paths = find_images(args.folder)
     logger.info("사진 %d장", len(paths))
+    if not paths:
+        logger.info("사진이 없어서 끝냄 (확장자: %s)", ", ".join(sorted(IMAGE_SUFFIXES)))
+        return
     with ProcessPoolExecutor() as executor:
         results = list(executor.map(measure_safely, paths, chunksize=32))
     report(results)
