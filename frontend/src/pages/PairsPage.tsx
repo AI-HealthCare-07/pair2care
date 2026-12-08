@@ -103,7 +103,9 @@ function Pairs() {
 
   async function end(pair: Pair) {
     const question = pair.partner
-      ? `${pair.partner.nickname}님과 짝꿍을 해제할까요? 함께하던 챌린지는 남은 사람이 계속할지 고르게 돼요.`
+      ? `${pair.partner.nickname}님과 짝꿍을 해제할까요?` +
+        // 남은 사람이 고르는 건 8-8이 생긴 뒤라 짝꿍 챌린지가 열릴 때만 안내
+        (isPairChallengeEnabled ? ' 함께하던 챌린지는 남은 사람이 계속할지 고르게 돼요.' : '')
       : '이 초대를 취소할까요? 보낸 링크는 더 이상 쓸 수 없어요.'
     if (!window.confirm(question)) return
     setMessage(null)
@@ -135,11 +137,8 @@ function Pairs() {
           {message.text}
         </p>
       )}
-      {message && !message.isError && (
-        <p className="pair-toast" role="status">
-          {message.text}
-        </p>
-      )}
+      {/* 읽기 영역은 늘 두고 글만 바꿈 : 새로 생긴 영역은 화면 낭독기가 못 읽을 수 있어서 */}
+      <div className="pair-live" role="status">{message && !message.isError && <p className="pair-toast">{message.text}</p>}</div>
 
       {failedCopy && failedCopy !== newLink && (
         <input className="pair-link" readOnly value={failedCopy} aria-label="초대 링크" onFocus={(event) => event.currentTarget.select()} />
@@ -256,7 +255,10 @@ function Pairs() {
                     {pair.invite_url && <span className="pair-row__hint">눌러서 링크 복사</span>}
                   </span>
                 </button>
-                <Button variant="secondary" aria-label="초대 취소" onClick={() => void end(pair)}>
+                <Button
+                  variant="secondary"
+                  aria-label={pair.created_at ? `${monthDay(pair.created_at, 7)}까지인 초대 취소` : '초대 취소'}
+                  onClick={() => void end(pair)}>
                   취소
                 </Button>
               </li>

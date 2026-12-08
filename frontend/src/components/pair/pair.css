@@ -44,3 +44,5 @@
 .pair-row__main:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 4px; }
 .pair-row__main .pair-row__name, .pair-row__main .pair-muted, .pair-row__hint { display: block; }
 .pair-row__hint { margin-top: 2px; font-size: 14px; color: var(--color-primary); }
+/* 성공 팝업 읽기 영역 : 늘 있지만 자리는 차지하지 않게 (grid 칸, gap 안 생김) */
+.pair-live { position: absolute; }
