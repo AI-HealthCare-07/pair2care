@@ -281,10 +281,10 @@ async def test_risk_level_schema_and_candidate_signals(disease, level, elevated)
             expect_no_evidence=not elevated,
         )
     )
-    # #169 adds facts, but current guides do not yet use risk_elevated signals.
-    assert report["cases"][0]["candidate_ids"] == []
-    assert report["metrics"]["abstention_match"]["value"] == (0 if elevated else 1)
-    assert report["metrics"]["top_candidate_missing"]["value"] == (1 if elevated else "N/A")
+    # #207 뒤로 서버가 위험 단계(주의, 높음)로 가이드 후보를 고름 → 높아진 단계면 그 질환 가이드가 후보, 낮음이면 보류
+    assert sorted(report["cases"][0]["candidate_ids"]) == (sorted(ids) if elevated else [])
+    assert report["metrics"]["abstention_match"]["value"] == 1
+    assert report["metrics"]["top_candidate_missing"]["value"] == (0 if elevated else "N/A")
     with pytest.raises(ValidationError):
         dataset(facts=facts | {f"is_{disease}_risk_elevated": not elevated})
 
