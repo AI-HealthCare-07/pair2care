@@ -1,0 +1,36 @@
+// frontend/src/pair/copyText.ts
+// 글을 클립보드에 복사. 브라우저는 https와 localhost에서만 navigator.clipboard를 주고,
+// 지금 테스트 서버는 http라 그 함수가 없음 → 예전 방식(textarea 선택 + execCommand)으로 한 번 더 시도 (12/8 폰에서 확인)
+// shortcut: execCommand는 표준에서 빠지는 중이지만 모든 브라우저가 아직 지원, 서버를 https로 바꾸면 이 대체 경로는 지워도 됨
+
+/** 복사됐으면 true, 둘 다 안 되면 false (화면이 "직접 복사" 안내를 띄우게) */
+export async function copyText(text: string): Promise<boolean> {
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    } catch {
+      // 권한 거부 등 → 아래 대체 방식으로
+    }
+  }
+  return copyWithSelection(text)
+}
+
+function copyWithSelection(text: string): boolean {
+  const area = document.createElement('textarea')
+  area.value = text
+  area.setAttribute('readonly', '') // 폰에서 키보드가 안 뜨게
+  area.style.position = 'fixed'
+  area.style.top = '0'
+  area.style.opacity = '0'
+  document.body.appendChild(area)
+  try {
+    area.select()
+    area.setSelectionRange(0, text.length) // iOS Safari는 select()만으로 선택이 안 됨
+    return document.execCommand('copy')
+  } catch {
+    return false
+  } finally {
+    area.remove()
+  }
+}

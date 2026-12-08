@@ -9,6 +9,7 @@ import { ApiError } from '../api/client'
 import { createInvite, endPair, isPairChallengeEnabled, isPairEnabled, listPairs, type Pair } from '../api/pairs'
 import Button from '../components/common/Button'
 import ComingSoon from '../components/common/ComingSoon'
+import { copyText } from '../pair/copyText'
 import { PairIcon } from '../components/common/NavIcons'
 import '../components/pair/pair.css'
 
@@ -82,15 +83,14 @@ function Pairs() {
   }
 
   async function copy(url: string) {
-    try {
-      await navigator.clipboard.writeText(url)
+    if (await copyText(url)) {
       setFailedCopy(null)
       setMessage({ text: '링크를 복사했어요. 짝꿍에게 보내 주세요.', isError: false })
-    } catch {
-      if (canceled.current.has(url)) return
-      setFailedCopy(url)
-      setMessage({ text: '복사하지 못했어요. 아래 링크를 길게 눌러 직접 복사해 주세요.', isError: true })
+      return
     }
+    if (canceled.current.has(url)) return
+    setFailedCopy(url)
+    setMessage({ text: '복사하지 못했어요. 아래 링크를 길게 눌러 직접 복사해 주세요.', isError: true })
   }
 
   async function share(url: string) {
