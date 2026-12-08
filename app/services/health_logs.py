@@ -74,6 +74,10 @@ class HealthLogService:
                 start, end = kst_day_range(measured_at.astimezone(KST).date())
                 existing = await self.log_repo.find_in_range(user.id, data.log_type, start, end, using_db=conn)
                 if existing is not None:
+                    # memo를 안 보냈으면 기존 메모 유지 (걸음 수만 고쳐 다시 저장해도 메모가 안 지워지게, #281).
+                    # 보낸 null은 지움 (화면에서 메모 칸을 비운 경우). 새로 만들 때는 그대로 null
+                    if "memo" not in data.model_fields_set:
+                        values.pop("memo")
                     return saved_response(await self.log_repo.update(existing, values, using_db=conn)), False
             record = await self.log_repo.create(using_db=conn, user_id=user.id, **values)
         return saved_response(record), True

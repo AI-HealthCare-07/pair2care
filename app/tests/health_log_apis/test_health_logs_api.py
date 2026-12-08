@@ -121,6 +121,21 @@ class TestHealthLogsAPI(TestCase):
         assert other_day.status_code == status.HTTP_201_CREATED
         assert await HealthLog.filter(log_type="STEPS").count() == 2
 
+    async def test_same_day_overwrite_keeps_memo_when_not_sent(self) -> None:
+        """#281: 같은 날 덮어쓸 때 memo를 안 보내면 기존 메모 유지, 보내면(null 포함) 그 값으로 바뀜."""
+        async with new_client() as client:
+            await self.login(client, "hl-keep-memo@example.com")
+            await self.post(client, log_type="STEPS", value=8000, measured_at=at(1, 9), memo="공원 한 바퀴")
+            kept = await self.post(client, log_type="STEPS", value=9000, measured_at=at(1, 21))
+            changed = await self.post(client, log_type="STEPS", value=9500, measured_at=at(1, 22), memo="저녁 산책")
+            cleared = await self.post(client, log_type="STEPS", value=9600, measured_at=at(1, 23), memo=None)
+
+        assert kept.status_code == status.HTTP_200_OK
+        assert (kept.json()["value"], kept.json()["memo"]) == (9000, "공원 한 바퀴")
+        assert changed.json()["memo"] == "저녁 산책"
+        assert cleared.json()["memo"] is None  # 명시한 null은 지움 (화면에서 메모 칸을 비운 경우)
+        assert await HealthLog.filter(log_type="STEPS").count() == 1
+
     async def test_blood_pressure_many_times_a_day(self) -> None:
         async with new_client() as client:
             await self.login(client, "hl-bp-many@example.com")
