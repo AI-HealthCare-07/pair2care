@@ -3,7 +3,8 @@
 숫자와 판정은 서버가 정하고 LLM은 문장만 씀. 메모는 다루지 않음(자유 입력이라 Tool로 안 넘김).
 - 혈압 180/120 이상: 검진 구간 SEVERE와 같은 기준 (#291 화면 카드와 같은 값). 집 혈압에는 그 밖의 판정을 하지 않음
   (검진 기준 140/90과 가정혈압 기준이 달라서)
-- 지난주 대비: 평균의 차이와 방향(UP, DOWN, SAME)만. 좋아졌다/나빠졌다는 정하지 않음
+- 지난주 대비: 차이(부호 없음)와 방향(UP, DOWN, SAME)만. 좋아졌다/나빠졌다는 정하지 않음.
+  음주, 운동은 주간 합계, 혈압은 수축기와 이완기, 나머지는 평균을 비교 (무엇을 비교했는지 키 이름에 드러냄)
 - 기록 빠진 날: 그 주 월요일부터 오늘(KST)까지, 미래 날짜는 셈하지 않음
 """
 
@@ -13,7 +14,7 @@ from decimal import Decimal
 from typing import Any, Final
 
 from app.models.health_logs import HealthLog, HealthLogType
-from app.services.dashboard_rules import kst_date
+from app.services.dashboard_rules import kst_date, round1
 from app.services.prediction.checkup_bands import BloodPressureBand, diastolic_band, systolic_band
 
 DAYS_IN_WEEK: Final = 7
@@ -41,27 +42,44 @@ def missing_days(rows: Sequence[HealthLog], log_type: HealthLogType, week_start:
     return [day for day in days if day not in logged]
 
 
-def direction_of(difference: float) -> str:
+def direction_of(difference: Decimal) -> str:
     return "UP" if difference > 0 else "DOWN" if difference < 0 else "SAME"
 
 
-def compare_weeks(this_week: Mapping[str, Any], last_week: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """summarize_week_logs 두 주치 → 두 주 모두 기록한 종류만 평균 차이와 방향 (혈압은 이완기도).
+def difference_item(current: float, previous: float) -> dict[str, Any]:
+    """차이는 부호 없이, 방향은 direction으로만 (LLM이 "3 낮아졌어요"라고 써도 숫자 검사에 안 걸리게, #314 리뷰).
 
-    한쪽 주에만 있는 종류는 비교하지 않음 (없는 값을 지어내지 않음). 차이는 소수 첫째 자리.
+    0.05는 올림 (dashboard_rules.round1, 7-3 평균과 같은 반올림).
+    """
+    difference = Decimal(str(current)) - Decimal(str(previous))
+    return {"direction": direction_of(difference), "difference": round1(abs(difference))}
+
+
+def compared_measures(item: Mapping[str, Any]) -> dict[str, float]:
+    """summarize_week_logs 한 종류 → 비교할 값 이름과 값. 혈압은 수축기·이완기, 합계가 있으면 합계, 아니면 평균."""
+    if item.get("avg_value2") is not None:
+        return {"systolic": item["avg_value"], "diastolic": item["avg_value2"]}
+    if item.get("total_value") is not None:
+        return {"total": item["total_value"]}
+    return {"average": item["avg_value"]} if item.get("avg_value") is not None else {}
+
+
+def compare_weeks(this_week: Mapping[str, Any], last_week: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """summarize_week_logs 두 주치 → 두 주 모두 기록한 종류만 값마다 차이와 방향.
+
+    한쪽 주에만 있는 종류나 값은 비교하지 않음 (없는 값을 지어내지 않음).
     """
     result: dict[str, dict[str, Any]] = {}
     for log_type, current in this_week.items():
         previous = last_week.get(log_type)
-        if previous is None or current.get("avg_value") is None or previous.get("avg_value") is None:
+        if previous is None:
             continue
-        item = difference_item(current["avg_value"], previous["avg_value"], "")
-        if current.get("avg_value2") is not None and previous.get("avg_value2") is not None:
-            item |= difference_item(current["avg_value2"], previous["avg_value2"], "2")
-        result[log_type] = item
+        current_values, previous_values = compared_measures(current), compared_measures(previous)
+        item = {
+            name: difference_item(value, previous_values[name])
+            for name, value in current_values.items()
+            if name in previous_values
+        }
+        if item:
+            result[log_type] = item
     return result
-
-
-def difference_item(current: float, previous: float, suffix: str) -> dict[str, Any]:
-    difference = round(float(Decimal(str(current)) - Decimal(str(previous))), 1)
-    return {f"direction{suffix}": direction_of(difference), f"difference{suffix}": difference}
