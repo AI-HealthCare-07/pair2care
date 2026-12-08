@@ -199,15 +199,27 @@ def evaluate_holdout(x: pd.DataFrame, y: pd.Series) -> dict[str, float]:
     return metrics
 
 
-def fit_final(x: pd.DataFrame, y: pd.Series, cfg: DiseaseConfig, run_id: str) -> dict[str, Any]:
-    """100% 데이터로 다시 학습 → 서버 JSON. JSON 계산이 sklearn과 같은지 확인."""
+def fit_coefficients(x: pd.DataFrame, y: pd.Series, cfg: DiseaseConfig) -> tuple[float, dict[str, float]]:
+    """계수만 학습 → 원래 단위 절편 + 계수 12개. 서버 계산이 sklearn과 같은지 확인.
+
+    서버 JSON은 12개 틀 유지 (features.py FEATURE_NAMES): 안 쓰는 다른 질환 가족력은 계수 0
+    """
     used = list(cfg.features)
     model = make_logit().fit(x[used], y)
     intercept, used_coefficients = to_original_units(model, used)
-    # 서버 JSON은 12개 틀 유지 (features.py FEATURE_NAMES): 안 쓰는 다른 질환 가족력은 계수 0
     coefficients = {name: used_coefficients.get(name, 0.0) for name in FEATURE_NAMES}
-    means = {name: float(x[name].mean()) for name in FEATURE_NAMES}  # 학습 데이터 평균 (factors용)
-    spec = to_server_json(
+    spec = {"intercept": intercept, "coefficients": coefficients}
+    gap = float(np.abs(server_probability(spec, x) - model.predict_proba(x[used])[:, 1]).max())
+    if gap > 1e-9:
+        raise ValueError(f"{cfg.code}: JSON 계산이 sklearn과 다름 (최대 차이 {gap:.2e})")
+    return intercept, coefficients
+
+
+def fit_final(x: pd.DataFrame, y: pd.Series, cfg: DiseaseConfig, run_id: str) -> dict[str, Any]:
+    """100% 데이터로 다시 학습 → 서버 JSON. 평균은 이 학습 데이터 평균 (factors용)."""
+    intercept, coefficients = fit_coefficients(x, y, cfg)
+    means = {name: float(x[name].mean()) for name in FEATURE_NAMES}
+    return to_server_json(
         model_version=cfg.model_version,
         disease=cfg.code,
         intercept=intercept,
@@ -215,10 +227,6 @@ def fit_final(x: pd.DataFrame, y: pd.Series, cfg: DiseaseConfig, run_id: str) ->
         means=means,
         mlflow_run_id=run_id,
     )
-    gap = float(np.abs(server_probability(spec, x) - model.predict_proba(x[used])[:, 1]).max())
-    if gap > 1e-9:
-        raise ValueError(f"{cfg.code}: JSON 계산이 sklearn과 다름 (최대 차이 {gap:.2e})")
-    return spec
 
 
 # ───── 실행 ─────

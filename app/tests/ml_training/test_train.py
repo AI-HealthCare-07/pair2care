@@ -18,7 +18,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
-from ml.train import EXPERIMENT, evaluate_holdout, setup_mlflow  # noqa: E402
+from ml.train import DISEASES, EXPERIMENT, evaluate_holdout, fit_coefficients, fit_final, setup_mlflow  # noqa: E402
 
 AUROC_KEYS = ("train_auroc", "cv_auroc_mean", "test_auroc")
 
@@ -69,3 +69,15 @@ def test_setup_mlflow_uses_given_experiment_in_repo_mlruns(tmp_path: Path, monke
         assert (tmp_path / "mlruns" / "mlflow.db").is_file()
     finally:
         mlflow.set_tracking_uri(original_uri)
+
+
+def test_fit_coefficients_matches_fit_final() -> None:
+    # 재학습 ④⑤는 계수만 새로 배우고 평균은 v2(국건영) 값을 씀 → 계수 학습만 따로 불러도 지금 fit_final과 같은 숫자여야 함
+    x, y = make_fake_data()
+    cfg = DISEASES["diabetes"]
+
+    spec = fit_final(x, y, cfg, "run-test")
+    intercept, coefficients = fit_coefficients(x, y, cfg)
+
+    assert intercept == spec["intercept"]
+    assert coefficients == spec["coefficients"]
