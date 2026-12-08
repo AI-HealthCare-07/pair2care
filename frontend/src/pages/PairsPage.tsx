@@ -248,8 +248,8 @@ function Pairs() {
                   {pair.created_at && <p className="pair-muted">{monthDay(pair.created_at, 7)}까지 쓸 수 있어요</p>}
                 </div>
                 {/* 링크 복사는 위 "짝꿍 초대하기"에서만. 여기선 취소만 오른쪽에 */}
-                <Button variant="ghost" onClick={() => void end(pair)}>
-                  초대 취소
+                <Button variant="ghost" aria-label="초대 취소" onClick={() => void end(pair)}>
+                  취소
                 </Button>
               </li>
             ))}
