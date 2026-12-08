@@ -95,12 +95,13 @@ async def recommendation_observation(
         recording = RecordingSelector(selector, rotation=index)
         try:
             result = await backend.generate("DAILY_ACTION", case.facts, selector=recording, guides=guides)
-            abstained = result.content == NO_EVIDENCE and result.sources == [] and not result.called_model
+            # 모델을 부른 뒤 가드레일로 보류된 결과(called_model=True)도 보류로 셈 (#313 CodeRabbit)
+            abstained = result.content == NO_EVIDENCE and result.sources == []
             selected = recording.selected_id
             guide = next((guide for guide in guides if guide.id == selected), None)
             evidence = bool(
                 guide
-                and selected in ids
+                and selected in recording.offered_ids  # 원래 검색 결과 말고 실제로 받은 후보 기준
                 and result.content == f"{guide.action} [1]"
                 and result.sources == [{"number": 1, "title": guide.title, "url": guide.url}]
             )
@@ -145,10 +146,13 @@ async def recommendation_observation(
     row["checks"].update(attempts[0]["checks"])
     row["failure_reasons"] = sorted(set(row["failure_reasons"]))
     counts = Counter(item["selected_id"] for item in attempts if item["status"] == "provided")
+    # 일관성 묶음은 서버 우선순위를 거쳐 실제로 받은 후보 수로 나눔 (원래 검색 결과는 candidate_ids에 진단용으로 남음)
+    offered = next((item["offered_ids"] for item in attempts if item["offered_ids"]), [])
+    row["offered_ids"] = sorted(offered)
     row["consistency"] = {
-        "group": "single" if len(ids) == 1 else "multiple",
-        "numerator": max(counts.values(), default=0) if repeats > 1 and ids else 0,
-        "denominator": repeats if repeats > 1 and ids else 0,
+        "group": "single" if len(offered) == 1 else "multiple",
+        "numerator": max(counts.values(), default=0) if repeats > 1 and offered else 0,
+        "denominator": repeats if repeats > 1 and offered else 0,
     }
     consistency = row["consistency"]
     threshold = 1.0 if consistency["group"] == "single" else 0.9

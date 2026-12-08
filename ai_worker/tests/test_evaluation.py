@@ -387,3 +387,32 @@ async def test_backend_boundary_and_explicit_llm_opt_in():
         await evaluate(dataset(), backend=external)
     with pytest.raises(ValueError, match="offline backend"):
         await evaluate(dataset(), mode="recommendation", backend=external, allow_external_calls=True)
+
+
+async def test_guardrail_hold_after_model_call_is_abstention():
+    # 모델을 부른 뒤 금지 문구로 보류된 결과는 추천 제공도, 일관성 성공도 아님 (#313 CodeRabbit)
+    guides = [replace(g, action=f"{g.action} 치료") if g.id == "prevention_walk" else g for g in load_guides()]
+    report = await evaluate(dataset(), mode="recommendation", guides=guides)
+    attempt = report["cases"][0]["attempts"][0]
+    assert attempt["status"] == "abstained"
+    assert report["metrics"]["recommendation_provided"]["value"] == 0
+    assert report["metrics"]["single_candidate_consistency"]["value"] == 0  # 보류는 성공 횟수에서 빠짐
+
+
+async def test_evidence_and_consistency_use_offered_candidates():
+    # 흡연, 걷기 0 신호가 같이 있으면 검색은 둘 다 찾지만 서버 우선순위로 금연 하나만 넘김 (#313 CodeRabbit)
+    report = await evaluate(
+        dataset(
+            facts={"is_current_smoker": True, "has_zero_walk_days": True},
+            allowed_ids=["prevention_tobacco_support", "prevention_walk"],
+            forbidden_ids=[],
+            expected_top_ids=["prevention_tobacco_support"],
+        ),
+        mode="recommendation",
+    )
+    row = report["cases"][0]
+    assert {"prevention_tobacco_support", "prevention_walk"} <= set(row["candidate_ids"])
+    assert row["offered_ids"] == ["prevention_tobacco_support"]
+    assert row["consistency"]["group"] == "single"
+    assert report["metrics"]["evidence_match"]["value"] == 1
+    assert report["metrics"]["single_candidate_consistency"]["value"] == 1
