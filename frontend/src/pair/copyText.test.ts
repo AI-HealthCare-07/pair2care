@@ -2,11 +2,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { copyText } from './copyText'
 
-function fakeDocument(execResult: boolean) {
+class FakeElement {
+  isConnected = true
+  focus = vi.fn()
+}
+
+function fakeDocument(execResult: boolean, activeElement: unknown = null) {
+  vi.stubGlobal('HTMLElement', FakeElement)
   const removed = vi.fn()
   const area = { value: '', style: {}, setAttribute: vi.fn(), select: vi.fn(), setSelectionRange: vi.fn(), remove: removed }
   const execCommand = vi.fn().mockReturnValue(execResult)
-  vi.stubGlobal('document', { createElement: () => area, body: { appendChild: vi.fn() }, execCommand })
+  vi.stubGlobal('document', { activeElement, createElement: () => area, body: { appendChild: vi.fn() }, execCommand })
   return { area, execCommand, removed }
 }
 
@@ -45,5 +51,14 @@ describe('copyText', () => {
     const { removed } = fakeDocument(false)
     expect(await copyText('d')).toBe(false)
     expect(removed).toHaveBeenCalled()
+  })
+
+  it('대체 복사 뒤 누른 버튼으로 포커스를 돌려 놓음', async () => {
+    vi.stubGlobal('window', { isSecureContext: false })
+    vi.stubGlobal('navigator', {})
+    const button = new FakeElement()
+    fakeDocument(true, button)
+    await copyText('e')
+    expect(button.focus).toHaveBeenCalledWith({ preventScroll: true })
   })
 })

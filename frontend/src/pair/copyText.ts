@@ -17,6 +17,8 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 function copyWithSelection(text: string): boolean {
+  // select()가 포커스를 임시 칸으로 옮겨서, 끝나면 누른 버튼으로 돌려 놓음 (키보드, 낭독기 사용자가 위치를 잃지 않게)
+  const before = document.activeElement
   const area = document.createElement('textarea')
   area.value = text
   area.setAttribute('readonly', '') // 폰에서 키보드가 안 뜨게
@@ -32,5 +34,6 @@ function copyWithSelection(text: string): boolean {
     return false
   } finally {
     area.remove()
+    if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true })
   }
 }

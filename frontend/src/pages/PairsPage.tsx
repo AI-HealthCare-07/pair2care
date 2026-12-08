@@ -9,8 +9,8 @@ import { ApiError } from '../api/client'
 import { createInvite, endPair, isPairChallengeEnabled, isPairEnabled, listPairs, type Pair } from '../api/pairs'
 import Button from '../components/common/Button'
 import ComingSoon from '../components/common/ComingSoon'
-import { copyText } from '../pair/copyText'
 import { PairIcon } from '../components/common/NavIcons'
+import { copyText } from '../pair/copyText'
 import '../components/pair/pair.css'
 
 // 짝꿍 목록과 보낸 초대는 따로 불러옴 : 하나가 실패해도 다른 쪽의 끊기, 취소 버튼은 남게 (#283 CodeRabbit)
