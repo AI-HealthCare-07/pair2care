@@ -2,6 +2,8 @@
 
 import io
 import random
+import struct
+import zlib
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
@@ -47,6 +49,22 @@ def blocky_noise(size: tuple[int, int]) -> Image.Image:
     return noise_image(size[0] // 10, size[1] // 10).resize(size, Image.Resampling.NEAREST)
 
 
+def png_chunk(chunk_type: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", zlib.crc32(chunk_type + data))
+
+
+def png_with_bad_chunk() -> bytes:
+    """헤더(320×240 RGB)는 멀쩡하고 픽셀 자리에 이름이 깨진 청크가 있는 PNG. Pillow는 픽셀을 풀 때 SyntaxError를 냄"""
+    header = struct.pack(">IIBBBBB", 320, 240, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", header)
+        + png_chunk(b"IDAT", b"")
+        + png_chunk(b"!!!!", b"")
+        + png_chunk(b"IEND", b"")
+    )
+
+
 def encode(image: Image.Image, image_format: str, **params: object) -> bytes:
     buffer = io.BytesIO()
     image.save(buffer, format=image_format, **params)
@@ -62,6 +80,7 @@ def encode(image: Image.Image, image_format: str, **params: object) -> bytes:
         b"",
         "사진이 아니라 글자".encode(),
         b"\xff\xd8\xff\xe0" + b"\x00" * 16,  # JPEG 머리만 있고 내용이 없음
+        png_with_bad_chunk(),  # 헤더는 통과, 픽셀을 풀다 SyntaxError (#316 CodeRabbit)
     ],
 )
 def test_unreadable_bytes_are_rejected_as_format(image_bytes: bytes) -> None:
@@ -276,6 +295,20 @@ def test_16_bit_png_is_saved_as_8_bit_gray() -> None:
     saved = saved_image(precheck_meal_image(encode(gray_16, "PNG")).image_bytes)
     assert saved.mode == "L"
     assert saved.getpixel((0, 0)) == 128
+
+
+def test_16_bit_png_transparent_color_counts_as_white() -> None:
+    # 16비트 회색도 tRNS 투명색을 가질 수 있음. 8비트로 줄이면서 투명 정보를 잃으면 투명한 검정이 검정으로 보임 (#316 CodeRabbit)
+    pixels = np.zeros((240, 320), dtype=np.uint16)
+    pixels[:, 220:] = 32_768
+    with Image.open(io.BytesIO(encode(Image.fromarray(pixels), "PNG", transparency=0))) as opened:
+        opened.load()
+        assert opened.mode == "I;16"  # 원본은 알파 채널이 없음
+        normalized = normalize_mode(opened)
+
+    assert normalized.mode == "LA"  # 저장할 때도 투명이 남음
+    assert normalized.getpixel((300, 0)) == (128, 255)
+    assert rgb_for_checks(normalized).getpixel((0, 0)) == (255, 255, 255)
 
 
 def test_cmyk_jpeg_is_saved_as_rgb_with_same_color() -> None:

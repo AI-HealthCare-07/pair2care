@@ -35,8 +35,9 @@ MIN_SHORT_SIDE: Final = 224
 # 저장할 사진의 긴 변 (분류 입력은 224px라 충분, 용량도 줄어듦)
 STORAGE_LONG_SIDE: Final = 1_280
 
-# 사진을 열거나 풀다 나는 오류. DecompressionBombError는 OSError가 아니라서 따로 넣음 (워커 decode_image와 같음)
-READ_ERRORS: Final = (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError)
+# 사진을 열거나 풀다 나는 오류. DecompressionBombError는 OSError가 아니라서 따로 넣음 (워커 decode_image와 같음).
+# SyntaxError는 PNG 청크가 깨졌을 때 Pillow가 냄 (헤더는 통과하고 픽셀을 풀 때)
+READ_ERRORS: Final = (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError)
 
 # 검사용으로 줄이는 크기 (api.md 10-1 검사 순서 4)
 CHECK_SHORT_SIDE: Final = 640
@@ -206,7 +207,8 @@ def shrink_for_storage(image: Image.Image) -> Image.Image:
 def normalize_mode(image: Image.Image) -> Image.Image:
     """저장하고 줄이기 좋은 모드로. RGB, RGBA, L, LA는 그대로 (JPEG는 RGB, L만 나옴)
 
-    - 16비트 회색(I;16 등) → 8비트 L (상위 8비트). 그대로 두면 분류 워커의 convert("RGB")가 255에서 잘라 흰 사진이 됨
+    - 16비트 회색(I;16 등) → 8비트 L (상위 8비트), tRNS 투명색이 있으면 LA. 그대로 두면 분류 워커의 convert("RGB")가
+      255에서 잘라 흰 사진이 됨
     - CMYK, YCbCr → RGB (분류 워커가 RGB로 읽음)
     - 팔레트(P, PA), 1비트 → 풀색. P 그대로 줄이면 Pillow가 NEAREST로 줄여 계단이 생김. 투명색이 있으면 RGBA
     - 알파 채널 없이 "이 색은 투명"(PNG tRNS)만 적은 RGB, L → RGBA, LA. 그대로 두면 검사에서 투명한 곳이 그 색(흔히 검정)으로
@@ -217,10 +219,20 @@ def normalize_mode(image: Image.Image) -> Image.Image:
     if image.mode in KEPT_MODES:
         return image
     if image.mode.startswith("I"):
-        high_bytes = np.asarray(image, dtype=np.uint32) >> 8
-        return Image.fromarray(np.clip(high_bytes, 0, 255).astype(np.uint8))  # uint8 2차원 → L
+        return gray_16_to_8(image)
     has_alpha = image.mode == "PA" or "transparency" in image.info
     return image.convert("RGBA" if has_alpha else "RGB")
+
+
+def gray_16_to_8(image: Image.Image) -> Image.Image:
+    """16비트 회색 → 8비트 L (상위 8비트). tRNS 투명색이 있으면 원본 16비트 값으로 투명한 곳을 찾아 LA로 (줄인 뒤엔 다른 값과 섞임)"""
+    pixels = np.asarray(image, dtype=np.uint32)
+    gray = Image.fromarray(np.clip(pixels >> 8, 0, 255).astype(np.uint8))  # uint8 2차원 → L
+    transparent = image.info.get("transparency")
+    if not isinstance(transparent, int):
+        return gray
+    gray.putalpha(Image.fromarray(np.where(pixels == transparent, 0, 255).astype(np.uint8)))
+    return gray
 
 
 def rgb_for_checks(image: Image.Image) -> Image.Image:
