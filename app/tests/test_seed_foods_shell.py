@@ -1156,7 +1156,8 @@ def test_summary_warns_each_override_env_with_credentials_masked(shell_env: Shel
     override_env = {
         "COMPOSE_FILE": "/srv/rehearsal/a.yml:/srv/rehearsal/b.yml",
         "COMPOSE_PROJECT_NAME": "seed_rehearsal",
-        "DOCKER_HOST": "tcp://admin:S3cretPw@10.0.0.5:2376",
+        # 사용자 이름은 임시 경로(pytest-of-<OS 계정>)와 겹치지 않는 값 (admin 계정에서 경로가 유출로 잡히던 문제)
+        "DOCKER_HOST": "tcp://fakeSeedUser9:S3cretPw@10.0.0.5:2376",
         "DOCKER_CONTEXT": "remote-ctx",
     }
     other_secret_env = {"DB_PASSWORD": "TopSecretDbPw", "CLAUDE_API_KEY": "sk-fake-key-123", "ENV": "prod"}
@@ -1174,7 +1175,7 @@ def test_summary_warns_each_override_env_with_credentials_masked(shell_env: Shel
     assert "환경변수 COMPOSE_FILE=/srv/rehearsal/a.yml:/srv/rehearsal/b.yml" in result.stdout
     assert "환경변수 DOCKER_HOST=tcp://***@10.0.0.5:2376" in result.stdout
     # 가린 사용자 정보와 정해 둔 5개 밖의 환경변수는 이름·값 모두 출력하지 않음
-    for leaked in ("S3cretPw", "admin", "DB_PASSWORD", "TopSecretDbPw", "CLAUDE_API_KEY", "sk-fake-key-123"):
+    for leaked in ("S3cretPw", "fakeSeedUser9", "DB_PASSWORD", "TopSecretDbPw", "CLAUDE_API_KEY", "sk-fake-key-123"):
         assert leaked not in result.stdout + result.stderr
     # 경고만 하고 막지 않음 (요약은 끝까지 출력)
     assert result.stdout.rstrip().endswith("==================================")
