@@ -17,6 +17,7 @@ type Load = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: '
 
 const errorText = (problem: unknown, fallback: string) => (problem instanceof ApiError ? problem.message : fallback)
 const DAY = 24 * 60 * 60 * 1000
+const TOAST_MS = 2500
 const monthDay = (iso: string, plusDays = 0) =>
   new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' }).format(new Date(new Date(iso).getTime() + plusDays * DAY))
 
@@ -42,6 +43,13 @@ function Pairs() {
   const [failedCopy, setFailedCopy] = useState<string | null>(null) // 복사 못 한 링크 : 직접 고를 수 있게 보여 줌
   const canceled = useRef(new Set<string>()) // 취소한 초대 링크 : 늦게 끝난 복사 실패가 다시 보여 주지 않게
   const reload = () => setReloadKey((key) => key + 1)
+
+  // 잘된 알림(복사, 취소, 끊기)은 화면 아래 팝업으로 잠깐 띄웠다 지움. 오류는 읽을 때까지 위에 남김
+  useEffect(() => {
+    if (!message || message.isError) return
+    const timer = window.setTimeout(() => setMessage(null), TOAST_MS)
+    return () => window.clearTimeout(timer)
+  }, [message])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -122,8 +130,13 @@ function Pairs() {
       <h1 id="pair-title">짝꿍</h1>
       <p className="pair-muted">짝꿍에게는 닉네임과 챌린지 완료 여부만 보여요. 건강 수치나 위험도는 보이지 않아요.</p>
 
-      {message && (
-        <p className={message.isError ? 'pair-alert' : 'pair-muted'} role={message.isError ? 'alert' : 'status'}>
+      {message?.isError && (
+        <p className="pair-alert" role="alert">
+          {message.text}
+        </p>
+      )}
+      {message && !message.isError && (
+        <p className="pair-toast" role="status">
           {message.text}
         </p>
       )}
@@ -226,7 +239,7 @@ function Pairs() {
           <h2 className="pair-section__title">보낸 초대 {sent.items.length}</h2>
           <ul className="pair-list">
             {sent.items.map((pair) => (
-              <li key={pair.pair_id} className="pair-row">
+              <li key={pair.pair_id} className="pair-row pair-row--sent">
                 <span className="pair-avatar" aria-hidden="true">
                   ?
                 </span>
@@ -234,16 +247,10 @@ function Pairs() {
                   <p className="pair-row__name">수락 기다리는 중</p>
                   {pair.created_at && <p className="pair-muted">{monthDay(pair.created_at, 7)}까지 쓸 수 있어요</p>}
                 </div>
-                <div className="pair-row__actions">
-                  {pair.invite_url && (
-                    <Button variant="secondary" onClick={() => void copy(pair.invite_url!)}>
-                      링크 복사
-                    </Button>
-                  )}
-                  <Button variant="ghost" onClick={() => void end(pair)}>
-                    초대 취소
-                  </Button>
-                </div>
+                {/* 링크 복사는 위 "짝꿍 초대하기"에서만. 여기선 취소만 오른쪽에 */}
+                <Button variant="ghost" onClick={() => void end(pair)}>
+                  초대 취소
+                </Button>
               </li>
             ))}
           </ul>
