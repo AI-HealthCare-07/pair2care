@@ -83,7 +83,7 @@ def largest_face_ratio(gray: np.ndarray) -> float:
     photo_area = gray.shape[0] * gray.shape[1]
     min_side = int(math.sqrt(SURVEY_FACE_RATIO * photo_area))
     faces = meal_precheck.face_cascade().detectMultiScale(
-        gray, scaleFactor=1.1, minNeighbors=5, minSize=(min_side, min_side)
+        gray, scaleFactor=1.1, minNeighbors=meal_precheck.FACE_MIN_NEIGHBORS, minSize=(min_side, min_side)
     )
     return max((float(width * height) / photo_area for _, _, width, height in faces), default=0.0)
 

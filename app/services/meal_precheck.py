@@ -43,7 +43,7 @@ CHECK_SHORT_SIDE: Final = 640
 CHECK_LONG_SIDE: Final = 1_280
 
 # 기준값 근거: 음식 사진 5,328장 실험 (ml/meal_precheck_thresholds.py, 12/8).
-# 밝기와 흐림을 합쳐 잘못 막는 사진은 17장(0.32%)
+# 밝기, 흐림, 셀카를 합쳐 잘못 막는 사진은 18장(0.34%)
 
 # 평균 밝기(회색 0~255) 기준. 음식 사진 평균 밝기는 p0.1=46, p99.9=218이고 잘못 막는 사진은 4장(0.08%).
 # 일부러 어둡게(×0.15), 밝게(흰색까지 남은 거리 ×0.1) 만든 사진은 모두 걸림
@@ -56,10 +56,12 @@ BRIGHT_MEAN_MIN: Final = 225
 BLUR_VARIANCE_MIN: Final = 20.0
 
 # 셀카: 가장 큰 얼굴 상자 ÷ 검사용 사진 면적. 셀카 실험 사진이 없어서 보수적으로(얼굴이 아주 클 때만, 12/8 결정).
-# 기준값은 보류 (셀카 사진을 구한 뒤 정함). 음식 사진 5,328장에서 이 값이면 42장(0.79%)을 잘못 막음:
-# 정면 얼굴 검출기가 둥근 뚝배기, 그릇을 얼굴로 잡음 (얼굴 비율 최대 0.63)
-# 한계: 실제 셀카로는 확인하지 못함 (얼굴 사진은 커밋하지 않음, 테스트는 가짜 검출기로 비율 판단만). 옆얼굴, 마스크는 정면 검출기가 놓침
-FACE_AREA_RATIO_MIN: Final = 0.2
+# 정면 얼굴 검출기가 둥근 뚝배기, 그릇을 얼굴로 잡음: 기본 설정(minNeighbors 5)이면 음식 사진 5,328장 중
+# 1,140장에서 얼굴이 잡히고 비율이 최대 0.63. minNeighbors 10, 비율 0.3이면 잘못 막는 사진은 1장 (12/8)
+# 한계: 실제 셀카로는 확인하지 못함 (얼굴 사진은 커밋하지 않음, 테스트는 가짜 검출기로 비율 판단만).
+# 셀카 사진을 구하면 ml/meal_precheck_thresholds.py로 다시 잼. 옆얼굴, 마스크는 정면 검출기가 놓침
+FACE_AREA_RATIO_MIN: Final = 0.3
+FACE_MIN_NEIGHBORS: Final = 10
 FACE_CASCADE_FILE: Final = "haarcascade_frontalface_default.xml"
 
 # 다시 저장할 때 품질 (JPEG, 손실 WebP). 12/8 결정
@@ -272,7 +274,9 @@ def check_selfie(gray: np.ndarray, face_detector: FaceDetector) -> None:
 def detect_faces(gray: np.ndarray) -> list[tuple[int, int, int, int]]:
     """OpenCV 기본 정면 얼굴 검출기 (x, y, 가로, 세로). 기준보다 작은 얼굴은 처음부터 찾지 않음 (빠르고 오탐도 줄어듦)"""
     min_side = int(math.sqrt(FACE_AREA_RATIO_MIN * gray.shape[0] * gray.shape[1]))
-    faces = face_cascade().detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(min_side, min_side))
+    faces = face_cascade().detectMultiScale(
+        gray, scaleFactor=1.1, minNeighbors=FACE_MIN_NEIGHBORS, minSize=(min_side, min_side)
+    )
     return [(int(x), int(y), int(width), int(height)) for x, y, width, height in faces]
 
 
