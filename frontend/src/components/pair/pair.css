@@ -36,3 +36,5 @@
 .pair-toast { position: fixed; left: 50%; bottom: calc(92px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20; width: max-content; max-width: calc(100% - 32px); padding: 12px 18px; border-radius: 12px; background: var(--color-text, #1d1f2c); color: #fff; font-size: 15px; line-height: 1.4; box-shadow: 0 8px 24px -8px rgba(20, 26, 64, 0.35); }
 @media (prefers-reduced-motion: no-preference) { .pair-toast { animation: pair-toast-in 0.2s ease-out; } }
 @keyframes pair-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+/* 보낸 초대 취소 버튼은 작게 (왼쪽 만료 날짜가 한 줄에 들어가게), 높이는 터치 최소 44px */
+.pair-row--sent .ui-btn { height: 44px; padding: 0 14px; font-size: 15px; white-space: nowrap; }
