@@ -2,7 +2,7 @@
 // S-14 챌린지 만들기 (Figma M06, api.md 8-1 기본 목록 + 8-7 만들기). 저장하면 상세(S-15)로 (12/3)
 //  - 1차는 기본 목록 7종에서 고르기만 (직접 만들기는 뒤로 미룸)
 //  - "짝꿍과 함께"를 고르면 내 짝꿍(8-5) 중 한 명을 고름 (1:1 PAIR, 1:N은 아직). 짝꿍이 없으면 짝꿍 탭으로 안내 (12/4)
-//    짝꿍 API가 서버에 생기기 전(PAIR_API_READY = false)엔 실서버에서 "준비 중"으로 막아 둠
+//    짝꿍 챌린지 API가 서버에 생기기 전(PAIR_CHALLENGE_API_READY = false)엔 실서버에서 "준비 중"으로 막아 둠
 //  - 짝꿍 탭이나 초대 수락 화면에서 오면 ?partner=<user_id>로 그 짝꿍이 골라진 채로 시작
 //  - 습관 카드는 하나만 고르는 radio (방향키로 옮기면 바로 선택, #127과 같은 방식). 목록을 못 불러오면 다시 시도
 //  - S-13 목록에서 습관을 눌러 오면 ?template=<id>로 그 습관이 골라진 채로 시작 (12/4)
@@ -11,7 +11,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { createChallenge, dateInSeoul, listChallengeTemplates, type ChallengeTemplate } from '../api/challenges'
 import { ApiError } from '../api/client'
-import { isPairEnabled, listPairs, type Pair } from '../api/pairs'
+import { isPairChallengeEnabled, listPairs, type Pair } from '../api/pairs'
 import Button from '../components/common/Button'
 import Chip from '../components/common/Chip'
 import Input from '../components/common/Input'
@@ -33,7 +33,7 @@ export default function ChallengeCreatePage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const presetId = Number(searchParams.get('template')) || null
-  const presetPartner = (isPairEnabled && Number(searchParams.get('partner'))) || null
+  const presetPartner = (isPairChallengeEnabled && Number(searchParams.get('partner'))) || null
   const [partners, setPartners] = useState<Pair[] | null>(null)
   const [partnersError, setPartnersError] = useState<string | null>(null)
   const [today] = useState(() => dateInSeoul())
@@ -85,7 +85,7 @@ export default function ChallengeCreatePage() {
   }, [loadKey, presetId])
 
   useEffect(() => {
-    if (!isPairEnabled) return
+    if (!isPairChallengeEnabled) return
     const controller = new AbortController()
     listPairs('ACCEPTED', controller.signal)
       .then((items) => {
@@ -259,8 +259,8 @@ export default function ChallengeCreatePage() {
             <Chip mode="radio" selected={form.mode !== 'PAIR'} onClick={() => pickMode('SOLO')}>
               혼자 하기
             </Chip>
-            <Chip mode="radio" selected={form.mode === 'PAIR'} disabled={!isPairEnabled} onClick={() => pickMode('PAIR')}>
-              {isPairEnabled ? '짝꿍과 함께' : '짝꿍과 함께 (준비 중)'}
+            <Chip mode="radio" selected={form.mode === 'PAIR'} disabled={!isPairChallengeEnabled} onClick={() => pickMode('PAIR')}>
+              {isPairChallengeEnabled ? '짝꿍과 함께' : '짝꿍과 함께 (준비 중)'}
             </Chip>
           </div>
           {form.mode === 'PAIR' && (

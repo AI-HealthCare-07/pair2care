@@ -3,10 +3,14 @@
 import { apiFetch, toApiError } from './client'
 import { isChallengeDemo } from './challenges'
 
-// 짝꿍 API(8-2~8-6, 8-11)가 서버에 생기면 true로. 그 전엔 실서버에서 짝꿍 화면 대신 "준비 중"을 보여 줌 (12/4)
-export const PAIR_API_READY = false
-/** 짝꿍 화면을 열어도 되는지 (가짜 모드는 늘 열림) */
+// 짝꿍 관계 API(8-2~8-6)는 #299로 서버에 생김 (12/8)
+export const PAIR_API_READY = true
+// 짝꿍 챌린지(8-7 PAIR 만들기, 8-11 함께 채운 칸)는 서버가 아직 SOLO만 받음 → 생기면 true로
+export const PAIR_CHALLENGE_API_READY = false
+/** 짝꿍 탭, 초대 링크 화면을 열어도 되는지 (가짜 모드는 늘 열림) */
 export const isPairEnabled = isChallengeDemo || PAIR_API_READY
+/** 챌린지를 짝꿍과 함께 만들고 함께 채운 칸을 보여도 되는지 (가짜 모드는 늘 열림) */
+export const isPairChallengeEnabled = isChallengeDemo || PAIR_CHALLENGE_API_READY
 
 export interface PairPartner {
   user_id: number

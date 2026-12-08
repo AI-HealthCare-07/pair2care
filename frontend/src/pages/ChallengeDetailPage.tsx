@@ -6,7 +6,7 @@ import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import { checkChallenge, dateInSeoul, readChallenge, readChallengeProgress, undoChallengeCheck, type ChallengeProgress } from '../api/challenges'
-import { isPairEnabled } from '../api/pairs'
+import { isPairChallengeEnabled } from '../api/pairs'
 import { WEEKDAY_LABEL, memberSummary, slots, weekStartOf } from '../challenges/progress'
 import '../components/challenge/challenge.css'
 import '../components/pair/pair.css'
@@ -38,7 +38,7 @@ export default function ChallengeDetailPage() {
   const [progressKey, setProgressKey] = useState(0) // 체크를 바꾸면 늘려서 다시 부름
 
   useEffect(() => {
-    if (!isPairEnabled || !Number.isSafeInteger(challengeId) || challengeId < 1) return
+    if (!isPairChallengeEnabled || !Number.isSafeInteger(challengeId) || challengeId < 1) return
     const controller = new AbortController()
     readChallengeProgress(challengeId, weekStartOf(dateInSeoul()), controller.signal)
       .then((value) => {

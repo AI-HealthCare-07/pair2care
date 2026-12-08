@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../api/client'
-import { createInvite, endPair, isPairEnabled, listPairs, type Pair } from '../api/pairs'
+import { createInvite, endPair, isPairChallengeEnabled, isPairEnabled, listPairs, type Pair } from '../api/pairs'
 import Button from '../components/common/Button'
 import ComingSoon from '../components/common/ComingSoon'
 import { PairIcon } from '../components/common/NavIcons'
@@ -166,9 +166,11 @@ function Pairs() {
                     {pair.accepted_at && <p className="pair-muted">{monthDay(pair.accepted_at)}부터 짝꿍</p>}
                   </div>
                   <div className="pair-row__actions">
-                    <Link className="ui-btn ui-btn--accent" to={`/challenges/new?partner=${pair.partner?.user_id}`}>
-                      같이 챌린지 만들기
-                    </Link>
+                    {isPairChallengeEnabled && (
+                      <Link className="ui-btn ui-btn--accent" to={`/challenges/new?partner=${pair.partner?.user_id}`}>
+                        같이 챌린지 만들기
+                      </Link>
+                    )}
                     <Button variant="ghost" onClick={() => void end(pair)}>
                       짝꿍 끊기
                     </Button>
