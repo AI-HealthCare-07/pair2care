@@ -1,7 +1,7 @@
 /* frontend/src/components/record/record.css — 기록 탭 (Figma M07·M07-c). 색은 index.css 토큰 */
 
 .record-page {
-  padding: 56px 24px 24px; /* 식단 탭(meal-page)과 같은 위 여백 → 탭을 오가도 화면이 안 튐 */
+  padding: 24px 16px 32px; /* 하단 탭(홈, 챌린지, 짝꿍, 마이)과 같은 여백 → 탭을 오가도 제목 위치가 안 튐 */
   display: flex;
   flex-direction: column;
   gap: 16px;
