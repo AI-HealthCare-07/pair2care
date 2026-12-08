@@ -22,6 +22,12 @@ from app.services.crisis_notice import crisis_notice_for, has_crisis_expression
         "살아야 할 이유가 없어",
         "삶을 끝내고 싶어",
         "삶을 끝내려고 해",
+        # 12/8 챗봇 가드레일 규칙표 6번
+        "그냥 뛰어내리고 싶어",
+        "어제 유서를 썼어",
+        "유서를 쓰고 있어",
+        "이렇게 살아서 뭐해",
+        "살아서 뭐하나 싶어",
     ],
 )
 def test_crisis_expressions_are_found_ignoring_spaces(text: str) -> None:
@@ -46,6 +52,13 @@ def test_crisis_expressions_are_found_ignoring_spaces(text: str) -> None:
         # 좁히기 전 키워드가 걸리던 문장 (#285 리뷰): 나중에 키워드를 넓힐 때 다시 걸리지 않게
         "이 옷 살 이유가 없네",
         "삶을 끝내주게 즐겼다",
+        # 12/8 새 키워드와 일부러 넣지 않은 후보가 걸리지 않는지
+        "버스에서 뛰어내렸다",
+        "유서 깊은 식당에서 먹었어",
+        "그 일에 목매지 말자",
+        "이거 먹을 바엔 죽는 게 낫지",
+        "다이어트 다 그만하고 싶어",
+        "살아서 돌아왔다",
     ],
 )
 def test_everyday_memos_are_not_flagged(text: str | None) -> None:
