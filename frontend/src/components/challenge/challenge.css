@@ -40,3 +40,5 @@
 .challenge-detail__card { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--color-line); border-radius: 20px; background: var(--color-surface); }
 .challenge-detail__card p { margin: 0; }
 .challenge-detail__title { margin: 0; font-size: 22px; line-height: 1.4; }
+/* 습관을 고른 뒤 내려 줄 자리 : 위 고정 바(TopBar)에 이름 칸이 가리지 않게 여백 */
+.challenge-create__details { scroll-margin-top: 80px; }
