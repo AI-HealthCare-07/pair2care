@@ -1,0 +1,59 @@
+"""8장 짝꿍 관계 API (8-2~8-6)."""
+
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Query, status
+
+from app.dependencies.security import get_request_user
+from app.models.users import User
+from app.services.pairs import PairListStatus, PairService
+
+pair_router = APIRouter(prefix="/pairs", tags=["pairs"])
+
+
+@pair_router.post("/invites", status_code=status.HTTP_201_CREATED)
+async def create_invite(
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairService, Depends(PairService)],
+) -> dict[str, Any]:
+    """8-2 짝꿍 초대 링크 만들기."""
+    return await service.create_invite(user)
+
+
+@pair_router.get("/invites/{invite_code}", dependencies=[Depends(get_request_user)])
+async def preview_invite(
+    invite_code: str,
+    service: Annotated[PairService, Depends(PairService)],
+) -> dict[str, Any]:
+    """8-3 초대 미리보기 (로그인 필요, 보낸 사람 닉네임만)."""
+    return await service.preview_invite(invite_code)
+
+
+@pair_router.post("/invites/{invite_code}/accept")
+async def accept_invite(
+    invite_code: str,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairService, Depends(PairService)],
+) -> dict[str, Any]:
+    """8-4 초대 수락."""
+    return await service.accept_invite(user, invite_code)
+
+
+@pair_router.get("")
+async def list_pairs(
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairService, Depends(PairService)],
+    pair_status: Annotated[PairListStatus, Query(alias="status")] = "ACCEPTED",
+) -> dict[str, Any]:
+    """8-5 내 짝꿍(ACCEPTED, 기본) 또는 내가 보낸 초대(PENDING). 그 밖의 status는 422."""
+    return await service.list_pairs(user, pair_status)
+
+
+@pair_router.post("/{pair_id}/end")
+async def end_pair(
+    pair_id: int,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairService, Depends(PairService)],
+) -> dict[str, Any]:
+    """8-6 보낸 초대 취소·짝꿍 끊기."""
+    return await service.end_pair(user, pair_id)
