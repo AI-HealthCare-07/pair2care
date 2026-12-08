@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { clearPendingInvite } from '../auth/pendingInvite'
-import { acceptInvite, isPairEnabled, readInvite, type InvitePreview, type PairPartner } from '../api/pairs'
+import { acceptInvite, isPairChallengeEnabled, isPairEnabled, readInvite, type InvitePreview, type PairPartner } from '../api/pairs'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import '../components/pair/pair.css'
@@ -120,10 +120,15 @@ function Invite({ code }: { code: string }) {
             <h1 className="pair-invite__headline" role="status">
               이제 {view.partner.nickname}님과 짝꿍이에요
             </h1>
-            <p className="pair-muted">같이 할 챌린지를 하나 만들어 볼까요? 서로 완료했는지 볼 수 있어요.</p>
-            <Link className="ui-btn ui-btn--accent ui-btn--full" to={`/challenges/new?partner=${view.partner.user_id}`} replace>
-              {view.partner.nickname}님과 챌린지 만들기
-            </Link>
+            {/* 짝꿍 챌린지 API(8-7 PAIR)가 서버에 생기기 전엔 만들기 버튼을 숨김 */}
+            {isPairChallengeEnabled && (
+              <>
+                <p className="pair-muted">같이 할 챌린지를 하나 만들어 볼까요? 서로 완료했는지 볼 수 있어요.</p>
+                <Link className="ui-btn ui-btn--accent ui-btn--full" to={`/challenges/new?partner=${view.partner.user_id}`} replace>
+                  {view.partner.nickname}님과 챌린지 만들기
+                </Link>
+              </>
+            )}
             <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/pairs" replace>
               짝꿍 탭으로
             </Link>

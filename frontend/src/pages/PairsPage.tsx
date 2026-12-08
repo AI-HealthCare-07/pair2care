@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../api/client'
-import { createInvite, endPair, isPairEnabled, listPairs, type Pair } from '../api/pairs'
+import { createInvite, endPair, isPairChallengeEnabled, isPairEnabled, listPairs, type Pair } from '../api/pairs'
 import Button from '../components/common/Button'
 import ComingSoon from '../components/common/ComingSoon'
 import { PairIcon } from '../components/common/NavIcons'
@@ -17,6 +17,7 @@ type Load = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: '
 
 const errorText = (problem: unknown, fallback: string) => (problem instanceof ApiError ? problem.message : fallback)
 const DAY = 24 * 60 * 60 * 1000
+const TOAST_MS = 2500
 const monthDay = (iso: string, plusDays = 0) =>
   new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' }).format(new Date(new Date(iso).getTime() + plusDays * DAY))
 
@@ -42,6 +43,13 @@ function Pairs() {
   const [failedCopy, setFailedCopy] = useState<string | null>(null) // 복사 못 한 링크 : 직접 고를 수 있게 보여 줌
   const canceled = useRef(new Set<string>()) // 취소한 초대 링크 : 늦게 끝난 복사 실패가 다시 보여 주지 않게
   const reload = () => setReloadKey((key) => key + 1)
+
+  // 잘된 알림(복사, 취소, 끊기)은 화면 아래 팝업으로 잠깐 띄웠다 지움. 오류는 읽을 때까지 위에 남김
+  useEffect(() => {
+    if (!message || message.isError) return
+    const timer = window.setTimeout(() => setMessage(null), TOAST_MS)
+    return () => window.clearTimeout(timer)
+  }, [message])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -95,13 +103,15 @@ function Pairs() {
 
   async function end(pair: Pair) {
     const question = pair.partner
-      ? `${pair.partner.nickname}님과 짝꿍을 끊을까요? 함께하던 챌린지는 남은 사람이 계속할지 고르게 돼요.`
+      ? `${pair.partner.nickname}님과 짝꿍을 해제할까요?` +
+        // 남은 사람이 고르는 건 8-8이 생긴 뒤라 짝꿍 챌린지가 열릴 때만 안내
+        (isPairChallengeEnabled ? ' 함께하던 챌린지는 남은 사람이 계속할지 고르게 돼요.' : '')
       : '이 초대를 취소할까요? 보낸 링크는 더 이상 쓸 수 없어요.'
     if (!window.confirm(question)) return
     setMessage(null)
     try {
       await endPair(pair.pair_id)
-      setMessage({ text: pair.partner ? '짝꿍을 끊었어요.' : '초대를 취소했어요.', isError: false })
+      setMessage({ text: pair.partner ? '짝꿍을 해제했어요.' : '초대를 취소했어요.', isError: false })
       if (!pair.partner && pair.invite_url) {
         const url = pair.invite_url
         canceled.current.add(url)
@@ -122,11 +132,13 @@ function Pairs() {
       <h1 id="pair-title">짝꿍</h1>
       <p className="pair-muted">짝꿍에게는 닉네임과 챌린지 완료 여부만 보여요. 건강 수치나 위험도는 보이지 않아요.</p>
 
-      {message && (
-        <p className={message.isError ? 'pair-alert' : 'pair-muted'} role={message.isError ? 'alert' : 'status'}>
+      {message?.isError && (
+        <p className="pair-alert" role="alert">
           {message.text}
         </p>
       )}
+      {/* 읽기 영역은 늘 두고 글만 바꿈 : 새로 생긴 영역은 화면 낭독기가 못 읽을 수 있어서 */}
+      <div className="pair-live" role="status">{message && !message.isError && <p className="pair-toast">{message.text}</p>}</div>
 
       {failedCopy && failedCopy !== newLink && (
         <input className="pair-link" readOnly value={failedCopy} aria-label="초대 링크" onFocus={(event) => event.currentTarget.select()} />
@@ -157,7 +169,7 @@ function Pairs() {
           ) : (
             <ul className="pair-list">
               {partners.items.map((pair) => (
-                <li key={pair.pair_id} className="pair-row">
+                <li key={pair.pair_id} className="pair-row pair-row--side">
                   <span className="pair-avatar" aria-hidden="true">
                     {pair.partner?.nickname.slice(0, 1)}
                   </span>
@@ -165,14 +177,16 @@ function Pairs() {
                     <p className="pair-row__name">{pair.partner?.nickname}</p>
                     {pair.accepted_at && <p className="pair-muted">{monthDay(pair.accepted_at)}부터 짝꿍</p>}
                   </div>
-                  <div className="pair-row__actions">
-                    <Link className="ui-btn ui-btn--accent" to={`/challenges/new?partner=${pair.partner?.user_id}`}>
-                      같이 챌린지 만들기
-                    </Link>
-                    <Button variant="ghost" onClick={() => void end(pair)}>
-                      짝꿍 끊기
-                    </Button>
-                  </div>
+                  <Button variant="secondary" aria-label={`${pair.partner?.nickname}님과 짝꿍 해제`} onClick={() => void end(pair)}>
+                    해제
+                  </Button>
+                  {isPairChallengeEnabled && (
+                    <div className="pair-row__actions">
+                      <Link className="ui-btn ui-btn--accent" to={`/challenges/new?partner=${pair.partner?.user_id}`}>
+                        같이 챌린지 만들기
+                      </Link>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -224,24 +238,29 @@ function Pairs() {
           <h2 className="pair-section__title">보낸 초대 {sent.items.length}</h2>
           <ul className="pair-list">
             {sent.items.map((pair) => (
-              <li key={pair.pair_id} className="pair-row">
-                <span className="pair-avatar" aria-hidden="true">
-                  ?
-                </span>
-                <div>
-                  <p className="pair-row__name">수락 기다리는 중</p>
-                  {pair.created_at && <p className="pair-muted">{monthDay(pair.created_at, 7)}까지 쓸 수 있어요</p>}
-                </div>
-                <div className="pair-row__actions">
-                  {pair.invite_url && (
-                    <Button variant="secondary" onClick={() => void copy(pair.invite_url!)}>
-                      링크 복사
-                    </Button>
-                  )}
-                  <Button variant="ghost" onClick={() => void end(pair)}>
-                    초대 취소
-                  </Button>
-                </div>
+              <li key={pair.pair_id} className="pair-row pair-row--side">
+                {/* 줄을 누르면 그 초대 링크 복사 (나갔다 와도 예전 초대를 다시 보낼 수 있게), 취소는 오른쪽 */}
+                <button
+                  type="button"
+                  className="pair-row__main"
+                  disabled={!pair.invite_url}
+                  onClick={() => pair.invite_url && void copy(pair.invite_url)}
+                >
+                  <span className="pair-avatar" aria-hidden="true">
+                    ?
+                  </span>
+                  <span>
+                    <span className="pair-row__name">수락 기다리는 중</span>
+                    {pair.created_at && <span className="pair-muted">{monthDay(pair.created_at, 7)}까지 쓸 수 있어요</span>}
+                    {pair.invite_url && <span className="pair-row__hint">눌러서 링크 복사</span>}
+                  </span>
+                </button>
+                <Button
+                  variant="secondary"
+                  aria-label={pair.created_at ? `${monthDay(pair.created_at, 7)}까지인 초대 취소` : '초대 취소'}
+                  onClick={() => void end(pair)}>
+                  취소
+                </Button>
               </li>
             ))}
           </ul>
