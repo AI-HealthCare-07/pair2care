@@ -47,7 +47,7 @@ class Meal(models.Model):
     category = fields.CharEnumField(enum_type=MealCategory, default=MealCategory.MEAL)
     status = fields.CharEnumField(enum_type=MealStatus, default=MealStatus.PENDING)
     retry_count = fields.IntField(default=0)  # 워커가 최종 FAILED로 끝낼 때 + 1 (10-6, 3 이상이면 429)
-    model_version = fields.CharField(max_length=50, null=True)  # food-cls-v1
+    model_version = fields.CharField(max_length=50, null=True)  # food-cls-v2 (v1·v2 차이는 docs/erd.md)
     # [{"food_id": 3, "score": 0.82}, ...] 확률 높은 순 5개
     candidates: fields.JSONField[list[dict[str, Any]] | None] = fields.JSONField(null=True)
     portion = fields.DecimalField(max_digits=2, decimal_places=1, default=Decimal("1.0"))  # 0.5 / 1.0 / 1.5

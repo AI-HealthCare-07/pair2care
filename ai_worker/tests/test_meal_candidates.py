@@ -2,7 +2,7 @@
 
 import pytest
 
-from ai_worker.tasks.meal_candidates import Candidate, top_candidates
+from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, top_candidates
 
 
 def test_top_candidates_keeps_five_in_score_order() -> None:
@@ -31,3 +31,8 @@ def test_top_candidates_fewer_labels_than_k() -> None:
 def test_top_candidates_rejects_length_mismatch() -> None:
     with pytest.raises(ValueError):
         top_candidates([0.5, 0.5], ["가"])
+
+
+def test_model_version_is_v2() -> None:
+    # 12/8 결정: 서빙 전처리로 다시 학습한 체크포인트(#300 학습 스크립트)로 바꿈 → 새 기록은 v2
+    assert MODEL_VERSION == "food-cls-v2"

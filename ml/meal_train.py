@@ -7,7 +7,7 @@
       → 서빙과 같은 전처리·특징(decode_image, extract_features, CPU) → 선형 헤드 학습(노트북 값)
       → 테스트 top-1/top-5 + 배포 체크포인트 기준선(주면) → 체크포인트 저장 → 서빙 경로로 다시 읽어 1위가 같은지 → MLflow
 - 사진, split.csv, 특징은 레포·MLflow에 남기지 않음. 기록은 개수, 해시, 지표, 음식 이름별 집계만
-- 체크포인트는 MEAL_TRAIN_OUT_DIR과 MLflow artifacts(mlruns/, .gitignore)에 저장. 서버 ml_models/ 교체는 팀과 따로 정함
+- 체크포인트는 MEAL_TRAIN_OUT_DIR과 MLflow artifacts(mlruns/, .gitignore)에 저장. 이 결과를 서버 ml_models/에 food-cls-v2로 배포하기로 12/8 결정
 - 노트북과 다른 점: 서빙 전처리(JPEG draft + EXIF)를 그대로 씀, Colab GPU float16 대신 CPU float32, 백본 revision 고정
 """
 
