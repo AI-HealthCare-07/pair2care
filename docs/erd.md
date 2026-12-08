@@ -61,6 +61,7 @@
 > - `meals.category`: `MEAL` / `DRINK` / `DESSERT`, 기본값 `'MEAL'`. 1차 학습 데이터는 식사 18종뿐이라 전부 `MEAL`, 음료·디저트 사전 분류 모델은 데이터 생기면 추가  
 > - `meals.status`: `PENDING` / `PROCESSING` / `COMPLETED` / `FAILED` — `recommendations.status`와 같은 값으로 통일 (11/18 여현지 동의). 분류 시작 시 `PROCESSING`, 결과 저장 시 `COMPLETED`, 실패 시 `FAILED` + `retry_count` 1 증가  
 > - `meals.model_version`: `food-cls-v1` 형식, 재학습하면 `v2`로 올림. v1 = DINOv3 ViT-S/16(`facebook/dinov3-vits16-pretrain-lvd1689m`) 백본 고정 + 선형 헤드, 입력 224px, 한식 18종 5,383장(학습·검증·테스트 8:1:1, seed 42), 테스트 top-1 0.853 · top-5 0.981 (11/19). 학습 데이터: Kaggle "Korean Food Categories"(moimaa)에서 18종을 골라 씀, 라이선스 Unknown·원 출처 설명 없음 → 데모·학습 목적으로만 쓰고 이미지는 저장소·공개 위치에 올리지 않음, 실서비스 전 출처가 분명한 데이터로 교체 검토  
+> - v2 = v1과 같은 백본, 입력, 분할(4,306/538/539장)에 선형 헤드만 `ml/meal_train.py`로 다시 학습. 서빙 전처리(`decode_image`, `extract_features`)를 그대로 써서 학습과 서빙이 같음, CPU float32, 백본 revision 고정(`MEAL_BACKBONE_REVISION`), 학습 기록은 MLflow 실험 `pair2care-meal`. 테스트 top-1 0.857 · top-5 0.983 (같은 특징으로 잰 v1 0.853). 12/8 팀 결정으로 v2로 바꾸기로 함, 서버 예전 파일은 `linear_head_v1.pt`로 남김  
 > - `foods.model_label` 18종 (학습 폴더 이름과 같음, `label_map.json`과 대조 완료 11/19): 간장게장, 갈비탕, 감자탕, 김치찌개, 냉면, 닭개장, 닭볶음탕, 된장찌개, 떡만두국, 삼계탕, 설렁탕, 수제비, 순두부찌개, 육개장, 잔치국수, 짬뽕, 칼국수, 콩나물국  
 > - `meals.candidates`: `[{"food_id": 3, "score": 0.82}, ...]` softmax 확률 내림차순 상위 5개  
 > - `meals.portion`: `decimal(2,1)`, 0.5 / 1.0 / 1.5, 기본값 1.0  
