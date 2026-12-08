@@ -103,13 +103,13 @@ function Pairs() {
 
   async function end(pair: Pair) {
     const question = pair.partner
-      ? `${pair.partner.nickname}님과 짝꿍을 끊을까요? 함께하던 챌린지는 남은 사람이 계속할지 고르게 돼요.`
+      ? `${pair.partner.nickname}님과 짝꿍을 해제할까요? 함께하던 챌린지는 남은 사람이 계속할지 고르게 돼요.`
       : '이 초대를 취소할까요? 보낸 링크는 더 이상 쓸 수 없어요.'
     if (!window.confirm(question)) return
     setMessage(null)
     try {
       await endPair(pair.pair_id)
-      setMessage({ text: pair.partner ? '짝꿍을 끊었어요.' : '초대를 취소했어요.', isError: false })
+      setMessage({ text: pair.partner ? '짝꿍을 해제했어요.' : '초대를 취소했어요.', isError: false })
       if (!pair.partner && pair.invite_url) {
         const url = pair.invite_url
         canceled.current.add(url)
@@ -178,7 +178,7 @@ function Pairs() {
                     <p className="pair-row__name">{pair.partner?.nickname}</p>
                     {pair.accepted_at && <p className="pair-muted">{monthDay(pair.accepted_at)}부터 짝꿍</p>}
                   </div>
-                  <Button variant="secondary" aria-label={`${pair.partner?.nickname}님과 짝꿍 끊기`} onClick={() => void end(pair)}>
+                  <Button variant="secondary" aria-label={`${pair.partner?.nickname}님과 짝꿍 해제`} onClick={() => void end(pair)}>
                     해제
                   </Button>
                   {isPairChallengeEnabled && (
