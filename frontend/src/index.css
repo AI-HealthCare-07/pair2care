@@ -19,7 +19,7 @@
 body {
   margin: 0;
   /* 한국어는 단어(어절) 단위로 줄바꿈 ("주셨어 / 요"처럼 단어 중간에서 안 꺾이게, 12/8 폰 확인).
-     긴 주소처럼 끊을 곳이 없는 글은 overflow-wrap이 받아서 화면 밖으로 안 넘침 */
+     긴 주소처럼 끊을 곳이 없는 글은 overflow-wrap이 받아서 화면 밖으로 안 넘침 (anywhere는 flex 안 칸을 한 글자 폭까지 줄여서 break-word, #315 현지 리뷰) */
   word-break: keep-all;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
