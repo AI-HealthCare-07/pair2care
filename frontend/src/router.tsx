@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router-dom'
+import { createBrowserRouter, Outlet, ScrollRestoration } from 'react-router-dom'
 import TabLayout from './layouts/TabLayout'
 import StartPage from './pages/StartPage'
 import SignupPage from './pages/SignupPage'
@@ -27,41 +27,53 @@ import GuestOnly from './auth/GuestOnly'
 
 export const router = createBrowserRouter([
   {
-    element: <GuestOnly />,                           // 이미 로그인했으면 홈(설문 전이면 설문)으로
+    // 화면을 옮기면 맨 위부터 보여 줌 (뒤로 가기는 보던 위치로). 없으면 긴 화면 아래에서 누른 버튼의 스크롤이
+    // 다음 화면에 남아, 짧은 화면은 위쪽이 헤더 뒤로 잘려 보였음 (12/8 챌린지 시작하기 → 상세)
+    element: (
+      <>
+        <ScrollRestoration />
+        <Outlet />
+      </>
+    ),
     children: [
-      { path: '/', element: <StartPage /> },
-      { path: '/signup', element: <SignupPage /> },
-      { path: '/login', element: <LoginPage /> },
-    ],
-  },
-  {
-    element: <RequireAuth />,                         // 아래 children은 로그인해야 들어감
-    children: [
-      { path: '/onboarding', element: <SurveyPage /> },   // S-06 가입 설문 (설문 전이면 가드가 여기로 보냄)
-      { path: '/survey/edit', element: <SurveyPage kind="EDIT" /> },   // 마이에서 설문 고치기 (api.md 3-4, 하단 탭 없음)
-      { path: '/survey/weekly', element: <SurveyPage kind="WEEKLY" /> },   // S-11 주간 재설문 (기록 탭 카드에서, 하단 탭 없음)
-      { path: '/survey/weekly/records', element: <WeeklyRecordPage /> },   // S-11 뒷부분 주간 기록 6종 → S-09
-      { path: '/prediction', element: <PredictionPage /> },   // S-09 예측 결과 (설문 저장 뒤, 하단 탭 없음)
-      { path: '/checkup', element: <CheckupPage /> },   // S-07 검진 수치 입력 (?focus=칸 이름, 하단 탭 없음)
-      { path: '/challenges/new', element: <ChallengeCreatePage /> },   // S-14 챌린지 만들기 (M06, 하단 탭 없음)
-      { path: '/games/:gameId?', element: <GamesPage /> },   // S-28 미니게임 (홈에서 들어감, 하단 탭 없음)
-      { path: '/invite/:code', element: <InvitePage /> },   // S-16 초대 링크를 연 사람 (M17, 하단 탭 없음, 로그인 뒤 돌아옴)
-      { element: <TabLayout />,
+      {
+        element: <GuestOnly />,                           // 이미 로그인했으면 홈(설문 전이면 설문)으로
         children: [
-          { path: '/home', element: <HomePage /> },
-          { path: '/challenges', element: <ChallengesPage /> },
-          { path: '/challenges/:id', element: <ChallengeDetailPage /> },
-          { path: '/pairs', element: <PairsPage /> },
-          { path: '/records', element: <RecordsPage /> },
-          { path: '/records/:kind', element: <RecordsPage /> },        // S-19 항목별 탭 (식단은 아래 /records/meals가 먼저 잡음)
-          { path: '/records/meals', element: <MealsPage /> },
-          { path: '/my', element: <MyPage /> },
+          { path: '/', element: <StartPage /> },
+          { path: '/signup', element: <SignupPage /> },
+          { path: '/login', element: <LoginPage /> },
         ],
       },
-      { path: '/records/meals/:id', element: <MealPickPage /> },
-      { path: '/records/meals/:id/result', element: <MealResultPage /> },   // S-23 영양 결과 (M11, 하단 탭 없음)
-      { path: '/records/:kind/new', element: <RecordFormPage /> },   // 기록 입력 (M07-c, 하단 탭 없음)
+      {
+        element: <RequireAuth />,                         // 아래 children은 로그인해야 들어감
+        children: [
+          { path: '/onboarding', element: <SurveyPage /> },   // S-06 가입 설문 (설문 전이면 가드가 여기로 보냄)
+          { path: '/survey/edit', element: <SurveyPage kind="EDIT" /> },   // 마이에서 설문 고치기 (api.md 3-4, 하단 탭 없음)
+          { path: '/survey/weekly', element: <SurveyPage kind="WEEKLY" /> },   // S-11 주간 재설문 (기록 탭 카드에서, 하단 탭 없음)
+          { path: '/survey/weekly/records', element: <WeeklyRecordPage /> },   // S-11 뒷부분 주간 기록 6종 → S-09
+          { path: '/prediction', element: <PredictionPage /> },   // S-09 예측 결과 (설문 저장 뒤, 하단 탭 없음)
+          { path: '/checkup', element: <CheckupPage /> },   // S-07 검진 수치 입력 (?focus=칸 이름, 하단 탭 없음)
+          { path: '/challenges/new', element: <ChallengeCreatePage /> },   // S-14 챌린지 만들기 (M06, 하단 탭 없음)
+          { path: '/games/:gameId?', element: <GamesPage /> },   // S-28 미니게임 (홈에서 들어감, 하단 탭 없음)
+          { path: '/invite/:code', element: <InvitePage /> },   // S-16 초대 링크를 연 사람 (M17, 하단 탭 없음, 로그인 뒤 돌아옴)
+          { element: <TabLayout />,
+            children: [
+              { path: '/home', element: <HomePage /> },
+              { path: '/challenges', element: <ChallengesPage /> },
+              { path: '/challenges/:id', element: <ChallengeDetailPage /> },
+              { path: '/pairs', element: <PairsPage /> },
+              { path: '/records', element: <RecordsPage /> },
+              { path: '/records/:kind', element: <RecordsPage /> },        // S-19 항목별 탭 (식단은 아래 /records/meals가 먼저 잡음)
+              { path: '/records/meals', element: <MealsPage /> },
+              { path: '/my', element: <MyPage /> },
+            ],
+          },
+          { path: '/records/meals/:id', element: <MealPickPage /> },
+          { path: '/records/meals/:id/result', element: <MealResultPage /> },   // S-23 영양 결과 (M11, 하단 탭 없음)
+          { path: '/records/:kind/new', element: <RecordFormPage /> },   // 기록 입력 (M07-c, 하단 탭 없음)
+        ],
+      },
+      { path: '*', element: <NotFoundPage /> },   // 위에 없는 "모든 주소"
     ],
   },
-  { path: '*', element: <NotFoundPage /> },   // 위에 없는 "모든 주소"
 ])
