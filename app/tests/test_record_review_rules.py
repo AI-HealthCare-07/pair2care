@@ -52,7 +52,7 @@ def test_count_severe_only_blood_pressure_rows() -> None:
     assert count_severe_blood_pressure(rows) == 2
 
 
-# ───── 기록 빠진 날 (그 주 월요일 ~ 오늘, 미래 날짜는 빼지 않음) ─────
+# ───── 기록 빠진 날 (그 주 월요일 ~ 오늘, 미래 날짜는 셈하지 않음) ─────
 
 
 def test_missing_days_until_today_only() -> None:
@@ -79,7 +79,8 @@ def test_missing_days_future_week_is_empty() -> None:
 # ───── 지난주 대비 (방향만 서버가 정함, 좋다/나쁘다는 정하지 않음) ─────
 
 
-def test_compare_weeks_direction_and_difference() -> None:
+def test_compare_weeks_direction_and_unsigned_difference() -> None:
+    # 차이는 부호 없이, 방향은 direction으로만 (LLM이 "3 낮아졌어요"라고 써도 숫자 검사에 안 걸리게, #314 리뷰)
     this_week = summarize_week_logs(
         [log(HealthLogType.BLOOD_PRESSURE, 30, "128", "82"), log(HealthLogType.STEPS, 30, "7000")]
     )
@@ -90,12 +91,20 @@ def test_compare_weeks_direction_and_difference() -> None:
     result = compare_weeks(this_week, last_week)
 
     assert result["BLOOD_PRESSURE"] == {
-        "direction": "DOWN",
-        "difference": -3.0,
-        "direction2": "SAME",
-        "difference2": 0.0,
+        "systolic": {"direction": "DOWN", "difference": 3.0},
+        "diastolic": {"direction": "SAME", "difference": 0.0},
     }
-    assert result["STEPS"] == {"direction": "SAME", "difference": 0.0}
+    assert result["STEPS"] == {"average": {"direction": "SAME", "difference": 0.0}}
+
+
+def test_compare_weeks_sum_types_use_weekly_total() -> None:
+    # 음주, 운동은 평균 대신 주간 합계 (적게 마셨지만 자주 마시면 평균만으로는 방향이 반대로 나옴, #314 지연 리뷰)
+    this_week = summarize_week_logs(
+        [log(HealthLogType.ALCOHOL, 30, "1", hour=hour) for hour in (12, 19, 22)]
+    )  # 합계 3잔, 평균 1잔
+    last_week = summarize_week_logs([log(HealthLogType.ALCOHOL, 23, "2")])  # 합계 2잔, 평균 2잔
+
+    assert compare_weeks(this_week, last_week)["ALCOHOL"] == {"total": {"direction": "UP", "difference": 1.0}}
 
 
 def test_compare_weeks_only_types_logged_in_both_weeks() -> None:
@@ -104,7 +113,7 @@ def test_compare_weeks_only_types_logged_in_both_weeks() -> None:
     assert compare_weeks(this_week, last_week) == {}  # 한쪽에만 있으면 비교 안 함 (지어내지 않음)
 
 
-def test_compare_weeks_rounds_to_one_decimal() -> None:
+def test_compare_weeks_rounds_half_up_to_one_decimal() -> None:
     this_week = summarize_week_logs([log(HealthLogType.WEIGHT, 30, "70.45")])
     last_week = summarize_week_logs([log(HealthLogType.WEIGHT, 23, "70.0")])
-    assert compare_weeks(this_week, last_week)["WEIGHT"] == {"direction": "UP", "difference": 0.5}
+    assert compare_weeks(this_week, last_week)["WEIGHT"] == {"average": {"direction": "UP", "difference": 0.5}}
