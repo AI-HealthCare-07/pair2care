@@ -44,7 +44,8 @@ class TestSeedDemo(TestCase):
         # 챌린지 2개, 다시 돌려도 같은 체크 수, 마지막 주가 첫 주보다 더 채움 (4주 동안 좋아짐)
         assert (second.challenges, second.challenge_checks) == (2, first.challenge_checks)
         assert await ChallengeTemplate.all().count() == 7  # 기본 템플릿도 같이, 두 번 돌려도 7개
-        checks = await ChallengeCheck.filter(user_id=second.user_id).values_list("checked_on", flat=True)
+        # values_list(flat=True)는 mypy가 tuple 목록으로 봐서 모델에서 날짜를 꺼냄 (타입만 맞춤, 값은 같음)
+        checks = [check.checked_on for check in await ChallengeCheck.filter(user_id=second.user_id).only("checked_on")]
         first_week = sum(NOW.date() - timedelta(days=28) <= d < NOW.date() - timedelta(days=21) for d in checks)
         last_week = sum(NOW.date() - timedelta(days=6) <= d <= NOW.date() for d in checks)
         assert last_week > first_week and max(checks) <= NOW.date()
