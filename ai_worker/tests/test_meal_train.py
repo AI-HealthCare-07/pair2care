@@ -5,6 +5,7 @@
 """
 
 import unicodedata
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -37,6 +38,19 @@ from ml.meal_train import (  # noqa: E402
 IMG_SIZE = 8
 REGISTERS = 1
 WIDTH = 4  # 가짜 백본 차원 → 특징 8
+
+
+@pytest.fixture(autouse=True)
+def single_torch_thread() -> Iterator[None]:
+    """torch 계산을 스레드 1개로 (끝나면 원래대로).
+
+    맥에서 전체 테스트(push 훅)를 돌리면 app/tests/ml_training이 xgboost·sklearn을 torch보다 먼저 불러와
+    OpenMP 런타임이 두 개가 됨 → 여러 스레드로 헤드를 학습할 때 세그폴트. 가짜 데이터라 스레드 1개면 충분
+    """
+    original = torch.get_num_threads()
+    torch.set_num_threads(1)
+    yield
+    torch.set_num_threads(original)
 
 
 class FakeBackbone:
