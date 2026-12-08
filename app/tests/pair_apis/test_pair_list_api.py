@@ -64,9 +64,10 @@ class TestPairListAPI(TestCase):
                 seongeun = await login(other_client, "pair-list-seongeun@example.com", "성은")
                 stranger = await login(other_client, "pair-list-stranger@example.com", "남남")
 
-            sent = await make_accepted(me, minjun, NOW - timedelta(days=1))  # 내가 보낸 초대를 민준이 수락
+            # 가장 오래된 수락을 마지막에 만듦 → id 순서만으로는 기대 순서가 안 나옴 (수락 시각 정렬도 검증)
             received = await make_accepted(hyunyoung, me, NOW)  # 현영이 보낸 초대를 내가 수락
             same_time = await make_accepted(seongeun, me, NOW)  # 수락 시각 같음 → id 큰 이 행이 먼저
+            sent = await make_accepted(me, minjun, NOW - timedelta(days=1))  # 내가 보낸 초대를 민준이 수락 (id 가장 큼)
             await make_accepted(hyunyoung, stranger, NOW)  # 남의 관계
             ended = await make_accepted(me, stranger, NOW)
             await Pair.filter(id=ended.id).update(status=PairStatus.ENDED, pair_key=None)
