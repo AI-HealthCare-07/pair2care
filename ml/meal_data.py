@@ -29,7 +29,7 @@ TEST_SHARE_OF_HOLDOUT: Final = 0.5  # 나머지 2를 val 1 : test 1
 SPLIT_CSV_COLUMNS: Final = ("path", "label", "split")
 N_CONFUSED_PAIRS: Final = 5  # 헷갈린 쌍은 많은 순 5개만 기록
 DEVICE: Final = "cpu"  # 워커와 같은 조건 (노트북은 Colab GPU float16)
-# 배포 중인 food-cls-v1(노트북 체크포인트)과 구분하는 이름. 배포로 바꿀지는 결과를 보고 팀과 정함
+# 노트북 체크포인트 food-cls-v1과 구분하는 MLflow 이름. 12/8 결정으로 이 결과를 food-cls-v2로 배포함
 CANDIDATE_VERSION: Final = "food-cls-v2-candidate"
 SOURCE_NOTEBOOK: Final = "food18_dinov3_linear_probe v0.7 (2·5·6·7·8·9·10·12장)"
 # 노트북과 같은 확장자 (bmp 포함: train에 2장 있음, 빼면 5,383장이 안 맞음)

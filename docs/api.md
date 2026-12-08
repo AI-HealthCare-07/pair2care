@@ -1245,7 +1245,7 @@ S-22, S-23 · REQ-FOOD-001~003
   "category": "MEAL",
   "status": "COMPLETED",
   "retry_count": 0,
-  "model_version": "food-cls-v1",
+  "model_version": "food-cls-v2",
   "candidates": [
     { "food_id": 14, "model_label": "육개장", "name": "육개장", "score": 0.887 },
     { "food_id": 6, "model_label": "닭개장", "name": "육개장_간편조리세트_닭개장", "score": 0.061 },

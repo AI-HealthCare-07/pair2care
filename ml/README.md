@@ -212,5 +212,5 @@ HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --grou
 - 맥 CPU 기준 전체 3~4분 (특징 추출이 대부분)
 - 하는 일: 분할이 `MEAL_SPLIT_PATH`와 같은지 확인(다르면 멈춤) → 학습 → 저장한 체크포인트를 서빙 경로(`load_classifier`)로 다시 읽어 테스트 1위가 같은지 확인(다르면 멈춤) → MLflow 실험 `pair2care-meal`에 기록
 - MLflow 화면은 위 [실행](#실행) 절의 `mlflow ui` 명령 그대로, 실험 `pair2care-meal`에서 run 이름 `food-cls-v2-candidate`
-- 체크포인트는 `MEAL_TRAIN_OUT_DIR/linear_head.pt`와 MLflow artifacts. 서버 `ml_models/meal/` 교체는 결과를 보고 팀과 따로 정함 (바꾸면 `MEAL_BACKBONE_REVISION`도 체크포인트의 `backbone_revision`과 맞추기)
+- 체크포인트는 `MEAL_TRAIN_OUT_DIR/linear_head.pt`와 MLflow artifacts. 12/8 팀 결정으로 서버 `ml_models/meal/`을 이 체크포인트(`food-cls-v2`)로 바꾸기로 함 (바꿀 때 `MEAL_BACKBONE_REVISION`도 체크포인트의 `backbone_revision`과 맞추기)
 - 테스트: `app/tests/ml_training/test_meal_data.py`(torch 없음, CI), `ai_worker/tests/test_meal_train.py`(torch, 맥에서 `--noconftest`)

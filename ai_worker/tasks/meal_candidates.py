@@ -6,7 +6,7 @@ torch 없이 도는 부분만 모아 둠 → 서버(app) 그룹만 깔린 CI에�
 
 from dataclasses import dataclass
 
-MODEL_VERSION = "food-cls-v1"  # meals.model_version (10-2)
+MODEL_VERSION = "food-cls-v2"  # meals.model_version (10-2). v1·v2 차이는 docs/erd.md
 TOP_K = 5  # meals.candidates는 상위 5개 (ERD, 10-4)
 SCORE_DIGITS = 3  # candidates[].score는 소수 셋째 자리 (10-4)
 
