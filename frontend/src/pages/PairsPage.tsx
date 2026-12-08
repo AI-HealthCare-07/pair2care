@@ -170,7 +170,7 @@ function Pairs() {
           ) : (
             <ul className="pair-list">
               {partners.items.map((pair) => (
-                <li key={pair.pair_id} className="pair-row">
+                <li key={pair.pair_id} className="pair-row pair-row--side">
                   <span className="pair-avatar" aria-hidden="true">
                     {pair.partner?.nickname.slice(0, 1)}
                   </span>
@@ -178,16 +178,16 @@ function Pairs() {
                     <p className="pair-row__name">{pair.partner?.nickname}</p>
                     {pair.accepted_at && <p className="pair-muted">{monthDay(pair.accepted_at)}부터 짝꿍</p>}
                   </div>
-                  <div className="pair-row__actions">
-                    {isPairChallengeEnabled && (
+                  <Button variant="secondary" aria-label={`${pair.partner?.nickname}님과 짝꿍 끊기`} onClick={() => void end(pair)}>
+                    해제
+                  </Button>
+                  {isPairChallengeEnabled && (
+                    <div className="pair-row__actions">
                       <Link className="ui-btn ui-btn--accent" to={`/challenges/new?partner=${pair.partner?.user_id}`}>
                         같이 챌린지 만들기
                       </Link>
-                    )}
-                    <Button variant="ghost" onClick={() => void end(pair)}>
-                      짝꿍 끊기
-                    </Button>
-                  </div>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -239,7 +239,7 @@ function Pairs() {
           <h2 className="pair-section__title">보낸 초대 {sent.items.length}</h2>
           <ul className="pair-list">
             {sent.items.map((pair) => (
-              <li key={pair.pair_id} className="pair-row pair-row--sent">
+              <li key={pair.pair_id} className="pair-row pair-row--side">
                 <span className="pair-avatar" aria-hidden="true">
                   ?
                 </span>
