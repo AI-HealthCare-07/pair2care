@@ -270,6 +270,11 @@ def save_checkpoint(path: Path, head: HeadResult, labels: list[str], backbone: B
     )
 
 
+def kept_counts(extracted: dict[str, SplitFeatures]) -> dict[str, int]:
+    """분할마다 실제로 특징을 뽑은 사진 수 (풀지 못해 빠진 사진은 세지 않음)"""
+    return {name: len(features.kept) for name, features in extracted.items()}
+
+
 def count_serving_mismatches(classifier: Classifier, paths: Sequence[Path], expected_top1: Sequence[str]) -> int:
     """저장한 체크포인트를 서빙 경로로 다시 읽어 돌렸을 때 1위가 학습 직후와 다른 사진 수"""
     return sum(
@@ -359,7 +364,7 @@ def main() -> None:
     record = run_record(
         head=head_config,
         backbone=backbone_info,
-        split_counts={name: len(by_split[name]) for name in SPLIT_NAMES},
+        split_counts=kept_counts(extracted),
         n_unreadable=scan.n_unreadable + train.n_failed,
         data_version=data_version,
         val_top1_best=head.val_top1_best,

@@ -26,10 +26,12 @@ from ml.meal_data import BackboneInfo, HeadConfig  # noqa: E402
 from ml.meal_train import (  # noqa: E402
     HeadResult,
     MissingSettingError,
+    SplitFeatures,
     count_serving_mismatches,
     extract_split_features,
     fit_head,
     is_readable_image,
+    kept_counts,
     predict_top5,
     read_settings,
     save_checkpoint,
@@ -212,3 +214,12 @@ def test_count_serving_mismatches(tmp_path: Path) -> None:
 
     assert count_serving_mismatches(classifier, paths, ["갈비탕", "냉면", "냉면"]) == 0
     assert count_serving_mismatches(classifier, paths, ["갈비탕", "냉면", "감자탕"]) == 1
+
+
+def test_kept_counts_excludes_images_that_failed_to_decode() -> None:
+    def split_of(kept: list[int], n_failed: int) -> SplitFeatures:
+        return SplitFeatures(features=torch.zeros(len(kept), 2), flipped=None, kept=kept, n_failed=n_failed)
+
+    extracted = {"train": split_of([0, 2], 1), "val": split_of([0], 0), "test": split_of([0, 1], 0)}
+
+    assert kept_counts(extracted) == {"train": 2, "val": 1, "test": 2}
