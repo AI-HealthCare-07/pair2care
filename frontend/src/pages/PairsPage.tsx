@@ -240,14 +240,22 @@ function Pairs() {
           <ul className="pair-list">
             {sent.items.map((pair) => (
               <li key={pair.pair_id} className="pair-row pair-row--side">
-                <span className="pair-avatar" aria-hidden="true">
-                  ?
-                </span>
-                <div>
-                  <p className="pair-row__name">수락 기다리는 중</p>
-                  {pair.created_at && <p className="pair-muted">{monthDay(pair.created_at, 7)}까지 쓸 수 있어요</p>}
-                </div>
-                {/* 링크 복사는 위 "짝꿍 초대하기"에서만. 여기선 취소만 오른쪽에 */}
+                {/* 줄을 누르면 그 초대 링크 복사 (나갔다 와도 예전 초대를 다시 보낼 수 있게), 취소는 오른쪽 */}
+                <button
+                  type="button"
+                  className="pair-row__main"
+                  disabled={!pair.invite_url}
+                  onClick={() => pair.invite_url && void copy(pair.invite_url)}
+                >
+                  <span className="pair-avatar" aria-hidden="true">
+                    ?
+                  </span>
+                  <span>
+                    <span className="pair-row__name">수락 기다리는 중</span>
+                    {pair.created_at && <span className="pair-muted">{monthDay(pair.created_at, 7)}까지 쓸 수 있어요</span>}
+                    {pair.invite_url && <span className="pair-row__hint">눌러서 링크 복사</span>}
+                  </span>
+                </button>
                 <Button variant="secondary" aria-label="초대 취소" onClick={() => void end(pair)}>
                   취소
                 </Button>
