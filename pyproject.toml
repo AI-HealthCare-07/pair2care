@@ -32,8 +32,12 @@ app = [
     "bcrypt<=4.0.1",
     "fastapi[standard]>=0.128.0",
     "httpx>=0.28.1",
+    "numpy>=2.4.1",
+    # 식단 사진 사전 점검(10-1). OpenCV 5는 CascadeClassifier(얼굴 검출)가 빠져서 4.x로 막음, headless는 서버 libGL 오류 방지
+    "opencv-python-headless>=4.14.0.94,<5",
     "orjson>=3.11.5",
     "passlib[bcrypt]>=1.7.4",
+    "pillow>=12.1.0",
     "pyjwt>=2.10.1",
     "tortoise-orm>=0.25.3",
     "uvicorn>=0.40.0",
