@@ -2,7 +2,7 @@
 
 import pytest
 
-from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, top_candidates
+from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, MealImageError, MealModelError, top_candidates
 
 
 def test_top_candidates_keeps_five_in_score_order() -> None:
@@ -36,3 +36,10 @@ def test_top_candidates_rejects_length_mismatch() -> None:
 def test_model_version_is_v2() -> None:
     # 12/8 결정: 서빙 전처리로 다시 학습한 체크포인트(#300 학습 스크립트)로 바꿈 → 새 기록은 v2
     assert MODEL_VERSION == "food-cls-v2"
+
+
+def test_meal_errors_import_without_torch() -> None:
+    # 워커 연결(meal_runner)이 torch 없이 이 예외로 실패 종류를 가름 → CI(app 그룹)에서도 import돼야 함
+    assert issubclass(MealImageError, Exception)
+    assert issubclass(MealModelError, Exception)
+    assert not issubclass(MealImageError, MealModelError)
