@@ -13,7 +13,7 @@ pytest.importorskip("pyreadstat")
 import pandas as pd  # noqa: E402
 
 from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
-from ml.retrain import select_pairs  # noqa: E402
+from ml.retrain import drop_invalid_rows, select_pairs  # noqa: E402
 from ml.train import DISEASES  # noqa: E402
 
 
@@ -43,3 +43,26 @@ def test_select_pairs_hypertension_only() -> None:
 
     assert list(data.y) == [0]
     assert list(data.person) == [2]
+
+
+def test_drop_invalid_rows_counts_by_reason() -> None:
+    # 정답이 2이거나 비어 있으면 학습에 못 씀 → 빼고, 몇 개를 왜 뺐는지 개수만 남김 (행 내용은 안 남김)
+    rows = make_pair_rows()
+    rows.loc[0, "label"] = 2
+    rows.loc[1, "label"] = None
+
+    kept, dropped = drop_invalid_rows(rows)
+
+    assert list(kept["seq"]) == [3]
+    assert pd.api.types.is_integer_dtype(kept["label"])
+    assert dropped == {"missing_value": 1, "bad_label": 1}
+
+
+def test_drop_invalid_rows_missing_input() -> None:
+    rows = make_pair_rows()
+    rows.loc[1, "bmi"] = None
+
+    kept, dropped = drop_invalid_rows(rows)
+
+    assert list(kept["seq"]) == [1, 3]
+    assert dropped == {"missing_value": 1, "bad_label": 0}

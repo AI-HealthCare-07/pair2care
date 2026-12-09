@@ -25,3 +25,17 @@ def select_pairs(pairs: pd.DataFrame, cfg: DiseaseConfig) -> PairData:
     """쌍 CSV에서 한 질환 행만 골라 나눔. CSV의 disease 값("DIABETES")과 train.py 설정을 cfg.code로 이음."""
     rows = pairs[pairs["disease"] == cfg.code]
     return PairData(x=rows[list(FEATURE_NAMES)], y=rows["label"], person=rows["person"])
+
+
+def drop_invalid_rows(rows: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
+    """학습에 못 쓰는 행을 빼고, 뺀 개수를 이유별로 돌려줌. 한 행은 한 이유로만 셈 (빈 칸 먼저, 그다음 정답 값).
+
+    - missing_value: 사람 번호, 질환, 입력 12개, 정답 중 빈 칸이 있음
+    - bad_label: 정답이 0, 1이 아님
+    """
+    needed = ["person", "disease", *FEATURE_NAMES, "label"]
+    is_missing = rows[needed].isna().any(axis=1)
+    is_bad_label = ~is_missing & ~rows["label"].isin([0, 1])
+    kept = rows[~is_missing & ~is_bad_label].copy()
+    kept["label"] = kept["label"].astype(int)
+    return kept, {"missing_value": int(is_missing.sum()), "bad_label": int(is_bad_label.sum())}
