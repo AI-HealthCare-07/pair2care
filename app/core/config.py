@@ -1,4 +1,6 @@
+import ipaddress
 import os
+import re
 import uuid
 import zoneinfo
 from dataclasses import field
@@ -29,6 +31,13 @@ R2_SETTING_NAMES = ("R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "
 FRONTEND_BASE_URL_ERROR = (
     "FRONTEND_BASE_URL은 http(s)://호스트[:포트][/경로] 형식이어야 해요 (아이디·비밀번호, ?쿼리, #조각 없이)."
 )
+# 문구에 "https://"를 쓰지 않음 (넣은 값이 "https://"뿐일 때 값이 문구에 보이는 것처럼 되지 않게)
+R2_ENDPOINT_ERROR = (
+    "R2_ENDPOINT는 소문자 https 주소여야 해요: 호스트[:포트]와 끝 / 까지만 (아이디·비밀번호, 경로, ?쿼리, #조각 없이)."
+)
+R2_ENDPOINT_PREFIX = "https://"
+# 호스트 이름: 영문·숫자·하이픈 라벨을 점으로 이음 (끝 점 허용). HttpUrl이 바꿔서 통과시키는 %·;·_ 등은 여기서 막음
+HOST_NAME_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.?")
 
 
 def is_frontend_base_url(base_url: str) -> bool:
@@ -51,6 +60,42 @@ def is_frontend_base_url(base_url: str) -> bool:
     if parts.scheme not in FRONTEND_BASE_URL_SCHEMES or not parts.hostname or "@" in parts.netloc:
         return False
     return port != 0 and not parts.netloc.endswith(":")
+
+
+def is_r2_endpoint(endpoint: str) -> bool:
+    """R2 엔드포인트로 쓸 수 있는 https 주소인지 (#326 리뷰). 서버 시작 검사와 meal_storage 첫 사용이 같이 씀.
+
+    is_frontend_base_url과 같은 방식에 더해: 소문자 `https://`로 시작해야 함(HttpUrl·urlsplit은 대문자를 소문자로 고쳐서 받음),
+    경로는 빈 경로나 `/`만 (path 방식이라 boto3가 뒤에 버킷을 붙임), 호스트는 영문·숫자·하이픈 이름이나 IP.
+    예외를 밖으로 내지 않고 bool만 돌려줌 → 부르는 쪽 오류에 입력값이 든 pydantic 오류가 딸려 가지 않음.
+    """
+    if not endpoint.startswith(R2_ENDPOINT_PREFIX):
+        return False
+    if any(char.isspace() or not char.isprintable() for char in endpoint):
+        return False
+    if any(mark in endpoint for mark in ("\\", "?", "#", "@", "%")):  # ?·#는 빈 쿼리·조각(`/?`)도 막으려고 글자로 봄
+        return False
+    try:
+        HTTP_URL.validate_python(endpoint)
+        parts = urlsplit(endpoint)  # 닫히지 않은 [IPv6 등은 ValueError
+        port = parts.port  # 숫자가 아니거나 범위 밖이면 ValueError
+    except ValueError:  # pydantic ValidationError도 ValueError
+        return False
+    if parts.path not in ("", "/") or not parts.hostname or port == 0 or parts.netloc.endswith(":"):
+        return False
+    return is_host(parts.hostname, is_bracketed=parts.netloc.startswith("["))
+
+
+def is_host(hostname: str, is_bracketed: bool) -> bool:
+    """[IPv6], IPv4, 호스트 이름 중 하나인지 (urlsplit이 소문자로 바꾼 값)."""
+    try:
+        if is_bracketed:
+            return isinstance(ipaddress.ip_address(hostname), ipaddress.IPv6Address)
+        if all(label.isdigit() for label in hostname.split(".")):  # 숫자만이면 IPv4로 봄 (999.1.1.1 같은 것 거절)
+            return isinstance(ipaddress.ip_address(hostname), ipaddress.IPv4Address)
+    except ValueError:
+        return False
+    return HOST_NAME_PATTERN.fullmatch(hostname) is not None
 
 
 class Config(BaseSettings):
@@ -145,7 +190,7 @@ class Config(BaseSettings):
     def check_meal_storage(self) -> Self:
         """운영(ENV가 local이 아님)은 R2만: 운영 ai-worker엔 fastapi와 같은 사진 볼륨이 없어 local이면 워커가 사진을 못 읽음.
 
-        r2면 R2 값 4개가 다 있어야 시작함. 문구엔 빈 항목 이름만 (값·키는 넣지 않음).
+        r2면 R2 값 4개가 다 있어야 하고 R2_ENDPOINT는 https 주소여야 시작함 (is_r2_endpoint). 문구엔 항목 이름만 (값·키는 넣지 않음).
         check_secret_key 뒤에 둠 (pydantic은 정의 순서대로 돌고 첫 오류에서 멈춤).
         """
         if self.ENV != Env.LOCAL and self.MEAL_STORAGE == MEAL_STORAGE_LOCAL:
@@ -156,4 +201,6 @@ class Config(BaseSettings):
             missing = self.missing_r2_settings()
             if missing:
                 raise ValueError(f"MEAL_STORAGE=r2인데 R2 설정이 비어 있어요: {', '.join(missing)}")
+            if not is_r2_endpoint(self.R2_ENDPOINT):  # 빈 값 검사 다음 (빈 값은 위 문구로)
+                raise ValueError(R2_ENDPOINT_ERROR)
         return self

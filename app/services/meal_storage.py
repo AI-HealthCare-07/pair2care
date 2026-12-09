@@ -27,7 +27,7 @@ from botocore.config import Config as BotoConfig
 from botocore.exceptions import ClientError
 
 from app.core import config
-from app.core.config import MEAL_STORAGE_LOCAL, MEAL_STORAGE_R2
+from app.core.config import MEAL_STORAGE_LOCAL, MEAL_STORAGE_R2, R2_ENDPOINT_ERROR, is_r2_endpoint
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client  # 타입 검사 전용 (dev 그룹 boto3-stubs[s3], 운영 이미지엔 없음)
@@ -53,7 +53,7 @@ R2_READ_TIMEOUT_SECONDS: Final = 30
 
 
 class MealStorageConfigError(RuntimeError):
-    """MEAL_STORAGE 값이 틀렸거나 R2 설정이 비어 있음. 시작 검사를 지난 뒤 값이 바뀐 경우 (값은 문구에 넣지 않음)."""
+    """MEAL_STORAGE 값이 틀렸거나 R2 설정이 비었거나 R2_ENDPOINT가 https 주소가 아님. 시작 검사를 지난 뒤 값이 바뀐 경우 (값은 문구에 넣지 않음)."""
 
 
 class MealStorageDeleteError(RuntimeError):
@@ -163,6 +163,8 @@ def new_r2_client() -> "S3Client":
     missing = config.missing_r2_settings()  # 빈 값 판단은 시작 검사와 같은 규칙 한 곳
     if missing:
         raise MealStorageConfigError(f"R2 설정이 비어 있어요: {', '.join(missing)}")
+    if not is_r2_endpoint(config.R2_ENDPOINT):  # https 규칙도 시작 검사와 같은 함수
+        raise MealStorageConfigError(R2_ENDPOINT_ERROR)
     return boto3.client(
         "s3",
         endpoint_url=config.R2_ENDPOINT,
