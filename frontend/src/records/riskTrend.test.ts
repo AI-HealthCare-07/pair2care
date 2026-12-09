@@ -53,7 +53,7 @@ describe('changedInputRows (항목마다 한 줄, 12/4)', () => {
     ).toEqual([
       { name: '한 번에 마시는 양', before: '최근 1년 안 마심', after: '1~2잔' },
       { name: '술 마시는 횟수', before: '마셔 본 적 없음', after: '월 2~4회' },
-      { name: '현재 흡연', before: expect.any(String), after: '피운 적 없음' },
+      { name: '현재 흡연', before: '가끔', after: '피운 적 없음' },
     ])
   })
 })
