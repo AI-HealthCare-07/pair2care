@@ -5,11 +5,13 @@ CI test 작업은 app 그룹만 설치해서 sklearn, mlflow, pyreadstat이 없�
 
 import pytest
 
+pytest.importorskip("numpy")
 pytest.importorskip("pandas")
 pytest.importorskip("sklearn")
 pytest.importorskip("mlflow")
 pytest.importorskip("pyreadstat")
 
+import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
@@ -18,6 +20,7 @@ from ml.retrain import (  # noqa: E402
     count_persons,
     drop_duplicate_pairs,
     drop_invalid_rows,
+    fit_intercept_shift,
     has_enough_persons,
     select_pairs,
 )
@@ -104,3 +107,22 @@ def test_has_enough_persons_needs_100_people_each() -> None:
     assert has_enough_persons(PersonCounts(positive=100, negative=100, mixed=0, total=200))
     assert not has_enough_persons(PersonCounts(positive=99, negative=500, mixed=0, total=599))
     assert not has_enough_persons(PersonCounts(positive=500, negative=99, mixed=0, total=599))
+
+
+def test_fit_intercept_shift_recovers_known_shift() -> None:
+    # ② 절편만: v2 로짓은 그대로 두고 더할 값 a 하나만 맞춤. 정답을 v2 로짓 + 0.7로 일부러 옮긴 가짜 데이터에서 0.7을 되찾아야 함
+    rng = np.random.default_rng(0)
+    logit = rng.normal(-0.5, 1.2, 20000)
+    y = (rng.random(20000) < 1 / (1 + np.exp(-(logit + 0.7)))).astype(int)
+
+    shift = fit_intercept_shift(logit, y)
+
+    assert abs(shift - 0.7) < 0.05
+
+
+def test_fit_intercept_shift_is_zero_when_already_calibrated() -> None:
+    rng = np.random.default_rng(1)
+    logit = rng.normal(-0.5, 1.2, 20000)
+    y = (rng.random(20000) < 1 / (1 + np.exp(-logit))).astype(int)
+
+    assert abs(fit_intercept_shift(logit, y)) < 0.05

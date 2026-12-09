@@ -5,12 +5,17 @@
 """
 
 from dataclasses import dataclass
+from typing import Final
 
+import numpy as np
 import pandas as pd
 
 from app.services.prediction.features import FEATURE_NAMES
 from ml.retrain_compare import MIN_PERSONS_EACH
 from ml.train import DiseaseConfig
+
+MAX_NEWTON_STEPS: Final = 50  # 보정 계산 반복 상한 (보통 10번 안에 수렴)
+NEWTON_TOLERANCE: Final = 1e-10  # 한 번에 움직인 값이 이보다 작으면 멈춤
 
 
 @dataclass(frozen=True)
@@ -77,3 +82,19 @@ def count_persons(person: pd.Series, label: pd.Series) -> PersonCounts:
 def has_enough_persons(counts: PersonCounts) -> bool:
     """위험, 정상 사람이 각각 MIN_PERSONS_EACH(100명) 이상인가. 아니면 학습하지 않고 판정 안 함 (12/8)."""
     return counts.positive >= MIN_PERSONS_EACH and counts.negative >= MIN_PERSONS_EACH
+
+
+def fit_intercept_shift(logit: np.ndarray, y: np.ndarray) -> float:
+    """② 절편만: v2 로짓은 그대로 두고 sigmoid(a + 로짓)이 정답에 가장 맞는 a를 찾음 (1차원 뉴턴법, 로그 우도 최대).
+
+    로그 우도가 a에 대해 위로 볼록이라 0에서 시작해 몇 번 안에 수렴함. 정답이 한쪽만 있으면 발산하지만
+    has_enough_persons(위험, 정상 각 100명)를 먼저 통과해야 여기에 옴.
+    """
+    shift = 0.0
+    for _ in range(MAX_NEWTON_STEPS):
+        p = 1 / (1 + np.exp(-(logit + shift)))
+        step = float(np.sum(y - p)) / float(np.sum(p * (1 - p)))
+        shift += step
+        if abs(step) < NEWTON_TOLERANCE:
+            return shift
+    raise RuntimeError("절편 보정이 수렴하지 않음")
