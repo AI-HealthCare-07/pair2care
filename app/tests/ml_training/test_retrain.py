@@ -1,0 +1,45 @@
+"""ml/retrain.py 재학습 비교 (가상 데이터만, 실제 사용자 쌍 아님).
+
+CI test 작업은 app 그룹만 설치해서 sklearn, mlflow, pyreadstat이 없음 → 없으면 건너뜀. 로컬은 --group ml로 실행.
+"""
+
+import pytest
+
+pytest.importorskip("pandas")
+pytest.importorskip("sklearn")
+pytest.importorskip("mlflow")
+pytest.importorskip("pyreadstat")
+
+import pandas as pd  # noqa: E402
+
+from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
+from ml.retrain import select_pairs  # noqa: E402
+from ml.train import DISEASES  # noqa: E402
+
+
+def make_pair_rows() -> pd.DataFrame:
+    """export_feedback.py CSV와 같은 컬럼의 가짜 쌍 3개 (당뇨 2, 고혈압 1). 입력 컬럼은 일부러 거꾸로 둠."""
+    inputs = {name: float(i) for i, name in enumerate(FEATURE_NAMES)}
+    rows = [
+        {"seq": 1, "person": 1, "disease": "DIABETES", **inputs, "label": 1, "gap_days": 3},
+        {"seq": 2, "person": 2, "disease": "HYPERTENSION", **inputs, "label": 0, "gap_days": 5},
+        {"seq": 3, "person": 2, "disease": "DIABETES", **inputs, "label": 0, "gap_days": 5},
+    ]
+    columns = ["seq", "person", "disease", *reversed(FEATURE_NAMES), "label", "gap_days"]
+    return pd.DataFrame(rows, columns=columns)
+
+
+def test_select_pairs_keeps_one_disease_in_feature_order() -> None:
+    # CSV의 DIABETES와 train.py의 diabetes를 code로 잇고, 입력은 서버, 학습과 같은 FEATURE_NAMES 순서여야 계수와 맞음
+    data = select_pairs(make_pair_rows(), DISEASES["diabetes"])
+
+    assert list(data.x.columns) == list(FEATURE_NAMES)
+    assert list(data.y) == [1, 0]
+    assert list(data.person) == [1, 2]
+
+
+def test_select_pairs_hypertension_only() -> None:
+    data = select_pairs(make_pair_rows(), DISEASES["hypertension"])
+
+    assert list(data.y) == [0]
+    assert list(data.person) == [2]
