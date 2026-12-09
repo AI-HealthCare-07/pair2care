@@ -5,10 +5,10 @@
 ## 어떻게 도나
 
 1. Actions → **deploy** → Run workflow에서 브랜치(develop 또는 main), fastapi 버전, ai-worker 버전, 화면 여부를 고름. 버전을 비우면 그 서비스는 안 올림
-2. **build** (깃허브 컴퓨터) : 이미지를 만들어 Docker Hub에 올리고, 화면을 빌드함
-3. **deploy** (EC2 안 러너) : compose 파일과 nginx 설정을 바꾸고, 서버 `~/project/.env`의 `APP_VERSION`, `AI_WORKER_VERSION` 줄만 고친 뒤 `scripts/remote_deploy.sh` 실행
+2. **build** (깃허브 컴퓨터) : 이미지를 만들어 Docker Hub에 올리고, 화면을 빌드함. Docker Hub에 **이미 있는 버전이면 빌드하지 않고 그 이미지를 그대로 씀** (롤백이 옛 이미지를 덮어쓰지 않게)
+3. **deploy** (EC2 안 러너) : 먼저 지금 서버 `.env`를 검사하고(걸리면 서버 파일을 하나도 안 바꾸고 멈춤), 통과하면 compose 파일과 nginx 설정을 바꾸고, 서버 `~/project/.env`의 `APP_VERSION`, `AI_WORKER_VERSION` 줄만 고친 뒤 `scripts/remote_deploy.sh` 실행
    - `remote_deploy.sh`는 맥 수동 배포와 같은 파일 (컨테이너 올리기, nginx 다시 만들기, `aerich upgrade`, 이미지 정리)
-   - 올리기 전에 `.env`를 먼저 검사 : 운영인데 `MEAL_STORAGE`가 r2가 아니거나 R2 값 4개 중 빈 게 있으면 멈춤 (#326, 값은 출력 안 함)
+   - `.env` 검사 : 운영인데 `MEAL_STORAGE`가 r2가 아니거나 R2 값 4개 중 빈 게 있으면 멈춤 (#326, 값은 출력 안 함). 줄 끝 `# 주석`과 따옴표는 앱(python-dotenv)과 같은 규칙으로 읽음
 
 러너가 EC2 안에서 깃허브에 "할 일 있어?" 하고 물어 가는 방식이라 **EC2 22번 포트를 열 필요가 없음**. API 키가 든 `.env`는 서버에만 있고 깃허브 시크릿에 올리지 않음
 
@@ -24,11 +24,17 @@
 | Variable | `DOCKER_REPOSITORY` | 서버 `.env`의 `DOCKER_REPOSITORY`와 같은 값 |
 | Variable | `SERVER_NAME` | nginx `server_name` (지금은 EC2 공인 IP) |
 
-### 2. 공개 저장소 보호 (꼭)
+### 2. production 환경 (Settings → Environments → New environment)
+
+- 이름 `production`, **Deployment branches**를 `Selected branches`로 하고 `develop`, `main`만 넣음
+- deploy 단계가 이 환경을 씀 → 다른 브랜치에서 돌린 워크플로는 이 단계와 시크릿을 못 씀
+- 위 1번 시크릿을 이 환경 시크릿으로 넣어도 됨
+
+### 3. 공개 저장소 보호 (꼭)
 
 공개 저장소라 남이 포크해서 올린 PR의 워크플로가 우리 러너에서 돌 수 있음 → Settings → Actions → General → **Fork pull request workflows from outside collaborators**를 `Require approval for all outside collaborators`로 둠. 러너는 `deploy.yml`의 deploy 단계에서만 쓰고(라벨 `pair2care-ec2`), deploy 단계는 수동 버튼과 develop, main 브랜치에서만 돎
 
-### 3. EC2에 러너 설치 (EC2에 SSH로 들어가서)
+### 4. EC2에 러너 설치 (EC2에 SSH로 들어가서)
 
 1. 저장소 Settings → Actions → Runners → **New self-hosted runner** → Linux, x64를 고르면 나오는 Download, Configure 명령을 `~/actions-runner`에서 차례로 실행
 2. Configure의 `./config.sh` 질문에서
@@ -47,5 +53,8 @@
 
 - **맥 `deployment.sh`는 비상용으로 남김**. 맥 스크립트는 맥의 `envs/.prod.env`를 서버 `.env`에 통째로 덮어씀 → CD로 버전을 올린 뒤 맥으로 배포하면 버전 줄이 옛 값으로 돌아감. 맥으로 배포하기 전에 맥 `.prod.env`의 두 버전 줄을 서버 값과 맞춤
 - `.env` 값을 바꿀 때(새 키 등)는 서버 `~/project/.env`를 직접 고침
-- 실패하면 Actions 로그의 ❌ 줄을 봄. 롤백은 옛 버전을 넣고 다시 실행 (Docker Hub에 태그가 남아 있음)
+- 실패하면 Actions 로그의 ❌ 줄을 봄
+- **롤백** : 옛 버전(예 v1.5.4)을 넣고 다시 실행. 그 태그가 Docker Hub에 있으면 빌드를 건너뛰고 그 이미지로 배포함
+- **같은 버전 번호로 고친 코드를 다시 올릴 수 없음** (이미 있으면 건너뛰므로). 새 코드는 항상 새 버전 번호로
+- nginx는 http 설정을 매번 다시 씀. 도메인과 https를 붙이면 deploy.yml을 https 설정으로 바꾼 뒤 써야 함
 - 화면은 빌드 결과를 그대로 복사, `aerich upgrade`는 매번 돌아도 안전함

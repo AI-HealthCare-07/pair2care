@@ -30,8 +30,9 @@ permissions:
   contents: read
 
 env:
-  APP_VERSION: ${{ inputs.app_version }}
-  AI_VERSION: ${{ inputs.ai_version }}
+  # 입력용 이름을 따로 둠 : APP_VERSION으로 두면 빈 값이 서버 .env보다 먼저 compose에 쓰임 (#327 현지, CodeRabbit)
+  IN_APP_VERSION: ${{ inputs.app_version }}
+  IN_AI_VERSION: ${{ inputs.ai_version }}
   IMAGE: ${{ vars.DOCKER_USER }}/${{ vars.DOCKER_REPOSITORY }}
 
 jobs:
@@ -41,7 +42,7 @@ jobs:
       - name: 입력 확인 (develop, main만, 버전은 vX.Y.Z)
         run: |
           [[ "$GITHUB_REF_NAME" == "develop" || "$GITHUB_REF_NAME" == "main" ]] || { echo "develop이나 main에서만 배포해요"; exit 1; }
-          for v in "$APP_VERSION" "$AI_VERSION"; do
+          for v in "$IN_APP_VERSION" "$IN_AI_VERSION"; do
             [[ -z "$v" || "$v" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "버전은 v1.2.3 모양이어야 해요: $v"; exit 1; }
           done
 
@@ -53,17 +54,26 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      # 이미 있는 태그면 빌드하지 않음 → 옛 버전을 넣으면 그 이미지를 그대로 다시 씀 (롤백), 덮어쓰지 않음
       - name: fastapi 이미지
         if: inputs.app_version != ''
         run: |
-          docker build --platform linux/amd64 -t "$IMAGE:app-$APP_VERSION" -f app/Dockerfile .
-          docker push "$IMAGE:app-$APP_VERSION"
+          if docker manifest inspect "$IMAGE:app-$IN_APP_VERSION" >/dev/null 2>&1; then
+            echo "app-$IN_APP_VERSION 이미 있음 → 빌드 건너뜀 (그 이미지로 배포)"
+          else
+            docker build --platform linux/amd64 -t "$IMAGE:app-$IN_APP_VERSION" -f app/Dockerfile .
+            docker push "$IMAGE:app-$IN_APP_VERSION"
+          fi
 
       - name: ai-worker 이미지
         if: inputs.ai_version != ''
         run: |
-          docker build --platform linux/amd64 -t "$IMAGE:ai-$AI_VERSION" -f ai_worker/Dockerfile .
-          docker push "$IMAGE:ai-$AI_VERSION"
+          if docker manifest inspect "$IMAGE:ai-$IN_AI_VERSION" >/dev/null 2>&1; then
+            echo "ai-$IN_AI_VERSION 이미 있음 → 빌드 건너뜀 (그 이미지로 배포)"
+          else
+            docker build --platform linux/amd64 -t "$IMAGE:ai-$IN_AI_VERSION" -f ai_worker/Dockerfile .
+            docker push "$IMAGE:ai-$IN_AI_VERSION"
+          fi
 
       - uses: actions/setup-node@v4
         if: inputs.frontend
@@ -87,8 +97,14 @@ jobs:
   deploy:
     needs: build
     runs-on: [self-hosted, pair2care-ec2]
+    # 저장소 Environments의 production은 develop, main만 허용 → 다른 브랜치에서는 이 단계와 시크릿을 못 씀 (#327 현지)
+    environment: production
     steps:
       - uses: actions/checkout@v4
+
+      # 서버 파일을 바꾸기 전에 지금 .env부터 검사 → 걸리면 아무것도 안 바뀜 (#327 현지)
+      - name: 서버 .env 먼저 검사
+        run: bash scripts/remote_deploy.sh --check
 
       - uses: actions/download-artifact@v4
         if: inputs.frontend
@@ -106,12 +122,12 @@ jobs:
           cp infra/docker/docker-compose.prod.yml ~/project/docker-compose.yml
           # shortcut: http 설정만 씀, 도메인과 https를 붙이면 prod_https.conf로 바꿈 (deployment.sh 2번 선택과 같게)
           sed "s/server_name .*/server_name ${SERVER_NAME};/g" infra/nginx/prod_http.conf > ~/project/nginx/default.conf
-          if [[ -n "$APP_VERSION" ]]; then
-            sed -i "s/^APP_VERSION=.*/APP_VERSION=${APP_VERSION}/" ~/project/.env
+          if [[ -n "$IN_APP_VERSION" ]]; then
+            sed -i "s/^APP_VERSION=.*/APP_VERSION=${IN_APP_VERSION}/" ~/project/.env
             services+=(fastapi)
           fi
-          if [[ -n "$AI_VERSION" ]]; then
-            sed -i "s/^AI_WORKER_VERSION=.*/AI_WORKER_VERSION=${AI_VERSION}/" ~/project/.env
+          if [[ -n "$IN_AI_VERSION" ]]; then
+            sed -i "s/^AI_WORKER_VERSION=.*/AI_WORKER_VERSION=${IN_AI_VERSION}/" ~/project/.env
             services+=(ai-worker)
           fi
           if [[ "$FRONTEND" == "true" ]]; then

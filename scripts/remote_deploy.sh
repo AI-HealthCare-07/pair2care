@@ -4,9 +4,17 @@
 #   - CD : EC2에 설치한 GitHub Actions 러너가 실행 (.github/workflows/deploy.yml)
 # 받는 값(환경 변수) : DOCKER_USERNAME, DOCKER_PAT, DEPLOY_SERVICES("fastapi ai-worker" 중 고른 것, 비면 nginx만 다시 만듦)
 
-# .env에서 값 하나 읽기 (source 하지 않음: 비밀 값에 특수문자가 있어도 안전하게, 감싼 따옴표는 뗌)
+# .env에서 값 하나 읽기 (source 하지 않음: 비밀 값에 특수문자가 있어도 안전하게)
+# 앱이 쓰는 python-dotenv와 같게 : 따옴표로 감싸면 따옴표 안만, 아니면 " #" 뒤 주석을 떼고 앞뒤 공백 뗌 (#327 현지, CodeRabbit)
 env_value() {
-  grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -E 's/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/'
+  local raw
+  raw=$(grep -E "^$1=" .env | tail -1 | cut -d= -f2-)
+  if [[ "$raw" =~ ^\"([^\"]*)\" ]] || [[ "$raw" =~ ^\'([^\']*)\' ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+    return
+  fi
+  raw=$(printf '%s' "$raw" | sed -E 's/[[:space:]]+#.*$//; s/^[[:space:]]+//; s/[[:space:]]+$//')
+  printf '%s' "$raw"
 }
 
 # 띄우기 전에 서버 시작 검사(app/core/config.py check_meal_storage)와 같은 규칙으로 먼저 봄
@@ -27,6 +35,12 @@ check_env() {
     echo "❌ .env : 비어 있는 값 ${missing[*]} (값은 출력 안 함)"; return 1
   fi
 }
+
+# CD는 서버 파일을 바꾸기 전에 이것만 먼저 돌림 (deploy.yml "서버 .env 먼저 검사")
+if [[ "$1" == "--check" ]]; then
+  cd ~/project && check_env && echo "✅ .env 검사 통과"
+  exit $?
+fi
 
 # 본문을 함수로 감쌈: bash가 } 까지 먼저 다 읽고 실행해서, stdin을 읽는 명령이 생겨도 뒤 줄을 뺏기지 않음 (#190 현지 리뷰, </dev/null과 이중 안전장치)
 main() {
