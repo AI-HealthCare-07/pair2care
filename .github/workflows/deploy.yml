@@ -58,8 +58,11 @@ jobs:
       - name: fastapi 이미지
         if: inputs.app_version != ''
         run: |
-          if docker manifest inspect "$IMAGE:app-$IN_APP_VERSION" >/dev/null 2>&1; then
+          if out=$(docker manifest inspect "$IMAGE:app-$IN_APP_VERSION" 2>&1); then
             echo "app-$IN_APP_VERSION 이미 있음 → 빌드 건너뜀 (그 이미지로 배포)"
+          elif ! grep -qiE "no such manifest|manifest unknown|not found" <<<"$out"; then
+            # 조회 자체가 실패(네트워크, 권한)면 "없음"으로 보지 않고 멈춤 → 옛 태그를 덮어쓰지 않게 (#327 CodeRabbit)
+            echo "app-$IN_APP_VERSION 태그 조회 실패 → 빌드하지 않고 멈춤"; exit 1
           else
             docker build --platform linux/amd64 -t "$IMAGE:app-$IN_APP_VERSION" -f app/Dockerfile .
             docker push "$IMAGE:app-$IN_APP_VERSION"
@@ -68,8 +71,11 @@ jobs:
       - name: ai-worker 이미지
         if: inputs.ai_version != ''
         run: |
-          if docker manifest inspect "$IMAGE:ai-$IN_AI_VERSION" >/dev/null 2>&1; then
+          if out=$(docker manifest inspect "$IMAGE:ai-$IN_AI_VERSION" 2>&1); then
             echo "ai-$IN_AI_VERSION 이미 있음 → 빌드 건너뜀 (그 이미지로 배포)"
+          elif ! grep -qiE "no such manifest|manifest unknown|not found" <<<"$out"; then
+            # 조회 자체가 실패(네트워크, 권한)면 "없음"으로 보지 않고 멈춤 → 옛 태그를 덮어쓰지 않게 (#327 CodeRabbit)
+            echo "ai-$IN_AI_VERSION 태그 조회 실패 → 빌드하지 않고 멈춤"; exit 1
           else
             docker build --platform linux/amd64 -t "$IMAGE:ai-$IN_AI_VERSION" -f ai_worker/Dockerfile .
             docker push "$IMAGE:ai-$IN_AI_VERSION"
@@ -123,11 +129,15 @@ jobs:
           # shortcut: http 설정만 씀, 도메인과 https를 붙이면 prod_https.conf로 바꿈 (deployment.sh 2번 선택과 같게)
           sed "s/server_name .*/server_name ${SERVER_NAME};/g" infra/nginx/prod_http.conf > ~/project/nginx/default.conf
           if [[ -n "$IN_APP_VERSION" ]]; then
-            sed -i "s/^APP_VERSION=.*/APP_VERSION=${IN_APP_VERSION}/" ~/project/.env
+            sed -i -E "s/^[[:space:]]*APP_VERSION[[:space:]]*=.*/APP_VERSION=${IN_APP_VERSION}/" ~/project/.env
+            # 줄이 없거나 못 바꿨으면 옛 버전이 그대로 뜨므로 여기서 멈춤 (#327 CodeRabbit)
+            grep -Fxq "APP_VERSION=${IN_APP_VERSION}" ~/project/.env || { echo "❌ .env APP_VERSION 반영 실패"; exit 1; }
             services+=(fastapi)
           fi
           if [[ -n "$IN_AI_VERSION" ]]; then
-            sed -i "s/^AI_WORKER_VERSION=.*/AI_WORKER_VERSION=${IN_AI_VERSION}/" ~/project/.env
+            sed -i -E "s/^[[:space:]]*AI_WORKER_VERSION[[:space:]]*=.*/AI_WORKER_VERSION=${IN_AI_VERSION}/" ~/project/.env
+            # 줄이 없거나 못 바꿨으면 옛 버전이 그대로 뜨므로 여기서 멈춤 (#327 CodeRabbit)
+            grep -Fxq "AI_WORKER_VERSION=${IN_AI_VERSION}" ~/project/.env || { echo "❌ .env AI_WORKER_VERSION 반영 실패"; exit 1; }
             services+=(ai-worker)
           fi
           if [[ "$FRONTEND" == "true" ]]; then

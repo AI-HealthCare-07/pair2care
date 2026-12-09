@@ -8,7 +8,8 @@
 # 앱이 쓰는 python-dotenv와 같게 : 따옴표로 감싸면 따옴표 안만, 아니면 " #" 뒤 주석을 떼고 앞뒤 공백 뗌 (#327 현지, CodeRabbit)
 env_value() {
   local raw
-  raw=$(grep -E "^$1=" .env | tail -1 | cut -d= -f2-)
+  # 키와 = 주변 공백도 허용 (KEY = value), = 뒤 공백은 떼고 나서 따옴표를 봄 (#327 CodeRabbit)
+  raw=$(grep -E "^[[:space:]]*$1[[:space:]]*=" .env | tail -1 | cut -d= -f2- | sed -E 's/^[[:space:]]+//')
   if [[ "$raw" =~ ^\"([^\"]*)\" ]] || [[ "$raw" =~ ^\'([^\']*)\' ]]; then
     printf '%s' "${BASH_REMATCH[1]}"
     return
