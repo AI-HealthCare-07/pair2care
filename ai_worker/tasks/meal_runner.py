@@ -27,6 +27,10 @@ class MealLabelError(Exception):
     """모델 라벨이 foods에 없음 (모델과 시드가 어긋남). 다시 해도 같아서 재시도하지 않음"""
 
 
+# 한 번 시도(사진 읽기 + 분류)의 제한 시간. 사진 읽기 connect 5초 + read 30초에 분류 여유를 더함.
+# 3번 합쳐도(약 183초) 다른 워커가 가져가는 5분보다 짧음 (api.md 10-2, 12/9 이지희와 합의)
+MEAL_TASK_TIMEOUT_SEC = 60
+
 # 다시 해도 같은 실패 → 재시도 없이 바로 FAILED (api.md 10-2). 그 밖의 오류는 run_with_retry가 3번까지
 UNRETRYABLE_ERRORS: tuple[type[Exception], ...] = (FileNotFoundError, MealImageError, MealLabelError)
 
@@ -119,9 +123,11 @@ async def run_meal_classify(task: TaskMessage) -> None:
         return
     meal = await Meal.get(id=task.target_id)
     try:
-        image_bytes = await asyncio.to_thread(read_image, meal.image_url)
-        classifier = get_classifier()
-        candidates = await asyncio.to_thread(classifier.classify, image_bytes)
+        classifier = get_classifier()  # 첫 작업 때 몇 초 걸리는 모델 로드는 제한 시간 밖에서
+        # 넘으면 TimeoutError → 재시도 없는 오류가 아니라서 run_with_retry가 다시 시도함
+        async with asyncio.timeout(MEAL_TASK_TIMEOUT_SEC):
+            image_bytes = await asyncio.to_thread(read_image, meal.image_url)
+            candidates = await asyncio.to_thread(classifier.classify, image_bytes)
         saved_candidates = await to_saved_candidates(candidates)
     except UNRETRYABLE_ERRORS as error:
         # 로그에는 작업 id와 오류 종류만 (사진 키, 사용자 정보는 남기지 않음)

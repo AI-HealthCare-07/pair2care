@@ -5,6 +5,7 @@
 
 import asyncio
 import json
+import time
 from datetime import date, datetime
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
@@ -416,3 +417,45 @@ class TestMealClassifyWorker(TruncationTestCase):
         assert (saved.status, saved.retry_count) == (MealStatus.PENDING, 1)
         assert published == []
         assert not await self.is_pending(message_id)
+
+    async def test_attempt_over_time_limit_is_retried(self) -> None:
+        # 한 번 시도는 MEAL_TASK_TIMEOUT_SEC(60초) 안에 끝나야 함. 넘으면 TimeoutError로 재시도 (api.md 10-2)
+        self.enterContext(patch("ai_worker.main.asyncio.sleep", AsyncMock()))
+        self.enterContext(patch.object(meal_runner, "MEAL_TASK_TIMEOUT_SEC", 0.05))
+
+        def slow_once(key: str) -> bytes:
+            if self.read_image.call_count == 1:
+                time.sleep(0.3)  # 첫 시도만 사진 읽기가 멈춘 척
+            return IMAGE_BYTES
+
+        self.read_image.side_effect = slow_once
+        meal = await self.make_meal()
+
+        result = await self.publish_and_wait(meal)
+
+        assert self.read_image.call_count == 2
+        assert result["status"] == "COMPLETED"
+        assert (await Meal.get(id=meal.id)).status == MealStatus.COMPLETED
+
+    async def test_model_load_is_outside_time_limit(self) -> None:
+        # 모델 로드(첫 작업 때 몇 초)는 60초에 넣지 않음 → 로드가 길어도 한 번에 성공
+        self.enterContext(patch("ai_worker.main.asyncio.sleep", AsyncMock()))
+        self.enterContext(patch.object(meal_runner, "MEAL_TASK_TIMEOUT_SEC", 0.2))
+
+        def slow_load() -> FakeClassifier:
+            time.sleep(0.3)  # 제한 시간보다 긴 로드
+            return self.classifier
+
+        def read(key: str) -> bytes:
+            # 사진 읽기는 제한 시간 안에 끝나지만 0초는 아님 (0초면 로드가 안에 있어도 제한 시간이 안 걸림)
+            time.sleep(0.05)
+            return IMAGE_BYTES
+
+        self.read_image.side_effect = read
+        self.enterContext(patch.object(meal_runner, "get_classifier", Mock(side_effect=slow_load)))
+        meal = await self.make_meal()
+
+        result = await self.publish_and_wait(meal)
+
+        assert result["status"] == "COMPLETED"
+        assert self.read_image.call_count == 1
