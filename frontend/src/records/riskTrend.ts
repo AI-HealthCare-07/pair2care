@@ -65,10 +65,19 @@ const INPUT_NAME: Record<string, string> = {
   smoking_current: '현재 흡연',
 }
 const UNIT: Record<string, string> = { height_cm: 'cm', weight_kg: 'kg' }
+// 설문에서 건너뛴 문항은 비해당 8로 저장되는데 보기에 없어서 숫자 8로 보였음 (#322 성은 님).
+// 서버 display_text.py _NOT_APPLICABLE_LABEL과 같은 글 (챗봇과 화면이 같은 문장)
+const NOT_APPLICABLE = 8
+const NOT_APPLICABLE_LABEL: Record<string, string> = {
+  alcohol_frequency: '마셔 본 적 없음',
+  alcohol_amount: '최근 1년 안 마심',
+  smoking_current: '피운 적 없음',
+}
 
 /** 값 하나를 설문 보기 문구로 (보기가 없는 키·체중은 숫자+단위) */
 function answerText(field: string, value: ChangedInput['before']): string {
   if (value === null) return '응답 없음'
+  if (value === NOT_APPLICABLE && NOT_APPLICABLE_LABEL[field]) return NOT_APPLICABLE_LABEL[field]
   const question = SURVEY_DEFINITION_ONBOARDING.questions.find((q) => q.field === field)
   const option = question?.options?.find((o) => o.value === value)
   if (option) return option.label
