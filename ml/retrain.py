@@ -277,3 +277,17 @@ def collect_out_of_bag(
     with np.errstate(invalid="ignore", divide="ignore"):
         predictions = {name: np.where(counts[name] > 0, sums[name] / counts[name], np.nan) for name in candidates}
     return OutOfBag(predictions=predictions, times_out=times_out, failed_rounds=failed_rounds)
+
+
+def count_empty_rounds(label: pd.Series, rounds: list[tuple[np.ndarray, np.ndarray]]) -> int:
+    """안 뽑힌 쪽에 위험(1)이나 정상(0)이 한 명도 없는 회차 수. 1번 이상이면 판정을 미룸 (12/8, 층화 대신).
+
+    안 뽑힌 사람이 아예 없는 회차도 빈 회차로 셈.
+    """
+    labels = np.asarray(label)
+    empty = 0
+    for _, outside in rounds:
+        left_out = labels[outside]
+        if not (np.any(left_out == 1) and np.any(left_out == 0)):
+            empty += 1
+    return empty

@@ -24,6 +24,7 @@ from ml.retrain import (  # noqa: E402
     PersonCounts,
     build_updated_json,
     collect_out_of_bag,
+    count_empty_rounds,
     count_persons,
     drop_duplicate_pairs,
     drop_invalid_rows,
@@ -304,3 +305,15 @@ def test_collect_out_of_bag_averages_predictions_from_rounds_where_pair_was_left
     assert np.all(np.isnan(result.predictions["constant"][~left_out]))
     assert np.all(np.isnan(result.predictions["never"]))
     assert result.failed_rounds == {"constant": 0, "age": 0, "never": 30}
+
+
+def test_count_empty_rounds_counts_rounds_without_both_labels_left_out() -> None:
+    # 안 뽑힌 쪽에 위험이나 정상이 0명이면 그 회차로는 가려내는 힘을 잴 수 없음 → 1번이라도 나오면 판정 미룸 (12/8)
+    label = pd.Series([1, 1, 0, 0])
+    rounds = [
+        (np.array([2, 3]), np.array([0, 1])),  # 안 뽑힌 쪽이 위험만 → 빈 회차
+        (np.array([1, 3]), np.array([0, 2])),  # 위험, 정상 둘 다 있음
+        (np.array([0, 1, 2, 3]), np.array([], dtype=int)),  # 안 뽑힌 사람 없음 → 빈 회차
+    ]
+
+    assert count_empty_rounds(label, rounds) == 2
