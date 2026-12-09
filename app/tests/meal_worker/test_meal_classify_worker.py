@@ -14,7 +14,7 @@ from tortoise.contrib.test import TruncationTestCase
 
 from ai_worker.core import config
 from ai_worker.core import default_logger as worker_logger
-from ai_worker.main import ensure_group, process_message
+from ai_worker.main import ensure_group, finish_message, process_message
 from ai_worker.tasks import meal_runner
 from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, MealImageError
 from app.models.foods import Food
@@ -381,3 +381,38 @@ class TestMealClassifyWorker(TruncationTestCase):
         saved = await Meal.get(id=meal.id)
         assert (saved.status, saved.retry_count, saved.candidates) == (MealStatus.COMPLETED, 0, first)
         assert result["status"] == "COMPLETED"
+
+    async def test_retry_after_failure_completes_and_keeps_retry_count(self) -> None:
+        # 10-6 다시 분석: FAILED → PENDING으로 바꾸고 새 작업을 넣음. retry_count는 실패할 때만 오름
+        meal = await self.make_meal(status=MealStatus.FAILED, retry_count=1)
+        await Meal.filter(id=meal.id).update(status=MealStatus.PENDING)
+
+        result = await self.publish_and_wait(meal)
+
+        saved = await Meal.get(id=meal.id)
+        assert (saved.status, saved.retry_count) == (MealStatus.COMPLETED, 1)
+        assert saved.candidates is not None and len(saved.candidates) == 5
+        assert result["status"] == "COMPLETED"
+
+    async def test_old_failed_message_does_not_fail_meal_waiting_for_retry(self) -> None:
+        # 10-6으로 다시 PENDING이 된 식단에 지난 메시지의 최종 실패(배달 횟수 초과 등)가 와도 FAILED로 덮지 않음
+        meal = await self.make_meal(status=MealStatus.PENDING, retry_count=1)
+        message_id, fields = await self.send(meal)
+        task = TaskMessage.model_validate_json(fields["payload"])
+
+        published: list[str] = []
+        async with self.redis.pubsub() as results:
+            await results.subscribe(RESULT_CHANNEL)
+            await finish_message(self.redis, message_id, task, False)
+            try:
+                async with asyncio.timeout(0.5):
+                    async for event in results.listen():
+                        if event["type"] == "message":
+                            published.append(event["data"])
+            except TimeoutError:
+                pass
+
+        saved = await Meal.get(id=meal.id)
+        assert (saved.status, saved.retry_count) == (MealStatus.PENDING, 1)
+        assert published == []
+        assert not await self.is_pending(message_id)
