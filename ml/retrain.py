@@ -48,3 +48,26 @@ def drop_duplicate_pairs(rows: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     """
     is_duplicate = rows.duplicated(subset=["person", "disease", *FEATURE_NAMES, "label"], keep="first")
     return rows[~is_duplicate], int(is_duplicate.sum())
+
+
+@dataclass(frozen=True)
+class PersonCounts:
+    """사람 단위 인원. 정답이 섞인 사람은 positive, negative 양쪽에 셈 (12/8). total은 실제 사람 수."""
+
+    positive: int
+    negative: int
+    mixed: int
+    total: int
+
+
+def count_persons(person: pd.Series, label: pd.Series) -> PersonCounts:
+    """위험(정답 1이 한 번이라도 있음), 정상(정답 0이 한 번이라도 있음) 사람 수를 셈. 최소 인원 판정용."""
+    labels_by_person = label.groupby(person)
+    has_positive = labels_by_person.max() == 1
+    has_negative = labels_by_person.min() == 0
+    return PersonCounts(
+        positive=int(has_positive.sum()),
+        negative=int(has_negative.sum()),
+        mixed=int((has_positive & has_negative).sum()),
+        total=int(labels_by_person.ngroups),
+    )

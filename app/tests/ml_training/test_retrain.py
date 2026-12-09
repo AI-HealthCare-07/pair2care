@@ -13,7 +13,7 @@ pytest.importorskip("pyreadstat")
 import pandas as pd  # noqa: E402
 
 from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
-from ml.retrain import drop_duplicate_pairs, drop_invalid_rows, select_pairs  # noqa: E402
+from ml.retrain import PersonCounts, count_persons, drop_duplicate_pairs, drop_invalid_rows, select_pairs  # noqa: E402
 from ml.train import DISEASES  # noqa: E402
 
 
@@ -80,3 +80,13 @@ def test_drop_duplicate_pairs_keeps_one_of_same_person_inputs_label() -> None:
 
     assert list(kept["seq"]) == [1, 2, 3, 5]
     assert n_dropped == 1
+
+
+def test_count_persons_counts_mixed_person_on_both_sides() -> None:
+    # 최소 인원은 쌍 수가 아니라 사람 수. 정답이 섞인 사람(3번)은 위험, 정상 양쪽에 셈 (12/8)
+    person = pd.Series([1, 2, 3, 3, 4, 4])
+    label = pd.Series([1, 0, 1, 0, 0, 0])
+
+    counts = count_persons(person, label)
+
+    assert counts == PersonCounts(positive=2, negative=3, mixed=1, total=4)
