@@ -484,6 +484,7 @@ def recording_encoder(calls: list[str]) -> Callable[..., bytes]:
         encode(Image.new("RGB", (400, 300), (5, 5, 5)), "PNG"),  # 밝기
         encode(noise_image(400, 300).filter(ImageFilter.GaussianBlur(radius=8)), "PNG"),  # 흐림
     ],
+    ids=["dark", "blurry"],  # 바이트가 그대로 이름이 되면 수만 자라 Windows 환경변수 길이 제한(32767자)에 걸림
 )
 def test_rejected_photo_is_not_encoded(monkeypatch: pytest.MonkeyPatch, image_bytes: bytes) -> None:
     calls: list[str] = []
