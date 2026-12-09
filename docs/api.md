@@ -1138,6 +1138,8 @@ S-21 · REQ-FOOD-001
 - 로컬: 디스크 (`MEAL_STORAGE=local`, 기본값). 팀원은 R2 키 없이 개발
   - fastapi와 ai-worker는 컨테이너가 달라서, 두 서비스에 **같은 docker 볼륨**을 같은 경로로 마운트함 (`MEAL_LOCAL_DIR=/app/media`). 안 하면 워커가 사진을 못 읽음 (#265 리뷰)
 - 공통 함수 `app/services/meal_storage.py` 하나로 감쌈 (`put` / `get` / `signed_url` / `delete` / `delete_user`). 운영과 로컬 차이는 이 파일 안에서만
+  - 구현 상태 (12/9): 함수(모두 동기, `get`은 객체 없음만 `FileNotFoundError`)·설정·로컬 공유 볼륨(`meal_media`)까지. R2 일괄 삭제가 일부 실패하면 예외. 업로드(10-1)·워커 연결·`/api/v1/media` 라우터·응답 서명 URL 변환·삭제 연동·정리 작업은 아직
+  - 설정은 서버 시작 때 검사 (12/8 팀장님 협의): `MEAL_STORAGE`는 정확히 `local`·`r2`만(빈 칸은 `local`), `ENV`가 local이 아니면 `r2`만, `r2`면 R2 값 4개가 모두 있어야 시작. 로컬은 R2 키 없이 `local`. AI 워커는 `app` 설정을 작업 처리 때 불러와서 시작할 때는 못 잡음 → 설정이 틀리면 기존 LLM 조언 작업도 첫 작업 때 실패 (워커 시작 검사는 워커 연동 때 따로)
 - 저장 전 처리: 사전 점검(아래)에서 EXIF 방향을 적용한 이미지를 **다시 인코딩해서 저장** → GPS 같은 EXIF 정보가 빠짐. 긴 변이 1,280px보다 크면 1,280px로 줄임 (분류 입력은 224px라 충분, 용량도 줄어듦)
 - 저장 키: `meals/{user_id}/{uuid}.{jpg|png|webp}` (파일 이름에 원래 이름, 날짜 같은 정보 안 넣음). 확장자는 올린 파일 이름이 아니라 **Pillow가 읽은 실제 형식** 기준
 - `meals.image_url` 칸에는 **URL이 아니라 저장 키**를 저장 (칸 이름은 그대로 둬서 마이그레이션 없음). 서명 URL은 시간이 지나면 막혀서 DB에 저장하지 않음
