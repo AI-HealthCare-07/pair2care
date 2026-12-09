@@ -1,6 +1,6 @@
 """오늘의 한 가지 Tool (김지연). 기존 추천(api.md 11장)을 감싸서 돌려줌. 1차 12/11.
 
-규칙표 내 열 : 넘기는 것 = 추천 문장, 출처 이름, 날짜, 내가 남긴 피드백
+규칙표 내 열 : 넘기는 것 = 추천 문장, 출처 이름, 내가 남긴 피드백 (날짜는 늘 오늘이라 안 넘김)
               안 넘기는 것 = 추천을 고른 이유(위험 단계, 점수, 건강 나이, 걷기 일수 같은 facts 원값), 메모
 """
 
@@ -18,14 +18,14 @@ class DailyActionArgs(ToolArgs):
 
 
 class DailyActionTool:
-    name = "daily_action"
-    description = (
+    name: ClassVar[str] = "daily_action"
+    description: ClassVar[str] = (
         "이미 만들어진 오늘 추천 문장과 출처, 사용자가 남긴 피드백을 돌려줘요. 새 추천을 만들지는 않아요. "
         "예 : '오늘 뭐 하라고 했지?', '이걸 왜 하라는 거야?' "
         "위험도나 건강 나이는 risk_explain, 지난주 기록 비교는 record_review, 챌린지 달성률은 challenge_progress로 가요. "
         "feedback : is_helpful이 true면 도움 됐다고 남김, false면 도움 안 됐다고 남김, 키가 없으면 아직 안 남김"
     )
-    args_model = DailyActionArgs
+    args_model: ClassVar[type[ToolArgs]] = DailyActionArgs
     forbidden_phrases: ClassVar[tuple[str, ...]] = ("위험도", "위험 단계", "건강 나이")
 
     async def run(self, ctx: ToolContext, args: DailyActionArgs) -> ToolResult:

@@ -51,7 +51,9 @@ class Tool(Protocol):
     args_model: ClassVar[type[ToolArgs]]
     forbidden_phrases: ClassVar[tuple[str, ...]]  # 이 Tool 답에만 추가로 막을 말
 
-    async def run(self, ctx: ToolContext, args: ToolArgs) -> ToolResult: ...
+    async def run(
+        self, ctx: ToolContext, args: Any
+    ) -> ToolResult: ...  # 각 Tool은 자기 args_model로 받음 (Protocol에 ToolArgs로 두면 mypy가 막음)
 
     def fallback_text(self, result: ToolResult) -> str: ...
 
