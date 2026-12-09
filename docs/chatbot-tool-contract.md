@@ -90,7 +90,7 @@ class Tool(Protocol):
     # no_data면 reason별 문장, ok면 facts로 만든 문장 (답 확인에 걸렸을 때)
 
 
-TOOLS: dict[str, Tool] = {}  # 공통 틀이 이름으로 찾음. 각 Tool 파일에서 등록
+TOOLS: dict[str, Tool] = {}  # 공통 틀이 이름으로 찾음. 각 Tool 파일에서 등록, ai_worker/chatbot/tools/__init__.py에서 불러옴
 ```
 
 ### 3-1. description 쓰는 기준
