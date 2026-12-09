@@ -4,10 +4,13 @@
 """
 
 import asyncio
+import hashlib
 import json
 import sys
 import time
 from datetime import date, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import ModuleType
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
@@ -463,8 +466,13 @@ class TestMealClassifyWorker(TruncationTestCase):
         assert result["status"] == "COMPLETED"
         assert self.read_image.call_count == 1
 
-    def use_real_loader(self, load_classifier: Mock) -> None:
-        """진짜 get_classifier를 쓰되, torch 모듈(meal_classify) 자리에 가짜 load_classifier를 끼움 (CI엔 torch 없음)"""
+    def use_real_loader(self, load_classifier: Mock, checkpoint: bytes = b"fake-checkpoint") -> None:
+        """진짜 get_classifier를 쓰되, torch 모듈(meal_classify) 자리에 가짜 load_classifier를 끼움 (CI엔 torch 없음).
+        체크포인트 경로는 임시 파일 (로드 뒤 해시를 구하려고 파일을 읽음)"""
+        folder = self.enterContext(TemporaryDirectory())
+        path = Path(folder) / "linear_head.pt"
+        path.write_bytes(checkpoint)
+        self.enterContext(patch.object(config, "MEAL_MODEL_PATH", str(path)))
         fake_module = ModuleType("ai_worker.tasks.meal_classify")
         fake_module.load_classifier = load_classifier  # type: ignore[attr-defined]
         self.enterContext(patch.dict(sys.modules, {"ai_worker.tasks.meal_classify": fake_module}))
@@ -496,3 +504,14 @@ class TestMealClassifyWorker(TruncationTestCase):
         saved = await Meal.get(id=first.id)
         assert (saved.status, saved.retry_count) == (MealStatus.FAILED, 1)
         assert load.call_count == 2
+
+    async def test_model_load_logs_checkpoint_hash_and_version(self) -> None:
+        # 어떤 체크포인트가 서빙 중인지 로그로 확인 (MLflow 기록과 맞춰 보기)
+        checkpoint = b"fake-checkpoint"
+        self.use_real_loader(Mock(return_value=self.classifier), checkpoint)
+
+        with self.assertLogs(worker_logger, level="INFO") as logs:
+            await self.publish_and_wait(await self.make_meal())
+
+        digest = hashlib.sha256(checkpoint).hexdigest()[:12]
+        assert any(digest in line and MODEL_VERSION in line for line in logs.output)

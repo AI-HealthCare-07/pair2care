@@ -6,8 +6,10 @@ torch를 import하지 않음 → 서버(app) 그룹만 깔린 CI에서도 이 �
 """
 
 import asyncio
+import hashlib
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from typing import Protocol
 
 from tortoise import Tortoise
@@ -64,12 +66,21 @@ def get_classifier() -> MealClassifier:
         from ai_worker.tasks.meal_classify import load_classifier
 
         try:
-            _classifier = load_classifier(config.MEAL_MODEL_PATH, config.MEAL_BACKBONE_REVISION)
+            classifier = load_classifier(config.MEAL_MODEL_PATH, config.MEAL_BACKBONE_REVISION)
         except MealModelError:
             # _classifier는 None으로 남음 → 워커는 멈추지 않고(추천 작업은 계속) 다음 식단 작업 때 다시 불러 봄
             logger.exception("식단 모델 로드 실패, 다음 식단 작업 때 다시 시도")
             raise
+        # 어떤 체크포인트가 서빙 중인지 MLflow 기록과 맞춰 볼 수 있게 남김 (캐시에 넣기 전에 → 실패하면 다음에 다시)
+        digest = checkpoint_digest(config.MEAL_MODEL_PATH)
+        logger.info("식단 모델 로드: %s, 체크포인트 sha256 %s", MODEL_VERSION, digest)
+        _classifier = classifier
     return _classifier
+
+
+def checkpoint_digest(path: str) -> str:
+    """체크포인트 파일 SHA-256 앞 12자리 (선형 헤드라 파일이 작아 한 번에 읽음)"""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
 
 
 async def _init_db() -> None:
