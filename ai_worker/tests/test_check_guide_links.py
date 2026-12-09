@@ -17,5 +17,10 @@ def test_empty_title_is_dead() -> None:
     assert is_dead(VIEW, "<title> | 국가건강정보포털 | 질병관리청</title>")
 
 
+def test_blank_title_is_dead() -> None:
+    assert is_dead(VIEW, "<title>   </title>")
+    assert is_dead(VIEW, "<html>제목 없음</html>")
+
+
 def test_other_site_with_title_is_alive() -> None:
     assert not is_dead("https://www.nosmokeguide.go.kr/helpness/counsel", "<title>금연길라잡이</title>")

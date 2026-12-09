@@ -24,7 +24,8 @@ def is_dead(final_url: str, html: str) -> bool:
     if final_url.split("?")[0].endswith(KDCA_HOME_PATH):
         return True
     title = re.search(r"<title>([^<]*)", html)
-    return title is None or title.group(1).strip().startswith("|")
+    text = title.group(1).strip() if title else ""
+    return not text or text.startswith("|")
 
 
 def fetch(url: str) -> tuple[str, str]:
