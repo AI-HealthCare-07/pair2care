@@ -14,8 +14,9 @@ import pandas as pd
 from app.services.prediction.features import FEATURE_NAMES
 from ml.retrain_compare import MIN_PERSONS_EACH
 from ml.serving_json import to_server_json
-from ml.train import DiseaseConfig
+from ml.train import SEED, DiseaseConfig
 
+BOOTSTRAP_ROUNDS: Final = 100  # 1단계 사람 단위 다시 뽑기 횟수 (Davis 2019 업데이트 고르기)
 MAX_NEWTON_STEPS: Final = 50  # 보정 계산 반복 상한 (보통 10번 안에 수렴)
 NEWTON_TOLERANCE: Final = 1e-10  # 한 번에 움직인 값이 이보다 작으면 멈춤
 
@@ -154,3 +155,25 @@ def build_updated_json(
     )
     spec["means_by_sex"] = current_spec["means_by_sex"]
     return spec
+
+
+def person_bootstrap_rounds(
+    person: pd.Series, n_rounds: int = BOOTSTRAP_ROUNDS, seed: int = SEED
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """사람 단위로 다시 뽑기 n_rounds번. 회차마다 (뽑힌 행 위치, 안 뽑힌 행 위치).
+
+    사람을 사람 수만큼 복원 추출하고, 뽑힌 사람의 행은 통째로(뽑힌 횟수만큼 반복) 넣음. 안 뽑힌 사람의 행은 예측 시험용.
+    같은 시드 + 같은 파일이면 같은 결과.
+    """
+    person_ids = np.asarray(person)
+    unique_persons = np.unique(person_ids)
+    rows_by_person = {p: np.flatnonzero(person_ids == p) for p in unique_persons}
+    rng = np.random.default_rng(seed)
+    rounds: list[tuple[np.ndarray, np.ndarray]] = []
+    for _ in range(n_rounds):
+        drawn = rng.choice(unique_persons, size=len(unique_persons), replace=True)
+        inside = np.concatenate([rows_by_person[p] for p in drawn])
+        not_drawn = np.setdiff1d(unique_persons, drawn)
+        outside = np.concatenate([rows_by_person[p] for p in not_drawn]) if len(not_drawn) else np.array([], dtype=int)
+        rounds.append((inside, outside))
+    return rounds

@@ -27,6 +27,7 @@ from ml.retrain import (  # noqa: E402
     fit_intercept_shift,
     fit_recalibration,
     has_enough_persons,
+    person_bootstrap_rounds,
     recalibrated_coefficients,
     select_pairs,
 )
@@ -201,3 +202,22 @@ def test_build_updated_json_keeps_v2_means_and_bumps_version() -> None:
     assert spec["means"] == v2["means"]
     assert spec["means_by_sex"] == v2["means_by_sex"]
     assert LogisticModel.from_dict(spec).model_version == "diabetes_risk:v3"
+
+
+def test_person_bootstrap_rounds_keep_each_person_whole_and_repeat_with_same_seed() -> None:
+    # 한 사람의 쌍은 비슷해서, 쌍 단위로 뽑으면 같은 사람이 학습과 시험 양쪽에 섞임 → 사람 단위로 통째로 뽑음
+    person = pd.Series([1, 1, 2, 3, 3, 3, 4, 5])
+    rows_per_person = person.value_counts()
+
+    first = person_bootstrap_rounds(person, n_rounds=20, seed=7)
+    second = person_bootstrap_rounds(person, n_rounds=20, seed=7)
+
+    assert len(first) == 20
+    for (inside, outside), (inside_again, outside_again) in zip(first, second, strict=True):
+        assert np.array_equal(inside, inside_again)
+        assert np.array_equal(outside, outside_again)
+        drawn = set(person.iloc[inside])
+        assert drawn.isdisjoint(set(person.iloc[outside]))
+        assert drawn | set(person.iloc[outside]) == set(person)
+        drawn_counts = person.iloc[inside].value_counts()
+        assert all(drawn_counts[p] % rows_per_person[p] == 0 for p in drawn)
