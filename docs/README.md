@@ -39,6 +39,7 @@
 |---|---|
 | [LLM_IMPLEMENTATION.md](LLM_IMPLEMENTATION.md) | 추천 구현 : 오늘의 한 가지, 다음 끼니 생성 요청과 조회, 처리 흐름 |
 | [llm-pipeline.md](llm-pipeline.md) | 추천 흐름: 오늘의 한 가지, 다음 끼니, 식단 챗봇(초안), 평가, 개선 고리 (REQ-NFR-019) |
+| [chatbot-common-frame.md](chatbot-common-frame.md) | 챗봇 공통 틀 명세(초안) : 질문이 지나가는 10단계, 의도 분류, LLM 답 모양, 숫자 대조 범위, 코드 위치, Tool 둘일 때, 고정 문장 |
 
 ## 🗓 진행 기록
 | 문서 | 내용 |
