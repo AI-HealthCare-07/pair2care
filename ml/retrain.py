@@ -117,3 +117,13 @@ def fit_recalibration(logit: np.ndarray, y: np.ndarray) -> tuple[float, float] |
             intercept, slope = float(params[0]), float(params[1])
             return (intercept, slope) if slope > 0 else None
     raise RuntimeError("절편, 기울기 보정이 수렴하지 않음")
+
+
+def recalibrated_coefficients(
+    intercept: float, coefficients: dict[str, float], shift: float, slope: float
+) -> tuple[float, dict[str, float]]:
+    """②③의 (a, b)를 서버가 쓰는 원래 단위 절편, 계수로 바꿈: 절편' = a + b × 절편, 계수' = b × 계수 (②는 b=1).
+
+    a + b × (절편 + Σ 계수 × 입력) = (a + b × 절편) + Σ (b × 계수) × 입력 이라 확률이 그대로 같음.
+    """
+    return shift + slope * intercept, {name: slope * value for name, value in coefficients.items()}

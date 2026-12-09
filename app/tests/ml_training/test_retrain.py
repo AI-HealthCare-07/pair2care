@@ -23,9 +23,10 @@ from ml.retrain import (  # noqa: E402
     fit_intercept_shift,
     fit_recalibration,
     has_enough_persons,
+    recalibrated_coefficients,
     select_pairs,
 )
-from ml.train import DISEASES  # noqa: E402
+from ml.train import DISEASES, server_probability  # noqa: E402
 
 
 def make_pair_rows() -> pd.DataFrame:
@@ -150,3 +151,19 @@ def test_fit_recalibration_drops_when_slope_not_positive() -> None:
     y = (rng.random(20000) < 1 / (1 + np.exp(-(0.2 - 0.5 * logit)))).astype(int)
 
     assert fit_recalibration(logit, y) is None
+
+
+def test_recalibrated_coefficients_match_recalibrated_probability() -> None:
+    # 서버는 절편 + 계수 × 입력만 계산함 → ②③의 a, b를 계수로 바꿔도 sigmoid(a + b × v2 로짓)과 같은 확률이어야 함
+    rng = np.random.default_rng(4)
+    x = pd.DataFrame(rng.normal(size=(50, len(FEATURE_NAMES))), columns=list(FEATURE_NAMES))
+    intercept = -3.0
+    values = rng.normal(0, 0.3, len(FEATURE_NAMES))
+    coefficients = {name: float(values[i]) for i, name in enumerate(FEATURE_NAMES)}
+    logit = intercept + sum(coefficients[name] * x[name].to_numpy() for name in FEATURE_NAMES)
+
+    new_intercept, new_coefficients = recalibrated_coefficients(intercept, coefficients, 0.4, 0.7)
+
+    expected = 1 / (1 + np.exp(-(0.4 + 0.7 * logit)))
+    actual = server_probability({"intercept": new_intercept, "coefficients": new_coefficients}, x)
+    assert np.max(np.abs(actual - expected)) < 1e-9
