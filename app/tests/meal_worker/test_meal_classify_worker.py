@@ -205,6 +205,21 @@ class TestMealClassifyWorker(TruncationTestCase):
         assert saved.status == MealStatus.COMPLETED
         assert self.classifier.seen == [IMAGE_BYTES]
 
+    async def test_malformed_image_key_fails_at_once_without_retry(self) -> None:
+        # put이 만든 키 모양이 아니면 저장소가 ValueError → 다시 해도 같으니 재시도 없이 FAILED (12/9 결정)
+        get = Mock(wraps=meal_storage.get)
+        self.enterContext(patch.object(meal_runner, "read_image", meal_runner.read_from_storage))
+        self.enterContext(patch.object(meal_storage, "get", get))
+        meal = await self.make_meal(image_url="meals/1/not-a-storage-key.jpg")
+
+        result = await self.publish_and_wait(meal)
+
+        saved = await Meal.get(id=meal.id)
+        assert (saved.status, saved.retry_count) == (MealStatus.FAILED, 1)
+        assert result["status"] == "FAILED"
+        get.assert_called_once_with("meals/1/not-a-storage-key.jpg")
+        assert self.classifier.seen == []
+
     async def test_missing_image_fails_at_once_without_retry(self) -> None:
         # 사진이 저장소에 없으면 다시 해도 같음 → 재시도 없이 FAILED (api.md 10-2)
         self.read_image.side_effect = FileNotFoundError(IMAGE_KEY)

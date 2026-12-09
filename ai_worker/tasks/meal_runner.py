@@ -50,7 +50,12 @@ class MealClassifier(Protocol):
 def read_from_storage(key: str) -> bytes:
     # 10-1이 meal_storage.put으로 저장한 키 (meals.image_url). 동기 함수라 asyncio.to_thread로 부름
     # 사진이 없으면 FileNotFoundError → 재시도 없이 FAILED, 접속, 권한 오류는 그대로 올라와 재시도 (12/9 이지희와 합의)
-    return meal_storage.get(key)
+    try:
+        return meal_storage.get(key)
+    except ValueError as error:
+        # put이 만든 키 모양이 아님 → 다시 해도 같아서 재시도 없이 FAILED (12/9 결정)
+        # 읽기에서만 바꿈: 분류 쪽 ValueError까지 넓게 잡으면 버그가 묻힘. 키는 로그에 남기지 않음
+        raise MealImageError("식단 사진 키 형식이 아니에요") from error
 
 
 read_image: Callable[[str], bytes] = read_from_storage
