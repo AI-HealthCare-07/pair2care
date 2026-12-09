@@ -4,7 +4,7 @@
 facts 규칙은 #318 4장: 반올림이 끝난 값만, 계산이 필요한 값은 미리, 판정은 한국어 문장 (12/9 지연 님).
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -17,6 +17,7 @@ from app.services.meal_feedback_rules import (
     DAILY_REFERENCE,
     FEEDBACK_KEYS,
     MEAL_HIGH_PERCENT,
+    NUTRIENT_KEYS,
     ZERO,
     FeedbackItem,
     FeedbackLevel,
@@ -243,6 +244,36 @@ class CatalogFood:
     name: str
     model_label: str
     nutrients: Mapping[str, NutrientValue]
+
+
+class FoodRow(Protocol):
+    """foods 한 줄에서 챗봇이 쓰는 칸 (Food 모델이 맞춤). 영양 칸 이름은 NUTRIENT_KEYS와 같음."""
+
+    @property
+    def id(self) -> int: ...
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def model_label(self) -> str: ...
+
+
+def catalog_from_foods(foods: Iterable[FoodRow]) -> list[CatalogFood]:
+    """foods 행을 1인분 값 그대로 CatalogFood로."""
+    return [
+        CatalogFood(
+            name=food.name,
+            model_label=food.model_label,
+            nutrients={key: getattr(food, key) for key in NUTRIENT_KEYS},
+        )
+        for food in foods
+    ]
+
+
+def food_names_by_id(foods: Iterable[FoodRow]) -> dict[int, str]:
+    """끼니의 food_id → 화면 이름."""
+    return {food.id: food.name for food in foods}
 
 
 def food_values(

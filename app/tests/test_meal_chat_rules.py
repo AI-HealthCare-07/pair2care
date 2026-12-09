@@ -16,8 +16,10 @@ from app.models.meals import MealStatus
 from app.services.health_log_rules import KST
 from app.services.meal_chat_rules import (
     CatalogFood,
+    catalog_from_foods,
     day_window,
     food_facts_fallback,
+    food_names_by_id,
     food_rank,
     food_reference,
     food_values,
@@ -446,3 +448,29 @@ def test_ok_fallback_numbers_all_come_from_facts(index: int) -> None:
 
     assert text
     assert numbers_in(text) <= numbers_in(result.facts), text
+
+
+@dataclass
+class FakeFood:
+    id: int
+    name: str
+    model_label: str
+    kcal: Decimal | None = None
+    carbs_g: Decimal | None = None
+    sugar_g: Decimal | None = None
+    sodium_mg: Decimal | None = None
+    protein_g: Decimal | None = None
+    fat_g: Decimal | None = None
+
+
+def test_catalog_from_foods_keeps_names_and_one_serving_nutrients() -> None:
+    """foods 행을 1인분 값 그대로 CatalogFood로, 끼니용 {id: 이름}도."""
+    foods = [FakeFood(1, "갈비탕", "갈비탕", sodium_mg=Decimal("518.10"), carbs_g=None)]
+
+    catalog = catalog_from_foods(foods)
+
+    assert catalog[0].name == "갈비탕"
+    assert catalog[0].nutrients["sodium_mg"] == Decimal("518.10")
+    assert catalog[0].nutrients["carbs_g"] is None
+    assert set(catalog[0].nutrients) == {"kcal", "carbs_g", "sugar_g", "sodium_mg", "protein_g", "fat_g"}
+    assert food_names_by_id(foods) == {1: "갈비탕"}
