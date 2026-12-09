@@ -5,8 +5,10 @@
 
 import asyncio
 import json
+import sys
 import time
 from datetime import date, datetime
+from types import ModuleType
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -17,7 +19,7 @@ from ai_worker.core import config
 from ai_worker.core import default_logger as worker_logger
 from ai_worker.main import ensure_group, finish_message, process_message
 from ai_worker.tasks import meal_runner
-from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, MealImageError
+from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, MealImageError, MealModelError
 from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
 from app.models.users import Gender, User
@@ -26,6 +28,7 @@ from shared.tasks import DEAD_LETTER_KEY, GROUP_NAME, KST, RESULT_CHANNEL, STREA
 IMAGE_KEY = "meals/1/fake.jpg"
 IMAGE_BYTES = b"fake-image"
 CONSUMER = "meal-worker-test"
+REAL_GET_CLASSIFIER = meal_runner.get_classifier  # setUp이 가짜로 바꾸기 전 진짜 (지연 로드 테스트용)
 
 
 class FakeClassifier:
@@ -459,3 +462,37 @@ class TestMealClassifyWorker(TruncationTestCase):
 
         assert result["status"] == "COMPLETED"
         assert self.read_image.call_count == 1
+
+    def use_real_loader(self, load_classifier: Mock) -> None:
+        """진짜 get_classifier를 쓰되, torch 모듈(meal_classify) 자리에 가짜 load_classifier를 끼움 (CI엔 torch 없음)"""
+        fake_module = ModuleType("ai_worker.tasks.meal_classify")
+        fake_module.load_classifier = load_classifier  # type: ignore[attr-defined]
+        self.enterContext(patch.dict(sys.modules, {"ai_worker.tasks.meal_classify": fake_module}))
+        self.enterContext(patch.object(meal_runner, "get_classifier", REAL_GET_CLASSIFIER))
+        self.enterContext(patch.object(meal_runner, "_classifier", None))
+
+    async def test_model_is_loaded_once_on_first_meal_task(self) -> None:
+        load = Mock(return_value=self.classifier)
+        self.use_real_loader(load)
+
+        for _ in range(2):
+            result = await self.publish_and_wait(await self.make_meal())
+            assert result["status"] == "COMPLETED"
+
+        load.assert_called_once_with(config.MEAL_MODEL_PATH, config.MEAL_BACKBONE_REVISION)
+
+    async def test_model_load_failure_fails_meal_and_retries_load_next_task(self) -> None:
+        # 모델 파일을 못 읽으면 다시 해도 같음 → 그 식단만 바로 FAILED. 워커는 계속 돌고 다음 식단 작업 때 다시 불러 봄
+        self.enterContext(patch("ai_worker.main.asyncio.sleep", AsyncMock()))
+        load = Mock(side_effect=[MealModelError("체크포인트 없음"), self.classifier])
+        self.use_real_loader(load)
+        first, second = await self.make_meal(), await self.make_meal()
+
+        with self.assertLogs(worker_logger, level="ERROR"):
+            failed = await self.publish_and_wait(first)
+        completed = await self.publish_and_wait(second)
+
+        assert (failed["status"], completed["status"]) == ("FAILED", "COMPLETED")
+        saved = await Meal.get(id=first.id)
+        assert (saved.status, saved.retry_count) == (MealStatus.FAILED, 1)
+        assert load.call_count == 2

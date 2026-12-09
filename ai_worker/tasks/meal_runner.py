@@ -16,7 +16,7 @@ from tortoise.transactions import in_transaction
 
 from ai_worker.core import config
 from ai_worker.core import default_logger as logger
-from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, MealImageError
+from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, MealImageError, MealModelError
 from app.core.db.databases import TORTOISE_ORM
 from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
@@ -32,7 +32,12 @@ class MealLabelError(Exception):
 MEAL_TASK_TIMEOUT_SEC = 60
 
 # 다시 해도 같은 실패 → 재시도 없이 바로 FAILED (api.md 10-2). 그 밖의 오류는 run_with_retry가 3번까지
-UNRETRYABLE_ERRORS: tuple[type[Exception], ...] = (FileNotFoundError, MealImageError, MealLabelError)
+UNRETRYABLE_ERRORS: tuple[type[Exception], ...] = (
+    FileNotFoundError,
+    MealImageError,
+    MealLabelError,
+    MealModelError,
+)
 
 
 class MealClassifier(Protocol):
@@ -58,7 +63,12 @@ def get_classifier() -> MealClassifier:
         # ai_worker.main을 import하는 테스트(추천 워커 등)까지 깨짐 (AGENTS.md 4장 예외, 12/9 결정)
         from ai_worker.tasks.meal_classify import load_classifier
 
-        _classifier = load_classifier(config.MEAL_MODEL_PATH, config.MEAL_BACKBONE_REVISION)
+        try:
+            _classifier = load_classifier(config.MEAL_MODEL_PATH, config.MEAL_BACKBONE_REVISION)
+        except MealModelError:
+            # _classifier는 None으로 남음 → 워커는 멈추지 않고(추천 작업은 계속) 다음 식단 작업 때 다시 불러 봄
+            logger.exception("식단 모델 로드 실패, 다음 식단 작업 때 다시 시도")
+            raise
     return _classifier
 
 
