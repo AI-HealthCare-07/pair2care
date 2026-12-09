@@ -307,3 +307,14 @@ class TestMealClassifyWorker(TruncationTestCase):
             "old-model",
             before.updated_at,
         )
+
+    async def test_redelivered_processing_meal_is_classified(self) -> None:
+        # 분류 중 워커가 죽으면 식단은 PROCESSING으로 남고 메시지가 다시 배달됨 → 이어서 처리
+        meal = await self.make_meal(status=MealStatus.PROCESSING)
+
+        result = await self.publish_and_wait(meal)
+
+        saved = await Meal.get(id=meal.id)
+        assert (saved.status, saved.retry_count, saved.model_version) == (MealStatus.COMPLETED, 0, MODEL_VERSION)
+        assert result["status"] == "COMPLETED"
+        assert self.classifier.seen == [IMAGE_BYTES]
