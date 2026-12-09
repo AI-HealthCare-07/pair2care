@@ -233,3 +233,47 @@ def make_candidates(
         "refit_pairs_only": refit_pairs_only,
     }
     return candidates
+
+
+@dataclass(frozen=True)
+class OutOfBag:
+    """안 뽑힌 회차의 예측을 쌍마다 평균낸 것.
+
+    predictions: 후보 이름 → 쌍마다 평균 확률 (한 번도 안 빠졌거나 그 후보가 매번 탈락이면 NaN)
+    times_out: 쌍마다 안 뽑힌 회차 수
+    failed_rounds: 후보 이름 → 만들 수 없어(None) 뺀 회차 수 (③ 기울기 0 이하)
+    """
+
+    predictions: dict[str, np.ndarray]
+    times_out: np.ndarray
+    failed_rounds: dict[str, int]
+
+
+def collect_out_of_bag(
+    data: PairData, candidates: Mapping[str, Candidate], rounds: list[tuple[np.ndarray, np.ndarray]]
+) -> OutOfBag:
+    """회차마다 뽑힌 쌍으로 후보를 만들어 안 뽑힌 쌍에 예측하고, 쌍마다 평균을 모음 (Davis 2019 1단계).
+
+    모든 예측이 그 쌍을 학습에 안 쓴 모델의 예측이라 외워서 맞힌 점수가 섞이지 않음.
+    """
+    n_pairs = len(data.y)
+    sums = {name: np.zeros(n_pairs) for name in candidates}
+    counts = {name: np.zeros(n_pairs) for name in candidates}
+    times_out = np.zeros(n_pairs)
+    failed_rounds = dict.fromkeys(candidates, 0)
+    for inside, outside in rounds:
+        if len(outside) == 0:
+            continue
+        times_out[outside] += 1
+        train_x, train_y = data.x.iloc[inside], data.y.iloc[inside]
+        test_x = data.x.iloc[outside]
+        for name, candidate in candidates.items():
+            p = candidate(train_x, train_y, test_x)
+            if p is None:
+                failed_rounds[name] += 1
+                continue
+            sums[name][outside] += p
+            counts[name][outside] += 1
+    with np.errstate(invalid="ignore", divide="ignore"):
+        predictions = {name: np.where(counts[name] > 0, sums[name] / counts[name], np.nan) for name in candidates}
+    return OutOfBag(predictions=predictions, times_out=times_out, failed_rounds=failed_rounds)

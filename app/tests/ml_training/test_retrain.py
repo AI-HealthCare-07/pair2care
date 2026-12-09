@@ -20,8 +20,10 @@ from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
 from app.services.prediction.model import LogisticModel  # noqa: E402
 from ml.retrain import (  # noqa: E402
     CANDIDATE_NAMES,
+    PairData,
     PersonCounts,
     build_updated_json,
+    collect_out_of_bag,
     count_persons,
     drop_duplicate_pairs,
     drop_invalid_rows,
@@ -269,3 +271,36 @@ def test_keep_candidate_is_current_model() -> None:
     keep = make_candidates(current_spec, cfg, knhanes_x, knhanes_y)["keep"]
 
     assert np.array_equal(keep(pairs_x, pairs_y, test_x), server_probability(current_spec, test_x))
+
+
+def make_pair_data(n_persons: int, seed: int) -> PairData:
+    """사람마다 쌍 1–3개인 가상 쌍 (입력, 정답 모두 가짜)."""
+    rng = np.random.default_rng(seed)
+    person = pd.Series(np.repeat(np.arange(1, n_persons + 1), rng.integers(1, 4, n_persons)))
+    x, y = make_fake_inputs(len(person), seed)
+    return PairData(x=x, y=y, person=person)
+
+
+def test_collect_out_of_bag_averages_predictions_from_rounds_where_pair_was_left_out() -> None:
+    # 모든 예측이 "그 쌍을 학습에 안 쓴 모델"의 예측이어야 외워서 맞힌 점수가 안 섞임.
+    # 진짜 학습 대신 결과가 뻔한 가짜 후보로 모은 값과 횟수만 확인
+    data = make_pair_data(40, seed=8)
+    rounds = person_bootstrap_rounds(data.person, n_rounds=30, seed=9)
+    candidates = {
+        "constant": lambda train_x, train_y, test_x: np.full(len(test_x), 0.3),
+        "age": lambda train_x, train_y, test_x: test_x["age"].to_numpy() / 100,
+        "never": lambda train_x, train_y, test_x: None,
+    }
+
+    result = collect_out_of_bag(data, candidates, rounds)
+
+    expected_times_out = np.zeros(len(data.y))
+    for _, outside in rounds:
+        expected_times_out[outside] += 1
+    assert np.array_equal(result.times_out, expected_times_out)
+    left_out = expected_times_out > 0
+    assert np.allclose(result.predictions["constant"][left_out], 0.3)
+    assert np.allclose(result.predictions["age"][left_out], data.x["age"].to_numpy()[left_out] / 100)
+    assert np.all(np.isnan(result.predictions["constant"][~left_out]))
+    assert np.all(np.isnan(result.predictions["never"]))
+    assert result.failed_rounds == {"constant": 0, "age": 0, "never": 30}
