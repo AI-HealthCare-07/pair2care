@@ -40,9 +40,9 @@ export const YEARS_NOTICE = '숫자는 같은 성별 평균인 사람보다 건�
 /** S-09 "지난번과 비교" 카드 제목. 5-3 previous는 이전 설문이라 지난주가 아닐 수 있음 (12/1 성은 님) */
 export const COMPARE_TITLE = '지난번과 비교'
 
-/** 관리 중 카드 (진단 "예" → 예측 안 함, api.md 5-0 managed_diseases). 진단만 받고 치료는 안 받는 분도 있어서 "진료를 이어 가세요" 대신 (12/1 1-⑧) */
+/** 관리 중 카드 (진단 "예" → 예측 안 함, api.md 5-0 managed_diseases). 진단만 받고 치료는 안 받는 분도 있어서 "진료를 이어 가세요" 대신 (12/1 1-⑧). 챗봇 위험도 Tool과 같은 문장 (#321 성은 리뷰) */
 export const MANAGED_TITLE = '관리 중'
-export const MANAGED_MESSAGE = '진단받은 질환은 위험도를 계산하지 않아요. 담당 의료진과 꾸준히 관리해 보세요'
+export const MANAGED_MESSAGE = '이미 진단받은 질환은 위험도를 보여 드리지 않아요. 담당 의료진과 꾸준히 관리해 보세요.'
 
 /** 질환 하나만 계산이 안 됐을 때 그 카드에 보이는 문구 */
 export const MISSING_MESSAGE = '이번에는 위험도를 계산하지 못했어요'
