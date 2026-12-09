@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from app.services.prediction.features import FEATURE_NAMES
+from ml.compare import percentile_interval
 from ml.retrain_compare import MIN_PERSONS_EACH
 from ml.serving_json import to_server_json
 from ml.train import SEED, DiseaseConfig, fit_coefficients, server_probability
@@ -312,3 +313,18 @@ def brier_samples(
         for name, p in kept.items():
             samples[name][i] = float(np.mean((p[inside] - labels[inside]) ** 2))
     return samples
+
+
+def choose_update(samples: Mapping[str, np.ndarray]) -> str:
+    """중앙값 Brier가 가장 작은 후보를 찾고, ①부터 더 단순한 후보와의 짝지은 차이 95% 구간이 0을 포함하면
+    그 단순한 후보를 고름 (확실히 낫다고 말할 수 없으면 덜 고친 쪽, Davis 2019). 가장 좋은 게 ①이면 유지.
+
+    samples에 없는 후보(매번 탈락)는 건너뜀.
+    """
+    names = [name for name in CANDIDATE_NAMES if name in samples]
+    best = min(names, key=lambda name: float(np.median(samples[name])))
+    for simpler in names[: names.index(best)]:
+        lower, _ = percentile_interval(samples[simpler] - samples[best])
+        if lower <= 0:
+            return simpler
+    return best

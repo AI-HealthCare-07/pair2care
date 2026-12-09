@@ -25,6 +25,7 @@ from ml.retrain import (  # noqa: E402
     PersonCounts,
     brier_samples,
     build_updated_json,
+    choose_update,
     collect_out_of_bag,
     count_empty_rounds,
     count_persons,
@@ -340,3 +341,38 @@ def test_brier_samples_compare_candidates_on_same_people() -> None:
     assert all(len(values) == 200 and np.all(np.isfinite(values)) for values in first.values())
     assert np.median(first["good"]) < np.median(first["flat"])
     assert all(np.array_equal(first[name], second[name]) for name in first)
+
+
+def make_brier(offsets: dict[str, float], noise: float) -> dict[str, np.ndarray]:
+    """가짜 Brier 1000회. 모든 후보가 같은 흔들림을 공유(같은 사람들로 잰 것처럼)하고, offset만큼 나쁨."""
+    rng = np.random.default_rng(12)
+    shared = rng.normal(0.2, 0.01, 1000)
+    return {name: shared + offset + rng.normal(0, noise, 1000) for name, offset in offsets.items()}
+
+
+def test_choose_update_keeps_current_model_when_it_is_best() -> None:
+    samples = make_brier(
+        {"keep": 0.0, "intercept": 0.01, "recalibrate": 0.01, "refit_with_knhanes": 0.01, "refit_pairs_only": 0.01},
+        noise=0.001,
+    )
+
+    assert choose_update(samples) == "keep"
+
+
+def test_choose_update_picks_best_when_clearly_better_than_every_simpler() -> None:
+    samples = make_brier(
+        {"keep": 0.02, "intercept": 0.015, "recalibrate": 0.01, "refit_with_knhanes": 0.005, "refit_pairs_only": 0.0},
+        noise=0.001,
+    )
+
+    assert choose_update(samples) == "refit_pairs_only"
+
+
+def test_choose_update_prefers_simpler_when_difference_interval_includes_zero() -> None:
+    # 가장 좋은 ⑤와 ②의 차이 구간이 0을 포함 → 확실히 낫다고 말할 수 없어 덜 고친 ②. ③은 탈락해 없음
+    samples = make_brier(
+        {"keep": 0.02, "intercept": 0.0002, "refit_with_knhanes": 0.0001, "refit_pairs_only": 0.0},
+        noise=0.001,
+    )
+
+    assert choose_update(samples) == "intercept"
