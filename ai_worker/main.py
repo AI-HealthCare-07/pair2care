@@ -7,6 +7,10 @@ from redis.exceptions import ResponseError
 
 from ai_worker.core import config
 from ai_worker.core import default_logger as logger
+
+# meal_runner가 app 설정(app.core.config)을 불러옴 → 워커 시작 때 Config 검사가 돌아,
+# 설정이 틀리면(운영인데 MEAL_STORAGE=local, R2 값 빔, 짧은 SECRET_KEY) Redis 작업을 받기 전에 끝남
+# (#326 CodeRabbit 지적 2). 함수 안으로 옮기면 이 검사가 사라짐 → ai_worker/tests/test_worker_startup_config.py
 from ai_worker.tasks.meal_runner import meal_status, run_meal_classify
 from shared.tasks import DEAD_LETTER_KEY, GROUP_NAME, RESULT_CHANNEL, STREAM_KEY, TaskMessage, TaskResult, TaskType
 
