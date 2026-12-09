@@ -38,6 +38,7 @@
 | 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 400 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 400 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 400 (2-1, `field: consents`) · `CRISIS_TITLE_SHARED` 400 (8-7, 함께하는 챌린지 제목에 위기 표현 → 같은 높이의 `crisis_notice`로 109 카드, REQ-NFR-015) |
 | 상태 코드 | 200 조회·수정 / 201 생성 / 204 삭제 / 400 규칙 위반 / 401 인증 / 404 없음 / 403 권한 없음(예: 호스트만 가능) / 409 중복·순서 충돌 / 410 만료(예: 초대 링크 7일) / 422 형식 오류 / 429 횟수 제한(예: 응원 하루 1번) |
 | 로그 | 요청·응답 본문의 건강 수치는 서버 로그에 남기지 않음 (REQ-NFR-006) |
+| 요청 횟수 제한 | nginx가 IP마다 셈 (4주차 멘토링 13번, `infra/nginx/*.conf`). 모든 `/api/` 초당 50번(순간 150번까지, 토큰 갱신 2-3과 로그아웃 2-4는 뺌), 로그인 2-2 분당 30번(순간 10번), 초대 수락 8-4 분당 10번(순간 3번). 넘으면 **429** `{ "detail": "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.", "code": "RATE_LIMITED" }` (앱 `ErrorCode`가 아니라 nginx가 줌). 로그인 5번 실패 잠금(2-2)과는 따로 |
 | 오래 걸리는 작업 | LLM·식단 사진·결과지 OCR은 `202 + task_id` (AI 워커 TaskMessage·SSE와 같은 이름) → Redis Stream 워커 → 공통 SSE(12-6)의 `event: task`로 결과 알림 → 프론트가 해당 조회 API로 다시 가져옴 (REQ-NFR-005). 결과 내용은 이벤트에 넣지 않음 |
 
 ---
