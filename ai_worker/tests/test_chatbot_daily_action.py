@@ -65,3 +65,14 @@ class DailyActionToolTests(IsolatedAsyncioTestCase):
         self.assertIn("준비 중", tool.fallback_text(no_record))
         self.assertIn("쉬어 가요", tool.fallback_text(held))
         self.assertIn("점심 뒤 10분 걸어 보세요", tool.fallback_text(ok))
+
+
+def test_tools_package_import_registers_daily_action() -> None:
+    # 새 프로세스에서 tools 패키지만 불러와도 등록되는지 (공통 틀이 쓰는 경로, #320 CodeRabbit)
+    import subprocess
+    import sys
+
+    code = (
+        "import ai_worker.chatbot.tools; from ai_worker.chatbot.tool_base import TOOLS; assert 'daily_action' in TOOLS"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
