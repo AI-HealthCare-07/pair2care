@@ -179,3 +179,18 @@ class TestMealClassifyWorker(TruncationTestCase):
         assert len(self.classifier.seen) == 1
         assert any("없는음식" in line for line in logs.output)
         assert not any(IMAGE_KEY in line or self.user.email in line for line in logs.output)
+
+    async def test_missing_image_fails_at_once_without_retry(self) -> None:
+        # 사진이 저장소에 없으면 다시 해도 같음 → 재시도 없이 FAILED (api.md 10-2)
+        self.read_image.side_effect = FileNotFoundError(IMAGE_KEY)
+        meal = await self.make_meal()
+
+        with self.assertLogs(worker_logger, level="WARNING") as logs:
+            result = await self.publish_and_wait(meal)
+
+        saved = await Meal.get(id=meal.id)
+        assert (saved.status, saved.retry_count) == (MealStatus.FAILED, 1)
+        assert result["status"] == "FAILED"
+        self.read_image.assert_called_once_with(IMAGE_KEY)
+        assert self.classifier.seen == []
+        assert not any(IMAGE_KEY in line for line in logs.output)

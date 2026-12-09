@@ -25,6 +25,10 @@ class MealLabelError(Exception):
     """모델 라벨이 foods에 없음 (모델과 시드가 어긋남). 다시 해도 같아서 재시도하지 않음"""
 
 
+# 다시 해도 같은 실패 → 재시도 없이 바로 FAILED (api.md 10-2). 그 밖의 오류는 run_with_retry가 3번까지
+UNRETRYABLE_ERRORS: tuple[type[Exception], ...] = (FileNotFoundError, MealLabelError)
+
+
 class MealClassifier(Protocol):
     def classify(self, image_bytes: bytes) -> list[Candidate]: ...
 
@@ -64,6 +68,7 @@ async def to_saved_candidates(candidates: list[Candidate]) -> list[dict[str, int
     food_ids = dict(await Food.filter(model_label__in=labels).values_list("model_label", "id"))
     unknown = [label for label in labels if label not in food_ids]
     if unknown:
+        logger.warning("foods에 없는 모델 라벨: %s", ", ".join(unknown))
         raise MealLabelError(", ".join(unknown))
     return [{"food_id": food_ids[candidate.model_label], "score": candidate.score} for candidate in candidates]
 
@@ -90,14 +95,14 @@ async def run_meal_classify(task: TaskMessage) -> None:
     meal.status = MealStatus.PROCESSING
     meal.updated_at = datetime.now(KST)
     await meal.save(update_fields=["status", "updated_at"])
-    image_bytes = await asyncio.to_thread(read_image, meal.image_url)
-    classifier = get_classifier()
-    candidates = await asyncio.to_thread(classifier.classify, image_bytes)
     try:
+        image_bytes = await asyncio.to_thread(read_image, meal.image_url)
+        classifier = get_classifier()
+        candidates = await asyncio.to_thread(classifier.classify, image_bytes)
         meal.candidates = await to_saved_candidates(candidates)
-    except MealLabelError as error:
-        # 로그에는 라벨 이름만 (사용자, 사진 정보는 남기지 않음)
-        logger.warning("foods에 없는 모델 라벨이라 식단 분류 실패: %s", error)
+    except UNRETRYABLE_ERRORS as error:
+        # 로그에는 작업 id와 오류 종류만 (사진 키, 사용자 정보는 남기지 않음)
+        logger.warning("재시도 없이 식단 분류 실패: %s %s", task.task_id, type(error).__name__)
         await _mark_failed(meal)
         return
     meal.model_version = MODEL_VERSION
