@@ -13,11 +13,16 @@ from typing import Protocol
 from tortoise import Tortoise
 
 from ai_worker.core import config
+from ai_worker.core import default_logger as logger
 from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate
 from app.core.db.databases import TORTOISE_ORM
 from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
 from shared.tasks import KST, TaskMessage
+
+
+class MealLabelError(Exception):
+    """모델 라벨이 foods에 없음 (모델과 시드가 어긋남). 다시 해도 같아서 재시도하지 않음"""
 
 
 class MealClassifier(Protocol):
@@ -57,7 +62,25 @@ async def to_saved_candidates(candidates: list[Candidate]) -> list[dict[str, int
     """모델 라벨을 foods.id로 바꿈. DB에는 food_id, score만 두고 1인분 값은 10-4 응답 때 붙임"""
     labels = [candidate.model_label for candidate in candidates]
     food_ids = dict(await Food.filter(model_label__in=labels).values_list("model_label", "id"))
+    unknown = [label for label in labels if label not in food_ids]
+    if unknown:
+        raise MealLabelError(", ".join(unknown))
     return [{"food_id": food_ids[candidate.model_label], "score": candidate.score} for candidate in candidates]
+
+
+async def _mark_failed(meal: Meal) -> None:
+    """재시도해도 같은 실패 → 바로 FAILED, retry_count + 1 (10-6 다시 분석 횟수)"""
+    meal.status = MealStatus.FAILED
+    meal.retry_count += 1
+    meal.updated_at = datetime.now(KST)
+    await meal.save(update_fields=["status", "retry_count", "updated_at"])
+
+
+async def meal_status(task: TaskMessage) -> MealStatus:
+    """발행할 상태는 DB에 저장된 값 (재시도 없는 실패도 runner는 정상으로 끝나서)"""
+    await _init_db()
+    meal = await Meal.get(id=task.target_id, user_id=task.user_id)
+    return meal.status
 
 
 async def run_meal_classify(task: TaskMessage) -> None:
@@ -70,7 +93,13 @@ async def run_meal_classify(task: TaskMessage) -> None:
     image_bytes = await asyncio.to_thread(read_image, meal.image_url)
     classifier = get_classifier()
     candidates = await asyncio.to_thread(classifier.classify, image_bytes)
-    meal.candidates = await to_saved_candidates(candidates)
+    try:
+        meal.candidates = await to_saved_candidates(candidates)
+    except MealLabelError as error:
+        # 로그에는 라벨 이름만 (사용자, 사진 정보는 남기지 않음)
+        logger.warning("foods에 없는 모델 라벨이라 식단 분류 실패: %s", error)
+        await _mark_failed(meal)
+        return
     meal.model_version = MODEL_VERSION
     meal.status = MealStatus.COMPLETED
     meal.updated_at = datetime.now(KST)

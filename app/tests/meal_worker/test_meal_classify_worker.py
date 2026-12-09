@@ -13,6 +13,7 @@ from redis.asyncio import Redis
 from tortoise.contrib.test import TruncationTestCase
 
 from ai_worker.core import config
+from ai_worker.core import default_logger as worker_logger
 from ai_worker.main import ensure_group, process_message
 from ai_worker.tasks import meal_runner
 from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate
@@ -151,3 +152,30 @@ class TestMealClassifyWorker(TruncationTestCase):
 
         assert statuses == [MealStatus.PROCESSING]
         assert (await Meal.get(id=meal.id)).status == MealStatus.COMPLETED
+
+    async def publish_and_wait(self, meal: Meal) -> dict[str, Any]:
+        """작업 하나를 처리하고 발행된 결과를 받아 옴"""
+        message_id, fields = await self.send(meal)
+        async with self.redis.pubsub() as results:
+            await results.subscribe(RESULT_CHANNEL)
+            await process_message(self.redis, message_id, fields)
+            async with asyncio.timeout(2):
+                async for event in results.listen():
+                    if event["type"] == "message":
+                        return dict(json.loads(event["data"]))
+        raise AssertionError("결과가 발행되지 않음")
+
+    async def test_unknown_label_fails_at_once_without_retry(self) -> None:
+        # 모델 라벨이 foods에 없으면 다시 해도 같음 → 재시도 없이 FAILED (api.md 10-2)
+        self.classifier.candidates = [Candidate("없는음식", 0.9)]
+        meal = await self.make_meal()
+
+        with self.assertLogs(worker_logger, level="WARNING") as logs:
+            result = await self.publish_and_wait(meal)
+
+        saved = await Meal.get(id=meal.id)
+        assert (saved.status, saved.retry_count, saved.candidates) == (MealStatus.FAILED, 1, None)
+        assert result["status"] == "FAILED"
+        assert len(self.classifier.seen) == 1
+        assert any("없는음식" in line for line in logs.output)
+        assert not any(IMAGE_KEY in line or self.user.email in line for line in logs.output)

@@ -7,7 +7,7 @@ from redis.exceptions import ResponseError
 
 from ai_worker.core import config
 from ai_worker.core import default_logger as logger
-from ai_worker.tasks.meal_runner import run_meal_classify
+from ai_worker.tasks.meal_runner import meal_status, run_meal_classify
 from shared.tasks import DEAD_LETTER_KEY, GROUP_NAME, RESULT_CHANNEL, STREAM_KEY, TaskMessage, TaskResult, TaskType
 
 CONSUMER_NAME = config.WORKER_NAME or socket.gethostname()
@@ -110,6 +110,9 @@ async def finish_message(redis: Redis, message_id: str, task: TaskMessage, is_su
         if status not in ("COMPLETED", "FAILED"):
             await redis.xack(STREAM_KEY, GROUP_NAME, message_id)
             return
+    elif is_success:
+        # 재시도 없는 실패(없는 라벨 등)도 runner는 정상으로 끝남 → DB에 저장된 상태를 발행
+        status = await meal_status(task)
     # 결과 양식은 shared/tasks.py의 TaskResult 하나 (작업 필드 + status). model_validate로 status 값도 검사
     result = TaskResult.model_validate({**task.model_dump(), "status": status})
     await redis.publish(RESULT_CHANNEL, result.model_dump_json())
