@@ -1,0 +1,129 @@
+# CD : Actions 탭에서 "배포" 버튼을 눌러 EC2에 올림 (4주차 멘토링 11번)
+# - build : 깃허브 컴퓨터가 이미지를 만들어 Docker Hub에 올리고, 화면을 빌드함
+# - deploy : EC2 안에 설치한 러너(라벨 pair2care-ec2)가 scripts/remote_deploy.sh를 실행함
+#   → EC2 22번 포트를 열 필요 없음. 서버 .env(API 키 묶음)는 서버에만 두고 버전 줄만 바꿈
+# 설치와 쓰는 법 : docs/cd-deploy.md
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_version:
+        description: "fastapi 버전 (예 v1.6.0, 비우면 안 올림)"
+        required: false
+        default: ""
+      ai_version:
+        description: "ai-worker 버전 (예 v1.6.0, 비우면 안 올림)"
+        required: false
+        default: ""
+      frontend:
+        description: "화면도 올리기"
+        type: boolean
+        default: false
+
+# 두 번 눌러도 한 번에 하나만 (앞의 것이 끝날 때까지 기다림)
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  APP_VERSION: ${{ inputs.app_version }}
+  AI_VERSION: ${{ inputs.ai_version }}
+  IMAGE: ${{ vars.DOCKER_USER }}/${{ vars.DOCKER_REPOSITORY }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 입력 확인 (develop, main만, 버전은 vX.Y.Z)
+        run: |
+          [[ "$GITHUB_REF_NAME" == "develop" || "$GITHUB_REF_NAME" == "main" ]] || { echo "develop이나 main에서만 배포해요"; exit 1; }
+          for v in "$APP_VERSION" "$AI_VERSION"; do
+            [[ -z "$v" || "$v" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "버전은 v1.2.3 모양이어야 해요: $v"; exit 1; }
+          done
+
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        if: inputs.app_version != '' || inputs.ai_version != ''
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: fastapi 이미지
+        if: inputs.app_version != ''
+        run: |
+          docker build --platform linux/amd64 -t "$IMAGE:app-$APP_VERSION" -f app/Dockerfile .
+          docker push "$IMAGE:app-$APP_VERSION"
+
+      - name: ai-worker 이미지
+        if: inputs.ai_version != ''
+        run: |
+          docker build --platform linux/amd64 -t "$IMAGE:ai-$AI_VERSION" -f ai_worker/Dockerfile .
+          docker push "$IMAGE:ai-$AI_VERSION"
+
+      - uses: actions/setup-node@v4
+        if: inputs.frontend
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 화면 빌드
+        if: inputs.frontend
+        working-directory: frontend
+        run: npm ci && npm run build
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.frontend
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: [self-hosted, pair2care-ec2]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        if: inputs.frontend
+        with:
+          name: frontend-dist
+          path: dist
+
+      - name: 설정 파일과 버전 반영
+        env:
+          SERVER_NAME: ${{ vars.SERVER_NAME }}
+          FRONTEND: ${{ inputs.frontend }}
+        run: |
+          set -e
+          services=()
+          cp infra/docker/docker-compose.prod.yml ~/project/docker-compose.yml
+          # shortcut: http 설정만 씀, 도메인과 https를 붙이면 prod_https.conf로 바꿈 (deployment.sh 2번 선택과 같게)
+          sed "s/server_name .*/server_name ${SERVER_NAME};/g" infra/nginx/prod_http.conf > ~/project/nginx/default.conf
+          if [[ -n "$APP_VERSION" ]]; then
+            sed -i "s/^APP_VERSION=.*/APP_VERSION=${APP_VERSION}/" ~/project/.env
+            services+=(fastapi)
+          fi
+          if [[ -n "$AI_VERSION" ]]; then
+            sed -i "s/^AI_WORKER_VERSION=.*/AI_WORKER_VERSION=${AI_VERSION}/" ~/project/.env
+            services+=(ai-worker)
+          fi
+          if [[ "$FRONTEND" == "true" ]]; then
+            # 폴더째 지우면 nginx 바인드 마운트가 옛 폴더를 붙잡음 → 안의 파일만 비움 (deployment.sh와 같음)
+            mkdir -p ~/project/frontend
+            find ~/project/frontend -mindepth 1 -delete
+            cp -r dist/. ~/project/frontend/
+          fi
+          echo "DEPLOY_SERVICES=${services[*]}" >> "$GITHUB_ENV"
+
+      - name: 배포 (scripts/remote_deploy.sh)
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKER_PAT: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: bash scripts/remote_deploy.sh </dev/null
