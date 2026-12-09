@@ -103,9 +103,7 @@ async def process_message(redis: Redis, message_id: str, fields: dict[str, str])
 
 async def finish_message(redis: Redis, message_id: str, task: TaskMessage, is_success: bool) -> None:
     status = "COMPLETED" if is_success else "FAILED"
-    if task.task_type != TaskType.RECOMMEND_LLM:
-        await redis.xack(STREAM_KEY, GROUP_NAME, message_id)
-    else:
+    if task.task_type == TaskType.RECOMMEND_LLM:
         from ai_worker.tasks.recommendation_runner import recommendation_status
 
         status = await recommendation_status(task, mark_failed=not is_success)
@@ -115,8 +113,8 @@ async def finish_message(redis: Redis, message_id: str, task: TaskMessage, is_su
     # 결과 양식은 shared/tasks.py의 TaskResult 하나 (작업 필드 + status). model_validate로 status 값도 검사
     result = TaskResult.model_validate({**task.model_dump(), "status": status})
     await redis.publish(RESULT_CHANNEL, result.model_dump_json())
-    if task.task_type == TaskType.RECOMMEND_LLM:
-        await redis.xack(STREAM_KEY, GROUP_NAME, message_id)
+    # 발행한 뒤에 ACK: 발행 전에 워커가 죽으면 다시 처리해서 알림을 잃지 않음 (api.md 10-2)
+    await redis.xack(STREAM_KEY, GROUP_NAME, message_id)
 
 
 async def handle_claimed(redis: Redis, message_id: str, fields: dict[str, str]) -> None:

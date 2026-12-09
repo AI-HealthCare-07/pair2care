@@ -3,6 +3,8 @@
 분류기와 사진 읽기는 가짜로 바꿔 끼움 (torch, 사진 저장소 없이 CI에서 돎)
 """
 
+import asyncio
+import json
 from datetime import date, datetime
 from typing import Any
 from unittest.mock import Mock, patch
@@ -17,7 +19,7 @@ from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate
 from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
 from app.models.users import Gender, User
-from shared.tasks import GROUP_NAME, KST, STREAM_KEY, TaskMessage, TaskType
+from shared.tasks import GROUP_NAME, KST, RESULT_CHANNEL, STREAM_KEY, TaskMessage, TaskType
 
 IMAGE_KEY = "meals/1/fake.jpg"
 IMAGE_BYTES = b"fake-image"
@@ -98,3 +100,34 @@ class TestMealClassifyWorker(TruncationTestCase):
         ]
         assert saved.model_version == MODEL_VERSION
         assert saved.food_id is None  # 고르는 건 사용자 몫 (10-5)
+
+    async def test_completed_result_is_published_before_ack(self) -> None:
+        # 발행 전에 워커가 죽으면 다시 처리해야 알림을 잃지 않음 → 발행이 ACK보다 먼저 (api.md 10-2)
+        steps: list[str] = []
+        real_publish, real_xack = self.redis.publish, self.redis.xack
+
+        async def publish(channel: str, data: str) -> int:
+            steps.append("publish")
+            return await real_publish(channel, data)
+
+        async def xack(*args: Any) -> int:
+            steps.append("ack")
+            return await real_xack(*args)
+
+        self.enterContext(patch.object(self.redis, "publish", publish))
+        self.enterContext(patch.object(self.redis, "xack", xack))
+        meal = await self.make_meal()
+        message_id, fields = await self.send(meal)
+
+        async with self.redis.pubsub() as results:
+            await results.subscribe(RESULT_CHANNEL)
+            await process_message(self.redis, message_id, fields)
+            async with asyncio.timeout(2):
+                async for event in results.listen():
+                    if event["type"] == "message":
+                        result = json.loads(event["data"])
+                        break
+
+        assert (result["status"], result["target_id"], result["user_id"]) == ("COMPLETED", meal.id, self.user.id)
+        assert steps == ["publish", "ack"]
+        assert (await self.redis.xpending(STREAM_KEY, GROUP_NAME))["pending"] == 0
