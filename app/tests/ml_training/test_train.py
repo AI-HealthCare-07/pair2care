@@ -16,9 +16,18 @@ pytest.importorskip("pyreadstat")
 import mlflow  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
+from sklearn.model_selection import train_test_split  # noqa: E402
 
 from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
-from ml.train import DISEASES, EXPERIMENT, evaluate_holdout, fit_coefficients, fit_final, setup_mlflow  # noqa: E402
+from ml.train import (  # noqa: E402
+    DISEASES,
+    EXPERIMENT,
+    evaluate_holdout,
+    fit_coefficients,
+    fit_final,
+    setup_mlflow,
+    split_holdout,
+)
 
 AUROC_KEYS = ("train_auroc", "cv_auroc_mean", "test_auroc")
 
@@ -81,3 +90,16 @@ def test_fit_coefficients_matches_fit_final() -> None:
 
     assert intercept == spec["intercept"]
     assert coefficients == spec["coefficients"]
+
+
+def test_split_holdout_matches_original_split() -> None:
+    # 재학습 ④는 v2와 같은 80/20 평가 세트에서 비교해야 함 → 꺼낸 함수가 지금과 같은 사람을 나눠야 v2 숫자가 그대로
+    x, y = make_fake_data()
+
+    x_tr, x_te, y_tr, y_te = split_holdout(x, y)
+    expected_tr, expected_te, _, _ = train_test_split(x, y, test_size=0.2, stratify=y, random_state=42)
+
+    assert list(x_tr.index) == list(expected_tr.index)
+    assert list(x_te.index) == list(expected_te.index)
+    assert list(y_tr.index) == list(x_tr.index)
+    assert list(y_te.index) == list(x_te.index)

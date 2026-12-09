@@ -170,12 +170,18 @@ def server_probability(spec: dict[str, Any], x: pd.DataFrame) -> np.ndarray:
     return 1 / (1 + np.exp(-z))
 
 
+def split_holdout(x: pd.DataFrame, y: pd.Series) -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
+    """80% 학습 / 20% 평가 (층화, 시드 42). evaluate_holdout과 재학습 ④ 국건영 비교가 같은 사람을 나누게 한 곳에 둠."""
+    x_tr, x_te, y_tr, y_te = train_test_split(x, y, test_size=TEST_SIZE, stratify=y, random_state=SEED)
+    return x_tr, x_te, y_tr, y_te
+
+
 def evaluate_holdout(x: pd.DataFrame, y: pd.Series) -> dict[str, float]:
     """80% 학습 / 20% 평가 (층화, 시드 42). 학습 세트 AUROC + 학습 세트 5-fold CV + 평가 세트 지표.
 
     과적합은 학습 / CV / 평가 AUROC 세 개를 나란히 놓고 봄 (학습만 크게 높으면 과적합, 12/2 멘토링).
     """
-    x_tr, x_te, y_tr, y_te = train_test_split(x, y, test_size=TEST_SIZE, stratify=y, random_state=SEED)
+    x_tr, x_te, y_tr, y_te = split_holdout(x, y)
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
     cv_auroc = cross_val_score(make_logit(), x_tr, y_tr, cv=cv, scoring="roc_auc")
     model = make_logit().fit(x_tr, y_tr)
