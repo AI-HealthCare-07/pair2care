@@ -98,3 +98,22 @@ def fit_intercept_shift(logit: np.ndarray, y: np.ndarray) -> float:
         if abs(step) < NEWTON_TOLERANCE:
             return shift
     raise RuntimeError("절편 보정이 수렴하지 않음")
+
+
+def fit_recalibration(logit: np.ndarray, y: np.ndarray) -> tuple[float, float] | None:
+    """③ 절편과 기울기: sigmoid(a + b × v2 로짓)이 정답에 가장 맞는 (a, b) (2차원 뉴턴법, 로그 우도 최대).
+
+    v2 그대로(a=0, b=1)에서 시작. b가 0 이하면 순서가 뒤집혀 쓸 수 없어서 None(③ 탈락).
+    """
+    design = np.column_stack([np.ones_like(logit), logit])
+    params = np.array([0.0, 1.0])
+    for _ in range(MAX_NEWTON_STEPS):
+        p = 1 / (1 + np.exp(-(design @ params)))
+        gradient = design.T @ (y - p)
+        hessian = design.T @ (design * (p * (1 - p))[:, None])
+        step = np.linalg.solve(hessian, gradient)
+        params = params + step
+        if np.max(np.abs(step)) < NEWTON_TOLERANCE:
+            intercept, slope = float(params[0]), float(params[1])
+            return (intercept, slope) if slope > 0 else None
+    raise RuntimeError("절편, 기울기 보정이 수렴하지 않음")

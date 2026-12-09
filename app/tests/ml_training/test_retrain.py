@@ -21,6 +21,7 @@ from ml.retrain import (  # noqa: E402
     drop_duplicate_pairs,
     drop_invalid_rows,
     fit_intercept_shift,
+    fit_recalibration,
     has_enough_persons,
     select_pairs,
 )
@@ -126,3 +127,26 @@ def test_fit_intercept_shift_is_zero_when_already_calibrated() -> None:
     y = (rng.random(20000) < 1 / (1 + np.exp(-logit))).astype(int)
 
     assert abs(fit_intercept_shift(logit, y)) < 0.05
+
+
+def test_fit_recalibration_recovers_known_intercept_and_slope() -> None:
+    # ③ 절편과 기울기: sigmoid(a + b × v2 로짓). a=0.5, b=0.8로 만든 가짜 데이터에서 둘 다 되찾아야 함
+    rng = np.random.default_rng(2)
+    logit = rng.normal(-0.5, 1.2, 20000)
+    y = (rng.random(20000) < 1 / (1 + np.exp(-(0.5 + 0.8 * logit)))).astype(int)
+
+    fit = fit_recalibration(logit, y)
+
+    assert fit is not None
+    intercept, slope = fit
+    assert abs(intercept - 0.5) < 0.05
+    assert abs(slope - 0.8) < 0.05
+
+
+def test_fit_recalibration_drops_when_slope_not_positive() -> None:
+    # b ≤ 0이면 순서가 뒤집혀(위험한 사람이 더 낮게) 쓸 수 없음 → ③ 탈락(None)
+    rng = np.random.default_rng(3)
+    logit = rng.normal(-0.5, 1.2, 20000)
+    y = (rng.random(20000) < 1 / (1 + np.exp(-(0.2 - 0.5 * logit)))).astype(int)
+
+    assert fit_recalibration(logit, y) is None
