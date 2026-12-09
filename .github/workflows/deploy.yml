@@ -60,7 +60,7 @@ jobs:
         run: |
           if out=$(docker manifest inspect "$IMAGE:app-$IN_APP_VERSION" 2>&1); then
             echo "app-$IN_APP_VERSION 이미 있음 → 빌드 건너뜀 (그 이미지로 배포)"
-          elif ! grep -qiE "no such manifest|manifest unknown|not found" <<<"$out"; then
+          elif ! grep -qiE "no such manifest|manifest unknown" <<<"$out"; then
             # 조회 자체가 실패(네트워크, 권한)면 "없음"으로 보지 않고 멈춤 → 옛 태그를 덮어쓰지 않게 (#327 CodeRabbit)
             echo "app-$IN_APP_VERSION 태그 조회 실패 → 빌드하지 않고 멈춤"; exit 1
           else
@@ -73,7 +73,7 @@ jobs:
         run: |
           if out=$(docker manifest inspect "$IMAGE:ai-$IN_AI_VERSION" 2>&1); then
             echo "ai-$IN_AI_VERSION 이미 있음 → 빌드 건너뜀 (그 이미지로 배포)"
-          elif ! grep -qiE "no such manifest|manifest unknown|not found" <<<"$out"; then
+          elif ! grep -qiE "no such manifest|manifest unknown" <<<"$out"; then
             # 조회 자체가 실패(네트워크, 권한)면 "없음"으로 보지 않고 멈춤 → 옛 태그를 덮어쓰지 않게 (#327 CodeRabbit)
             echo "ai-$IN_AI_VERSION 태그 조회 실패 → 빌드하지 않고 멈춤"; exit 1
           else
