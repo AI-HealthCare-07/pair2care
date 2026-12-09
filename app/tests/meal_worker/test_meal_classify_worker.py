@@ -7,7 +7,7 @@ import asyncio
 import json
 from datetime import date, datetime
 from typing import Any
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from redis.asyncio import Redis
 from tortoise.contrib.test import TruncationTestCase
@@ -20,7 +20,7 @@ from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, MealImageE
 from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
 from app.models.users import Gender, User
-from shared.tasks import GROUP_NAME, KST, RESULT_CHANNEL, STREAM_KEY, TaskMessage, TaskType
+from shared.tasks import DEAD_LETTER_KEY, GROUP_NAME, KST, RESULT_CHANNEL, STREAM_KEY, TaskMessage, TaskType
 
 IMAGE_KEY = "meals/1/fake.jpg"
 IMAGE_BYTES = b"fake-image"
@@ -207,3 +207,40 @@ class TestMealClassifyWorker(TruncationTestCase):
         assert (saved.status, saved.retry_count) == (MealStatus.FAILED, 1)
         assert result["status"] == "FAILED"
         broken.assert_called_once_with(IMAGE_BYTES)
+
+    async def test_other_error_three_times_marks_failed_once_and_dead_letters(self) -> None:
+        # R2 연결, DB 같은 오류는 3번까지 재시도. 다 실패하면 DB도 FAILED, retry_count는 한 번만 + 1
+        self.enterContext(patch("ai_worker.main.asyncio.sleep", AsyncMock()))
+        broken = Mock(side_effect=RuntimeError("일시 오류"))
+        self.enterContext(patch.object(self.classifier, "classify", broken))
+        meal = await self.make_meal()
+        message_id, fields = await self.send(meal)
+
+        async with self.redis.pubsub() as results:
+            await results.subscribe(RESULT_CHANNEL)
+            await process_message(self.redis, message_id, fields)
+            async with asyncio.timeout(2):
+                async for event in results.listen():
+                    if event["type"] == "message":
+                        result = json.loads(event["data"])
+                        break
+
+        saved = await Meal.get(id=meal.id)
+        assert (saved.status, saved.retry_count) == (MealStatus.FAILED, 1)
+        assert result["status"] == "FAILED"
+        assert broken.call_count == 3
+        dead = [entry for _, entry in await self.redis.xrange(DEAD_LETTER_KEY) if entry["message_id"] == message_id]
+        assert [entry["reason"] for entry in dead] == ["MAX_RETRY_EXCEEDED"]
+
+    async def test_error_twice_then_success_completes(self) -> None:
+        self.enterContext(patch("ai_worker.main.asyncio.sleep", AsyncMock()))
+        flaky = Mock(side_effect=[RuntimeError("일시 오류"), RuntimeError("일시 오류"), self.classifier.candidates])
+        self.enterContext(patch.object(self.classifier, "classify", flaky))
+        meal = await self.make_meal()
+
+        result = await self.publish_and_wait(meal)
+
+        saved = await Meal.get(id=meal.id)
+        assert (saved.status, saved.retry_count) == (MealStatus.COMPLETED, 0)
+        assert result["status"] == "COMPLETED"
+        assert flaky.call_count == 3

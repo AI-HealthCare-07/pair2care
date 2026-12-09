@@ -102,17 +102,18 @@ async def process_message(redis: Redis, message_id: str, fields: dict[str, str])
 
 
 async def finish_message(redis: Redis, message_id: str, task: TaskMessage, is_success: bool) -> None:
-    status = "COMPLETED" if is_success else "FAILED"
+    # 발행할 상태는 DB가 정함: 3번 다 실패면 여기서 FAILED로 바꾸고, 식단의 재시도 없는 실패(없는 라벨 등)는
+    # runner가 이미 FAILED로 저장하고 정상으로 끝남
+    status: str | None
     if task.task_type == TaskType.RECOMMEND_LLM:
         from ai_worker.tasks.recommendation_runner import recommendation_status
 
         status = await recommendation_status(task, mark_failed=not is_success)
-        if status not in ("COMPLETED", "FAILED"):
-            await redis.xack(STREAM_KEY, GROUP_NAME, message_id)
-            return
-    elif is_success:
-        # 재시도 없는 실패(없는 라벨 등)도 runner는 정상으로 끝남 → DB에 저장된 상태를 발행
-        status = await meal_status(task)
+    else:
+        status = await meal_status(task, mark_failed=not is_success)
+    if status not in ("COMPLETED", "FAILED"):
+        await redis.xack(STREAM_KEY, GROUP_NAME, message_id)
+        return
     # 결과 양식은 shared/tasks.py의 TaskResult 하나 (작업 필드 + status). model_validate로 status 값도 검사
     result = TaskResult.model_validate({**task.model_dump(), "status": status})
     await redis.publish(RESULT_CHANNEL, result.model_dump_json())

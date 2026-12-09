@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Protocol
 
 from tortoise import Tortoise
+from tortoise.transactions import in_transaction
 
 from ai_worker.core import config
 from ai_worker.core import default_logger as logger
@@ -81,11 +82,21 @@ async def _mark_failed(meal: Meal) -> None:
     await meal.save(update_fields=["status", "retry_count", "updated_at"])
 
 
-async def meal_status(task: TaskMessage) -> MealStatus:
-    """발행할 상태는 DB에 저장된 값 (재시도 없는 실패도 runner는 정상으로 끝나서)"""
+async def meal_status(task: TaskMessage, *, mark_failed: bool = False) -> MealStatus:
+    """발행할 상태는 DB에 저장된 값 (재시도 없는 실패도 runner는 정상으로 끝나서).
+
+    mark_failed: 3번 다 실패한 작업 → FAILED, retry_count + 1. PROCESSING일 때만 바꿈
+    (그 사이 10-6으로 PENDING이 된 식단을 지난 메시지가 FAILED로 덮지 않게, 12/9 결정)
+    """
     await _init_db()
-    meal = await Meal.get(id=task.target_id, user_id=task.user_id)
-    return meal.status
+    async with in_transaction(Meal._meta.default_connection) as conn:
+        meal = await Meal.filter(id=task.target_id, user_id=task.user_id).using_db(conn).select_for_update().get()
+        if mark_failed and meal.status == MealStatus.PROCESSING:
+            meal.status = MealStatus.FAILED
+            meal.retry_count += 1
+            meal.updated_at = datetime.now(KST)
+            await meal.save(using_db=conn, update_fields=["status", "retry_count", "updated_at"])
+        return meal.status
 
 
 async def run_meal_classify(task: TaskMessage) -> None:
