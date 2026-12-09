@@ -83,7 +83,7 @@ class Tool(Protocol):
     args_model: ClassVar[type[ToolArgs]]
     forbidden_phrases: ClassVar[tuple[str, ...]]  # 이 Tool 답에만 추가로 막을 말 (12/10까지 각자)
 
-    async def run(self, ctx: ToolContext, args: ToolArgs) -> ToolResult: ...
+    async def run(self, ctx: ToolContext, args: Any) -> ToolResult: ...  # 각 Tool은 자기 args_model로 받음 (Protocol에 ToolArgs로 두면 mypy가 막음)
 
     def fallback_text(self, result: ToolResult) -> str: ...
     # LLM 없이 쓰는 기본 문장. 공통 틀이 이 함수를 불러 답함 (공통 틀 명세 7절)
@@ -143,13 +143,13 @@ class RecordReviewArgs(ToolArgs):
 
 
 class RecordReviewTool:
-    name = "record_review"
-    description = (
+    name: ClassVar[str] = "record_review"  # ClassVar를 붙여야 TOOLS 등록 줄에서 mypy가 통과
+    description: ClassVar[str] = (
         "걸음 수, 혈압 같은 주간 기록을 돌아봐요. "
         "direction : UP 늘어남, DOWN 줄어듦, SAME 같음. severe_bp_count : 집 혈압 180/120 이상 횟수"
     )
-    args_model = RecordReviewArgs
-    forbidden_phrases = ()  # 12/10 현영님
+    args_model: ClassVar[type[ToolArgs]] = RecordReviewArgs
+    forbidden_phrases: ClassVar[tuple[str, ...]] = ()  # 12/10 현영님
 
     async def run(self, ctx: ToolContext, args: RecordReviewArgs) -> ToolResult:
         week_start = monday_of(ctx.today) - timedelta(days=7 if args.period == "last_week" else 0)
