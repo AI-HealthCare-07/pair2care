@@ -73,9 +73,10 @@ class TestMealClassifyWorker(TruncationTestCase):
         fields.update(values)
         return await Meal.create(**fields)
 
-    async def send(self, meal: Meal) -> tuple[str, dict[str, str]]:
-        """10-1이 하듯 작업을 넣고, 워커처럼 하나 읽어 옴"""
-        task = TaskMessage(task_type=TaskType.MEAL_CLASSIFY, user_id=meal.user_id, target_id=meal.id)
+    async def send(self, meal: Meal, user_id: int | None = None) -> tuple[str, dict[str, str]]:
+        """10-1이 하듯 작업을 넣고, 워커처럼 하나 읽어 옴. user_id를 주면 그 사용자의 작업인 척함"""
+        owner_id = meal.user_id if user_id is None else user_id
+        task = TaskMessage(task_type=TaskType.MEAL_CLASSIFY, user_id=owner_id, target_id=meal.id)
         await self.redis.xadd(STREAM_KEY, {"payload": task.model_dump_json()})
         streams = await self.redis.xreadgroup(GROUP_NAME, CONSUMER, {STREAM_KEY: ">"}, count=1, block=2000)
         assert streams
@@ -131,7 +132,7 @@ class TestMealClassifyWorker(TruncationTestCase):
 
         assert (result["status"], result["target_id"], result["user_id"]) == ("COMPLETED", meal.id, self.user.id)
         assert steps == ["publish", "ack"]
-        assert (await self.redis.xpending(STREAM_KEY, GROUP_NAME))["pending"] == 0
+        assert not await self.is_pending(message_id)
 
     async def test_meal_is_processing_while_classifying(self) -> None:
         # 분류(몇 초)하는 동안 10-4 조회가 PROCESSING을 보여 줘야 함. 분류는 다른 스레드라 이벤트 루프로 DB를 읽음
@@ -244,3 +245,65 @@ class TestMealClassifyWorker(TruncationTestCase):
         assert (saved.status, saved.retry_count) == (MealStatus.COMPLETED, 0)
         assert result["status"] == "COMPLETED"
         assert flaky.call_count == 3
+
+    async def is_pending(self, message_id: str) -> bool:
+        """이 메시지가 아직 ACK 안 됐는지 (Stream 전체 개수는 다른 실행이 남긴 메시지에 흔들려서 안 봄)"""
+        return bool(await self.redis.xpending_range(STREAM_KEY, GROUP_NAME, min=message_id, max=message_id, count=1))
+
+    async def process_and_collect(self, message_id: str, fields: dict[str, str]) -> list[dict[str, Any]]:
+        """처리하고 0.5초 동안 발행된 결과를 모두 모음 (발행이 없어야 하는 경우 확인용)"""
+        published: list[dict[str, Any]] = []
+        async with self.redis.pubsub() as results:
+            await results.subscribe(RESULT_CHANNEL)
+            await process_message(self.redis, message_id, fields)
+            try:
+                async with asyncio.timeout(0.5):
+                    async for event in results.listen():
+                        if event["type"] == "message":
+                            published.append(json.loads(event["data"]))
+            except TimeoutError:
+                pass
+        return published
+
+    async def assert_skipped_without_publish(self, message_id: str, fields: dict[str, str]) -> None:
+        self.enterContext(patch("ai_worker.main.asyncio.sleep", AsyncMock()))
+        assert await self.process_and_collect(message_id, fields) == []
+        assert self.classifier.seen == []
+        assert not await self.is_pending(message_id)
+
+    async def test_deleted_meal_is_acked_without_publish(self) -> None:
+        # 작업이 처리되기 전에 지워진 식단(10-7): 알릴 화면도 없으니 ACK만
+        meal = await self.make_meal()
+        message_id, fields = await self.send(meal)
+        await meal.delete()
+        await self.assert_skipped_without_publish(message_id, fields)
+
+    async def test_other_users_meal_is_acked_without_publish(self) -> None:
+        other = await User.create(
+            email="meal-worker-other@example.com",
+            hashed_password="not-a-real-hash",
+            nickname="다른사용자",
+            gender=Gender.MALE,
+            birthday=date(1990, 1, 1),
+        )
+        meal = await self.make_meal()
+        await self.assert_skipped_without_publish(*await self.send(meal, user_id=other.id))
+        assert (await Meal.get(id=meal.id)).status == MealStatus.PENDING
+
+    async def test_finished_meal_is_republished_without_classifying(self) -> None:
+        # 이미 끝난 식단의 지난 메시지: 다시 분류하지 않고 지금 상태를 다시 발행 (api.md 10-2)
+        done = [{"food_id": self.foods[1].id, "score": 0.7}]
+        meal = await self.make_meal(status=MealStatus.COMPLETED, candidates=done, model_version="old-model")
+        before = await Meal.get(id=meal.id)
+
+        published = await self.process_and_collect(*await self.send(meal))
+
+        assert [result["status"] for result in published] == ["COMPLETED"]
+        assert self.classifier.seen == []
+        after = await Meal.get(id=meal.id)
+        assert (after.status, after.candidates, after.model_version, after.updated_at) == (
+            MealStatus.COMPLETED,
+            done,
+            "old-model",
+            before.updated_at,
+        )

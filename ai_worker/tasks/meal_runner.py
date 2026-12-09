@@ -82,15 +82,18 @@ async def _mark_failed(meal: Meal) -> None:
     await meal.save(update_fields=["status", "retry_count", "updated_at"])
 
 
-async def meal_status(task: TaskMessage, *, mark_failed: bool = False) -> MealStatus:
+async def meal_status(task: TaskMessage, *, mark_failed: bool = False) -> MealStatus | None:
     """발행할 상태는 DB에 저장된 값 (재시도 없는 실패도 runner는 정상으로 끝나서).
 
+    None: 지워졌거나 다른 사용자의 식단 → 알릴 화면이 없어 발행하지 않음
     mark_failed: 3번 다 실패한 작업 → FAILED, retry_count + 1. PROCESSING일 때만 바꿈
     (그 사이 10-6으로 PENDING이 된 식단을 지난 메시지가 FAILED로 덮지 않게, 12/9 결정)
     """
     await _init_db()
     async with in_transaction(Meal._meta.default_connection) as conn:
-        meal = await Meal.filter(id=task.target_id, user_id=task.user_id).using_db(conn).select_for_update().get()
+        meal = await Meal.filter(id=task.target_id, user_id=task.user_id).using_db(conn).select_for_update().first()
+        if meal is None:
+            return None
         if mark_failed and meal.status == MealStatus.PROCESSING:
             meal.status = MealStatus.FAILED
             meal.retry_count += 1
@@ -101,11 +104,17 @@ async def meal_status(task: TaskMessage, *, mark_failed: bool = False) -> MealSt
 
 async def run_meal_classify(task: TaskMessage) -> None:
     await _init_db()
-    meal = await Meal.get(id=task.target_id, user_id=task.user_id)
-    # 분류(몇 초) 동안 10-4 조회가 PROCESSING을 보게 사진을 읽기 전에 먼저 바꿈
-    meal.status = MealStatus.PROCESSING
-    meal.updated_at = datetime.now(KST)
-    await meal.save(update_fields=["status", "updated_at"])
+    # 분류(몇 초) 동안 10-4 조회가 PROCESSING을 보게 사진을 읽기 전에 먼저 바꿈.
+    # PENDING, PROCESSING(워커가 죽은 뒤 다시 배달)인 이 사용자의 식단만. 지워졌거나 다른 사용자의 식단,
+    # 이미 끝난 식단은 건드리지 않고 끝냄 → finish_message가 지금 상태를 보고 발행할지 정함 (api.md 10-2)
+    is_claimed = await Meal.filter(
+        id=task.target_id,
+        user_id=task.user_id,
+        status__in=[MealStatus.PENDING, MealStatus.PROCESSING],
+    ).update(status=MealStatus.PROCESSING, updated_at=datetime.now(KST))
+    if not is_claimed:
+        return
+    meal = await Meal.get(id=task.target_id)
     try:
         image_bytes = await asyncio.to_thread(read_image, meal.image_url)
         classifier = get_classifier()
