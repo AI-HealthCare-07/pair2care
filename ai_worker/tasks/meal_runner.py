@@ -14,7 +14,7 @@ from tortoise import Tortoise
 
 from ai_worker.core import config
 from ai_worker.core import default_logger as logger
-from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate
+from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, MealImageError
 from app.core.db.databases import TORTOISE_ORM
 from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
@@ -26,7 +26,7 @@ class MealLabelError(Exception):
 
 
 # 다시 해도 같은 실패 → 재시도 없이 바로 FAILED (api.md 10-2). 그 밖의 오류는 run_with_retry가 3번까지
-UNRETRYABLE_ERRORS: tuple[type[Exception], ...] = (FileNotFoundError, MealLabelError)
+UNRETRYABLE_ERRORS: tuple[type[Exception], ...] = (FileNotFoundError, MealImageError, MealLabelError)
 
 
 class MealClassifier(Protocol):

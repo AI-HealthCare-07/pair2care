@@ -16,7 +16,7 @@ from ai_worker.core import config
 from ai_worker.core import default_logger as worker_logger
 from ai_worker.main import ensure_group, process_message
 from ai_worker.tasks import meal_runner
-from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate
+from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, MealImageError
 from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
 from app.models.users import Gender, User
@@ -194,3 +194,16 @@ class TestMealClassifyWorker(TruncationTestCase):
         self.read_image.assert_called_once_with(IMAGE_KEY)
         assert self.classifier.seen == []
         assert not any(IMAGE_KEY in line for line in logs.output)
+
+    async def test_unreadable_image_fails_at_once_without_retry(self) -> None:
+        # 깨진 파일처럼 사진을 열 수 없으면 다시 해도 같음 → 재시도 없이 FAILED (api.md 10-2)
+        broken = Mock(side_effect=MealImageError("열 수 없는 사진"))
+        self.enterContext(patch.object(self.classifier, "classify", broken))
+        meal = await self.make_meal()
+
+        result = await self.publish_and_wait(meal)
+
+        saved = await Meal.get(id=meal.id)
+        assert (saved.status, saved.retry_count) == (MealStatus.FAILED, 1)
+        assert result["status"] == "FAILED"
+        broken.assert_called_once_with(IMAGE_BYTES)
