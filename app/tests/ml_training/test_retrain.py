@@ -25,6 +25,7 @@ from ml.retrain import (  # noqa: E402
     PersonCounts,
     brier_samples,
     build_updated_json,
+    check_level_order,
     check_pair_calibration,
     choose_update,
     collect_out_of_bag,
@@ -429,6 +430,56 @@ def test_check_pair_calibration_skips_pairs_without_prediction() -> None:
 
     result = check_pair_calibration(with_missing, label, person, n_rounds=50)
     expected = check_pair_calibration(
+        probability[10:], label.iloc[10:].reset_index(drop=True), person.iloc[10:].reset_index(drop=True), n_rounds=50
+    )
+
+    assert result == expected
+
+
+def test_check_level_order_passes_when_actual_risk_rises_with_level() -> None:
+    # 잘 맞는 예측: 낮음 < 주의 < 높음 순으로 실제 위험 비율이 올라감 → 두 차이 구간 아래 끝 모두 > 0
+    probability, label, person = make_calibration_case(shift=0.0, slope=1.0, seed=17)
+
+    result = check_level_order(probability, label, person, n_rounds=200)
+
+    assert result.empty_level_rounds == 0
+    assert result.caution_minus_low[0] > 0
+    assert result.high_minus_caution[0] > 0
+    assert result.judgement == Judgement.PASS
+
+
+def test_check_level_order_fails_when_order_is_reversed() -> None:
+    # 실제 위험이 예측과 반대로 감(기울기 −1) → 차이 구간 위 끝 < 0 → 탈락
+    probability, label, person = make_calibration_case(shift=0.0, slope=-1.0, seed=18)
+
+    result = check_level_order(probability, label, person, n_rounds=200)
+
+    assert result.caution_minus_low[1] < 0
+    assert result.judgement == Judgement.FAIL
+
+
+def test_check_level_order_is_undecided_when_a_level_is_empty_in_some_round() -> None:
+    # 높음 단계가 1명뿐 → 그 사람이 안 뽑힌 회차는 높음이 0명(빈 단계) → 한 번이라도 나오면 판단 불가 (결정기록 12/8)
+    person = pd.Series(np.arange(200))
+    probability = np.where(person % 2 == 0, 0.1, 0.45)
+    probability[0] = 0.9
+    label = pd.Series(np.where(person % 2 == 0, (person % 10 == 0).astype(int), (person % 4 == 1).astype(int)))
+    label.iloc[0] = 1
+
+    result = check_level_order(probability, label, person, n_rounds=100)
+
+    assert result.empty_level_rounds > 0
+    assert result.judgement == Judgement.UNDECIDED
+
+
+def test_check_level_order_skips_pairs_without_prediction() -> None:
+    # 한 번도 안 빠진 쌍(예측 NaN)은 빼고 잼. 앞 5명(10쌍)을 NaN으로 두면 그 5명을 지운 것과 같은 결과
+    probability, label, person = make_calibration_case(shift=0.0, slope=1.0, seed=19)
+    with_missing = probability.copy()
+    with_missing[:10] = np.nan
+
+    result = check_level_order(with_missing, label, person, n_rounds=50)
+    expected = check_level_order(
         probability[10:], label.iloc[10:].reset_index(drop=True), person.iloc[10:].reset_index(drop=True), n_rounds=50
     )
 

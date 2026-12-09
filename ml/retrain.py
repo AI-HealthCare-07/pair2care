@@ -13,7 +13,16 @@ import pandas as pd
 
 from app.services.prediction.features import FEATURE_NAMES
 from ml.compare import percentile_interval
-from ml.retrain_compare import MIN_PERSONS_EACH, Interval, Judgement, combine, judge_mean_gap, judge_slope
+from ml.evaluate import to_level, to_score
+from ml.retrain_compare import (
+    MIN_PERSONS_EACH,
+    Interval,
+    Judgement,
+    combine,
+    is_valid_interval,
+    judge_mean_gap,
+    judge_slope,
+)
 from ml.serving_json import to_server_json
 from ml.train import SEED, DiseaseConfig, fit_coefficients, server_probability
 
@@ -370,3 +379,71 @@ def check_pair_calibration(
     mean_gap = percentile_interval(mean_gaps)
     judgement = combine((judge_slope(slope), judge_mean_gap(mean_gap)))
     return CalibrationCheck(slope=slope, mean_gap=mean_gap, judgement=judgement)
+
+
+LEVEL_CODES: Final = (0, 1, 2)  # to_level: 0 낮음 / 1 주의 / 2 높음
+
+
+@dataclass(frozen=True)
+class LevelOrderCheck:
+    """단계 순서 검사. 두 구간은 실제 위험 비율 차이 95% 구간, empty_level_rounds는 한 단계라도 0명인 회차 수."""
+
+    caution_minus_low: Interval
+    high_minus_caution: Interval
+    empty_level_rounds: int
+    judgement: Judgement
+
+
+def judge_level_gaps(caution_minus_low: Interval, high_minus_caution: Interval) -> Judgement:
+    """둘 다 아래 끝 > 0이면 통과, 하나라도 위 끝 < 0이면 탈락, 그 외(잘못된 구간 포함) 판단 불가."""
+    gaps = (caution_minus_low, high_minus_caution)
+    if not all(is_valid_interval(gap) for gap in gaps):
+        return Judgement.UNDECIDED
+    if all(low > 0 for low, _ in gaps):
+        return Judgement.PASS
+    if any(high < 0 for _, high in gaps):
+        return Judgement.FAIL
+    return Judgement.UNDECIDED
+
+
+def interval_or_nan(samples: np.ndarray) -> Interval:
+    """NaN을 뺀 95% 구간. 남은 값이 없으면 (NaN, NaN)."""
+    if np.all(np.isnan(samples)):
+        return (float("nan"), float("nan"))
+    return percentile_interval(samples)
+
+
+def check_level_order(
+    probability: np.ndarray, label: pd.Series, person: pd.Series, n_rounds: int = BRIER_ROUNDS, seed: int = SEED
+) -> LevelOrderCheck:
+    """고른 후보의 모은 예측을 서버 단계(30/60)로 나눠 낮음 < 주의 < 높음 순으로 실제 위험 비율이 오르는지 (4단계 안전 검사).
+
+    사람 단위로 n_rounds번 다시 뽑아 "주의 − 낮음", "높음 − 주의" 구간을 냄 (결정기록 12/8, 단계마다 20쌍 규칙 대신).
+    한 단계라도 0명인 회차가 한 번이라도 나오면 판단 불가 (빈 회차와 같은 원칙: 빼고 억지로 판정하지 않음).
+    예측이 빈 쌍(한 번도 안 빠짐)은 뺌.
+    """
+    has_prediction = ~np.isnan(probability)
+    level = to_level(to_score(probability[has_prediction]))
+    labels = np.asarray(label)[has_prediction]
+    rounds = person_bootstrap_rounds(pd.Series(np.asarray(person)[has_prediction]), n_rounds=n_rounds, seed=seed)
+    gaps = np.full((n_rounds, 2), np.nan)
+    empty_level_rounds = 0
+    for i, (inside, _) in enumerate(rounds):
+        drawn_level, drawn_labels = level[inside], labels[inside]
+        if not all(np.any(drawn_level == code) for code in LEVEL_CODES):
+            empty_level_rounds += 1
+            continue
+        rates = [float(drawn_labels[drawn_level == code].mean()) for code in LEVEL_CODES]
+        gaps[i] = (rates[1] - rates[0], rates[2] - rates[1])
+    caution_minus_low = interval_or_nan(gaps[:, 0])
+    high_minus_caution = interval_or_nan(gaps[:, 1])
+    if empty_level_rounds > 0:
+        judgement = Judgement.UNDECIDED
+    else:
+        judgement = judge_level_gaps(caution_minus_low, high_minus_caution)
+    return LevelOrderCheck(
+        caution_minus_low=caution_minus_low,
+        high_minus_caution=high_minus_caution,
+        empty_level_rounds=empty_level_rounds,
+        judgement=judgement,
+    )
