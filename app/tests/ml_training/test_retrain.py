@@ -13,7 +13,14 @@ pytest.importorskip("pyreadstat")
 import pandas as pd  # noqa: E402
 
 from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
-from ml.retrain import PersonCounts, count_persons, drop_duplicate_pairs, drop_invalid_rows, select_pairs  # noqa: E402
+from ml.retrain import (  # noqa: E402
+    PersonCounts,
+    count_persons,
+    drop_duplicate_pairs,
+    drop_invalid_rows,
+    has_enough_persons,
+    select_pairs,
+)
 from ml.train import DISEASES  # noqa: E402
 
 
@@ -90,3 +97,10 @@ def test_count_persons_counts_mixed_person_on_both_sides() -> None:
     counts = count_persons(person, label)
 
     assert counts == PersonCounts(positive=2, negative=3, mixed=1, total=4)
+
+
+def test_has_enough_persons_needs_100_people_each() -> None:
+    # 위험, 정상 중 하나라도 100명 미만이면 학습하지 않고 판정 안 함 (Vergouwe 2005, Snell 2021)
+    assert has_enough_persons(PersonCounts(positive=100, negative=100, mixed=0, total=200))
+    assert not has_enough_persons(PersonCounts(positive=99, negative=500, mixed=0, total=599))
+    assert not has_enough_persons(PersonCounts(positive=500, negative=99, mixed=0, total=599))

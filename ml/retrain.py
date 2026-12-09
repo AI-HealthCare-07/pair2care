@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from app.services.prediction.features import FEATURE_NAMES
+from ml.retrain_compare import MIN_PERSONS_EACH
 from ml.train import DiseaseConfig
 
 
@@ -71,3 +72,8 @@ def count_persons(person: pd.Series, label: pd.Series) -> PersonCounts:
         mixed=int((has_positive & has_negative).sum()),
         total=int(labels_by_person.ngroups),
     )
+
+
+def has_enough_persons(counts: PersonCounts) -> bool:
+    """위험, 정상 사람이 각각 MIN_PERSONS_EACH(100명) 이상인가. 아니면 학습하지 않고 판정 안 함 (12/8)."""
+    return counts.positive >= MIN_PERSONS_EACH and counts.negative >= MIN_PERSONS_EACH
