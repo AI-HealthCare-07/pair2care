@@ -1,0 +1,218 @@
+"""예측 화면 문구를 서버에도 둠 (api.md 5-3, docs/chatbot-common-frame.md 요인 문장 위치).
+
+위험도 Tool(챗봇)이 화면과 같은 문장을 말하게 하려는 것. 문구 원본은 프론트
+frontend/src/prediction/labels.ts, healthAge.ts, frontend/src/records/riskTrend.ts.
+화면이 이 문구를 쓰게 바뀌기 전까지는 한쪽을 고치면 다른 쪽도 같은 PR에서 고친다.
+"""
+
+import math
+import re
+from collections.abc import Mapping
+from typing import Any, Final
+
+from app.services.prediction.features import NOT_APPLICABLE
+from app.services.survey.questions import QUESTIONS
+
+DISEASE_LABEL: Final = {"DIABETES": "당뇨", "HYPERTENSION": "고혈압"}
+
+# 단계 글자와 단계별 한 줄 (labels.ts LEVEL_LABEL, LEVEL_MESSAGE)
+LEVEL_LABEL: Final = {"LOW": "낮음", "CAUTION": "주의", "HIGH": "높음"}
+LEVEL_MESSAGE: Final = {
+    "LOW": "상대적으로 낮은 편이에요",
+    "CAUTION": "생활습관을 조금씩 바꿔 보면 좋아요",
+    "HIGH": "보건소나 병원에서 한 번 확인해 보길 권해요",
+}
+# 모델 HIGH + 그 질환 검진 기준표 LOW일 때 단계 한 줄 (api.md 5-1)
+HIGH_MESSAGE_WITH_NORMAL_CHECKUP: Final = (
+    "최근 검진 수치는 전단계 기준 아래예요. 다만 지금 습관이 이어지면 위험이 높아질 수 있어요"
+)
+
+# 요인 문장 14개 (labels.ts FACTOR_TEXT). 가족력은 질환 상관없이 누구의 가족력인지만
+_FACTOR_TEXT: Final = {
+    "bmi": {"UP": "체중(BMI)이 같은 성별 평균보다 높아요", "DOWN": "체중(BMI)이 같은 성별 평균보다 낮아요"},
+    "father": {"UP": "아버지 가족력이 있어요", "DOWN": "아버지 가족력이 없어요"},
+    "mother": {"UP": "어머니 가족력이 있어요", "DOWN": "어머니 가족력이 없어요"},
+    "sibling": {"UP": "형제자매 가족력이 있어요", "DOWN": "형제자매 가족력이 없어요"},
+    "alcohol_frequency": {
+        "UP": "술 마시는 횟수가 같은 성별 평균보다 많아요",
+        "DOWN": "술 마시는 횟수가 같은 성별 평균보다 적어요",
+    },
+    "alcohol_amount": {
+        "UP": "한 번에 마시는 양이 같은 성별 평균보다 많아요",
+        "DOWN": "술 마시는 양이 같은 성별 평균보다 적어요",
+    },
+    "smoking_current": {"UP": "지금 담배를 피워요", "DOWN": "지금 담배를 피우지 않아요"},
+}
+# years가 null인 요인(같은 성별 평균을 못 쓴 옛 행)은 체중, 음주 3개만 옛 평균 기준 문장 (labels.ts LEGACY_AVERAGE_TEXT)
+_LEGACY_AVERAGE_TEXT: Final = {
+    "bmi": {"UP": "체중(BMI)이 평균보다 높아요", "DOWN": "체중(BMI)이 평균보다 낮아요"},
+    "alcohol_frequency": {"UP": "술 마시는 횟수가 평균보다 많아요", "DOWN": "술 마시는 횟수가 평균보다 적어요"},
+    "alcohol_amount": {"UP": "한 번에 마시는 양이 평균보다 많아요", "DOWN": "술 마시는 양이 평균보다 적어요"},
+}
+_FAMILY_FEATURE: Final = re.compile(r"(father|mother|sibling)_(diabetes|hypertension)_history")
+
+# 건강 나이 비교 문장 (healthAge.ts COMPARE_TEXT)
+_COMPARE_TEXT: Final = {
+    "SIMILAR": "실제 나이와 비슷한 수준이에요",
+    "HIGHER": "실제 나이보다 높게 나왔어요",
+    "LOWER": "실제 나이보다 낮게 나왔어요",
+}
+
+# 지난번과 비교 첫 줄 (riskTrend.ts DROP_TITLE, UP은 12/9 성은 확정: 낮아졌을 때와 같은 모양)
+_CHANGE_TITLE: Final = {
+    "DOWN": "지난번보다 위험도가 낮아졌어요.",
+    "UP": "지난번보다 위험도가 높아졌어요.",
+}
+
+# 달라진 응답 이름 (riskTrend.ts INPUT_NAME, 설문 값 11개)
+_INPUT_NAME: Final = {
+    "height_cm": "키",
+    "weight_kg": "체중",
+    "father_diabetes_history": "아버지 당뇨",
+    "mother_diabetes_history": "어머니 당뇨",
+    "sibling_diabetes_history": "형제자매 당뇨",
+    "father_hypertension_history": "아버지 고혈압",
+    "mother_hypertension_history": "어머니 고혈압",
+    "sibling_hypertension_history": "형제자매 고혈압",
+    "alcohol_frequency": "술 마시는 횟수",
+    "alcohol_amount": "한 번에 마시는 양",
+    "smoking_current": "현재 흡연",
+}
+_UNIT: Final = {"height_cm": "cm", "weight_kg": "kg"}
+# 설문 보기 글 (questions.py). 화면 보기(definition.ts)와 같은 글
+_OPTION_LABEL: Final[dict[str, dict[Any, str]]] = {
+    question["field"]: {option["value"]: option["label"] for option in question["options"]}
+    for question in QUESTIONS
+    if question.get("options")
+}
+# 건너뛴 문항의 비해당 8은 보기에 없어서 따로 (features.py 변환 docstring과 같은 뜻)
+_NOT_APPLICABLE_LABEL: Final = {
+    "alcohol_frequency": "마셔 본 적 없음",
+    "alcohol_amount": "최근 1년 안 마심",
+    "smoking_current": "피운 적 없음",
+}
+
+# 검진 줄 (labels.ts BLOOD_PRESSURE_BAND_TEXT, GLUCOSE_BAND_TEXT, api.md 5-1)
+BLOOD_PRESSURE_BAND_TEXT: Final = {
+    "LOW": "혈압은 낮은 편이에요. 어지럼 같은 증상이 있으면 확인해 보세요",
+    "NORMAL": "혈압은 정상 범위예요",
+    "ELEVATED": "혈압은 주의혈압 범위예요",
+    "PRE": "혈압은 고혈압 전단계 범위예요",
+    "HIGH": "혈압은 고혈압 범위예요",
+    "SEVERE": "혈압이 매우 높아요. 가능한 빨리 진료를 받아 보세요",
+}
+GLUCOSE_BAND_TEXT: Final = {
+    "fasting_glucose": {
+        "LOW": "공복혈당은 낮은 편이에요. 어지럼이나 식은땀 같은 증상이 있으면 확인해 보세요",
+        "NORMAL": "공복혈당은 정상 범위예요",
+        "PRE": "공복혈당은 당뇨 전단계 범위예요",
+        "HIGH": "공복혈당은 당뇨 범위예요",
+    },
+    "hba1c": {
+        "LOW": "당화혈색소는 낮게 나왔어요. 다른 수치와 같이 확인해 보세요",
+        "NORMAL": "당화혈색소는 정상 범위예요",
+        "PRE": "당화혈색소는 당뇨 전단계 범위예요",
+        "HIGH": "당화혈색소는 당뇨 범위예요",
+    },
+}
+
+# 위험도를 보여 줄 수 없을 때 (챗봇 위험도 Tool no_data, 12/9 성은 확정. 화면 문장은 화면 담당과 맞출 예정)
+NO_DATA_TEXT: Final = {
+    "MANAGED_DISEASE": "이미 진단받은 질환은 위험도를 보여 드리지 않아요. 담당 의료진과 꾸준히 관리해 보세요.",
+    "PREGNANT": "임신 중에는 몸 상태가 달라져 위험도가 정확하지 않아요. 담당 의료진과 먼저 상의해 주세요.",
+    "AGE_OUT_OF_RANGE": "입력하신 나이에서는 위험도를 보여 드리기 어려워요. 위험도는 만 30~69세를 대상으로 만들었어요.",
+    "NO_SURVEY": "아직 설문 기록이 없어요. 설문을 하면 위험도를 볼 수 있어요.",
+}
+
+
+def factor_text(feature: str, direction: str, years: int | None) -> str | None:
+    """요인 한 개의 문장. years가 None이면 옛 평균 기준 문장(체중, 음주만). 모르는 feature는 None."""
+    family = _FAMILY_FEATURE.fullmatch(feature)
+    key = family.group(1) if family else feature
+    if years is None and key in _LEGACY_AVERAGE_TEXT:
+        return _LEGACY_AVERAGE_TEXT[key].get(direction)
+    return _FACTOR_TEXT.get(key, {}).get(direction)
+
+
+def years_text(years: float | None) -> str | None:
+    """가감 나이 구간 (labels.ts yearsText): 5 → "+5~9살", -2 → "−1~4살"(U+2212), 23 → "+20살 이상". 0, None은 None."""
+    if years is None or not math.isfinite(years):
+        return None
+    size = math.floor(abs(years) + 0.5)  # 프론트 Math.round와 같게 (0.5는 올림)
+    if size == 0:
+        return None
+    sign = "+" if years > 0 else "−"
+    if size <= 4:
+        return f"{sign}1~4살"
+    if size <= 9:
+        return f"{sign}5~9살"
+    if size <= 19:
+        return f"{sign}10~19살"
+    return f"{sign}20살 이상"
+
+
+def health_age_text(health_age: Mapping[str, Any] | None) -> tuple[str, str] | None:
+    """건강 나이 (수준, 비교 문장) (healthAge.ts healthAgeLine). 예: ("50대 수준", "실제 나이보다 높게 나왔어요")."""
+    if not health_age:
+        return None
+    out_of_range = health_age.get("out_of_range")
+    decade = health_age.get("decade")
+    if out_of_range == "BELOW":
+        return "30세 미만 수준", _COMPARE_TEXT["LOWER"]
+    if out_of_range == "ABOVE":
+        return "69세 초과 수준", _COMPARE_TEXT["HIGHER"]
+    if decade is None:
+        return None
+    actual_decade = int(health_age["actual_age"]) // 10 * 10
+    compare = "SIMILAR" if decade == actual_decade else "HIGHER" if decade > actual_decade else "LOWER"
+    return f"{decade}대 수준", _COMPARE_TEXT[compare]
+
+
+def change_title(change: str | None) -> str | None:
+    """5-3 previous.change → 첫 줄. SAME, None은 None (문구 없음)."""
+    if change is None:
+        return None
+    return _CHANGE_TITLE.get(change)
+
+
+def _number_text(value: Any) -> str:
+    """80.0 → "80", 78.2 → "78.2" (프론트 숫자 표시와 같게)."""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _answer_text(feature: str, value: Any) -> str:
+    """설문 값 하나를 보기 글로. 보기가 없는 키, 체중은 숫자 + 단위."""
+    if value is None:
+        return "응답 없음"
+    if value == NOT_APPLICABLE and feature in _NOT_APPLICABLE_LABEL:
+        return _NOT_APPLICABLE_LABEL[feature]
+    label = _OPTION_LABEL.get(feature, {}).get(value)
+    if label is not None:
+        return label
+    return f"{_number_text(value)}{_UNIT.get(feature, '')}"
+
+
+def changed_input_text(feature: str, before: Any, after: Any) -> str | None:
+    """달라진 응답 한 줄: "체중 80 → 78.2kg", "술 마시는 횟수 월 1회 정도 → 주 2~3회". 모르는 항목은 None."""
+    name = _INPUT_NAME.get(feature)
+    if name is None:
+        return None
+    before_text = _answer_text(feature, before)
+    after_text = _answer_text(feature, after)
+    unit = _UNIT.get(feature)
+    if unit and before_text.endswith(unit):
+        before_text = before_text[: -len(unit)]  # 숫자 항목은 단위를 뒤에 한 번만
+    return f"{name} {before_text} → {after_text}"
+
+
+def blood_pressure_text(blood_pressure: Mapping[str, Any]) -> str:
+    """5-2 checkup_bands.blood_pressure 한 줄. 한쪽만 넣었으면 "수축기 혈압은 …"처럼 넣은 값 이름으로."""
+    text = BLOOD_PRESSURE_BAND_TEXT[blood_pressure["band"]]
+    has_systolic = blood_pressure.get("systolic_bp") is not None
+    has_diastolic = blood_pressure.get("diastolic_bp") is not None
+    if has_systolic and has_diastolic:
+        return text
+    name = "수축기 혈압" if has_systolic else "이완기 혈압"
+    return name + text[len("혈압") :]
