@@ -1208,6 +1208,14 @@ S-21, C-02 · REQ-FOOD-001, NFR-005
 - 연결·인증은 12-6 그대로 (`POST /api/v1/events/ticket` → `GET /api/v1/events?ticket=...`). 식단 전용 SSE 주소는 따로 두지 않음
 - 워커 처리: `status = PROCESSING` → 분류 → `candidates`·`model_version` 저장, `COMPLETED` / 3번 실패하면 `FAILED`, `retry_count + 1` → `ai:results`에 발행
   - 분류는 DINOv3 모델만 씀, 비전 LLM 호출 없음 (정할 것 21)
+  - 사진은 `meal_storage.get(meals.image_url)`로 읽음 (10-1 "사진 저장소")
+  - **다시 해도 같은 실패는 재시도 없이 바로** `FAILED`, `retry_count + 1`: 사진이 없음(`FileNotFoundError`), 사진을 열 수 없음, 모델 라벨이 `foods`에 없음, 모델 파일을 읽지 못함
+  - 그 밖의 오류(R2 연결, 권한, DB 등)는 3번까지 재시도. 한 번 시도에서 사진 읽기와 분류는 60초 안에 끝나야 함 (사진 읽기 connect 5초 + read 30초, boto3 자체 재시도 없음, 12/9 이지희와 합의). 모델 첫 로드와 DB 작업(상태 바꾸기, 결과 저장)은 이 제한 밖. 3번 합쳐도 다른 워커가 가져가는 5분보다 짧음
+  - 처리하는 건 `PENDING`, `PROCESSING`(워커가 죽은 뒤 다시 배달된 경우)인 식단만. 지워졌거나 다른 사용자의 식단이면 발행하지 않고 끝냄. 이미 `COMPLETED`, `FAILED`인 식단의 지난 메시지는 다시 분류하지 않고 지금 상태를 다시 발행 (`meals`에 작업 ID 칸이 없어서 구분하지 않음, 화면은 10-4로 다시 조회할 뿐이라 해 없음)
+    - 같은 이유로, `PROCESSING`으로 바꾸는 UPDATE가 DB 오류로 3번 다 실패하고 마지막 상태 확인 때만 DB가 살아나면 식단이 `PENDING`으로 남을 수 있음 (10-6으로 다시 `PENDING`이 된 식단과 구분할 수 없어 `FAILED`로 바꾸지 않음). 드문 경우라 이번에는 그대로 둠
+  - 분류 중 식단이 지워지면(10-7) 저장하지 않음. 저장할 때 행을 잠그고 아직 `PROCESSING`인지 다시 확인
+  - 모델은 첫 식단 작업 때 한 번 불러 둠. 로드에 실패해도 워커는 멈추지 않고(추천 작업은 계속) 다음 식단 작업 때 다시 시도
+  - 결과를 발행한 뒤에 Stream에서 ACK (발행 전에 워커가 죽으면 다시 처리해서 알림을 잃지 않음)
 - 받는 이벤트 (12-6 형식, `task_type`이 `MEAL_CLASSIFY`인 것만 식단 화면에서 씀)
 ```text
 event: task
