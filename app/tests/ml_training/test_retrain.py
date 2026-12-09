@@ -3,6 +3,8 @@
 CI test 작업은 app 그룹만 설치해서 sklearn, mlflow, pyreadstat이 없음 → 없으면 건너뜀. 로컬은 --group ml로 실행.
 """
 
+from typing import Any
+
 import pytest
 
 pytest.importorskip("numpy")
@@ -15,8 +17,10 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
+from app.services.prediction.model import LogisticModel  # noqa: E402
 from ml.retrain import (  # noqa: E402
     PersonCounts,
+    build_updated_json,
     count_persons,
     drop_duplicate_pairs,
     drop_invalid_rows,
@@ -167,3 +171,33 @@ def test_recalibrated_coefficients_match_recalibrated_probability() -> None:
     expected = 1 / (1 + np.exp(-(0.4 + 0.7 * logit)))
     actual = server_probability({"intercept": new_intercept, "coefficients": new_coefficients}, x)
     assert np.max(np.abs(actual - expected)) < 1e-9
+
+
+def make_v2_spec() -> dict[str, Any]:
+    """서버 v2 JSON과 같은 모양의 가짜 스펙 (숫자는 가짜)."""
+    return {
+        "model_version": "diabetes_risk:v2",
+        "mlflow_run_id": "v2-run",
+        "disease": "DIABETES",
+        "features": list(FEATURE_NAMES),
+        "intercept": -3.0,
+        "coefficients": dict.fromkeys(FEATURE_NAMES, 0.1),
+        "means": {name: float(i) for i, name in enumerate(FEATURE_NAMES)},
+        "means_by_sex": {"MALE": {"bmi": 24.5}, "FEMALE": {"bmi": 23.1}},
+    }
+
+
+def test_build_updated_json_keeps_v2_means_and_bumps_version() -> None:
+    # 평균(건강 나이, 요인 기준)은 국건영 v2 값 그대로, 버전만 v3, 실행 번호는 이번 재학습 (12/8 하위 에이전트 리뷰)
+    v2 = make_v2_spec()
+    coefficients = dict.fromkeys(FEATURE_NAMES, 0.2)
+
+    spec = build_updated_json(v2, intercept=-2.5, coefficients=coefficients, run_id="retrain-run")
+
+    assert spec["model_version"] == "diabetes_risk:v3"
+    assert spec["mlflow_run_id"] == "retrain-run"
+    assert spec["intercept"] == -2.5
+    assert spec["coefficients"] == coefficients
+    assert spec["means"] == v2["means"]
+    assert spec["means_by_sex"] == v2["means_by_sex"]
+    assert LogisticModel.from_dict(spec).model_version == "diabetes_risk:v3"

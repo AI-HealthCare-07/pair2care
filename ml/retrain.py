@@ -4,14 +4,16 @@
 쌍 내용(행)은 로그, MLflow, 출력에 남기지 않음. 개수와 지표만.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 import pandas as pd
 
 from app.services.prediction.features import FEATURE_NAMES
 from ml.retrain_compare import MIN_PERSONS_EACH
+from ml.serving_json import to_server_json
 from ml.train import DiseaseConfig
 
 MAX_NEWTON_STEPS: Final = 50  # 보정 계산 반복 상한 (보통 10번 안에 수렴)
@@ -127,3 +129,28 @@ def recalibrated_coefficients(
     a + b × (절편 + Σ 계수 × 입력) = (a + b × 절편) + Σ (b × 계수) × 입력 이라 확률이 그대로 같음.
     """
     return shift + slope * intercept, {name: slope * value for name, value in coefficients.items()}
+
+
+def next_model_version(model_version: str) -> str:
+    """ "diabetes_risk:v2" → "diabetes_risk:v3" (같은 버전 = 같은 계산이라 계수가 바뀌면 버전을 올림)."""
+    name, version = model_version.rsplit(":v", 1)
+    return f"{name}:v{int(version) + 1}"
+
+
+def build_updated_json(
+    current_spec: Mapping[str, Any], *, intercept: float, coefficients: Mapping[str, float], run_id: str
+) -> dict[str, Any]:
+    """바꾼 계수로 새 서버 JSON. means, means_by_sex는 지금 모델(국건영) 값 그대로, 버전은 하나 올림.
+
+    평균은 건강 나이와 요인의 기준이라 사용자 쌍으로 바꾸지 않음 (12/8 하위 에이전트 리뷰).
+    """
+    spec = to_server_json(
+        model_version=next_model_version(str(current_spec["model_version"])),
+        disease=str(current_spec["disease"]),
+        intercept=intercept,
+        coefficients=coefficients,
+        means=current_spec["means"],
+        mlflow_run_id=run_id,
+    )
+    spec["means_by_sex"] = current_spec["means_by_sex"]
+    return spec
