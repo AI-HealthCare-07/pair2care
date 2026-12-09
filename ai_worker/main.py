@@ -7,6 +7,7 @@ from redis.exceptions import ResponseError
 
 from ai_worker.core import config
 from ai_worker.core import default_logger as logger
+from ai_worker.tasks.meal_runner import run_meal_classify
 from shared.tasks import DEAD_LETTER_KEY, GROUP_NAME, RESULT_CHANNEL, STREAM_KEY, TaskMessage, TaskResult, TaskType
 
 CONSUMER_NAME = config.WORKER_NAME or socket.gethostname()
@@ -39,9 +40,9 @@ async def ensure_group(redis: Redis) -> None:
 
 
 async def handle(task: TaskMessage) -> None:
-    """작업 종류별 처리. 식단은 mock이고 LLM은 실제 추천 함수에 연결됨."""
+    """작업 종류별 처리. 식단은 분류 runner, LLM은 추천 runner에 연결됨."""
     if task.task_type == TaskType.MEAL_CLASSIFY:
-        await asyncio.sleep(1)  # TODO: 현지님 분류 함수로 교체
+        await run_meal_classify(task)
     elif task.task_type == TaskType.RECOMMEND_LLM:
         from ai_worker.tasks.recommendation_runner import run_recommendation
 

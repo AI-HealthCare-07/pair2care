@@ -1,0 +1,63 @@
+"""식단 분류 작업(MEAL_CLASSIFY, api.md 10-2): meals 상태를 바꾸고 사진을 읽어 분류함.
+
+torch를 import하지 않음 → 서버(app) 그룹만 깔린 CI에서도 이 모듈과 워커 테스트가 돎.
+실제 분류기(meal_classify, torch)는 첫 식단 작업 때 get_classifier()가 한 번 불러 둠.
+사진 읽기(read_image)와 분류기는 모듈 변수라 테스트에서 가짜로 바꿔 끼움.
+"""
+
+import asyncio
+from collections.abc import Callable
+from datetime import datetime
+from typing import Protocol
+
+from tortoise import Tortoise
+
+from ai_worker.core import config
+from ai_worker.tasks.meal_candidates import Candidate
+from app.core.db.databases import TORTOISE_ORM
+from app.models.meals import Meal, MealStatus
+from shared.tasks import KST, TaskMessage
+
+
+class MealClassifier(Protocol):
+    def classify(self, image_bytes: bytes) -> list[Candidate]: ...
+
+
+def read_from_storage(key: str) -> bytes:
+    # meal_storage.get(key) -> bytes (동기, 사진이 없으면 FileNotFoundError, 12/9 이지희와 합의)
+    # meal_storage PR이 머지되면 여기를 그 함수로 바꿈. 그전에는 식단 작업이 올 일이 없음(10-1도 그 뒤)
+    raise RuntimeError("meal_storage가 아직 연결되지 않았어요")
+
+
+read_image: Callable[[str], bytes] = read_from_storage
+
+_classifier: MealClassifier | None = None
+
+
+def get_classifier() -> MealClassifier:
+    """첫 식단 작업 때 한 번만 모델을 불러 둠 (모델 로드는 몇 초 걸리고 메모리를 크게 씀)"""
+    global _classifier
+    if _classifier is None:
+        # torch를 쓰는 모듈이라 여기서 import함. 맨 위에 두면 torch 없는 CI에서
+        # ai_worker.main을 import하는 테스트(추천 워커 등)까지 깨짐 (AGENTS.md 4장 예외, 12/9 결정)
+        from ai_worker.tasks.meal_classify import load_classifier
+
+        _classifier = load_classifier(config.MEAL_MODEL_PATH, config.MEAL_BACKBONE_REVISION)
+    return _classifier
+
+
+async def _init_db() -> None:
+    # 워커 프로세스에서는 Tortoise가 아직 안 켜져 있음 (추천 runner와 같은 방식)
+    if Meal._meta.default_connection is None:
+        await Tortoise.init(config=TORTOISE_ORM)
+
+
+async def run_meal_classify(task: TaskMessage) -> None:
+    await _init_db()
+    meal = await Meal.get(id=task.target_id, user_id=task.user_id)
+    image_bytes = await asyncio.to_thread(read_image, meal.image_url)
+    classifier = get_classifier()
+    await asyncio.to_thread(classifier.classify, image_bytes)
+    meal.status = MealStatus.COMPLETED
+    meal.updated_at = datetime.now(KST)
+    await meal.save(update_fields=["status", "updated_at"])
