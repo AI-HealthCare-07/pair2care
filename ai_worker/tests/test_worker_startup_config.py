@@ -40,3 +40,21 @@ def test_r2_with_empty_settings_stops_and_names_only_missing_keys() -> None:
     assert "R2 설정이 비어 있어요: R2_ACCESS_KEY_ID" in result.stderr
     assert "Connection" not in result.stderr
     assert "fake-secret-for-startup-test" not in result.stderr + result.stdout
+
+
+def test_r2_with_http_endpoint_stops_without_showing_values() -> None:
+    """R2_ENDPOINT가 https가 아니면 워커도 시작 때 끝남 (#326 리뷰, 서버 시작 검사와 같은 is_r2_endpoint)."""
+    endpoint = "http://r2-startup-check.example.com"
+    result = start_worker(
+        MEAL_STORAGE="r2",
+        R2_ENDPOINT=endpoint,
+        R2_ACCESS_KEY_ID="fake-access-key-for-startup-test",
+        R2_SECRET_ACCESS_KEY="fake-secret-for-startup-test",
+        R2_BUCKET="meals-test",
+    )
+    output = result.stderr + result.stdout
+
+    assert result.returncode != 0
+    assert "R2_ENDPOINT는 소문자 https 주소여야 해요" in result.stderr
+    assert "Connection" not in result.stderr
+    assert all(value not in output for value in (endpoint, "fake-secret-for-startup-test", SECRET_KEY))
