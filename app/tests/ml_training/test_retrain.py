@@ -25,6 +25,7 @@ from ml.retrain import (  # noqa: E402
     PersonCounts,
     brier_samples,
     build_updated_json,
+    check_pair_calibration,
     choose_update,
     collect_out_of_bag,
     count_empty_rounds,
@@ -39,6 +40,7 @@ from ml.retrain import (  # noqa: E402
     recalibrated_coefficients,
     select_pairs,
 )
+from ml.retrain_compare import Judgement  # noqa: E402
 from ml.train import DISEASES, fit_coefficients, server_probability  # noqa: E402
 
 
@@ -376,3 +378,58 @@ def test_choose_update_prefers_simpler_when_difference_interval_includes_zero() 
     )
 
     assert choose_update(samples) == "intercept"
+
+
+def make_calibration_case(shift: float, slope: float, seed: int) -> tuple[np.ndarray, pd.Series, pd.Series]:
+    """가짜 모은 예측 3000명 × 2쌍. 실제 정답은 sigmoid(shift + slope × 예측 로짓)으로 만듦 (0, 1이면 잘 맞는 예측)."""
+    rng = np.random.default_rng(seed)
+    person = pd.Series(np.repeat(np.arange(3000), 2))
+    logit = rng.normal(-1.0, 1.0, len(person))
+    probability = 1 / (1 + np.exp(-logit))
+    label = pd.Series((rng.random(len(person)) < 1 / (1 + np.exp(-(shift + slope * logit)))).astype(int))
+    return probability, label, person
+
+
+def test_check_pair_calibration_passes_well_calibrated_predictions() -> None:
+    probability, label, person = make_calibration_case(shift=0.0, slope=1.0, seed=13)
+
+    result = check_pair_calibration(probability, label, person, n_rounds=200)
+
+    # 95% 구간은 20번 중 1번꼴로 참값을 비켜 가서 "1을 포함"이 아니라 기준 범위 안인지를 봄
+    assert 0.8 <= result.slope[0] and result.slope[1] <= 1.2
+    assert -0.03 <= result.mean_gap[0] and result.mean_gap[1] <= 0.03
+    assert result.judgement == Judgement.PASS
+
+
+def test_check_pair_calibration_fails_when_predictions_too_extreme() -> None:
+    # 실제 기울기 0.5 = 예측이 실제보다 너무 극단적 → 기울기 구간이 0.8 아래
+    probability, label, person = make_calibration_case(shift=0.0, slope=0.5, seed=14)
+
+    result = check_pair_calibration(probability, label, person, n_rounds=200)
+
+    assert result.slope[1] < 0.8
+    assert result.judgement == Judgement.FAIL
+
+
+def test_check_pair_calibration_fails_when_mean_is_off() -> None:
+    # 실제 위험이 예측보다 크게 높음 → 평균 예측 − 실제 구간이 −3%p 아래 (기울기는 맞아도 탈락)
+    probability, label, person = make_calibration_case(shift=1.0, slope=1.0, seed=15)
+
+    result = check_pair_calibration(probability, label, person, n_rounds=200)
+
+    assert result.mean_gap[1] < -0.03
+    assert result.judgement == Judgement.FAIL
+
+
+def test_check_pair_calibration_skips_pairs_without_prediction() -> None:
+    # 한 번도 안 빠진 쌍(예측 NaN)은 빼고 잼. 앞 5명(10쌍)을 NaN으로 두면 그 5명을 지운 것과 같은 결과
+    probability, label, person = make_calibration_case(shift=0.0, slope=1.0, seed=16)
+    with_missing = probability.copy()
+    with_missing[:10] = np.nan
+
+    result = check_pair_calibration(with_missing, label, person, n_rounds=50)
+    expected = check_pair_calibration(
+        probability[10:], label.iloc[10:].reset_index(drop=True), person.iloc[10:].reset_index(drop=True), n_rounds=50
+    )
+
+    assert result == expected

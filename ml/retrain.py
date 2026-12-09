@@ -13,7 +13,7 @@ import pandas as pd
 
 from app.services.prediction.features import FEATURE_NAMES
 from ml.compare import percentile_interval
-from ml.retrain_compare import MIN_PERSONS_EACH
+from ml.retrain_compare import MIN_PERSONS_EACH, Interval, Judgement, combine, judge_mean_gap, judge_slope
 from ml.serving_json import to_server_json
 from ml.train import SEED, DiseaseConfig, fit_coefficients, server_probability
 
@@ -23,6 +23,7 @@ Candidate = Callable[[pd.DataFrame, pd.Series, pd.DataFrame], np.ndarray | None]
 CANDIDATE_NAMES: Final = ("keep", "intercept", "recalibrate", "refit_with_knhanes", "refit_pairs_only")
 BOOTSTRAP_ROUNDS: Final = 100  # 1단계 사람 단위 다시 뽑기 횟수 (Davis 2019 업데이트 고르기)
 BRIER_ROUNDS: Final = 1000  # 2단계 모은 예측을 사람 단위로 다시 뽑는 횟수 (Davis 2019)
+PROBABILITY_EPSILON: Final = 1e-12  # 확률을 로짓으로 바꿀 때 0, 1에서 무한대가 되지 않게 자르는 폭
 MAX_NEWTON_STEPS: Final = 50  # 보정 계산 반복 상한 (보통 10번 안에 수렴)
 NEWTON_TOLERANCE: Final = 1e-10  # 한 번에 움직인 값이 이보다 작으면 멈춤
 
@@ -333,3 +334,39 @@ def choose_update(samples: Mapping[str, np.ndarray]) -> str:
         if lower <= 0:
             return simpler
     return best
+
+
+@dataclass(frozen=True)
+class CalibrationCheck:
+    """사용자 쌍 보정 검사. slope는 보정 기울기 95% 구간, mean_gap은 평균 예측 − 실제 위험 비율 95% 구간."""
+
+    slope: Interval
+    mean_gap: Interval
+    judgement: Judgement
+
+
+def check_pair_calibration(
+    probability: np.ndarray, label: pd.Series, person: pd.Series, n_rounds: int = BRIER_ROUNDS, seed: int = SEED
+) -> CalibrationCheck:
+    """고른 후보의 모은 예측이 사용자 쌍에 맞는지 (4단계 안전 검사). 기울기 0.8–1.2, 평균 차이 ±3%p 안이면 통과.
+
+    사람 단위로 n_rounds번 다시 뽑아 구간을 냄. 예측이 빈 쌍(한 번도 안 빠짐)은 뺌.
+    정답이 한쪽만 뽑힌 회차는 기울기를 잴 수 없어 NaN(구간 계산에서 빠짐).
+    """
+    has_prediction = ~np.isnan(probability)
+    p = probability[has_prediction]
+    labels = np.asarray(label)[has_prediction]
+    clipped = np.clip(p, PROBABILITY_EPSILON, 1 - PROBABILITY_EPSILON)
+    logit = np.log(clipped / (1 - clipped))
+    rounds = person_bootstrap_rounds(pd.Series(np.asarray(person)[has_prediction]), n_rounds=n_rounds, seed=seed)
+    slopes = np.full(n_rounds, np.nan)
+    mean_gaps = np.empty(n_rounds)
+    for i, (inside, _) in enumerate(rounds):
+        drawn_labels = labels[inside]
+        mean_gaps[i] = float(np.mean(p[inside]) - np.mean(drawn_labels))
+        if drawn_labels.min() != drawn_labels.max():
+            _, slopes[i] = fit_calibration_line(logit[inside], drawn_labels)
+    slope = percentile_interval(slopes)
+    mean_gap = percentile_interval(mean_gaps)
+    judgement = combine((judge_slope(slope), judge_mean_gap(mean_gap)))
+    return CalibrationCheck(slope=slope, mean_gap=mean_gap, judgement=judgement)
