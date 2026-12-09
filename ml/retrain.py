@@ -21,6 +21,7 @@ Candidate = Callable[[pd.DataFrame, pd.Series, pd.DataFrame], np.ndarray | None]
 # v2를 고치는 방법, 덜 고치는 순서: ① 그대로 ② 절편만 ③ 절편과 기울기 ④ 국건영 + 쌍 다시 학습 ⑤ 쌍만 다시 학습
 CANDIDATE_NAMES: Final = ("keep", "intercept", "recalibrate", "refit_with_knhanes", "refit_pairs_only")
 BOOTSTRAP_ROUNDS: Final = 100  # 1단계 사람 단위 다시 뽑기 횟수 (Davis 2019 업데이트 고르기)
+BRIER_ROUNDS: Final = 1000  # 2단계 모은 예측을 사람 단위로 다시 뽑는 횟수 (Davis 2019)
 MAX_NEWTON_STEPS: Final = 50  # 보정 계산 반복 상한 (보통 10번 안에 수렴)
 NEWTON_TOLERANCE: Final = 1e-10  # 한 번에 움직인 값이 이보다 작으면 멈춤
 
@@ -291,3 +292,23 @@ def count_empty_rounds(label: pd.Series, rounds: list[tuple[np.ndarray, np.ndarr
         if not (np.any(left_out == 1) and np.any(left_out == 0)):
             empty += 1
     return empty
+
+
+def brier_samples(
+    oob: OutOfBag, label: pd.Series, person: pd.Series, n_rounds: int = BRIER_ROUNDS, seed: int = SEED
+) -> dict[str, np.ndarray]:
+    """모은 예측을 사람 단위로 n_rounds번 다시 뽑아 후보마다 Brier(작을수록 좋음)를 잼 (Davis 2019 2단계).
+
+    회차마다 모든 후보를 같은 사람들로 재서 짝지어 비교할 수 있음. 예측이 빈 쌍은 모든 후보에서 같이 빼고,
+    예측이 하나도 없는 후보(매번 탈락)는 비교에서 뺌.
+    """
+    usable = {name: p for name, p in oob.predictions.items() if np.any(~np.isnan(p))}
+    has_all = np.all([~np.isnan(p) for p in usable.values()], axis=0)
+    labels = np.asarray(label)[has_all]
+    kept = {name: p[has_all] for name, p in usable.items()}
+    rounds = person_bootstrap_rounds(pd.Series(np.asarray(person)[has_all]), n_rounds=n_rounds, seed=seed)
+    samples = {name: np.empty(n_rounds) for name in kept}
+    for i, (inside, _) in enumerate(rounds):
+        for name, p in kept.items():
+            samples[name][i] = float(np.mean((p[inside] - labels[inside]) ** 2))
+    return samples

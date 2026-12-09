@@ -20,8 +20,10 @@ from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
 from app.services.prediction.model import LogisticModel  # noqa: E402
 from ml.retrain import (  # noqa: E402
     CANDIDATE_NAMES,
+    OutOfBag,
     PairData,
     PersonCounts,
+    brier_samples,
     build_updated_json,
     collect_out_of_bag,
     count_empty_rounds,
@@ -317,3 +319,24 @@ def test_count_empty_rounds_counts_rounds_without_both_labels_left_out() -> None
     ]
 
     assert count_empty_rounds(label, rounds) == 2
+
+
+def test_brier_samples_compare_candidates_on_same_people() -> None:
+    # 모은 예측을 사람 단위로 다시 뽑아 후보마다 Brier(작을수록 좋음). 같은 회차는 같은 사람들로 재야 짝지어 비교 가능
+    data = make_pair_data(60, seed=10)
+    label = data.y.to_numpy()
+    good = np.where(label == 1, 0.8, 0.2)
+    good[0] = np.nan  # 이 쌍은 모든 후보에서 같이 빠져야 함
+    oob = OutOfBag(
+        predictions={"good": good, "flat": np.full(len(label), 0.5), "dropped": np.full(len(label), np.nan)},
+        times_out=np.ones(len(label)),
+        failed_rounds={"good": 0, "flat": 0, "dropped": 100},
+    )
+
+    first = brier_samples(oob, data.y, data.person, n_rounds=200, seed=11)
+    second = brier_samples(oob, data.y, data.person, n_rounds=200, seed=11)
+
+    assert set(first) == {"good", "flat"}
+    assert all(len(values) == 200 and np.all(np.isfinite(values)) for values in first.values())
+    assert np.median(first["good"]) < np.median(first["flat"])
+    assert all(np.array_equal(first[name], second[name]) for name in first)
