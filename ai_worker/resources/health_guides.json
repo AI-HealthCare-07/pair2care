@@ -31,13 +31,13 @@
   },
   {
     "id": "dm_reduce_added_sugar",
-    "title": "질병관리청 국가건강정보포털 - 당뇨환자의 식이요법",
-    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=3388",
+    "title": "질병관리청 국가건강정보포털 - 당뇨병",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5305",
     "topics": [
       "DAILY_ACTION",
       "MEAL_ALTERNATIVE"
     ],
-    "summary": "당뇨병 식사 관리 자료에서는 단순당이 많이 들어간 식품과 음료의 섭취를 조절하는 것을 권고한다.",
+    "summary": "당뇨병 식사요법 자료에서는 설탕, 단순당(꿀) 섭취를 줄이도록 권고한다.",
     "action": "다음에 단 음료를 고를 때는 무가당 음료를 선택해 보는 건 어때요?",
     "signals": [
       "is_diabetes_diagnosed",
@@ -47,13 +47,13 @@
   },
   {
     "id": "dm_more_fiber",
-    "title": "질병관리청 국가건강정보포털 - 당뇨환자의 식이요법",
-    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=3388",
+    "title": "질병관리청 국가건강정보포털 - 당뇨병",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5305",
     "topics": [
       "DAILY_ACTION",
       "MEAL_ALTERNATIVE"
     ],
-    "summary": "당뇨병 식사 관리 자료에서는 식이섬유가 풍부한 채소·잡곡·콩류 등을 식사에 포함하는 방법을 설명한다.",
+    "summary": "당뇨병 식사요법 자료에서는 식이섬유(전곡류, 채소, 과일, 콩)를 충분히 섭취하도록 권고한다.",
     "action": "다음 식사에 채소 반찬을 한 가지 곁들여 보는 건 어때요?",
     "signals": [
       "is_diabetes_diagnosed",
