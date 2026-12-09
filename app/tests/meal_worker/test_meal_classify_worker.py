@@ -318,3 +318,66 @@ class TestMealClassifyWorker(TruncationTestCase):
         assert (saved.status, saved.retry_count, saved.model_version) == (MealStatus.COMPLETED, 0, MODEL_VERSION)
         assert result["status"] == "COMPLETED"
         assert self.classifier.seen == [IMAGE_BYTES]
+
+    async def test_meal_deleted_while_classifying_is_not_saved_or_published(self) -> None:
+        # 분류(몇 초) 사이에 사용자가 식단을 지우면(10-7) 저장하지 않고, 알릴 화면도 없으니 발행하지 않음
+        meal = await self.make_meal()
+        loop = asyncio.get_running_loop()
+        candidates = self.classifier.candidates
+
+        async def delete_meal() -> None:
+            await Meal.filter(id=meal.id).delete()
+
+        def classify(image_bytes: bytes) -> list[Candidate]:
+            asyncio.run_coroutine_threadsafe(delete_meal(), loop).result(timeout=5)
+            return candidates
+
+        self.enterContext(patch.object(self.classifier, "classify", classify))
+        message_id, fields = await self.send(meal)
+
+        with self.assertNoLogs(worker_logger, level="ERROR"):
+            published = await self.process_and_collect(message_id, fields)
+
+        assert published == []
+        assert not await Meal.filter(id=meal.id).exists()
+        assert not await self.is_pending(message_id)
+
+    async def test_meal_finished_elsewhere_while_classifying_is_not_overwritten(self) -> None:
+        # 분류 사이에 다른 처리(같은 메시지 중복 배달 등)가 먼저 끝냈으면 그 결과를 덮지 않음
+        meal = await self.make_meal()
+        loop = asyncio.get_running_loop()
+        candidates = self.classifier.candidates
+        first = [{"food_id": self.foods[2].id, "score": 0.8}]
+
+        async def finish_elsewhere() -> None:
+            await Meal.filter(id=meal.id).update(status=MealStatus.COMPLETED, candidates=first, model_version="other")
+
+        def classify(image_bytes: bytes) -> list[Candidate]:
+            asyncio.run_coroutine_threadsafe(finish_elsewhere(), loop).result(timeout=5)
+            return candidates
+
+        self.enterContext(patch.object(self.classifier, "classify", classify))
+        await process_message(self.redis, *await self.send(meal))
+
+        saved = await Meal.get(id=meal.id)
+        assert (saved.status, saved.candidates, saved.model_version) == (MealStatus.COMPLETED, first, "other")
+
+    async def test_unretryable_failure_does_not_overwrite_meal_finished_elsewhere(self) -> None:
+        # 재시도 없는 실패(없는 라벨 등)도 분류 사이에 다른 처리가 먼저 끝냈으면 FAILED로 덮지 않음
+        meal = await self.make_meal()
+        loop = asyncio.get_running_loop()
+        first = [{"food_id": self.foods[2].id, "score": 0.8}]
+
+        async def finish_elsewhere() -> None:
+            await Meal.filter(id=meal.id).update(status=MealStatus.COMPLETED, candidates=first, model_version="other")
+
+        def classify(image_bytes: bytes) -> list[Candidate]:
+            asyncio.run_coroutine_threadsafe(finish_elsewhere(), loop).result(timeout=5)
+            return [Candidate("없는음식", 0.9)]
+
+        self.enterContext(patch.object(self.classifier, "classify", classify))
+        result = await self.publish_and_wait(meal)
+
+        saved = await Meal.get(id=meal.id)
+        assert (saved.status, saved.retry_count, saved.candidates) == (MealStatus.COMPLETED, 0, first)
+        assert result["status"] == "COMPLETED"

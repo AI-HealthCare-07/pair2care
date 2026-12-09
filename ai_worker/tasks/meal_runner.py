@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Protocol
 
 from tortoise import Tortoise
+from tortoise.expressions import F
 from tortoise.transactions import in_transaction
 
 from ai_worker.core import config
@@ -75,11 +76,13 @@ async def to_saved_candidates(candidates: list[Candidate]) -> list[dict[str, int
 
 
 async def _mark_failed(meal: Meal) -> None:
-    """재시도해도 같은 실패 → 바로 FAILED, retry_count + 1 (10-6 다시 분석 횟수)"""
-    meal.status = MealStatus.FAILED
-    meal.retry_count += 1
-    meal.updated_at = datetime.now(KST)
-    await meal.save(update_fields=["status", "retry_count", "updated_at"])
+    """재시도해도 같은 실패 → 바로 FAILED, retry_count + 1 (10-6 다시 분석 횟수).
+    저장처럼 아직 PROCESSING일 때만 바꿈 (그 사이 지워졌거나 다른 처리가 먼저 끝냈으면 덮지 않음)"""
+    await Meal.filter(id=meal.id, status=MealStatus.PROCESSING).update(
+        status=MealStatus.FAILED,
+        retry_count=F("retry_count") + 1,
+        updated_at=datetime.now(KST),
+    )
 
 
 async def meal_status(task: TaskMessage, *, mark_failed: bool = False) -> MealStatus | None:
@@ -119,13 +122,17 @@ async def run_meal_classify(task: TaskMessage) -> None:
         image_bytes = await asyncio.to_thread(read_image, meal.image_url)
         classifier = get_classifier()
         candidates = await asyncio.to_thread(classifier.classify, image_bytes)
-        meal.candidates = await to_saved_candidates(candidates)
+        saved_candidates = await to_saved_candidates(candidates)
     except UNRETRYABLE_ERRORS as error:
         # 로그에는 작업 id와 오류 종류만 (사진 키, 사용자 정보는 남기지 않음)
         logger.warning("재시도 없이 식단 분류 실패: %s %s", task.task_id, type(error).__name__)
         await _mark_failed(meal)
         return
-    meal.model_version = MODEL_VERSION
-    meal.status = MealStatus.COMPLETED
-    meal.updated_at = datetime.now(KST)
-    await meal.save(update_fields=["candidates", "model_version", "status", "updated_at"])
+    # 아직 PROCESSING일 때만 저장 (조건부 UPDATE라 행을 잠그고 확인한 뒤 바꿈). 분류 사이에 지워졌거나(10-7)
+    # 다른 처리가 먼저 끝냈으면 0건이라 덮지 않음 → finish_message가 지금 상태를 보고 발행할지 정함
+    await Meal.filter(id=meal.id, status=MealStatus.PROCESSING).update(
+        candidates=saved_candidates,
+        model_version=MODEL_VERSION,
+        status=MealStatus.COMPLETED,
+        updated_at=datetime.now(KST),
+    )
