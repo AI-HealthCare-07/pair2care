@@ -63,6 +63,10 @@ async def to_saved_candidates(candidates: list[Candidate]) -> list[dict[str, int
 async def run_meal_classify(task: TaskMessage) -> None:
     await _init_db()
     meal = await Meal.get(id=task.target_id, user_id=task.user_id)
+    # 분류(몇 초) 동안 10-4 조회가 PROCESSING을 보게 사진을 읽기 전에 먼저 바꿈
+    meal.status = MealStatus.PROCESSING
+    meal.updated_at = datetime.now(KST)
+    await meal.save(update_fields=["status", "updated_at"])
     image_bytes = await asyncio.to_thread(read_image, meal.image_url)
     classifier = get_classifier()
     candidates = await asyncio.to_thread(classifier.classify, image_bytes)

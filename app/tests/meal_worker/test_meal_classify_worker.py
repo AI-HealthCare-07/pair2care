@@ -131,3 +131,23 @@ class TestMealClassifyWorker(TruncationTestCase):
         assert (result["status"], result["target_id"], result["user_id"]) == ("COMPLETED", meal.id, self.user.id)
         assert steps == ["publish", "ack"]
         assert (await self.redis.xpending(STREAM_KEY, GROUP_NAME))["pending"] == 0
+
+    async def test_meal_is_processing_while_classifying(self) -> None:
+        # 분류(몇 초)하는 동안 10-4 조회가 PROCESSING을 보여 줘야 함. 분류는 다른 스레드라 이벤트 루프로 DB를 읽음
+        meal = await self.make_meal()
+        loop = asyncio.get_running_loop()
+        statuses: list[MealStatus] = []
+        candidates = self.classifier.candidates
+
+        async def current_status() -> MealStatus:
+            return (await Meal.get(id=meal.id)).status
+
+        def classify(image_bytes: bytes) -> list[Candidate]:
+            statuses.append(asyncio.run_coroutine_threadsafe(current_status(), loop).result(timeout=5))
+            return candidates
+
+        self.enterContext(patch.object(self.classifier, "classify", classify))
+        await process_message(self.redis, *await self.send(meal))
+
+        assert statuses == [MealStatus.PROCESSING]
+        assert (await Meal.get(id=meal.id)).status == MealStatus.COMPLETED
