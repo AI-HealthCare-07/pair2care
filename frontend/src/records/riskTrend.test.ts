@@ -42,6 +42,20 @@ describe('changedInputRows (항목마다 한 줄, 12/4)', () => {
       { name: '한 번에 마시는 양', before: '응답 없음', after: '1~2잔' },
     ])
   })
+
+  it('건너뛴 문항(비해당 8)은 숫자 대신 글로 (서버 display_text와 같은 글)', () => {
+    expect(
+      changedInputRows([
+        { feature: 'alcohol_amount', before: 8, after: 1 },
+        { feature: 'alcohol_frequency', before: 8, after: 4 },
+        { feature: 'smoking_current', before: 2, after: 8 },
+      ]),
+    ).toEqual([
+      { name: '한 번에 마시는 양', before: '최근 1년 안 마심', after: '1~2잔' },
+      { name: '술 마시는 횟수', before: '마셔 본 적 없음', after: '월 2~4회' },
+      { name: '현재 흡연', before: '가끔', after: '피운 적 없음' },
+    ])
+  })
 })
 
 describe('막대·주 이름', () => {
