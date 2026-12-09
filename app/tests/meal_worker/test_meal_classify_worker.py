@@ -23,9 +23,11 @@ from ai_worker.core import default_logger as worker_logger
 from ai_worker.main import ensure_group, finish_message, process_message
 from ai_worker.tasks import meal_runner
 from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, MealImageError, MealModelError
+from app.core import config as app_config
 from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
 from app.models.users import Gender, User
+from app.services import meal_storage
 from shared.tasks import DEAD_LETTER_KEY, GROUP_NAME, KST, RESULT_CHANNEL, STREAM_KEY, TaskMessage, TaskType
 
 IMAGE_KEY = "meals/1/fake.jpg"
@@ -187,6 +189,21 @@ class TestMealClassifyWorker(TruncationTestCase):
         assert len(self.classifier.seen) == 1
         assert any("없는음식" in line for line in logs.output)
         assert not any(IMAGE_KEY in line or self.user.email in line for line in logs.output)
+
+    async def test_photo_saved_by_meal_storage_is_read_and_classified(self) -> None:
+        # 가짜 사진 읽기를 빼고 진짜 저장소(로컬 디스크)를 씀: 10-1이 put한 키를 워커가 get으로 읽음
+        self.enterContext(patch.object(meal_runner, "read_image", meal_runner.read_from_storage))
+        media_dir = self.enterContext(TemporaryDirectory())
+        self.enterContext(patch.object(app_config, "MEAL_STORAGE", "local"))
+        self.enterContext(patch.object(app_config, "MEAL_LOCAL_DIR", media_dir))
+        key = meal_storage.put(self.user.id, IMAGE_BYTES, "jpg")
+        meal = await self.make_meal(image_url=key)
+
+        await process_message(self.redis, *await self.send(meal))
+
+        saved = await Meal.get(id=meal.id)
+        assert saved.status == MealStatus.COMPLETED
+        assert self.classifier.seen == [IMAGE_BYTES]
 
     async def test_missing_image_fails_at_once_without_retry(self) -> None:
         # 사진이 저장소에 없으면 다시 해도 같음 → 재시도 없이 FAILED (api.md 10-2)

@@ -22,6 +22,7 @@ from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, MealImageE
 from app.core.db.databases import TORTOISE_ORM
 from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
+from app.services import meal_storage
 from shared.tasks import KST, TaskMessage
 
 
@@ -47,9 +48,9 @@ class MealClassifier(Protocol):
 
 
 def read_from_storage(key: str) -> bytes:
-    # meal_storage.get(key) -> bytes (동기, 사진이 없으면 FileNotFoundError, 12/9 이지희와 합의)
-    # meal_storage PR이 머지되면 여기를 그 함수로 바꿈. 그전에는 식단 작업이 올 일이 없음(10-1도 그 뒤)
-    raise RuntimeError("meal_storage가 아직 연결되지 않았어요")
+    # 10-1이 meal_storage.put으로 저장한 키 (meals.image_url). 동기 함수라 asyncio.to_thread로 부름
+    # 사진이 없으면 FileNotFoundError → 재시도 없이 FAILED, 접속, 권한 오류는 그대로 올라와 재시도 (12/9 이지희와 합의)
+    return meal_storage.get(key)
 
 
 read_image: Callable[[str], bytes] = read_from_storage
