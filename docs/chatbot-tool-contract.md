@@ -27,6 +27,7 @@
 
 - `user_id`를 LLM 인자로 열면 "다른 사람 기록 보여 줘" 같은 공격이 통하게 되므로 절대 `ToolArgs`에 넣지 않음
 - `ToolArgs`는 pydantic 모델로, 값은 `Literal`로 허용 목록을 박아 둠. 모르는 키는 거절(`extra="forbid"`)
+  - 예외 : 식단 `food_facts`의 음식 이름만 `str`로 받음. `Literal`이면 18종 밖 음식("짬뽕밥")을 LLM이 못 넘겨서 "18가지만 알아요" 안내(`NOT_IN_CATALOG`) 대신 범위 밖 문장이 나감. 서버가 foods 18종 이름과 정확히 맞춰 보고, 안 맞으면 `NOT_IN_CATALOG` (12/9 현지)
 - pydantic 모델이면 `model_json_schema()`로 Claude Tool 정의(input_schema)가 바로 나옴. 멘토링 Q2 답대로 LLM이 Tool을 직접 고르는 구조라 이 스키마를 그대로 넘김
 - LLM이 고른 값이 허용 목록 밖이면 pydantic이 거절하고 공통 틀이 다시 묻거나 고정 문장으로 답함
 
