@@ -23,7 +23,7 @@ SLOPE_RANGE: Final = (0.8, 1.2)  # ① 보정 기울기
 MEAN_GAP_LIMIT: Final = 0.03  # ② 평균 예측 − 실제 위험 비율 ±3%p
 SLOPE_WORSE_MARGIN: Final = 0.05  # ③ |기울기 − 1|이 지금 모델보다 나빠져도 되는 폭
 MEAN_GAP_WORSE_MARGIN: Final = 0.01  # ③ |평균 예측 − 실제|가 나빠져도 되는 폭 (1%p)
-MIN_PAIRS_EACH: Final = 100  # 위험·정상 각각 이보다 적으면 판정 안 함
+MIN_PERSONS_EACH: Final = 100  # 위험, 정상 각각 사람 수가 이보다 적으면 판정 안 함 (12/8, 쌍 수가 아니라 사람 수)
 MIN_PAIRS_PER_LEVEL: Final = 20  # ④ 단계마다 이보다 적으면 판단 불가
 
 Interval = tuple[float, float]  # 95% 신뢰구간 (아래 끝, 위 끝)
@@ -151,7 +151,7 @@ def has_enough_pairs(y: np.ndarray) -> bool:
     """위험(1)·정상(0) 쌍이 각각 100개 이상인가 (0·1이 아닌 값은 어느 쪽에도 세지 않음)."""
     positives = int(np.sum(y == 1))
     negatives = int(np.sum(y == 0))
-    return positives >= MIN_PAIRS_EACH and negatives >= MIN_PAIRS_EACH
+    return positives >= MIN_PERSONS_EACH and negatives >= MIN_PERSONS_EACH
 
 
 def decide(judgements: Mapping[str, Judgement], enough_pairs: bool) -> Decision:
