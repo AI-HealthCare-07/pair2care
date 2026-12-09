@@ -15,7 +15,7 @@
 - 의도 분류 : 챗봇이 다룰 건강 질문인지 먼저 가름. 아니면 고정 문장 (4주차 멘토링). 규칙, 하이쿠, 가드레일 전용 모델 중 12/11까지 비교해서 고름
 - 툴 콜링 : LLM이 Tool마다 `description`만 보고 Tool과 `ToolArgs`를 고름 (ReAct 구조). 그래서 `description`이 Tool 고르기의 유일한 기준이 됨 (3-1)
 
-- Tool 담당이 만드는 것은 **`run` 함수 하나와 인자 모델 하나**뿐임
+- Tool 담당이 만드는 것은 **`run` 함수, `fallback_text` 함수, 인자 모델 하나**뿐임
 - 위기 표현, 공격 문장, LLM 호출, 숫자 대조, 보류 기록은 전부 공통 틀이 함
 
 ## 2. 인자는 두 종류로 나눔
@@ -82,6 +82,9 @@ class Tool(Protocol):
     forbidden_phrases: ClassVar[tuple[str, ...]]  # 이 Tool 답에만 추가로 막을 말 (12/10까지 각자)
 
     async def run(self, ctx: ToolContext, args: ToolArgs) -> ToolResult: ...
+
+    def fallback_text(self, result: ToolResult) -> str: ...
+    # LLM 없이 쓰는 기본 문장. no_data면 reason별 문장, ok면 facts로 만든 문장 (답 확인에 걸렸을 때). 공통 틀 명세 7절
 
 
 TOOLS: dict[str, Tool] = {}  # 공통 틀이 이름으로 찾음. 각 Tool 파일에서 등록
