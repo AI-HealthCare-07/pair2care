@@ -19,6 +19,7 @@ import pandas as pd  # noqa: E402
 from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
 from app.services.prediction.model import LogisticModel  # noqa: E402
 from ml.retrain import (  # noqa: E402
+    CANDIDATE_NAMES,
     PersonCounts,
     build_updated_json,
     count_persons,
@@ -27,11 +28,12 @@ from ml.retrain import (  # noqa: E402
     fit_intercept_shift,
     fit_recalibration,
     has_enough_persons,
+    make_candidates,
     person_bootstrap_rounds,
     recalibrated_coefficients,
     select_pairs,
 )
-from ml.train import DISEASES, server_probability  # noqa: E402
+from ml.train import DISEASES, fit_coefficients, server_probability  # noqa: E402
 
 
 def make_pair_rows() -> pd.DataFrame:
@@ -221,3 +223,49 @@ def test_person_bootstrap_rounds_keep_each_person_whole_and_repeat_with_same_see
         assert drawn | set(person.iloc[outside]) == set(person)
         drawn_counts = person.iloc[inside].value_counts()
         assert all(drawn_counts[p] % rows_per_person[p] == 0 for p in drawn)
+
+
+def make_fake_inputs(n_rows: int, seed: int) -> tuple[pd.DataFrame, pd.Series]:
+    """나이, BMI, 가족력이 위험을 올리는 가상 사람들 (국건영도 사용자도 아님). test_train.py와 같은 방식."""
+    rng = np.random.default_rng(seed)
+    x = pd.DataFrame(0.0, index=range(n_rows), columns=list(FEATURE_NAMES))
+    x["sex"] = rng.integers(1, 3, n_rows)
+    x["age"] = rng.integers(30, 70, n_rows)
+    x["bmi"] = rng.normal(24, 3, n_rows).round(1)
+    x["father_diabetes_history"] = rng.integers(0, 2, n_rows)
+    x["smoking_current"] = rng.integers(0, 2, n_rows)
+    z = -9 + 0.06 * x["age"] + 0.2 * x["bmi"] + 0.8 * x["father_diabetes_history"]
+    y = pd.Series((rng.random(n_rows) < 1 / (1 + np.exp(-z))).astype(int))
+    return x, y
+
+
+def test_candidates_predict_probability_for_each_test_row() -> None:
+    # 후보 5개가 같은 모양(학습용 쌍으로 만들기 → 시험 입력에 확률)이어야 100번 돌리며 똑같이 비교할 수 있음
+    cfg = DISEASES["diabetes"]
+    knhanes_x, knhanes_y = make_fake_inputs(1200, seed=5)
+    intercept, coefficients = fit_coefficients(knhanes_x, knhanes_y, cfg)
+    current_spec = {"intercept": intercept, "coefficients": coefficients}
+    pairs_x, pairs_y = make_fake_inputs(400, seed=6)
+    test_x, _ = make_fake_inputs(50, seed=7)
+
+    candidates = make_candidates(current_spec, cfg, knhanes_x, knhanes_y)
+
+    assert tuple(candidates) == CANDIDATE_NAMES
+    for name, candidate in candidates.items():
+        p = candidate(pairs_x, pairs_y, test_x)
+        assert p is not None, name
+        assert len(p) == 50, name
+        assert np.all((p > 0) & (p < 1)), name
+
+
+def test_keep_candidate_is_current_model() -> None:
+    cfg = DISEASES["diabetes"]
+    knhanes_x, knhanes_y = make_fake_inputs(1200, seed=5)
+    intercept, coefficients = fit_coefficients(knhanes_x, knhanes_y, cfg)
+    current_spec = {"intercept": intercept, "coefficients": coefficients}
+    pairs_x, pairs_y = make_fake_inputs(400, seed=6)
+    test_x, _ = make_fake_inputs(50, seed=7)
+
+    keep = make_candidates(current_spec, cfg, knhanes_x, knhanes_y)["keep"]
+
+    assert np.array_equal(keep(pairs_x, pairs_y, test_x), server_probability(current_spec, test_x))

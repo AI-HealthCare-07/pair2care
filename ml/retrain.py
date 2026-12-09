@@ -4,7 +4,7 @@
 쌍 내용(행)은 로그, MLflow, 출력에 남기지 않음. 개수와 지표만.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -14,8 +14,12 @@ import pandas as pd
 from app.services.prediction.features import FEATURE_NAMES
 from ml.retrain_compare import MIN_PERSONS_EACH
 from ml.serving_json import to_server_json
-from ml.train import SEED, DiseaseConfig
+from ml.train import SEED, DiseaseConfig, fit_coefficients, server_probability
 
+# 후보 = 학습용 쌍(x, y)으로 만들어 시험 입력에 확률을 냄. 만들 수 없으면 None
+Candidate = Callable[[pd.DataFrame, pd.Series, pd.DataFrame], np.ndarray | None]
+# v2를 고치는 방법, 덜 고치는 순서: ① 그대로 ② 절편만 ③ 절편과 기울기 ④ 국건영 + 쌍 다시 학습 ⑤ 쌍만 다시 학습
+CANDIDATE_NAMES: Final = ("keep", "intercept", "recalibrate", "refit_with_knhanes", "refit_pairs_only")
 BOOTSTRAP_ROUNDS: Final = 100  # 1단계 사람 단위 다시 뽑기 횟수 (Davis 2019 업데이트 고르기)
 MAX_NEWTON_STEPS: Final = 50  # 보정 계산 반복 상한 (보통 10번 안에 수렴)
 NEWTON_TOLERANCE: Final = 1e-10  # 한 번에 움직인 값이 이보다 작으면 멈춤
@@ -177,3 +181,55 @@ def person_bootstrap_rounds(
         outside = np.concatenate([rows_by_person[p] for p in not_drawn]) if len(not_drawn) else np.array([], dtype=int)
         rounds.append((inside, outside))
     return rounds
+
+
+def current_logit(spec: Mapping[str, Any], x: pd.DataFrame) -> np.ndarray:
+    """지금 모델의 로짓 = 절편 + Σ 계수 × 입력 (서버 model.py와 같은 계산, 확률로 바꾸기 전)."""
+    return spec["intercept"] + sum(spec["coefficients"][name] * x[name].to_numpy() for name in FEATURE_NAMES)
+
+
+def sigmoid(z: np.ndarray) -> np.ndarray:
+    return 1 / (1 + np.exp(-z))
+
+
+def make_candidates(
+    current_spec: Mapping[str, Any], cfg: DiseaseConfig, knhanes_x: pd.DataFrame, knhanes_y: pd.Series
+) -> dict[str, Candidate]:
+    """후보 5개를 같은 모양(학습용 쌍 x, y로 만들기 → 시험 입력에 확률)으로. 덜 고치는 순서 (Davis 2019).
+
+    ④⑤는 train.py fit_coefficients 그대로 (같은 표준화, C=1). 국건영 x, y는 인자로 받음 (원자료는 이 파일이 읽지 않음).
+    ③은 기울기가 0 이하면 None(그 회차 탈락).
+    """
+
+    def keep(train_x: pd.DataFrame, train_y: pd.Series, test_x: pd.DataFrame) -> np.ndarray:
+        return sigmoid(current_logit(current_spec, test_x))
+
+    def intercept(train_x: pd.DataFrame, train_y: pd.Series, test_x: pd.DataFrame) -> np.ndarray:
+        shift = fit_intercept_shift(current_logit(current_spec, train_x), train_y.to_numpy())
+        return sigmoid(shift + current_logit(current_spec, test_x))
+
+    def recalibrate(train_x: pd.DataFrame, train_y: pd.Series, test_x: pd.DataFrame) -> np.ndarray | None:
+        fit = fit_recalibration(current_logit(current_spec, train_x), train_y.to_numpy())
+        if fit is None:
+            return None
+        shift, slope = fit
+        return sigmoid(shift + slope * current_logit(current_spec, test_x))
+
+    def refit_with_knhanes(train_x: pd.DataFrame, train_y: pd.Series, test_x: pd.DataFrame) -> np.ndarray:
+        x = pd.concat([knhanes_x, train_x], ignore_index=True)
+        y = pd.concat([knhanes_y, train_y], ignore_index=True)
+        new_intercept, new_coefficients = fit_coefficients(x, y, cfg)
+        return server_probability({"intercept": new_intercept, "coefficients": new_coefficients}, test_x)
+
+    def refit_pairs_only(train_x: pd.DataFrame, train_y: pd.Series, test_x: pd.DataFrame) -> np.ndarray:
+        new_intercept, new_coefficients = fit_coefficients(train_x, train_y, cfg)
+        return server_probability({"intercept": new_intercept, "coefficients": new_coefficients}, test_x)
+
+    candidates: dict[str, Candidate] = {
+        "keep": keep,
+        "intercept": intercept,
+        "recalibrate": recalibrate,
+        "refit_with_knhanes": refit_with_knhanes,
+        "refit_pairs_only": refit_pairs_only,
+    }
+    return candidates
