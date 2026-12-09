@@ -13,8 +13,9 @@ from typing import Protocol
 from tortoise import Tortoise
 
 from ai_worker.core import config
-from ai_worker.tasks.meal_candidates import Candidate
+from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate
 from app.core.db.databases import TORTOISE_ORM
+from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
 from shared.tasks import KST, TaskMessage
 
@@ -52,12 +53,21 @@ async def _init_db() -> None:
         await Tortoise.init(config=TORTOISE_ORM)
 
 
+async def to_saved_candidates(candidates: list[Candidate]) -> list[dict[str, int | float]]:
+    """모델 라벨을 foods.id로 바꿈. DB에는 food_id, score만 두고 1인분 값은 10-4 응답 때 붙임"""
+    labels = [candidate.model_label for candidate in candidates]
+    food_ids = dict(await Food.filter(model_label__in=labels).values_list("model_label", "id"))
+    return [{"food_id": food_ids[candidate.model_label], "score": candidate.score} for candidate in candidates]
+
+
 async def run_meal_classify(task: TaskMessage) -> None:
     await _init_db()
     meal = await Meal.get(id=task.target_id, user_id=task.user_id)
     image_bytes = await asyncio.to_thread(read_image, meal.image_url)
     classifier = get_classifier()
-    await asyncio.to_thread(classifier.classify, image_bytes)
+    candidates = await asyncio.to_thread(classifier.classify, image_bytes)
+    meal.candidates = await to_saved_candidates(candidates)
+    meal.model_version = MODEL_VERSION
     meal.status = MealStatus.COMPLETED
     meal.updated_at = datetime.now(KST)
-    await meal.save(update_fields=["status", "updated_at"])
+    await meal.save(update_fields=["candidates", "model_version", "status", "updated_at"])

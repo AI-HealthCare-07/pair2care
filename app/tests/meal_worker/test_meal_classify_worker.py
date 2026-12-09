@@ -13,7 +13,8 @@ from tortoise.contrib.test import TruncationTestCase
 from ai_worker.core import config
 from ai_worker.main import ensure_group, process_message
 from ai_worker.tasks import meal_runner
-from ai_worker.tasks.meal_candidates import Candidate
+from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate
+from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
 from app.models.users import Gender, User
 from shared.tasks import GROUP_NAME, KST, STREAM_KEY, TaskMessage, TaskType
@@ -47,7 +48,15 @@ class TestMealClassifyWorker(TruncationTestCase):
             gender=Gender.FEMALE,
             birthday=date(1990, 1, 1),
         )
-        self.classifier = FakeClassifier([Candidate("육개장", 0.9)])
+        # 분류기는 확률 높은 순 5개를 줌 (top_candidates). 라벨마다 foods 행이 있어야 저장됨
+        self.foods = [
+            await Food.create(name=label, mfds_code=f"FAKE-{index}", model_label=label)
+            for index, label in enumerate(["육개장", "짬뽕", "칼국수", "김치찌개", "비빔밥"])
+        ]
+        self.scores = [0.6, 0.2, 0.1, 0.06, 0.04]
+        self.classifier = FakeClassifier(
+            [Candidate(food.model_label, score) for food, score in zip(self.foods, self.scores, strict=True)]
+        )
         self.read_image = Mock(return_value=IMAGE_BYTES)
         self.enterContext(patch.object(meal_runner, "read_image", self.read_image))
         self.enterContext(patch.object(meal_runner, "get_classifier", Mock(return_value=self.classifier)))
@@ -78,3 +87,14 @@ class TestMealClassifyWorker(TruncationTestCase):
         assert saved.status == MealStatus.COMPLETED
         self.read_image.assert_called_once_with(IMAGE_KEY)
         assert self.classifier.seen == [IMAGE_BYTES]
+
+    async def test_completed_meal_saves_top5_food_ids_and_model_version(self) -> None:
+        meal = await self.make_meal()
+        await process_message(self.redis, *await self.send(meal))
+
+        saved = await Meal.get(id=meal.id)
+        assert saved.candidates == [
+            {"food_id": food.id, "score": score} for food, score in zip(self.foods, self.scores, strict=True)
+        ]
+        assert saved.model_version == MODEL_VERSION
+        assert saved.food_id is None  # 고르는 건 사용자 몫 (10-5)
