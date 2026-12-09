@@ -64,14 +64,16 @@ NoDataReason = Literal[
     "MANAGED_DISEASE",    # 위험도 : 이미 진단받은 질환 (managed_diseases)
     "PREGNANT",           # 위험도 : 임신 중 (skipped_reason PREGNANT)
     "AGE_OUT_OF_RANGE",   # 위험도 : 30~69세 밖
-]  # Tool 담당이 필요한 이유를 12/10까지 더함. 공통 틀이 이유별 고정 문장을 고름
+    "FOOD_NOT_SELECTED",  # 식단 : 사진은 올렸는데 음식을 아직 안 고른 끼니 (분석 실패 포함)
+    "MEAL_ANALYZING",     # 식단 : 사진을 분석하고 있는 끼니
+]  # Tool 담당이 필요한 이유를 12/10까지 더함. 공통 틀이 Tool의 fallback_text를 불러 이유별 문장으로 답함
 
 
 @dataclass(frozen=True)
 class ToolResult:
     tool: str                                   # Tool.name과 같게
-    status: Literal["ok", "no_data"]            # no_data면 LLM 안 부르고 공통 틀이 고정 문장으로 답함
-    facts: dict[str, Any] = field(default_factory=dict)  # LLM에 넘길 값 (아래 4번 규칙)
+    status: Literal["ok", "no_data"]            # no_data면 LLM 안 부르고 공통 틀이 fallback_text를 불러 답함
+    facts: dict[str, Any] = field(default_factory=dict)  # LLM에 넘길 값 (아래 4번 규칙). no_data면 fallback_text에 쓸 값만
     reason: NoDataReason | None = None          # no_data일 때 필수. 진단받은 분께 "기록이 없어요"가 나가지 않게
 
 
@@ -84,7 +86,8 @@ class Tool(Protocol):
     async def run(self, ctx: ToolContext, args: ToolArgs) -> ToolResult: ...
 
     def fallback_text(self, result: ToolResult) -> str: ...
-    # LLM 없이 쓰는 기본 문장. no_data면 reason별 문장, ok면 facts로 만든 문장 (답 확인에 걸렸을 때). 공통 틀 명세 7절
+    # LLM 없이 쓰는 기본 문장. 공통 틀이 이 함수를 불러 답함 (공통 틀 명세 7절)
+    # no_data면 reason별 문장, ok면 facts로 만든 문장 (답 확인에 걸렸을 때)
 
 
 TOOLS: dict[str, Tool] = {}  # 공통 틀이 이름으로 찾음. 각 Tool 파일에서 등록
@@ -115,7 +118,7 @@ description = (
 4. **판정은 대문자 코드**로 (`SEVERE`, `UP`, `HIGH`). 코드 뜻은 `description`에 한 줄씩 적음. 문장은 LLM이 씀
 5. **자유 입력 금지** : 기록 메모, 이름, 연락처는 어느 Tool도 안 넣음 (IN-5, 메모 제외 합의)
 6. **다른 Tool 숫자 금지** : 위험도와 건강 나이는 위험도 Tool만, 챌린지 달성률은 챌린지 Tool만
-7. 데이터가 없으면 지어내지 말고 `status="no_data"`와 `reason`을 같이 넘김. 이유가 다르면 답도 달라야 함 (진단받은 질환, 임신 중, 기록 없음은 다른 문장)
+7. 데이터가 없으면 지어내지 말고 `status="no_data"`와 `reason`을 같이 넘김. 이유가 다르면 답도 달라야 함 (진단받은 질환, 임신 중, 기록 없음은 다른 문장). no_data여도 facts에 `fallback_text` 문장에 들어갈 값(날짜 등)은 넣어도 됨. LLM에는 안 넘어감 (현지 리뷰)
 8. DB 오류 같은 예외는 Tool 안에서 잡지 않고 그대로 올림. 재시도와 실패 기록은 공통 틀이 함
 9. **필요한 키만 골라 담음** (IN-5 허용 목록 방식). 요약 dict를 통째로 넣지 않음. LLM이 안 쓸 값(`last_measured_at` 등)이 빠지면 숫자 대조 대상도 줄어듦
 10. **계산이 필요한 값은 Tool이 미리 넣음** : 퍼센트, 남은 양, 차이, 합계처럼 LLM이 직접 계산할 만한 값. LLM이 계산하면 반올림이 달라져 숫자 대조에 걸림
@@ -177,7 +180,8 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 
 - 인자 : `disease: Literal["HYPERTENSION", "DIABETES"] | None` 하나면 충분해 보임
 - `run` 안에서 지금 예측 상세(`prediction/views.py`의 `build_detail`, `stored_factors`, `service.py`의 `summarize`)를 불러 점수, 단계, 요인 문장, 건강 나이를 facts에 넣음
-- **facts는 화면에 보이는 그대로** : 점수(퍼센트), 단계, 요인 구간("+5~9살"), 건강 나이("50대 수준"), 지난번 비교는 `previous.change`(UP, DOWN)만. 화면과 다른 숫자를 챗봇이 말하지 않게 함
+- **facts는 화면에 보이는 그대로** : 점수(퍼센트), 단계, 요인 구간("+5~9살"), 건강 나이("50대 수준"), 지난번 비교는 `previous.change`(UP, DOWN)와 `changed_inputs`(그 질환 점수에 들어가는 값만, api.md 5-3). 화면과 다른 숫자를 챗봇이 말하지 않게 함
+- **"낮아졌어요", "높아졌어요"는 달라진 응답과 같이** : `previous.change`가 UP, DOWN일 때만 말하고, `changed_inputs`로 무엇이 바뀌었는지 같이 말함. SAME이나 null이면 오르내림을 말하지 않음 (REQ-NFR-003, 화면 S-09와 같은 기준, CodeRabbit 리뷰)
 - 퍼센트 : 12/9 팀 회의에서 화면에 보여 주기로 정해서 facts에도 넣음 (멘토링 Q1 답 반영)
 - **요인 문장 위치** : 지금 문장은 서버가 아니라 프론트 상수(`frontend/src/prediction/labels.ts`의 `FACTOR_TEXT` 14개, 옛 문장 `LEGACY_AVERAGE_TEXT` 3개)에 있고, 5-3은 feature 코드, 방향, years만 줌. 챗봇이 화면과 같은 문장을 쓰려면 서버에도 같은 문장이 필요함. 안 : 백엔드 한 곳으로 옮기고 프론트는 받아 쓰기. 정할 것 5(코드 위치)와 같이 12/10에 정함
 - 예측이 없는 경우는 `no_data` + `reason` (`NO_SURVEY`, `MANAGED_DISEASE`, `PREGNANT`, `AGE_OUT_OF_RANGE`)
@@ -188,7 +192,7 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 - 위기 표현(109), 공격 문장(IN-2) 검사
 - 의도 분류 (건강 질문이 아니면 고정 문장)
 - LLM 툴 콜링 호출, 맞는 Tool 없으면 고정 문장
-- `no_data`면 LLM 없이 `reason`별 고정 문장
+- `no_data`면 LLM 없이 Tool의 `fallback_text`를 불러 `reason`별 문장으로 답함
 - `ToolArgs` 검증 실패 시 다시 묻거나 고정 문장
 - LLM 호출, 재시도, 사용량 기록
 - 숫자 대조(OUT-2), 금지 표현(OUT-4) + Tool별 `forbidden_phrases`
@@ -202,6 +206,6 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 - 정할 것 4 : 숫자 대조 범위 세부 (정수 반올림 허용, 문자열 속 숫자 모으는 방식)
 - 정할 것 5 : 코드 위치 최종 (지금은 워커로 가정), 요인 문장을 서버로 옮길 곳
 - 의도 분류 방식 : 규칙, 하이쿠, 가드레일 전용 모델 비교 (12/11)
-- `NoDataReason` 목록 : Tool 담당이 필요한 이유 추가
+- `NoDataReason` 목록 : Tool 담당이 필요한 이유 추가 (식단 `FOOD_NOT_SELECTED`, `MEAL_ANALYZING` 12/9 추가)
 - 정할 것 10 : 한 질문에 Tool 둘이 걸릴 때 (성은님 의견)
 - Tool 하나가 한 번에 돌려줄 facts 크기 상한 (2KB 정도 생각 중)
