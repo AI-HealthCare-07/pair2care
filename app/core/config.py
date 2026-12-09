@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Self
 from urllib.parse import urlsplit
 
-from pydantic import HttpUrl, TypeAdapter, field_validator, model_validator
+from pydantic import HttpUrl, SecretStr, TypeAdapter, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,6 +21,10 @@ MIN_SECRET_KEY_LENGTH = 32
 DEFAULT_FRONTEND_BASE_URL = "http://localhost:5173/"  # 로컬 Vite 주소 (배포 주소는 .env에서만)
 HTTP_URL = TypeAdapter(HttpUrl)  # 주소 형식 검사만 씀 (값은 사용자가 넣은 문자열 그대로 보관)
 FRONTEND_BASE_URL_SCHEMES = ("http", "https")  # 지금 배포는 HTTP라 HTTPS만 강제하지 않음
+# 식단 사진 저장소 (api.md 10-1 "사진 저장소"). 정확히 이 두 값만 받음 (대소문자·공백을 고쳐 주지 않음)
+MEAL_STORAGE_LOCAL = "local"
+MEAL_STORAGE_R2 = "r2"
+R2_SETTING_NAMES = ("R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
 # 입력값은 문구에 넣지 않음 (인증정보가 섞여 있을 수 있음)
 FRONTEND_BASE_URL_ERROR = (
     "FRONTEND_BASE_URL은 http(s)://호스트[:포트][/경로] 형식이어야 해요 (아이디·비밀번호, ?쿼리, #조각 없이)."
@@ -82,6 +86,15 @@ class Config(BaseSettings):
 
     TERMS_VERSION: str = "v1.0"  # 현재 약관 버전, 약관이 바뀌면 v1.1로 올림
 
+    # 식단 사진 저장소. local(기본) = 디스크, r2 = Cloudflare R2 (운영)
+    # 서버 시작 때 검사 (check_meal_storage_value, check_meal_storage, 12/8 팀장님 협의). 로컬은 R2 키 없이 local
+    MEAL_STORAGE: str = MEAL_STORAGE_LOCAL
+    MEAL_LOCAL_DIR: str = "/app/media"  # fastapi·ai-worker가 같은 docker 볼륨을 이 경로에 마운트
+    R2_ENDPOINT: str = ""
+    R2_ACCESS_KEY_ID: str = ""
+    R2_SECRET_ACCESS_KEY: SecretStr = SecretStr("")  # repr·로그에 값이 안 나오게
+    R2_BUCKET: str = ""
+
     @field_validator("FRONTEND_BASE_URL")
     @classmethod
     def check_frontend_base_url(cls, value: str) -> str:
@@ -93,6 +106,26 @@ class Config(BaseSettings):
         if not is_frontend_base_url(base_url):
             raise ValueError(FRONTEND_BASE_URL_ERROR)
         return base_url
+
+    @field_validator("MEAL_STORAGE")
+    @classmethod
+    def check_meal_storage_value(cls, value: str) -> str:
+        """`.env`의 `MEAL_STORAGE=`(빈 칸)은 생략과 같게 기본값 local. 그 밖엔 정확히 local·r2만."""
+        if value == "":
+            return MEAL_STORAGE_LOCAL
+        if value not in (MEAL_STORAGE_LOCAL, MEAL_STORAGE_R2):
+            raise ValueError("MEAL_STORAGE는 local 또는 r2여야 해요 (대소문자·공백 없이).")
+        return value
+
+    def missing_r2_settings(self) -> list[str]:
+        """비었거나 공백뿐인 R2 설정 이름 (값은 돌려주지 않음). 시작 검사와 meal_storage가 같이 씀."""
+        values = {
+            "R2_ENDPOINT": self.R2_ENDPOINT,
+            "R2_ACCESS_KEY_ID": self.R2_ACCESS_KEY_ID,
+            "R2_SECRET_ACCESS_KEY": self.R2_SECRET_ACCESS_KEY.get_secret_value(),
+            "R2_BUCKET": self.R2_BUCKET,
+        }
+        return [name for name in R2_SETTING_NAMES if not values[name].strip()]
 
     @model_validator(mode="after")
     def check_secret_key(self) -> Self:
@@ -107,3 +140,20 @@ class Config(BaseSettings):
             f"ENV={self.ENV.value}에서는 SECRET_KEY를 {MIN_SECRET_KEY_LENGTH}자 이상으로 넣어야 해요: "
             'python3 -c "import secrets; print(secrets.token_urlsafe(48))"'
         )
+
+    @model_validator(mode="after")
+    def check_meal_storage(self) -> Self:
+        """운영(ENV가 local이 아님)은 R2만: 운영 ai-worker엔 fastapi와 같은 사진 볼륨이 없어 local이면 워커가 사진을 못 읽음.
+
+        r2면 R2 값 4개가 다 있어야 시작함. 문구엔 빈 항목 이름만 (값·키는 넣지 않음).
+        check_secret_key 뒤에 둠 (pydantic은 정의 순서대로 돌고 첫 오류에서 멈춤).
+        """
+        if self.ENV != Env.LOCAL and self.MEAL_STORAGE == MEAL_STORAGE_LOCAL:
+            raise ValueError(
+                f"ENV={self.ENV.value}에서는 식단 사진을 R2에 저장해야 해요 (운영은 MEAL_STORAGE=r2, R2 설정 4개 필요)."
+            )
+        if self.MEAL_STORAGE == MEAL_STORAGE_R2:
+            missing = self.missing_r2_settings()
+            if missing:
+                raise ValueError(f"MEAL_STORAGE=r2인데 R2 설정이 비어 있어요: {', '.join(missing)}")
+        return self
