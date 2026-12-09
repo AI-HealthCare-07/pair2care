@@ -1,16 +1,19 @@
 # 챗봇 Tool 함수 모양 (초안)
 
-> 12/8 초안, 김지연 (공통 틀). 12/10 확정 목표. 담당과 흐름 그림은 [챗봇 한눈에](https://claude.ai/artifact/YGcVCHozSVWZqt7HewPRSW)  
+> 12/8 초안, 12/9 리뷰(현지, 성은)와 4주차 멘토링 반영, 김지연 (공통 틀). 12/10 확정 목표. 담당과 흐름 그림은 [챗봇 한눈에](https://claude.ai/artifact/YGcVCHozSVWZqt7HewPRSW)  
 > 목적 : Tool 담당 5명이 같은 모양으로 만들어서 공통 틀에 바로 꽂을 수 있게 함  
 > 근거 : 현지님 가드레일 규칙표(IN-4 사용자 식별은 서버가), 현영님 #314, 성은님 위험도 Tool 답장
 
 ## 1. 한눈에
 
 ```
-질문 ─▶ [공통 틀] 위기, 공격 검사 ─▶ Tool 고르기 ─▶ [Tool] run(ctx, args) ─▶ ToolResult
-                                                                       │
-                     화면 ◀─ [공통 틀] 출력 확인 ◀─ LLM 문장 ◀────────────┘
+질문 ─▶ [공통 틀] 위기, 공격 검사 ─▶ [공통 틀] 의도 분류 ─▶ [LLM] 툴 콜링 ─▶ [Tool] run(ctx, args) ─▶ ToolResult
+                                                                                              │
+                                      화면 ◀─ [공통 틀] 출력 확인 ◀─ LLM 문장 ◀───────────────────┘
 ```
+
+- 의도 분류 : 챗봇이 다룰 건강 질문인지 먼저 가름. 아니면 고정 문장 (4주차 멘토링). 규칙, 하이쿠, 가드레일 전용 모델 중 12/11까지 비교해서 고름
+- 툴 콜링 : LLM이 Tool마다 `description`만 보고 Tool과 `ToolArgs`를 고름 (ReAct 구조). 그래서 `description`이 Tool 고르기의 유일한 기준이 됨 (3-1)
 
 - Tool 담당이 만드는 것은 **`run` 함수 하나와 인자 모델 하나**뿐임
 - 위기 표현, 공격 문장, LLM 호출, 숫자 대조, 보류 기록은 전부 공통 틀이 함
@@ -24,7 +27,8 @@
 
 - `user_id`를 LLM 인자로 열면 "다른 사람 기록 보여 줘" 같은 공격이 통하게 되므로 절대 `ToolArgs`에 넣지 않음
 - `ToolArgs`는 pydantic 모델로, 값은 `Literal`로 허용 목록을 박아 둠. 모르는 키는 거절(`extra="forbid"`)
-- pydantic 모델이면 `model_json_schema()`로 Claude Tool 정의(input_schema)가 바로 나옴. Q2 답이 "LLM이 Tool을 직접 고르기"로 와도 그대로 씀
+- pydantic 모델이면 `model_json_schema()`로 Claude Tool 정의(input_schema)가 바로 나옴. 멘토링 Q2 답대로 LLM이 Tool을 직접 고르는 구조라 이 스키마를 그대로 넘김
+- LLM이 고른 값이 허용 목록 밖이면 pydantic이 거절하고 공통 틀이 다시 묻거나 고정 문장으로 답함
 
 ## 3. 코드 모양
 
@@ -52,16 +56,28 @@ class ToolArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+NoDataReason = Literal[
+    "NO_RECORD",          # 그 기간에 기록이 없음
+    "NOT_IN_CATALOG",     # 식단 : 18종 밖 음식
+    "RECOMMENDATION_HELD",  # 오늘의 한 가지 : 가드레일로 추천 보류
+    "NO_SURVEY",          # 위험도 : 설문 없음 (5-2 404)
+    "MANAGED_DISEASE",    # 위험도 : 이미 진단받은 질환 (managed_diseases)
+    "PREGNANT",           # 위험도 : 임신 중 (skipped_reason PREGNANT)
+    "AGE_OUT_OF_RANGE",   # 위험도 : 30~69세 밖
+]  # Tool 담당이 필요한 이유를 12/10까지 더함. 공통 틀이 이유별 고정 문장을 고름
+
+
 @dataclass(frozen=True)
 class ToolResult:
     tool: str                                   # Tool.name과 같게
-    status: Literal["ok", "no_data"]            # no_data면 공통 틀이 고정 문장으로 답함
+    status: Literal["ok", "no_data"]            # no_data면 LLM 안 부르고 공통 틀이 고정 문장으로 답함
     facts: dict[str, Any] = field(default_factory=dict)  # LLM에 넘길 값 (아래 4번 규칙)
+    reason: NoDataReason | None = None          # no_data일 때 필수. 진단받은 분께 "기록이 없어요"가 나가지 않게
 
 
 class Tool(Protocol):
     name: ClassVar[str]                         # 영문 snake_case, 예 "record_review"
-    description: ClassVar[str]                  # LLM이 Tool 고를 때 보는 한국어 한두 줄
+    description: ClassVar[str]                  # LLM이 Tool 고를 때 보는 유일한 설명. 쓰는 법은 3-1
     args_model: ClassVar[type[ToolArgs]]
     forbidden_phrases: ClassVar[tuple[str, ...]]  # 이 Tool 답에만 추가로 막을 말 (12/10까지 각자)
 
@@ -71,16 +87,35 @@ class Tool(Protocol):
 TOOLS: dict[str, Tool] = {}  # 공통 틀이 이름으로 찾음. 각 Tool 파일에서 등록
 ```
 
+### 3-1. description 쓰는 기준
+
+LLM은 Tool 코드를 못 보고 `description`만 보고 고름. 설명이 겹치면 엉뚱한 Tool을 부르고, 왜 그랬는지 디버깅도 어려움 (4주차 멘토링)
+
+- 네 줄로 씀 : ① 무엇을 돌려주는지 ② 어떤 질문에 쓰는지(예 질문 2개) ③ 쓰면 안 되는 질문과 대신 갈 Tool ④ facts 코드 뜻
+- 다른 Tool과 같은 말로 시작하지 않음. ③에 다른 Tool 이름을 적어 경계를 그음 (예시의 `risk_explain`, `challenge_progress`는 아직 안 정한 이름)
+- 예 질문은 12/10까지 각자 모으는 "챗봇으로 풀고 싶은 질문 3개"에서 고름
+
+```python
+description = (
+    "이번 주나 지난주 건강 기록(걸음 수, 혈압, 혈당, 체중, 음주, 운동)을 요약하고 지난주와 비교해요. "
+    "예 : '지난주 혈압 어땠어?', '이번 주 많이 걸었어?' "
+    "위험도나 건강 나이는 risk_explain, 챌린지 달성률은 challenge_progress로 가요. "
+    "direction : UP 늘어남, DOWN 줄어듦, SAME 같음. severe_bp_count : 집 혈압 180/120 이상 횟수"
+)
+```
+
 ## 4. facts에 넣는 규칙
 
-1. **LLM이 말해도 되는 숫자만** 넣음. 공통 틀이 facts 안의 숫자를 전부 모아서 답 문장의 숫자와 대조함(OUT-2). 넣지 않은 숫자를 LLM이 말하면 보류
+1. **LLM이 말해도 되는 숫자만** 넣음. 공통 틀이 facts 안의 숫자를 전부 모아서 답 문장의 숫자와 대조함(OUT-2). 넣지 않은 숫자를 LLM이 말하면 보류. 문자열 값 속 숫자도 모음 ("+5~9살"의 5와 9, "50대 수준"의 50). 화면에 보이는 문구를 그대로 넣으면 그대로 말해도 안 걸림
 2. **반올림이 끝난 값**으로 넣음 (소수 첫째, `round1`). LLM이 다시 계산하지 않게
 3. **차이는 부호 없이**, 방향은 따로 코드로 (`"difference": 3.0, "direction": "DOWN"`). LLM이 "3 낮아졌어요"라고 써도 대조됨 (#314 현지 리뷰)
 4. **판정은 대문자 코드**로 (`SEVERE`, `UP`, `HIGH`). 코드 뜻은 `description`에 한 줄씩 적음. 문장은 LLM이 씀
 5. **자유 입력 금지** : 기록 메모, 이름, 연락처는 어느 Tool도 안 넣음 (IN-5, 메모 제외 합의)
 6. **다른 Tool 숫자 금지** : 위험도와 건강 나이는 위험도 Tool만, 챌린지 달성률은 챌린지 Tool만
-7. 데이터가 없으면 지어내지 말고 `status="no_data"`
+7. 데이터가 없으면 지어내지 말고 `status="no_data"`와 `reason`을 같이 넘김. 이유가 다르면 답도 달라야 함 (진단받은 질환, 임신 중, 기록 없음은 다른 문장)
 8. DB 오류 같은 예외는 Tool 안에서 잡지 않고 그대로 올림. 재시도와 실패 기록은 공통 틀이 함
+9. **필요한 키만 골라 담음** (IN-5 허용 목록 방식). 요약 dict를 통째로 넣지 않음. LLM이 안 쓸 값(`last_measured_at` 등)이 빠지면 숫자 대조 대상도 줄어듦
+10. **계산이 필요한 값은 Tool이 미리 넣음** : 퍼센트, 남은 양, 차이, 합계처럼 LLM이 직접 계산할 만한 값. LLM이 계산하면 반올림이 달라져 숫자 대조에 걸림
 
 ## 5. 예시 : 기록 돌아보기 Tool (#314 감싸기)
 
@@ -114,13 +149,13 @@ class RecordReviewTool:
         week_start = monday_of(ctx.today) - timedelta(days=7 if args.period == "last_week" else 0)
         rows = await logs_between(ctx.user_id, week_start, week_start + timedelta(days=7))
         if not rows:
-            return ToolResult(self.name, "no_data")
+            return ToolResult(self.name, "no_data", reason="NO_RECORD")
         last_rows = await logs_between(ctx.user_id, week_start - timedelta(days=7), week_start)
         this_week, last_week = summarize_week_logs(rows), summarize_week_logs(last_rows)
         kinds = [HealthLogType(args.log_type)] if args.log_type else [HealthLogType(key) for key in this_week]
         facts = {
             "week_start": week_start.isoformat(),
-            "summary": {kind.value: this_week[kind.value] for kind in kinds if kind.value in this_week},
+            "summary": {kind.value: pick(this_week[kind.value]) for kind in kinds if kind.value in this_week},
             "severe_bp_count": count_severe_blood_pressure(rows),
             "missing_days": {kind.value: len(missing_days(rows, kind, week_start, ctx.today)) for kind in kinds},
             "vs_last_week": compare_weeks(this_week, last_week),
@@ -132,28 +167,38 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 ```
 
 - `logs_between`은 `HealthLog.filter(user_id=..., measured_at__gte=..., measured_at__lt=...)` 한 줄짜리 조회 (KST 자정 기준)
-- `summary`의 `last_measured_at`처럼 LLM이 안 써도 되는 값은 빼는 게 좋음 (숫자 대조 대상이 줄어듦)
+- `pick`은 허용 키만 남기는 한 줄 : `{key: item[key] for key in ("days_logged", "count", "avg_value", "avg_value2", "total_value") if key in item}`. `last_measured_at`은 안 넣음 (4번 9)
+- `description`은 3-1 예시를 그대로 씀
 
 ## 6. 위험도 Tool은 이렇게 (성은님)
 
 - 인자 : `disease: Literal["HYPERTENSION", "DIABETES"] | None` 하나면 충분해 보임
 - `run` 안에서 지금 예측 상세(`prediction/views.py`의 `build_detail`, `stored_factors`, `service.py`의 `summarize`)를 불러 점수, 단계, 요인 문장, 건강 나이를 facts에 넣음
-- 요인은 서버가 만든 문장 그대로 (IN-5를 이 Tool에 맞게 손볼 곳). 점수와 건강 나이는 숫자 대조 대상
-- 오늘 멘토링 Q1 답(개인 위험도 숫자, 건강 나이 표현)에 따라 넣을 숫자가 줄 수 있음
+- **facts는 화면에 보이는 그대로** : 점수(퍼센트), 단계, 요인 구간("+5~9살"), 건강 나이("50대 수준"), 지난번 비교는 `previous.change`(UP, DOWN)만. 화면과 다른 숫자를 챗봇이 말하지 않게 함
+- 퍼센트 : 12/9 팀 회의에서 화면에 보여 주기로 정해서 facts에도 넣음 (멘토링 Q1 답 반영)
+- **요인 문장 위치** : 지금 문장은 서버가 아니라 프론트 상수(`frontend/src/prediction/labels.ts`의 `FACTOR_TEXT` 14개, 옛 문장 `LEGACY_AVERAGE_TEXT` 3개)에 있고, 5-3은 feature 코드, 방향, years만 줌. 챗봇이 화면과 같은 문장을 쓰려면 서버에도 같은 문장이 필요함. 안 : 백엔드 한 곳으로 옮기고 프론트는 받아 쓰기. 정할 것 5(코드 위치)와 같이 12/10에 정함
+- 예측이 없는 경우는 `no_data` + `reason` (`NO_SURVEY`, `MANAGED_DISEASE`, `PREGNANT`, `AGE_OUT_OF_RANGE`)
+- "위험도", "위험 단계", "건강 나이"는 이 Tool 답에서는 써도 됨 (7번 금지 목록 참고)
 
 ## 7. 공통 틀이 대신 해 주는 것 (Tool 담당은 안 해도 됨)
 
 - 위기 표현(109), 공격 문장(IN-2) 검사
-- 어느 Tool로 보낼지 고르기, 맞는 Tool 없으면 고정 문장
+- 의도 분류 (건강 질문이 아니면 고정 문장)
+- LLM 툴 콜링 호출, 맞는 Tool 없으면 고정 문장
+- `no_data`면 LLM 없이 `reason`별 고정 문장
 - `ToolArgs` 검증 실패 시 다시 묻거나 고정 문장
 - LLM 호출, 재시도, 사용량 기록
-- 숫자 대조(OUT-2), 공통 금지 표현(OUT-4) + Tool별 `forbidden_phrases`
+- 숫자 대조(OUT-2), 금지 표현(OUT-4) + Tool별 `forbidden_phrases`
+  - 금지 목록은 두 층 : 모든 Tool 공통(진단, 원인 단정, 앞날 예측 등)과 위험도 Tool이 아닌 Tool에만 거는 말("위험도", "위험 단계", "건강 나이"). 위험도 Tool은 자기 결과를 설명해야 하니까 (현지 리뷰)
+  - 출력 쪽은 숫자 대조가 먼저. 나머지 출력 가드레일은 시간이 모자라면 뺄 수 있음 (4주차 멘토링)
 - 보류 이유 기록 (#247 `GuardrailCheck` 재사용, 건강 값은 로그에 안 남김)
 
 ## 8. 아직 안 정한 것 (12/10)
 
 - 정할 것 2 : LLM 답 JSON 모양 (Tool 담당과는 무관, 공통 틀 안의 일)
-- 정할 것 4 : 숫자 대조 범위 세부 (정수 반올림 허용 등)
-- 정할 것 5 : 코드 위치 최종 (지금은 워커로 가정)
+- 정할 것 4 : 숫자 대조 범위 세부 (정수 반올림 허용, 문자열 속 숫자 모으는 방식)
+- 정할 것 5 : 코드 위치 최종 (지금은 워커로 가정), 요인 문장을 서버로 옮길 곳
+- 의도 분류 방식 : 규칙, 하이쿠, 가드레일 전용 모델 비교 (12/11)
+- `NoDataReason` 목록 : Tool 담당이 필요한 이유 추가
 - 정할 것 10 : 한 질문에 Tool 둘이 걸릴 때 (성은님 의견)
 - Tool 하나가 한 번에 돌려줄 facts 크기 상한 (2KB 정도 생각 중)
