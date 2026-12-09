@@ -39,3 +39,12 @@ def drop_invalid_rows(rows: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]
     kept = rows[~is_missing & ~is_bad_label].copy()
     kept["label"] = kept["label"].astype(int)
     return kept, {"missing_value": int(is_missing.sum()), "bad_label": int(is_bad_label.sum())}
+
+
+def drop_duplicate_pairs(rows: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """같은 사람, 같은 질환에서 입력과 정답이 똑같은 쌍은 첫 번째만 남기고, 뺀 개수를 돌려줌.
+
+    정답이 다른 쌍(지난번 위험, 이번 정상)은 둘 다 남김 (12/8 섞인 사람은 양쪽에 셈).
+    """
+    is_duplicate = rows.duplicated(subset=["person", "disease", *FEATURE_NAMES, "label"], keep="first")
+    return rows[~is_duplicate], int(is_duplicate.sum())

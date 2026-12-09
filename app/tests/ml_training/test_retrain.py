@@ -13,7 +13,7 @@ pytest.importorskip("pyreadstat")
 import pandas as pd  # noqa: E402
 
 from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
-from ml.retrain import drop_invalid_rows, select_pairs  # noqa: E402
+from ml.retrain import drop_duplicate_pairs, drop_invalid_rows, select_pairs  # noqa: E402
 from ml.train import DISEASES  # noqa: E402
 
 
@@ -66,3 +66,17 @@ def test_drop_invalid_rows_missing_input() -> None:
 
     assert list(kept["seq"]) == [1, 3]
     assert dropped == {"missing_value": 1, "bad_label": 0}
+
+
+def test_drop_duplicate_pairs_keeps_one_of_same_person_inputs_label() -> None:
+    # 같은 사람이 같은 입력, 같은 정답을 여러 번 내면 그 사람이 몇 배로 세짐 → 하나만 남김.
+    # 정답이 다르면(지난번 위험, 이번 정상) 둘 다 남김 (12/8 섞인 사람)
+    rows = make_pair_rows()
+    same = rows.iloc[[0]].assign(seq=4)
+    label_changed = rows.iloc[[0]].assign(seq=5, label=0)
+    rows = pd.concat([rows, same, label_changed], ignore_index=True)
+
+    kept, n_dropped = drop_duplicate_pairs(rows)
+
+    assert list(kept["seq"]) == [1, 2, 3, 5]
+    assert n_dropped == 1
