@@ -55,6 +55,7 @@ export default function ChallengeCreatePage() {
   const [saving, setSaving] = useState(false)
   // 저장을 기다리는 동안 뒤로 가서 화면을 떠났으면, 끝난 뒤 상세로 다시 끌고 가지 않음 (#258 CodeRabbit)
   const mounted = useRef(true)
+  const detailsRef = useRef<HTMLDivElement>(null) // 습관을 고른 뒤 내려 줄 자리 (챌린지 이름 칸 위)
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -125,6 +126,13 @@ export default function ChallengeCreatePage() {
     if (next !== null && templates) pick(templates[next])
   }
 
+  // 손가락으로 습관을 고르면 아래 이름, 횟수 칸이 보이게 내려 줌 (12/8, 고른 뒤 직접 스크롤해야 해서).
+  // 키보드로 고를 때(detail 0, 화살표)는 고르던 자리를 지키려고 안 내림
+  function scrollToDetails() {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    detailsRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+  }
+
   function pick(template: ChallengeTemplate) {
     setForm((prev) => ({
       ...prev,
@@ -186,7 +194,10 @@ export default function ChallengeCreatePage() {
                     role="radio"
                     aria-checked={selected}
                     tabIndex={tabbable ? 0 : -1}
-                    onClick={() => pick(template)}
+                    onClick={(event) => {
+                      pick(template)
+                      if (event.detail > 0) scrollToDetails()
+                    }}
                   >
                     <HabitIcon category={template.category} selected={selected} />
                     {template.title}
@@ -202,6 +213,7 @@ export default function ChallengeCreatePage() {
           )}
         </fieldset>
 
+        <div ref={detailsRef} className="challenge-create__details" aria-hidden="true" />
         <Input
           label="챌린지 이름"
           hint="비워 두면 고른 습관 이름으로 만들어요"
