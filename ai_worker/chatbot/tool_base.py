@@ -17,6 +17,8 @@ NoDataReason = Literal[
     "MANAGED_DISEASE",  # 위험도 : 이미 진단받은 질환
     "PREGNANT",  # 위험도 : 임신 중
     "AGE_OUT_OF_RANGE",  # 위험도 : 30~69세 밖
+    "FOOD_NOT_SELECTED",  # 식단 : 사진은 올렸는데 음식을 아직 안 고른 끼니 (분석 실패 포함)
+    "MEAL_ANALYZING",  # 식단 : 사진을 분석하고 있는 끼니
 ]
 
 
