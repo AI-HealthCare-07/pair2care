@@ -1,6 +1,6 @@
 // frontend/src/api/pairs.ts
 // 짝꿍 초대와 관리 (api.md 8-2~8-6, S-16). 짝꿍에게 보이는 건 닉네임뿐 (REQ-PAIR-003)
-import { apiFetch, toApiError } from './client'
+import { ApiError, apiFetch, toApiError } from './client'
 import { isChallengeDemo } from './challenges'
 
 // 짝꿍 관계 API(8-2~8-6)는 #299로 서버에 생김 (12/8)
@@ -64,6 +64,14 @@ export async function acceptInvite(code: string): Promise<{ pair_id: number; par
   const response = await apiFetch('/pairs/invites/' + encodeURIComponent(code) + '/accept', { method: 'POST' })
   if (!response.ok) throw await toApiError(response)
   return response.json()
+}
+
+/**
+ * 수락을 다시 눌러도 결과가 같은 실패인지 (4주차 멘토링 13번, 연타 막기)
+ * 404 없는 초대, 409 이미 사용, 410 만료, 400 내 초대 → 버튼을 잠금. 네트워크(0), 429, 5xx는 다시 누를 수 있게 둠
+ */
+export function isFinalAcceptError(problem: unknown): boolean {
+  return problem instanceof ApiError && [400, 404, 409, 410].includes(problem.status)
 }
 
 /** 8-5 내 짝꿍(ACCEPTED) 또는 보낸 초대(PENDING) */
