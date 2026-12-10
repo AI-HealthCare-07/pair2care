@@ -1078,6 +1078,21 @@ POST /api/v1/challenges/{id}/leave
 - `challenge_template_id`: 어느 기본 습관(8-1)으로 만들었는지, 직접 만들었으면 null. S-13 "해 볼 수 있는 챌린지"에서 진행 중인 습관을 뺄 때 씀 (12/4)
 - 연속 = **목표를 채운 주가 몇 주 연속인지**(`streak_weeks`, 11/19 확정). 이번 주는 진행 중이라 지난주까지로 셈
 
+**진행 중 / 지난 챌린지 나누기** (12/10 초안, 정할 것 35번)
+- 지금은 종료일이 지나도 `status`가 `ACTIVE`로 남아서(바꾸는 코드 없음) 목록, 홈에 계속 보이고 체크만 409가 남
+- 목록 쿼리 `view`로 나눔. **DB `status`는 그대로 두고 조회할 때 날짜로 판단** (매일 바꾸는 배치는 두지 않음, KST 오늘 기준)
+
+| `view` | 들어가는 것 | 순서 |
+|---|---|---|
+| `ACTIVE` (생략하면 이것) | `status = ACTIVE` 이고 `ends_on`이 null이거나 오늘 이후 | 지금처럼 |
+| `PAST` | `status = ENDED`(8-8 end) 이거나, `ends_on`이 오늘보다 앞 | `ends_on` 늦은 것 먼저 (ENDED인데 `ends_on`이 null이면 끝낸 날 대신 `updated_at`) |
+
+- 대상 참여 상태 : `ACTIVE`는 지금처럼 INVITED, JOINED. `PAST`는 **JOINED로 끝까지 한 것만** (중간에 나간 LEFT는 1차에서 안 보임)
+- 목록 항목에 `starts_on`, `ends_on` 추가 (두 view 모두). `PAST` 항목의 `this_week`는 `null`, `checked_today`는 `false` (지난 챌린지엔 이번 주가 없음), `total_checked`, `streak_weeks`는 그대로
+- `view` 말고 그 밖의 값(소문자 포함)은 422. 기존 `status` 쿼리는 그대로 둠 (`status=ACTIVE`만 보내던 화면은 `view`를 안 보내도 같은 결과)
+- 상세(아래)는 바뀌는 것 없음. 화면은 `ends_on`이 지났으면 끝난 챌린지로 보여 줌 (#353)
+- 8-8 `end`는 SOLO부터 먼저 (지금 8-7은 SOLO만 만듦). 끝내면 `ENDED`, 다음 조회부터 `PAST`로 감
+
 ### 8-10. 완료 체크 (S-12, S-15)
 `POST /api/v1/challenges/{id}/checks`
 ```json
@@ -1857,3 +1872,4 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | 32 | 가이드·평가 세트 버전 기록 (11-9, REQ-NFR-019) | ✅ 11/27 확정: `prompt_version`과 `guide_version`은 따로 관리. 운영 추천(`recommendations`)엔 `model`·`prompt_version`·`guide_version`, 오프라인 평가 결과엔 `eval_dataset_version`까지 기록 | 김민준 |
 | 33 | 식단 사진 사전 점검 (10-1) | ✅ 12/4 확정 (현지 제안, 지희 동의): 10-1에서 형식·크기 검사 뒤, 사진·`meals` 저장 전에 흐림·밝기·크기·얼굴(셀카) 검사 → 422 `detail`만(`code` 없음). 공통 함수 `app/services/meal_precheck.py`(OpenCV, DB 없음). 기준값은 음식 사진 5,383장을 잘못 막는 비율 1% 아래로 정함. 음식이 아닌 사진은 범위 밖 | 여현지(검사 함수)·이지희(10-1 연동) |
 | 34 | 식단 사진 저장소 (10-1) | ✅ 12/4 확정: S3 제공 안 됨 → 운영은 Cloudflare R2 `pair2care-meals`(비공개, 김지연 계정, 무료 범위), 로컬은 디스크. `meals.image_url`엔 저장 키, 응답엔 10분 서명 URL. 공통 함수 `app/services/meal_storage.py` | 이지희(10-1 연동)·김지연(R2 계정) |
+| 35 | 종료일 지난 챌린지 (8-9) | 12/10 초안 (지연 제안): DB `status`는 그대로, 목록 `view=ACTIVE/PAST`로 조회 때 날짜로 나눔. 목록에 `starts_on`, `ends_on` 추가. PAST는 JOINED만. 8-8 `end`는 SOLO 먼저 | 이지희(8장) |
