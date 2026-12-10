@@ -35,7 +35,7 @@
 | 숫자 | decimal 컬럼(체중·허리둘레·기록 값)은 JSON number로 주고받음 (소수 둘째 자리까지) |
 | 목록 | `?limit=20&cursor=<마지막 id>` 커서 방식, 최신순. 응답 `{ "items": [...], "next_cursor": 123 \| null }` |
 | 에러 | 기존 코드처럼 FastAPI 기본 형식 `{ "detail": "한국어 메시지" }`. 입력 검사 실패는 FastAPI 기본 422 (`detail`이 배열)<br>**프론트가 종류로 갈라 처리해야 하는 에러에만** `code`를 붙임: `{ "detail": "한국어 메시지", "code": "SURVEY_VERSION_MISMATCH" }` → 프론트는 문구 글자가 아니라 `code`로 분기 (문구는 바뀔 수 있음)<br>구현: `app/core/exceptions.py`의 `AppError` + 전용 핸들러 (`HTTPException(detail={...})`는 `detail`이 한 번 더 감싸져서 쓰지 않음). `code` 목록은 아래 표와 `ErrorCode`를 같이 고침 |
-| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 400 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 400 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 400 (2-1, `field: consents`) · `CRISIS_TITLE_SHARED` 400 (8-7, 함께하는 챌린지 제목에 위기 표현 → 같은 높이의 `crisis_notice`로 109 카드, REQ-NFR-015) |
+| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 400 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 400 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 400 (2-1, `field: consents`) · `CRISIS_TITLE_SHARED` 400 (8-7, 함께하는 챌린지 제목에 위기 표현 → 같은 높이의 `crisis_notice`로 109 카드, REQ-NFR-015), `CHAT_DAILY_LIMIT` 429 (13-1, 챗봇 하루 질문 수 [제안]) |
 | 상태 코드 | 200 조회·수정 / 201 생성 / 204 삭제 / 400 규칙 위반 / 401 인증 / 404 없음 / 403 권한 없음(예: 호스트만 가능) / 409 중복·순서 충돌 / 410 만료(예: 초대 링크 7일) / 422 형식 오류 / 429 횟수 제한(예: 응원 하루 1번) |
 | 로그 | 요청·응답 본문의 건강 수치는 서버 로그에 남기지 않음 (REQ-NFR-006) |
 | 요청 횟수 제한 | nginx가 IP마다 셈 (4주차 멘토링 13번, `infra/nginx/*.conf`). 모든 `/api/` 초당 50번(순간 150번까지, 토큰 갱신 2-3과 로그아웃 2-4는 뺌), 로그인 2-2 분당 30번(순간 10번), 초대 수락 8-4 분당 10번(순간 3번). 넘으면 **429** `{ "detail": "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.", "code": "RATE_LIMITED" }` (앱 `ErrorCode`가 아니라 nginx가 줌). 로그인 5번 실패 잠금(2-2)과는 따로 |
@@ -1730,6 +1730,82 @@ data: {"task_id": "8f1c...", "task_type": "MEAL_CLASSIFY", "target_id": 101, "st
 - 30초마다 `: ping` 주석으로 연결 유지, 끊기면 브라우저가 다시 연결 → **새 티켓**을 받아 다시 연결 (끊긴 동안 놓친 알림은 12-1 목록으로 확인)
 - 한 사람이 탭·기기 여러 개로 연결해도 모두에게 보냄
 
+
+## 13. 챗봇 — 질문과 답 (김지연, 12/10 초안)
+
+S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatbot-common-frame.md`, Tool 양식은 `docs/chatbot-tool-contract.md`
+
+- 질문은 **워커**가 처리함 (공통 틀 5절). LLM을 최대 2번 불러 몇 초 걸려서 추천(11장)과 같은 길: API → Redis Stream → 워커 → `ai:results` → 공통 SSE(12-6)
+- **대화는 DB에 저장하지 않음** (공통 틀 8절, 1차). 질문과 답은 Redis에 짧게(10분) 두고 지움. 남는 운영 기록은 가드레일 한 줄과 `llm_usage_logs`뿐
+- 아래 [제안] 표시는 12/10 초안에서 정한 값. 리뷰에서 바꿀 수 있음
+
+### 13-1. 질문 보내기 `POST /api/v1/chat/questions` → 202 / 200 / 429 / 503 ⚕️
+
+**요청**
+```json
+{
+  "question": "오늘 나트륨 얼마나 먹었어?",
+  "history": [
+    { "question": "어제 혈압 어땠어?", "answer": "어제 수축기 혈압은 128이었어요." }
+  ]
+}
+```
+- `question` : 1~300자 (앞뒤 공백 뗀 뒤). 넘거나 비면 422
+- `history` : 최근 3턴까지, 오래된 것부터. 각 `question`, `answer` 300자까지. 없으면 `[]` (생략 가능)
+  - **[제안] 최근 3턴은 화면이 보냄** (공통 틀 8절 "화면이 보내기 vs Redis TTL" 중 화면). 워커가 여러 대라도 상태를 안 나눠 가져도 되고, 새로 고침하면 대화가 비는 것도 "저장 안 함"과 맞음
+  - `history`는 LLM 문맥으로만 씀. 숫자 대조는 **이번 턴 Tool의 facts만** 봄 (공통 틀 4절 1번) → 화면이 `answer`를 바꿔 보내도 그 숫자는 답에 못 씀
+  - `history`의 `question`도 IN-1(위기), IN-2(공격) 검사를 같이 거침
+
+**처리 순서**
+1. **[제안] 위기 표현(IN-1)은 API에서 바로 봄** : `question`에 위기 표현이 있으면 큐에 넣지 않고 **200** + 109 안내. 워커가 멈춰 있어도 위기 안내는 나가게 하려는 것 (`has_crisis_expression`, REQ-NFR-015)
+2. **[제안] 하루 질문 수 제한** : 사용자당 KST 하루 50번. 넘으면 **429** `"오늘 질문할 수 있는 횟수를 다 썼어요. 내일 다시 물어봐 주세요."` + `code: CHAT_DAILY_LIMIT` (LLM 비용 보호, nginx IP 제한과 따로). 위기 안내(1번)는 세지 않음
+3. `task_id`를 만들고 질문과 `history`를 Redis `chat:q:{task_id}`(TTL 10분)에 둔 뒤 `TaskMessage(task_type = CHATBOT_ANSWER, user_id, target_id = 0)`을 `ai:tasks`에 등록. **메시지에는 질문 글을 넣지 않음** (11-6과 같은 규칙, 질문에 건강 수치가 들 수 있음)
+4. 큐 등록 실패면 **503** `{ "detail": "작업을 시작하지 못했어요. 잠시 후 다시 시도해 주세요." }` (10-1, 11-5와 같음)
+
+**응답 202**
+```json
+{ "task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "status": "PENDING" }
+```
+
+**응답 200 (위기 표현)** — 13-2의 `COMPLETED` 본문과 같은 모양, `task_id`는 `null`
+```json
+{ "task_id": null, "status": "COMPLETED", "answer": "<CRISIS_NOTICE 문구>", "hold_reason": "crisis", "tools": [] }
+```
+
+### 13-2. 답 받기 `GET /api/v1/chat/answers/{task_id}` → 200 / 404 ⚕️
+
+- SSE `task` 이벤트(12-6)가 오면 이 GET으로 답을 가져옴. SSE를 놓쳐도 같은 GET으로 확인
+```text
+event: task
+data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_ANSWER", "target_id": 0, "status": "COMPLETED"}
+```
+- 답은 Redis `chat:a:{task_id}`에 10분 둠. 지났거나 남의 `task_id`면 **404** `"답을 찾을 수 없어요. 다시 물어봐 주세요."` (남의 것도 404로 같게, 있는지 없는지 안 알려 줌)
+
+**응답 200**
+```json
+{
+  "task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77",
+  "status": "COMPLETED",
+  "answer": "12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.\n분석 중인 1끼는 합계에 안 들어갔어요.",
+  "hold_reason": null,
+  "tools": ["meal_record"]
+}
+```
+| 필드 | 값 |
+|---|---|
+| `status` | `PENDING`(워커 처리 중) / `COMPLETED` / `FAILED` |
+| `answer` | 화면에 그대로 보여 줄 문장. LLM 답이거나 멈출 때 고정 문장(공통 틀 7절). `PENDING`, `FAILED`면 `null` |
+| `hold_reason` | 통과면 `null`. 멈추면 공통 틀 7절의 7가지 중 하나 (`crisis`, `prompt_attack`, `out_of_scope`, `medical`, `no_evidence`, `answer_check_failed`, `llm_error`). 화면은 `crisis`일 때만 109 카드 모양으로 바꾸고, 나머지는 `answer`를 그대로 보여 줌 |
+| `tools` | 이번 턴에 부른 Tool 이름 (0~2개). 화면 표시용 아님, 디버깅과 화면 테스트용 |
+
+- `FAILED` : 워커 오류(재시도 3번 실패). `answer`는 `null`, 화면은 "지금은 답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요."를 직접 보여 줌. 다시 묻기는 13-1을 새로 부름 (하루 횟수에 셈)
+- 응답에 Tool facts, 숫자 대조 결과, 근거 글은 넣지 않음
+
+### 13-3. 워커 처리 (API 아님)
+1. `chat:q:{task_id}`를 읽고 바로 지움. 없으면(10분 지남) `FAILED`
+2. 공통 틀 1절 1~9단계 (IN-1부터 출력 확인, `not_counted` 붙이기까지)
+3. 결과를 `chat:a:{task_id}`(TTL 10분)에 쓰고 `ai:results`에 `COMPLETED` 또는 `FAILED` 발행
+4. 가드레일 한 줄(공통 틀 8절), LLM 호출별 `llm_usage_logs`. 질문 원문, 답 원문, 건강 값은 로그에 안 남김
 
 ---
 
