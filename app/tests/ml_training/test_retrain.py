@@ -1264,6 +1264,25 @@ def test_run_returns_counts_for_the_record() -> None:
     assert "keep" in result.brier_medians and set(result.brier_medians) <= set(CANDIDATE_NAMES)
 
 
+def test_run_records_actual_rate_next_to_v2_mean() -> None:
+    # 쌍 사람들의 실제 위험 비율과 v2 예측 평균을 나란히 (feedback-loop.md 모니터링: 교체 판단과 별개로 기록)
+    # 사람이 적어 판정을 미뤄도 남김. 쌍 전부로 셈 (보정 검사와 같은 기준)
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    rows = make_run_pairs(spec, 80, shift=1.0, seed=74)
+
+    result, _ = run_update_selection(
+        rows, DISEASES["diabetes"], spec, knhanes_x, knhanes_y, no_bias_summary(80), "retrain-run", **FAST
+    )
+
+    assert result.decision is Decision.NOT_JUDGED
+    assert result.actual_rate == pytest.approx(rows["label"].mean())
+    assert result.current_mean_prediction == pytest.approx(server_probability(spec, rows[list(FEATURE_NAMES)]).mean())
+    assert result.actual_rate > result.current_mean_prediction  # 실제 위험을 v2보다 높게 만든 가상 쌍
+    record = mlflow_record(result, disease="DIABETES", pairs_sha256="abc123", exported_on="2026-12-10")
+    assert record["metrics"]["actual_rate"] == pytest.approx(result.actual_rate)
+    assert record["metrics"]["current_mean_prediction"] == pytest.approx(result.current_mean_prediction)
+
+
 def test_mlflow_record_has_counts_and_decision() -> None:
     # MLflow에 넣을 모양: 숫자(metrics), 짧은 값(params), 이름표(tags), 표(summary). 행 내용 없이 집계만
     result = RetrainResult(

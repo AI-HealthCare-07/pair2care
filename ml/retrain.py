@@ -233,6 +233,9 @@ class RetrainResult:
     dropped: Mapping[str, int] = field(default_factory=dict)  # 뺀 행 이유별 (missing_value, bad_label, duplicate)
     empty_rounds: int | None = None  # 1단계 빈 회차 수
     brier_medians: Mapping[str, float] = field(default_factory=dict)  # 후보별 Brier 중앙값 (고르기까지 갔을 때)
+    # 판정과 별개로 늘 남김 (docs/feedback-loop.md 모니터링): 쌍 전부의 실제 위험 비율과 v2 예측 확률 평균
+    actual_rate: float | None = None
+    current_mean_prediction: float | None = None
 
 
 RECORD_KIND: Final = "retrain_update_selection"  # MLflow 이름표 (학습, 모델 비교 기록과 구분)
@@ -252,6 +255,9 @@ def mlflow_record(result: RetrainResult, *, disease: str, pairs_sha256: str, exp
         metrics["empty_rounds"] = float(result.empty_rounds)
     metrics.update({f"brier_median_{name}": float(value) for name, value in result.brier_medians.items()})
     metrics.update({f"bias_smd_{name}": float(value) for name, value in result.bias_smd.items()})
+    if result.actual_rate is not None and result.current_mean_prediction is not None:
+        metrics["actual_rate"] = float(result.actual_rate)
+        metrics["current_mean_prediction"] = float(result.current_mean_prediction)
     level_tables = {"pairs": result.level_changes_pairs, "knhanes": result.level_changes_knhanes}
     for group, changes in level_tables.items():
         if changes is not None:
@@ -1228,6 +1234,9 @@ def run_update_selection(
         "dropped": {**dropped, "duplicate": duplicates},
         "empty_rounds": empty_rounds,
     }
+    if len(data.y) > 0:  # 쌍 전부 (보정 검사와 같은 기준). 판정을 미뤄도 남김
+        record_counts["actual_rate"] = float(data.y.mean())
+        record_counts["current_mean_prediction"] = float(sigmoid(current_logit(current_spec, data.x)).mean())
     reasons = defer_reasons(counts, empty_rounds, bias)
     if reasons:
         return replace(final_result(reasons, None, {}, bias), **record_counts), None
