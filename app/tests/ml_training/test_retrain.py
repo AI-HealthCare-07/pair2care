@@ -255,6 +255,7 @@ def test_person_bootstrap_rounds_keep_each_person_whole_and_repeat_with_same_see
         assert drawn | set(person.iloc[outside]) == set(person)
         drawn_counts = person.iloc[inside].value_counts()
         assert all(drawn_counts[p] % rows_per_person[p] == 0 for p in drawn)
+        assert sum(drawn_counts[p] // rows_per_person[p] for p in drawn) == person.nunique()  # 뽑는 사람 수 = 사람 수
 
 
 def make_fake_inputs(n_rows: int, seed: int) -> tuple[pd.DataFrame, pd.Series]:
@@ -360,6 +361,7 @@ def test_pooled_resamples_draw_people_and_one_round_each() -> None:
 
     assert len(first) == 50
     assert all(np.array_equal(a, b) for a, b in zip(first, second, strict=True))
+    chosen_rounds: dict[int, set[int]] = {}
     for rows in first:
         groups = pd.DataFrame({"person": person[oob.pair_ids[rows]], "round": oob.round_ids[rows]})
         draws = 0
@@ -367,7 +369,9 @@ def test_pooled_resamples_draw_people_and_one_round_each() -> None:
             assert p in set(person[rounds[r][1]])  # 그 사람이 빠졌던 회차
             assert len(group) % pairs_per_person[p] == 0  # 그 회차의 그 사람 쌍 전부
             draws += len(group) // pairs_per_person[p]
+            chosen_rounds.setdefault(int(p), set()).add(int(r))
         assert draws == len(eligible)  # 뽑는 크기 = 대상 사람 수 (Davis "samples of equal size")
+    assert any(len(picked) > 1 for picked in chosen_rounds.values())  # 회차를 고정하지 않고 무작위로 고름
 
 
 def test_brier_samples_skip_candidates_that_failed_any_round() -> None:
@@ -384,6 +388,7 @@ def test_brier_samples_skip_candidates_that_failed_any_round() -> None:
     candidates = {
         "good": lambda train_x, train_y, test_x: np.where(labels[test_x.index] == 1, 0.8, 0.2),
         "flat": lambda train_x, train_y, test_x: np.full(len(test_x), 0.5),
+        "flat_copy": lambda train_x, train_y, test_x: np.full(len(test_x), 0.5),
         "sometimes": sometimes,
     }
     oob = collect_out_of_bag(data, candidates, rounds)
@@ -392,7 +397,9 @@ def test_brier_samples_skip_candidates_that_failed_any_round() -> None:
     second = brier_samples(oob, data.y, data.person, n_rounds=200, seed=17)
 
     assert oob.failed_rounds["sometimes"] == 1
-    assert set(first) == {"good", "flat"}
+    assert set(first) == {"good", "flat", "flat_copy"}
+    # 짝지은 비교: 회차마다 모든 후보를 같은 줄로 재야 예측이 같은 두 후보의 Brier가 회차마다 똑같음
+    assert np.array_equal(first["flat"], first["flat_copy"])
     assert all(len(values) == 200 and np.all(np.isfinite(values)) for values in first.values())
     assert np.median(first["good"]) < np.median(first["flat"])
     assert all(np.array_equal(first[name], second[name]) for name in first)
