@@ -290,8 +290,8 @@ export default function SignupPage() {
             aria-label="태어난 해"
             placeholder="년"
             value={year}
-            onChange={(e) => {
-              const nextYear = e.target.value
+            openAt="1980" // 안 골랐을 때 2012년부터가 아니라 많이 쓰는 해 근처에서 열림
+            onChange={(nextYear) => {
               setYear(nextYear)
               // 윤년이 바뀌면 2월 마지막 날도 바뀜 → 고른 일이 그 달에 없으면 비움 (2000-02-29 → 2001년)
               if (month && day && Number(day) > lastDay(nextYear, month)) setDay('')
@@ -304,8 +304,8 @@ export default function SignupPage() {
             aria-label="태어난 달"
             placeholder="월"
             value={month}
-            onChange={(e) => {
-              setMonth(e.target.value)
+            onChange={(nextMonth) => {
+              setMonth(nextMonth)
               setDay('') // 달이 바뀌면 없는 날짜(2월 31일 등)가 남지 않게
               clearError('birthday')
             }}
@@ -316,8 +316,8 @@ export default function SignupPage() {
             aria-label="태어난 날"
             placeholder="일"
             value={day}
-            onChange={(e) => {
-              setDay(e.target.value)
+            onChange={(nextDay) => {
+              setDay(nextDay)
               clearError('birthday')
             }}
             options={days.map((d) => ({ value: d, label: `${d}일` }))}
