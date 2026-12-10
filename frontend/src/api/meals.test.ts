@@ -11,7 +11,7 @@ describe('isMealFeatureMissing', () => {
 
   it('다른 상태 코드나 일반 오류는 준비 중이 아님', () => {
     expect(isMealFeatureMissing(new MealApiError(503, '잠시 후 다시 시도해 주세요.'))).toBe(false)
-    expect(isMealFeatureMissing(new MealApiError(400, '형식 오류'))).toBe(false)
+    expect(isMealFeatureMissing(new MealApiError(422, '형식 오류'))).toBe(false)
     expect(isMealFeatureMissing(new Error('network'))).toBe(false)
     expect(isMealFeatureMissing(null)).toBe(false)
   })
