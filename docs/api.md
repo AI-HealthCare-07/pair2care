@@ -1753,12 +1753,13 @@ S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatb
 - `question` : 1~300자 (앞뒤 공백 뗀 뒤). 넘거나 비면 422
 - `history` : 최근 3턴까지, 오래된 것부터. `question` 300자, `answer` 500자까지 (받은 `answer`를 그대로 넣음. LLM 답 300자 뒤에 `not_counted` 문장이 붙을 수 있어서 넉넉히). 없으면 `[]` (생략 가능)
   - **[제안] 최근 3턴은 화면이 보냄** (공통 틀 8절 "화면이 보내기 vs Redis TTL" 중 화면). 워커가 여러 대라도 상태를 안 나눠 가져도 되고, 새로 고침하면 대화가 비는 것도 "저장 안 함"과 맞음
-  - `history`는 LLM 문맥으로만 씀. 숫자 대조는 **이번 턴 Tool의 facts만** 봄 (공통 틀 4절 1번) → 화면이 `answer`를 바꿔 보내도 그 숫자는 답에 못 씀
-  - `history`의 `question`도 IN-1(위기), IN-2(공격) 검사를 같이 거침
+  - `history`는 LLM 문맥으로만 씀: 4단계(Tool 고르기)와 8단계(답 쓰기)에 넣음. "그럼 어제는?" 같은 이어 묻기를 처리하려는 것. 3단계 의도 분류는 이번 질문만 봄 (짧은 이어 묻기가 범위 밖으로 걸리는지는 의도 분류 재측정 질문에 넣어 확인, 현지 리뷰)
+  - 숫자 대조는 **이번 턴 Tool의 facts만** 봄 (공통 틀 4절 1번) → 화면이 `answer`를 바꿔 보내도 그 숫자는 답에 못 씀
+  - IN-1(위기), IN-2(공격)은 **이번 질문에만** 멈춤. `history`에서 걸리는 턴은 멈추지 않고 그 턴만 빼고 계속함 (한 번 위기 표현을 쓰면 3턴 동안 109만 반복되는 걸 막으려는 것, 현지 리뷰). 화면도 `hold_reason`이 `crisis`, `prompt_attack`인 턴은 `history`에 안 넣음
 
 **처리 순서**
 1. **[제안] 위기 표현(IN-1)은 API에서 바로 봄** : `question`에 위기 표현이 있으면 큐에 넣지 않고 **200** + 109 안내. 워커가 멈춰 있어도 위기 안내는 나가게 하려는 것 (`has_crisis_expression`, REQ-NFR-015)
-2. **[제안] 하루 질문 수 제한** : 사용자당 KST 하루 50번. 넘으면 **429** `"오늘 질문할 수 있는 횟수를 다 썼어요. 내일 다시 물어봐 주세요."` + `code: CHAT_DAILY_LIMIT` (LLM 비용 보호, nginx IP 제한과 따로). 위기 안내(1번)는 세지 않음
+2. **[제안] 하루 질문 수 제한** : 사용자당 KST 하루 50번. 넘으면 **429** `"오늘 질문할 수 있는 횟수를 다 썼어요. 내일 다시 물어봐 주세요."` + `code: CHAT_DAILY_LIMIT` (LLM 비용 보호, nginx IP 제한과 따로). 위기 안내(1번), 큐 등록 실패(503), `FAILED`로 끝난 질문은 세지 않음 (워커가 `FAILED`를 낼 때 1 줄임)
 3. `task_id`를 만들고 질문과 `history`를 Redis `chat:q:{task_id}`(TTL 10분)에 둔 뒤 `TaskMessage(task_type = CHATBOT_ANSWER, user_id, target_id = 0)`을 `ai:tasks`에 등록. **메시지에는 질문 글을 넣지 않음** (11-6과 같은 규칙, 질문에 건강 수치가 들 수 있음)
 4. 큐 등록 실패면 **503** `{ "detail": "작업을 시작하지 못했어요. 잠시 후 다시 시도해 주세요." }` (10-1, 11-5와 같음)
 
@@ -1794,11 +1795,11 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | 필드 | 값 |
 |---|---|
 | `status` | `PENDING`(워커 처리 중) / `COMPLETED` / `FAILED` |
-| `answer` | 화면에 그대로 보여 줄 문장. LLM 답이거나 멈출 때 고정 문장(공통 틀 7절). `PENDING`, `FAILED`면 `null` |
+| `answer` | 화면에 그대로 보여 줄 문장. LLM 답, 또는 멈출 때 문장(공통 틀 7절): `crisis`, `prompt_attack`, `out_of_scope`, `medical`, `llm_error`는 고정 문장, `no_evidence`, `answer_check_failed`는 Tool의 `fallback_text`로 만든 영역별 문장(고정 문구로 비교하지 않음, 성은 리뷰). `PENDING`, `FAILED`면 `null` |
 | `hold_reason` | 통과면 `null`. 멈추면 공통 틀 7절의 7가지 중 하나 (`crisis`, `prompt_attack`, `out_of_scope`, `medical`, `no_evidence`, `answer_check_failed`, `llm_error`). 화면은 `crisis`일 때만 109 카드 모양으로 바꾸고, 나머지는 `answer`를 그대로 보여 줌 |
 | `tools` | 이번 턴에 부른 Tool 이름 (0~2개). 화면 표시용 아님, 디버깅과 화면 테스트용 |
 
-- `FAILED` : 워커 오류(재시도 3번 실패). `answer`는 `null`, 화면은 "지금은 답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요."를 직접 보여 줌. 다시 묻기는 13-1을 새로 부름 (하루 횟수에 셈)
+- `FAILED` : 워커 오류(재시도 3번 실패). `answer`는 `null`, 화면은 "지금은 답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요."를 직접 보여 줌. 다시 묻기는 13-1을 새로 부름 (`FAILED`는 하루 횟수에서 빠짐)
 - 응답에 Tool facts, 숫자 대조 결과, 근거 글은 넣지 않음
 
 ### 13-3. 워커 처리 (API 아님)
