@@ -237,6 +237,9 @@ button.ui-row__body { cursor: pointer; }
   font: inherit;
   font-size: 18px;
   line-height: 27px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
   appearance: none;
   cursor: pointer;
 }
@@ -244,6 +247,29 @@ button.ui-row__body { cursor: pointer; }
 .ui-select__control.has-error { border-color: var(--ui-error, #b3261e); }
 .ui-select__control:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .ui-select__icon { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); pointer-events: none; }
+/* 직접 그린 목록: 6줄 남짓(264px)만 보이고 안에서 스크롤. 뒤 페이지까지 같이 스크롤되지 않게 overscroll-behavior */
+.ui-select__list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  min-width: 100%;
+  max-height: 264px;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  border: 1.5px solid var(--color-line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(20, 26, 64, 0.12);
+}
+.ui-select__list.is-upward { top: auto; bottom: calc(100% + 6px); }
+.ui-select__option { padding: 10px 12px; border-radius: 8px; font-size: 17px; line-height: 24px; white-space: nowrap; cursor: pointer; }
+.ui-select__option.is-active { background: #eef0fc; }
+.ui-select__option[aria-selected='true'] { color: var(--color-primary); font-weight: 600; }
 
 /* ───── 키보드 포커스 ───── */
 .ui-btn:focus-visible,
