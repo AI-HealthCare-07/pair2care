@@ -79,6 +79,8 @@ function Pairs() {
       setNewLink(invite.invite_url)
       reload()
       const isCopied = await copying
+      // 복사를 기다리는 사이 그 초대를 취소했으면 취소 안내를 덮지 않음 (#339 CodeRabbit)
+      if (canceled.current.has(invite.invite_url)) return
       setMessage(
         isCopied
           ? { text: '초대 링크를 만들고 복사했어요. 짝꿍에게 보내 주세요.', isError: false }

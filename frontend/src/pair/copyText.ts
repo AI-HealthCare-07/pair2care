@@ -45,6 +45,7 @@ export async function copyWhenReady(textPromise: Promise<string>): Promise<boole
   if (window.isSecureContext && navigator.clipboard?.write && typeof ClipboardItem === 'function') {
     try {
       const blob = textPromise.then((text) => new Blob([text], { type: 'text/plain' }))
+      blob.catch(() => {}) // write가 먼저 거부되면 이 약속을 받는 곳이 없어 Uncaught가 남음 (#339 현지 리뷰)
       await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })])
       return true
     } catch {

@@ -64,7 +64,7 @@ describe('copyText', () => {
 })
 
 describe('copyWhenReady (초대 링크 만들면 바로 복사)', () => {
-  it('https면 누른 순간 ClipboardItem에 약속을 넘겨 복사', async () => {
+  it('https면 링크가 나오기 전에(누른 순간) ClipboardItem으로 복사를 시작', async () => {
     const write = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('window', { isSecureContext: true })
     vi.stubGlobal('navigator', { clipboard: { write } })
@@ -77,9 +77,22 @@ describe('copyWhenReady (초대 링크 만들면 바로 복사)', () => {
         }
       },
     )
-    expect(await copyWhenReady(Promise.resolve('http://x/invite/a'))).toBe(true)
+    let resolveUrl: (url: string) => void = () => {}
+    const copying = copyWhenReady(new Promise<string>((resolve) => (resolveUrl = resolve)))
+    expect(write).toHaveBeenCalledTimes(1) // 아직 링크가 안 나왔는데 이미 불림 (#339 CodeRabbit)
+    resolveUrl('http://x/invite/a')
+    expect(await copying).toBe(true)
     const [[item]] = write.mock.calls[0]
     expect(await (await item.items['text/plain']).text()).toBe('http://x/invite/a')
+  })
+
+  it('https인데 write가 거부되면 링크가 나온 뒤 copyText로 한 번 더 (#339 현지 리뷰)', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('window', { isSecureContext: true })
+    vi.stubGlobal('navigator', { clipboard: { write: vi.fn().mockRejectedValue(new Error('denied')), writeText } })
+    vi.stubGlobal('ClipboardItem', class {})
+    expect(await copyWhenReady(Promise.resolve('http://x/invite/c'))).toBe(true)
+    expect(writeText).toHaveBeenCalledWith('http://x/invite/c')
   })
 
   it('http(클립보드 없음)면 링크가 나온 뒤 execCommand로 복사', async () => {
