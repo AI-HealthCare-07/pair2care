@@ -22,6 +22,18 @@ export default function RecordChart({ series, summary }: Props) {
     PAD,
   )
   const ticks = chartTicks(series.map((line) => line.points))
+  // 평소 범위를 크게 벗어난 점 : 빨간 점 + 값 (멘토링 8번). 값 글자는 svg가 가로로 늘어나 찌그러지니 HTML로 올림
+  const flags = lines.flatMap((points, i) =>
+    points
+      .split(' ')
+      .filter(Boolean)
+      .flatMap((xy, j) => {
+        const point = series[i].points[j]
+        if (!point?.isUnusual) return []
+        const [x, y] = xy.split(',').map(Number)
+        return [{ key: `${i}-${xy}`, x, y, text: chartTicks([[point]])[0] }]
+      }),
+  )
   const gridYs = ticks.length === 1 ? [HEIGHT / 2] : [PAD, HEIGHT / 2, HEIGHT - PAD]
   return (
     <figure className="record-chart">
@@ -32,22 +44,36 @@ export default function RecordChart({ series, summary }: Props) {
             <span key={i}>{tick}</span>
           ))}
         </div>
-        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={summary} preserveAspectRatio="none">
-          {ticks.length > 0 &&
-            gridYs.map((y) => <line key={y} x1={0} y1={y} x2={WIDTH} y2={y} className="record-chart__grid" />)}
-          {lines.map((points, i) => (
-            <g key={series[i].label} className={`record-chart__series record-chart__series--${i}`}>
-              <polyline points={points} className="record-chart__line" />
-              {/* 점: 기록이 하루뿐이면 선이 안 보여서 점으로 표시.
-                  preserveAspectRatio="none"이라 circle은 타원으로 늘어나서, 길이 0인 선의 둥근 끝(non-scaling-stroke)으로 그림 */}
-              {points.split(' ').filter(Boolean).map((xy) => {
-                const [x, y] = xy.split(',')
-                return <line key={xy} x1={x} y1={y} x2={x} y2={y} className="record-chart__dot-mark" />
-              })}
-            </g>
+        <div className="record-chart__canvas">
+          <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={summary} preserveAspectRatio="none">
+            {ticks.length > 0 &&
+              gridYs.map((y) => <line key={y} x1={0} y1={y} x2={WIDTH} y2={y} className="record-chart__grid" />)}
+            {lines.map((points, i) => (
+              <g key={series[i].label} className={`record-chart__series record-chart__series--${i}`}>
+                <polyline points={points} className="record-chart__line" />
+                {/* 점: 기록이 하루뿐이면 선이 안 보여서 점으로 표시.
+                    preserveAspectRatio="none"이라 circle은 타원으로 늘어나서, 길이 0인 선의 둥근 끝(non-scaling-stroke)으로 그림 */}
+                {points.split(' ').filter(Boolean).map((xy, j) => {
+                  const [x, y] = xy.split(',')
+                  const mark = series[i].points[j]?.isUnusual ? 'record-chart__dot-mark is-unusual' : 'record-chart__dot-mark'
+                  return <line key={xy} x1={x} y1={y} x2={x} y2={y} className={mark} />
+                })}
+              </g>
+            ))}
+          </svg>
+          {flags.map((flag) => (
+            <span
+              key={flag.key}
+              className={`record-chart__flag${flag.x > WIDTH * 0.85 ? ' is-end' : ''}`}
+              style={{ left: `${(flag.x / WIDTH) * 100}%`, top: `${(flag.y / HEIGHT) * 100}%` }}
+              aria-hidden="true"
+            >
+              {flag.text}
+            </span>
           ))}
-        </svg>
+        </div>
       </div>
+      {flags.length > 0 && <p className="record-chart__note">빨간 점은 평소 범위를 크게 벗어난 값이에요.</p>}
       {series.length > 1 && (
         <figcaption className="record-chart__legend">
           {series.map((line, i) => (

@@ -18,7 +18,7 @@ import RecordTabs from '../components/record/RecordTabs'
 import RiskTrendCard from '../components/record/RiskTrendCard'
 import WeeklySurveyCard from '../components/record/WeeklySurveyCard'
 import '../components/record/record.css'
-import { DEFAULT_RECORD_KIND, formatLogValue, recordTypeOf, type RecordType } from '../records/recordTypes'
+import { DEFAULT_RECORD_KIND, formatLogValue, isUnusualValue, recordTypeOf, type RecordType } from '../records/recordTypes'
 import { dayPosition, logTimeLabel, recentRange } from '../records/recordView'
 
 const LIST_LIMIT = 7 // 목록엔 최근 7개만 (그래프는 2주 전부)
@@ -94,13 +94,18 @@ function RecordHistory({ type, logs, days, from }: { type: RecordType; logs: Hea
 
   const last = logs[logs.length - 1]
   const at = (day: DayPoint) => dayPosition(day.date, from)
+  const point = (day: DayPoint, key: 'value' | 'value2', y: number) => ({
+    x: at(day),
+    y,
+    isUnusual: isUnusualValue(type.logType, key, y),
+  })
   const series =
     type.logType === 'BLOOD_PRESSURE'
       ? [
-          { label: '수축기', points: days.map((day) => ({ x: at(day), y: day.value })) },
-          { label: '이완기', points: days.map((day) => ({ x: at(day), y: day.value2 ?? day.value })) },
+          { label: '수축기', points: days.map((day) => point(day, 'value', day.value)) },
+          { label: '이완기', points: days.map((day) => point(day, 'value2', day.value2 ?? day.value)) },
         ]
-      : [{ label: type.title, points: days.map((day) => ({ x: at(day), y: day.value })) }]
+      : [{ label: type.title, points: days.map((day) => point(day, 'value', day.value)) }]
   const recent = logs.slice(-LIST_LIMIT).reverse() // 최신이 위로
 
   return (

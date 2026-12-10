@@ -65,7 +65,12 @@
 .record-chart { margin: 0; }
 .record-chart svg { display: block; width: 100%; height: 120px; overflow: visible; }
 .record-chart__plot { display: flex; gap: 8px; }
-.record-chart__plot svg { flex: 1; min-width: 0; }
+.record-chart__canvas { position: relative; flex: 1; min-width: 0; }
+/* 평소 범위를 크게 벗어난 점 (멘토링 8번) : 빨간 점 + 점 위 값 */
+.record-chart__dot-mark.is-unusual { stroke: #b3261e; stroke-width: 9; }
+.record-chart__flag { position: absolute; transform: translate(-50%, -150%); padding: 0 4px; border-radius: 4px; background: var(--color-bg); color: #b3261e; font-size: 12px; font-weight: 700; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
+.record-chart__flag.is-end { transform: translate(calc(-100% - 8px), -50%); } /* 오른쪽 끝 점은 왼쪽 옆에 (위로 올리면 카드 제목 줄에 붙음) */
+.record-chart__note { margin: 8px 0 0; font-size: 13px; color: #b3261e; }
 /* 세로축 숫자: svg 높이 120px 안에서 위·아래 8px(PAD)에 가운데 맞춤 */
 .record-chart__axis { display: flex; flex-direction: column; justify-content: space-between; height: 120px; padding: 0; font-size: 12px; line-height: 16px; color: var(--color-muted); text-align: right; font-variant-numeric: tabular-nums; }
 .record-chart__axis > span { display: block; }
@@ -92,6 +97,7 @@
 .record-form__title { margin: 0; font-size: 24px; font-weight: 700; }
 .record-form__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .record-form__error { margin: 0; color: #b3261e; font-size: 15px; }
+.record-form__confirm { margin: 0; padding: 12px 14px; border-radius: 12px; background: #fdecea; color: #8c1d18; font-size: 15px; line-height: 1.5; } /* 평소 범위 밖 값 확인 (멘토링 8번) */
 
 /* 식단 탭(현지 님 MealsPage)은 flex 간격이 없어서 탭 아래만 띄움 */
 .meal-page > .record-tabs { margin-bottom: 16px; }

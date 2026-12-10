@@ -101,6 +101,19 @@ export function parseFieldValue(text: string): number | null {
   return Number.isFinite(value) ? value : null
 }
 
+// 평소 범위를 크게 벗어난 값 : 저장 전에 한 번 묻고(오타 막기), 그래프에서 그 점만 빨갛게 (4주차 멘토링 8번 "혈당 400이 그래프에 그대로 찍힘")
+// [이 값보다 낮으면, 이 값 이상이면]. 혈당 70 미만은 저혈당, 혈압 90/60 미만과 180/120 이상은 검진 구간 기준과 같음 (api.md 4장)
+// shortcut: 혈당 300 이상은 공식 기준이 아니라 "많이 높음"으로 정한 값, 예측 담당 검토 받으면 바꿈
+const UNUSUAL_RANGE: Partial<Record<DailyLogType, Partial<Record<RecordField['key'], readonly [number, number]>>>> = {
+  BLOOD_GLUCOSE: { value: [70, 300] },
+  BLOOD_PRESSURE: { value: [90, 180], value2: [60, 120] },
+}
+
+export function isUnusualValue(logType: DailyLogType, key: RecordField['key'], value: number): boolean {
+  const range = UNUSUAL_RANGE[logType]?.[key]
+  return range !== undefined && (value < range[0] || value >= range[1])
+}
+
 // 집에서 잰 혈압이 180 또는 120 이상이면 저장 뒤 응급 안내 카드 (검진 구간 SEVERE와 같은 기준, 서버 checkup_bands.py)
 export function isSevereBloodPressure(logType: DailyLogType, value: number, value2?: number): boolean {
   return logType === 'BLOOD_PRESSURE' && (value >= 180 || (value2 ?? 0) >= 120)

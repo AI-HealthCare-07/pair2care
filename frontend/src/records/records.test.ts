@@ -2,7 +2,7 @@
 // 기록 탭 규칙: 항목 주소·값 문구·입력칸 숫자 읽기, 그래프 좌표, 서울 시각
 
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_RECORD_KIND, formatLogValue, isSevereBloodPressure, parseFieldValue, RECORD_TYPES, recordTypeOf } from './recordTypes'
+import { DEFAULT_RECORD_KIND, formatLogValue, isSevereBloodPressure, isUnusualValue, parseFieldValue, RECORD_TYPES, recordTypeOf } from './recordTypes'
 import { chartLines, chartTicks, dayPosition, logTimeLabel, nowInSeoulInput } from './recordView'
 
 describe('recordTypes', () => {
@@ -91,5 +91,28 @@ describe('isSevereBloodPressure', () => {
 
   it('혈압이 아닌 기록은 값이 커도 안내 없음', () => {
     expect(isSevereBloodPressure('BLOOD_GLUCOSE', 250)).toBe(false)
+  })
+})
+
+describe('isUnusualValue (평소 범위를 크게 벗어난 값, 멘토링 8번)', () => {
+  it('혈당은 70 미만, 300 이상', () => {
+    expect(isUnusualValue('BLOOD_GLUCOSE', 'value', 400)).toBe(true)
+    expect(isUnusualValue('BLOOD_GLUCOSE', 'value', 300)).toBe(true)
+    expect(isUnusualValue('BLOOD_GLUCOSE', 'value', 299)).toBe(false)
+    expect(isUnusualValue('BLOOD_GLUCOSE', 'value', 70)).toBe(false)
+    expect(isUnusualValue('BLOOD_GLUCOSE', 'value', 69)).toBe(true)
+  })
+
+  it('혈압은 수축기 90 미만 180 이상, 이완기 60 미만 120 이상', () => {
+    expect(isUnusualValue('BLOOD_PRESSURE', 'value', 180)).toBe(true)
+    expect(isUnusualValue('BLOOD_PRESSURE', 'value', 132)).toBe(false)
+    expect(isUnusualValue('BLOOD_PRESSURE', 'value2', 120)).toBe(true)
+    expect(isUnusualValue('BLOOD_PRESSURE', 'value2', 59)).toBe(true)
+    expect(isUnusualValue('BLOOD_PRESSURE', 'value2', 84)).toBe(false)
+  })
+
+  it('기준이 없는 항목은 안 봄', () => {
+    expect(isUnusualValue('WEIGHT', 'value', 300)).toBe(false)
+    expect(isUnusualValue('STEPS', 'value', 100000)).toBe(false)
   })
 })

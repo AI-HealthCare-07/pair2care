@@ -14,6 +14,7 @@ export function recentRange(): { from: string; to: string } {
 export interface ChartPoint {
   x: number
   y: number
+  isUnusual?: boolean // 평소 범위를 크게 벗어난 값 → 그래프에서 빨간 점과 값 (isUnusualValue)
 }
 
 /**
