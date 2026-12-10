@@ -220,7 +220,7 @@ def make_v2_spec() -> dict[str, Any]:
 
 
 def test_build_updated_json_keeps_v2_means_and_bumps_version() -> None:
-    # 평균(건강 나이, 요인 기준)은 국건영 v2 값 그대로, 버전만 v3, 실행 번호는 이번 재학습 (12/8 하위 에이전트 리뷰)
+    # 평균(건강 나이, 요인 기준)은 국건영 v2 값 그대로, 버전만 v3, 실행 번호는 이번 재학습 (12/8)
     v2 = make_v2_spec()
     coefficients = dict.fromkeys(FEATURE_NAMES, 0.2)
 
@@ -479,7 +479,7 @@ def test_check_level_order_fails_when_order_is_reversed() -> None:
 
 
 def test_check_level_order_is_undecided_when_a_level_is_empty_in_some_round() -> None:
-    # 높음 단계가 1명뿐 → 그 사람이 안 뽑힌 회차는 높음이 0명(빈 단계) → 한 번이라도 나오면 판단 불가 (결정기록 12/8)
+    # 높음 단계가 1명뿐 → 그 사람이 안 뽑힌 회차는 높음이 0명(빈 단계) → 한 번이라도 나오면 판단 불가 (12/10, 데이터가 부족하면 판정을 미룸)
     person = pd.Series(np.arange(200))
     probability = np.where(person % 2 == 0, 0.1, 0.45)
     probability[0] = 0.9
@@ -690,7 +690,7 @@ def test_check_health_age_fails_when_age_coefficient_is_not_positive() -> None:
 
 
 def test_count_monotonic_violations_counts_people_whose_health_age_drops() -> None:
-    # HA 6 단조: 위험 요인이 나빠졌는데(BMI +1 등) 건강 나이가 내려가면 위반. v2는 0명, BMI 계수가 음수면 위반 생김
+    # #179 단조: 위험 요인이 나빠졌는데(BMI +1 등) 건강 나이가 내려가면 위반. v2는 0명, BMI 계수가 음수면 위반 생김
     v2_spec = read_model_file(Disease.DIABETES)
     broken_spec = v2_spec | {"coefficients": v2_spec["coefficients"] | {"bmi": -0.05}}
     x, _ = make_fake_inputs(300, seed=44)

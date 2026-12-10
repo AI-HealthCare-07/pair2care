@@ -173,7 +173,7 @@ def build_updated_json(
 ) -> dict[str, Any]:
     """바꾼 계수로 새 서버 JSON. means, means_by_sex는 지금 모델(국건영) 값 그대로, 버전은 하나 올림.
 
-    평균은 건강 나이와 요인의 기준이라 사용자 쌍으로 바꾸지 않음 (12/8 하위 에이전트 리뷰).
+    평균은 건강 나이와 요인의 기준이라 사용자 쌍으로 바꾸지 않음 (12/8).
     """
     spec = to_server_json(
         model_version=next_model_version(str(current_spec["model_version"])),
@@ -432,7 +432,7 @@ def check_level_order(
 ) -> LevelOrderCheck:
     """고른 후보의 모은 예측을 서버 단계(30/60)로 나눠 낮음 < 주의 < 높음 순으로 실제 위험 비율이 오르는지 (4단계 안전 검사).
 
-    사람 단위로 n_rounds번 다시 뽑아 "주의 − 낮음", "높음 − 주의" 구간을 냄 (결정기록 12/8, 단계마다 20쌍 규칙 대신).
+    사람 단위로 n_rounds번 다시 뽑아 "주의 − 낮음", "높음 − 주의" 구간을 냄 (12/8, 단계마다 20쌍 규칙 대신).
     한 단계라도 0명인 회차가 한 번이라도 나오면 판단 불가 (빈 회차와 같은 원칙: 빼고 억지로 판정하지 않음).
     예측이 빈 쌍(한 번도 안 빠짐)은 뺌.
     """
@@ -530,10 +530,10 @@ def check_beats_age_bmi(
     )
 
 
-# ───── ④⑤ 건강 나이 검사 (12/9 기준, 12/10 방법: health_age.ipynb HA 6, HA 10과 같은 정의) ─────
-HEALTH_AGE_FOLDS: Final = 5  # HA 10과 같은 5겹 교차 적합
-GAP_EDGES: Final = (-np.inf, -15.0, -5.0, 5.0, 15.0, 25.0, np.inf)  # (건강 나이 − 실제 나이) 구간 (HA 6, 10)
-REFERENCE_WINDOW: Final = 2  # 기준 위험 = 같은 성별 ±2살 사람들의 실제 위험 (HA 6)
+# ───── ④⑤ 건강 나이 검사 (12/9 기준, 12/10 방법: #179 건강 나이 검증과 같은 정의) ─────
+HEALTH_AGE_FOLDS: Final = 5  # #179 검증과 같은 5겹 교차 적합
+GAP_EDGES: Final = (-np.inf, -15.0, -5.0, 5.0, 15.0, 25.0, np.inf)  # (건강 나이 − 실제 나이) 구간 (#179)
+REFERENCE_WINDOW: Final = 2  # 기준 위험 = 같은 성별 ±2살 사람들의 실제 위험 (#179)
 MONOTONIC_TOLERANCE: Final = 1e-9  # 계산 오차로 "내려감"을 세지 않게 두는 폭
 CHECK_MODEL_VERSION: Final = "retrain-check"  # 검사용 임시 모델 이름 (파일로 저장하지 않음)
 
@@ -589,7 +589,7 @@ def out_of_fold_health_ages(
     cfg: DiseaseConfig,
     seed: int,
 ) -> np.ndarray | None:
-    """국건영 5겹: 조각마다 나머지로 학습해 뺀 조각의 건강 나이 (HA 10). 나이 계수가 0 이하인 조각이 있으면 None."""
+    """국건영 5겹: 조각마다 나머지로 학습해 뺀 조각의 건강 나이 (#179). 나이 계수가 0 이하인 조각이 있으면 None."""
     ages = np.empty(len(x))
     folds = StratifiedKFold(n_splits=HEALTH_AGE_FOLDS, shuffle=True, random_state=seed)
     for train_rows, test_rows in folds.split(x, y):
@@ -602,7 +602,7 @@ def out_of_fold_health_ages(
 
 
 def reference_values(health_age: np.ndarray, x: pd.DataFrame, y: pd.Series) -> np.ndarray:
-    """사람마다 "그 건강 나이인 같은 성별 ±2살 사람들의 실제 위험" (HA 6). 건강 나이가 30–69 밖이면 NaN(비교 못 함)."""
+    """사람마다 "그 건강 나이인 같은 성별 ±2살 사람들의 실제 위험" (#179). 건강 나이가 30–69 밖이면 NaN(비교 못 함)."""
     sex, age, label = x["sex"].to_numpy(), x["age"].to_numpy(), np.asarray(y)
     reference: dict[tuple[int, int], float] = {}
     for code in SEX_CODE_BY_LABEL.values():
@@ -620,7 +620,7 @@ def reference_values(health_age: np.ndarray, x: pd.DataFrame, y: pd.Series) -> n
 def health_age_gap(
     health_age: np.ndarray, actual_age: np.ndarray, label: np.ndarray, reference: np.ndarray, rows: np.ndarray
 ) -> float:
-    """HA 6, 10 정확도: (건강 나이 − 실제 나이) 구간마다 |실제 위험 − 기준 위험|을 인원으로 가중 평균. 작을수록 좋음."""
+    """#179 정확도: (건강 나이 − 실제 나이) 구간마다 |실제 위험 − 기준 위험|을 인원으로 가중 평균. 작을수록 좋음."""
     shift = health_age[rows] - actual_age[rows]
     bins = np.digitize(shift, GAP_EDGES[1:-1], right=True)  # pd.cut과 같은 (아래, 위] 구간
     ref, y = reference[rows], label[rows]
@@ -646,7 +646,7 @@ def count_monotonic_violations(
     means_by_sex: Mapping[str, Mapping[str, float]],
     own_family_fields: tuple[str, ...],
 ) -> int:
-    """HA 6 단조: BMI +1(22 이상), 흡연 0→1, 음주 빈도, 음주량 한 단계 위, 해당 질환 가족력 0→1일 때
+    """#179 단조: BMI +1(22 이상), 흡연 0→1, 음주 빈도, 음주량 한 단계 위, 해당 질환 가족력 0→1일 때
     건강 나이가 내려가는 사람 수 (0이어야 함)."""
     base = raw_health_ages(model, x, means_by_sex)
     changes: list[tuple[str, pd.Series, pd.Series]] = [
@@ -707,7 +707,7 @@ def check_health_age(
 ) -> HealthAgeCheck:
     """④⑤ 건강 나이 검사 (4단계 안전 검사). 정확도가 v2 방식보다 확실히 나빠지지 않고, 단조 위반 0이면 통과.
 
-    means_by_sex는 v2 값 그대로 (build_updated_json과 같음). 정확도는 국건영 5겹 교차 적합(HA 10),
+    means_by_sex는 v2 값 그대로 (build_updated_json과 같음). 정확도는 국건영 5겹 교차 적합(#179),
     단조는 배포될 모델(④ 국건영 100% + 쌍, ⑤ 쌍)로 국건영 사람들에게 셈.
     """
     if not needs_refit_checks(name):
@@ -760,9 +760,9 @@ def check_health_age(
     )
 
 
-# ───── ④⑤ 건강 나이 기록 (판정 없음, 사람이 PR 전에 봄. 12/9 결정, HA 10 정의) ─────
-SCREEN_WEIGHT_CHANGES: Final = (-0.5, -3.0)  # HA 10 화면 바뀜: 체중 −0.5kg, −3kg
-FACTOR_MAX_PERCENTILE: Final = 99.9  # HA 10 요인 최대 살 (v2 29.7 / 34.8살)
+# ───── ④⑤ 건강 나이 기록 (판정 없음, 사람이 PR 전에 봄. 12/9, #179 정의) ─────
+SCREEN_WEIGHT_CHANGES: Final = (-0.5, -3.0)  # #179 화면 바뀜: 체중 −0.5kg, −3kg
+FACTOR_MAX_PERCENTILE: Final = 99.9  # #179 요인 최대 살 (v2 29.7 / 34.8살)
 
 # 요인 화면 한 사람분: (요인 이름, UP/DOWN, 구간 글 "+5~9살") 최대 3개
 Screen = tuple[tuple[str, str, str], ...]
@@ -790,7 +790,7 @@ def factor_screens(
 
 
 def factor_max(model: LogisticModel, x: pd.DataFrame, means_by_sex: Mapping[str, Mapping[str, float]]) -> float:
-    """사람마다 가장 큰 |가감 나이|의 99.9% 값 (HA 10 요인 최대 살)."""
+    """사람마다 가장 큰 |가감 나이|의 99.9% 값 (#179 요인 최대 살)."""
     largest = [max(abs(years) for _, years in items) for items in person_item_years(model, x, means_by_sex)]
     return float(np.percentile(largest, FACTOR_MAX_PERCENTILE))
 
@@ -802,7 +802,7 @@ def screen_change_rate(
     means_by_sex: Mapping[str, Mapping[str, float]],
     weight_change: float,
 ) -> float:
-    """체중을 weight_change kg 바꿨을 때 요인 화면이 바뀌는 사람 비율 (HA 10). BMI는 서버 calculate_bmi로 다시 계산."""
+    """체중을 weight_change kg 바꿨을 때 요인 화면이 바뀌는 사람 비율 (#179). BMI는 서버 calculate_bmi로 다시 계산."""
     before = factor_screens(model, x, means_by_sex)
     changed = x.copy()
     changed["bmi"] = [
@@ -852,7 +852,7 @@ def record_health_age(
     )
 
 
-# ───── ④⑤ 과적합 기록 (판정 없음, 사람이 판단. 결정기록 12/10, Riley 2020 BMJ: 만든 뒤에는 내부 검증으로 확인) ─────
+# ───── ④⑤ 과적합 기록 (판정 없음, 사람이 판단. 12/10, Riley 2020 BMJ: 만든 뒤에는 내부 검증으로 확인) ─────
 OVERFITTING_FOLDS: Final = 5  # v2 EV 2와 같은 5조각
 
 
@@ -902,7 +902,7 @@ def record_overfitting(
 ) -> OverfittingRecord:
     """④⑤ 과적합을 AUROC 세 개로 나란히 남김. out_of_bag은 collect_out_of_bag의 그 후보 예측 (NaN인 쌍은 뺌).
 
-    자동 판정은 하지 않음: 극단적 예측은 check_pair_calibration(74줄)이 막고, 3단계도 안 뽑힌 사람으로 채점함.
+    자동 판정은 하지 않음: 극단적 예측은 check_pair_calibration이 보고, 3단계도 안 뽑힌 사람으로 채점함.
     """
     if not needs_refit_checks(name):
         raise ValueError(f"{name}은 과적합 기록 대상이 아님 (④⑤만)")
