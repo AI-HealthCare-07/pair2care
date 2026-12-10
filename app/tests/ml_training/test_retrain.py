@@ -35,18 +35,21 @@ from ml.retrain import (  # noqa: E402
     brier_samples,
     build_updated_json,
     check_beats_age_bmi,
+    check_health_age,
     check_level_order,
     check_pair_calibration,
     check_refit_signs,
     choose_update,
     collect_out_of_bag,
     count_empty_rounds,
+    count_monotonic_violations,
     count_persons,
     drop_duplicate_pairs,
     drop_invalid_rows,
     fit_intercept_shift,
     fit_recalibration,
     has_enough_persons,
+    judge_not_worse_than_current,
     make_candidates,
     needs_refit_checks,
     person_bootstrap_rounds,
@@ -650,3 +653,65 @@ def test_check_beats_age_bmi_only_for_refit_candidates() -> None:
 
     with pytest.raises(ValueError):
         check_beats_age_bmi("recalibrate", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], n_bootstrap=10)
+
+
+def test_check_health_age_passes_when_refit_stays_close_to_knhanes() -> None:
+    # ④ = 국건영 + 같은 성격의 쌍 → 건강 나이가 실제 위험과 맞는 정도가 v2 방식보다 확실히 나빠지지 않고 단조 위반 0
+    knhanes_x, knhanes_y = make_strong_signal_inputs(3000, seed=40)
+    pairs = make_strong_signal_pairs(400, seed=41)
+    means_by_sex = read_model_file(Disease.DIABETES)["means_by_sex"]
+
+    result = check_health_age(
+        "refit_with_knhanes", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], means_by_sex, n_bootstrap=200
+    )
+
+    assert result.is_computable
+    assert result.monotonic_violations == 0
+    assert result.judgement == Judgement.PASS
+
+
+def test_check_health_age_fails_when_age_coefficient_is_not_positive() -> None:
+    # 정답을 뒤집은 쌍만으로 학습하면 나이 계수가 음수 → 건강 나이를 계산할 수 없음(health_age.py) → 탈락
+    knhanes_x, knhanes_y = make_strong_signal_inputs(3000, seed=42)
+    pairs = make_strong_signal_pairs(400, seed=43, flip_label=True)
+    means_by_sex = read_model_file(Disease.DIABETES)["means_by_sex"]
+
+    result = check_health_age(
+        "refit_pairs_only", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], means_by_sex, n_bootstrap=200
+    )
+
+    assert not result.is_computable
+    assert result.judgement == Judgement.FAIL
+
+
+def test_count_monotonic_violations_counts_people_whose_health_age_drops() -> None:
+    # HA 6 단조: 위험 요인이 나빠졌는데(BMI +1 등) 건강 나이가 내려가면 위반. v2는 0명, BMI 계수가 음수면 위반 생김
+    v2_spec = read_model_file(Disease.DIABETES)
+    broken_spec = v2_spec | {"coefficients": v2_spec["coefficients"] | {"bmi": -0.05}}
+    x, _ = make_fake_inputs(300, seed=44)
+    means_by_sex = v2_spec["means_by_sex"]
+
+    v2_count = count_monotonic_violations(LogisticModel.from_dict(v2_spec), x, means_by_sex, DIABETES_FAMILY_FIELDS)
+    broken_count = count_monotonic_violations(
+        LogisticModel.from_dict(broken_spec), x, means_by_sex, DIABETES_FAMILY_FIELDS
+    )
+
+    assert v2_count == 0
+    assert broken_count > 0
+
+
+def test_judge_not_worse_than_current() -> None:
+    # (새 − v2) 차이 구간: 아래 끝 > 0이면 확실히 나빠짐 → 탈락, 0을 포함하면 통과 (12/9), 잘못된 구간은 판단 불가
+    assert judge_not_worse_than_current((0.001, 0.02)) == Judgement.FAIL
+    assert judge_not_worse_than_current((-0.01, 0.02)) == Judgement.PASS
+    assert judge_not_worse_than_current((-0.02, -0.01)) == Judgement.PASS
+    assert judge_not_worse_than_current((float("nan"), float("nan"))) == Judgement.UNDECIDED
+
+
+def test_check_health_age_only_for_refit_candidates() -> None:
+    knhanes_x, knhanes_y = make_strong_signal_inputs(300, seed=45)
+    pairs = make_strong_signal_pairs(100, seed=46)
+    means_by_sex = read_model_file(Disease.DIABETES)["means_by_sex"]
+
+    with pytest.raises(ValueError):
+        check_health_age("intercept", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], means_by_sex, n_bootstrap=10)

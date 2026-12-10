@@ -10,8 +10,12 @@ from typing import Any, Final
 
 import numpy as np
 import pandas as pd
+from sklearn.model_selection import StratifiedKFold
 
-from app.services.prediction.features import FEATURE_NAMES
+from app.models.risk_predictions import Disease
+from app.services.prediction.features import FEATURE_NAMES, MAX_AGE, MIN_AGE, SEX_CODE_BY_LABEL
+from app.services.prediction.health_age import item_years
+from app.services.prediction.model import LogisticModel
 from ml.compare import MODELS, N_BOOTSTRAP, auroc_difference, bootstrap_indices, percentile_interval
 from ml.evaluate import count_wrong_sign, to_level, to_score
 from ml.retrain_compare import (
@@ -521,4 +525,234 @@ def check_beats_age_bmi(
     difference = (result["auroc_diff_ci_low"], result["auroc_diff_ci_high"])
     return AgeBmiCheck(
         point=result["auroc_diff_vs_logistic"], difference=difference, judgement=judge_auroc_gain(difference)
+    )
+
+
+# ───── ④⑤ 건강 나이 검사 (12/9 기준, 12/10 방법: health_age.ipynb HA 6, HA 10과 같은 정의) ─────
+HEALTH_AGE_FOLDS: Final = 5  # HA 10과 같은 5겹 교차 적합
+GAP_EDGES: Final = (-np.inf, -15.0, -5.0, 5.0, 15.0, 25.0, np.inf)  # (건강 나이 − 실제 나이) 구간 (HA 6, 10)
+REFERENCE_WINDOW: Final = 2  # 기준 위험 = 같은 성별 ±2살 사람들의 실제 위험 (HA 6)
+MONOTONIC_TOLERANCE: Final = 1e-9  # 계산 오차로 "내려감"을 세지 않게 두는 폭
+CHECK_MODEL_VERSION: Final = "retrain-check"  # 검사용 임시 모델 이름 (파일로 저장하지 않음)
+
+# 계수 학습 함수: (국건영 x, y) → (절편, 계수). ④는 쌍을 더해서, ⑤는 쌍만으로, v2 방식은 국건영만으로
+Fit = Callable[[pd.DataFrame, pd.Series], tuple[float, dict[str, float]]]
+
+
+def refit_function(name: str, pairs: PairData, cfg: DiseaseConfig) -> Fit:
+    """④는 받은 국건영 + 모든 쌍, ⑤는 모든 쌍만으로 학습하는 함수."""
+    if name == "refit_with_knhanes":
+
+        def with_knhanes(x: pd.DataFrame, y: pd.Series) -> tuple[float, dict[str, float]]:
+            both_x = pd.concat([x, pairs.x], ignore_index=True)
+            both_y = pd.concat([y, pairs.y], ignore_index=True)
+            return fit_coefficients(both_x, both_y, cfg)
+
+        return with_knhanes
+
+    def pairs_only(x: pd.DataFrame, y: pd.Series) -> tuple[float, dict[str, float]]:
+        return fit_coefficients(pairs.x, pairs.y, cfg)
+
+    return pairs_only
+
+
+def checking_model(intercept: float, coefficients: Mapping[str, float], cfg: DiseaseConfig) -> LogisticModel:
+    """서버 건강 나이 함수에 넘길 검사용 모델 (건강 나이는 계수만 씀)."""
+    return LogisticModel(
+        model_version=CHECK_MODEL_VERSION,
+        disease=Disease(cfg.code),
+        intercept=intercept,
+        coefficients=dict(coefficients),
+        means=dict.fromkeys(FEATURE_NAMES, 0.0),
+    )
+
+
+def raw_health_ages(
+    model: LogisticModel, x: pd.DataFrame, means_by_sex: Mapping[str, Mapping[str, float]]
+) -> np.ndarray:
+    """사람마다 반올림 전 건강 나이 = 실제 나이 + 7문항 가감 나이 합 (서버 health_age.item_years 그대로)."""
+    label_by_code = {code: label for label, code in SEX_CODE_BY_LABEL.items()}
+    ages = np.empty(len(x))
+    for i, row in enumerate(x.to_dict("records")):
+        items = item_years(model, row, means_by_sex[label_by_code[int(row["sex"])]])
+        ages[i] = float(row["age"]) + sum(years for _, years in items)
+    return ages
+
+
+def out_of_fold_health_ages(
+    fit: Fit,
+    x: pd.DataFrame,
+    y: pd.Series,
+    means_by_sex: Mapping[str, Mapping[str, float]],
+    cfg: DiseaseConfig,
+    seed: int,
+) -> np.ndarray | None:
+    """국건영 5겹: 조각마다 나머지로 학습해 뺀 조각의 건강 나이 (HA 10). 나이 계수가 0 이하인 조각이 있으면 None."""
+    ages = np.empty(len(x))
+    folds = StratifiedKFold(n_splits=HEALTH_AGE_FOLDS, shuffle=True, random_state=seed)
+    for train_rows, test_rows in folds.split(x, y):
+        intercept, coefficients = fit(x.iloc[train_rows], y.iloc[train_rows])
+        if coefficients["age"] <= 0:
+            return None
+        model = checking_model(intercept, coefficients, cfg)
+        ages[test_rows] = raw_health_ages(model, x.iloc[test_rows], means_by_sex)
+    return ages
+
+
+def reference_values(health_age: np.ndarray, x: pd.DataFrame, y: pd.Series) -> np.ndarray:
+    """사람마다 "그 건강 나이인 같은 성별 ±2살 사람들의 실제 위험" (HA 6). 건강 나이가 30–69 밖이면 NaN(비교 못 함)."""
+    sex, age, label = x["sex"].to_numpy(), x["age"].to_numpy(), np.asarray(y)
+    reference: dict[tuple[int, int], float] = {}
+    for code in SEX_CODE_BY_LABEL.values():
+        for year in range(MIN_AGE, MAX_AGE + 1):
+            near = (sex == code) & (np.abs(age - year) <= REFERENCE_WINDOW)
+            reference[(code, year)] = float(label[near].mean()) if near.any() else np.nan
+    rounded = np.floor(health_age + 0.5)
+    values = np.full(len(health_age), np.nan)
+    for i, (code, year) in enumerate(zip(sex, rounded, strict=True)):
+        if MIN_AGE <= year <= MAX_AGE:
+            values[i] = reference[(int(code), int(year))]
+    return values
+
+
+def health_age_gap(
+    health_age: np.ndarray, actual_age: np.ndarray, label: np.ndarray, reference: np.ndarray, rows: np.ndarray
+) -> float:
+    """HA 6, 10 정확도: (건강 나이 − 실제 나이) 구간마다 |실제 위험 − 기준 위험|을 인원으로 가중 평균. 작을수록 좋음."""
+    shift = health_age[rows] - actual_age[rows]
+    bins = np.digitize(shift, GAP_EDGES[1:-1], right=True)  # pd.cut과 같은 (아래, 위] 구간
+    ref, y = reference[rows], label[rows]
+    inside = ~np.isnan(ref)
+    total, count = 0.0, 0
+    for band in np.unique(bins[inside]):
+        in_band = inside & (bins == band)
+        total += abs(float(y[in_band].mean()) - float(ref[in_band].mean())) * int(in_band.sum())
+        count += int(in_band.sum())
+    return total / count if count else float("nan")
+
+
+def judge_not_worse_than_current(difference: Interval) -> Judgement:
+    """(새 − v2) 정확도 차이 구간: 아래 끝 > 0(확실히 나빠짐)이면 탈락, 아니면 통과. 잘못된 구간은 판단 불가 (12/9)."""
+    if not is_valid_interval(difference):
+        return Judgement.UNDECIDED
+    return Judgement.FAIL if difference[0] > 0 else Judgement.PASS
+
+
+def count_monotonic_violations(
+    model: LogisticModel,
+    x: pd.DataFrame,
+    means_by_sex: Mapping[str, Mapping[str, float]],
+    own_family_fields: tuple[str, ...],
+) -> int:
+    """HA 6 단조: BMI +1(22 이상), 흡연 0→1, 음주 빈도, 음주량 한 단계 위, 해당 질환 가족력 0→1일 때
+    건강 나이가 내려가는 사람 수 (0이어야 함)."""
+    base = raw_health_ages(model, x, means_by_sex)
+    changes: list[tuple[str, pd.Series, pd.Series]] = [
+        ("bmi", x["bmi"] >= 22, x["bmi"] + 1),
+        ("smoking_current", x["smoking_current"] == 0, x["smoking_current"] + 1),
+        ("alcohol_frequency", x["alcohol_frequency"] < 6, x["alcohol_frequency"] + 1),
+        ("alcohol_amount", x["alcohol_amount"] < 5, x["alcohol_amount"] + 1),
+        *[(field, x[field] == 0, x[field] + 1) for field in own_family_fields],
+    ]
+    dropped = np.zeros(len(x), dtype=bool)
+    for field, applies, worse_value in changes:
+        mask = applies.to_numpy()
+        if not mask.any():
+            continue
+        changed = x.loc[mask].copy()
+        changed[field] = worse_value[mask]
+        after = raw_health_ages(model, changed, means_by_sex)
+        dropped[mask] |= after < base[mask] - MONOTONIC_TOLERANCE
+    return int(dropped.sum())
+
+
+@dataclass(frozen=True)
+class HealthAgeCheck:
+    """④⑤ 건강 나이 검사 합격선 (부호 위반은 check_refit_signs 결과를 같이 봄).
+
+    is_computable: 나이 계수 > 0 (아니면 건강 나이를 계산할 수 없어 탈락)
+    gap, current_gap: 5겹 교차 적합 정확도(가중 |차이|), 새 모델과 v2 방식(국건영만)
+    gap_difference: (새 − v2) 95% 구간 / monotonic_violations: 배포될 모델의 단조 위반 사람 수
+    """
+
+    is_computable: bool
+    gap: float
+    current_gap: float
+    gap_difference: Interval
+    monotonic_violations: int
+    judgement: Judgement
+
+
+NOT_COMPUTABLE: Final = HealthAgeCheck(
+    is_computable=False,
+    gap=float("nan"),
+    current_gap=float("nan"),
+    gap_difference=(float("nan"), float("nan")),
+    monotonic_violations=0,
+    judgement=Judgement.FAIL,
+)
+
+
+def check_health_age(
+    name: str,
+    knhanes_x: pd.DataFrame,
+    knhanes_y: pd.Series,
+    pairs: PairData,
+    cfg: DiseaseConfig,
+    means_by_sex: Mapping[str, Mapping[str, float]],
+    n_bootstrap: int = N_BOOTSTRAP,
+    seed: int = SEED,
+) -> HealthAgeCheck:
+    """④⑤ 건강 나이 검사 (4단계 안전 검사). 정확도가 v2 방식보다 확실히 나빠지지 않고, 단조 위반 0이면 통과.
+
+    means_by_sex는 v2 값 그대로 (build_updated_json과 같음). 정확도는 국건영 5겹 교차 적합(HA 10),
+    단조는 배포될 모델(④ 국건영 100% + 쌍, ⑤ 쌍)로 국건영 사람들에게 셈.
+    """
+    if not needs_refit_checks(name):
+        raise ValueError(f"{name}은 건강 나이 검사 대상이 아님 (④⑤만)")
+    fit = refit_function(name, pairs, cfg)
+    final_intercept, final_coefficients = fit(knhanes_x, knhanes_y)
+    new_ages = out_of_fold_health_ages(fit, knhanes_x, knhanes_y, means_by_sex, cfg, seed)
+    if final_coefficients["age"] <= 0 or new_ages is None:
+        return NOT_COMPUTABLE
+
+    def current_fit(x: pd.DataFrame, y: pd.Series) -> tuple[float, dict[str, float]]:
+        return fit_coefficients(x, y, cfg)
+
+    current_ages = out_of_fold_health_ages(current_fit, knhanes_x, knhanes_y, means_by_sex, cfg, seed)
+    final_model = checking_model(final_intercept, final_coefficients, cfg)
+    violations = count_monotonic_violations(final_model, knhanes_x, means_by_sex, cfg.own_family_fields)
+    if current_ages is None:
+        return HealthAgeCheck(
+            is_computable=True,
+            gap=float("nan"),
+            current_gap=float("nan"),
+            gap_difference=(float("nan"), float("nan")),
+            monotonic_violations=violations,
+            judgement=Judgement.UNDECIDED,
+        )
+
+    actual_age, label = knhanes_x["age"].to_numpy(dtype=float), np.asarray(knhanes_y)
+    new_reference = reference_values(new_ages, knhanes_x, knhanes_y)
+    current_reference = reference_values(current_ages, knhanes_x, knhanes_y)
+    all_rows = np.arange(len(label))
+    gap = health_age_gap(new_ages, actual_age, label, new_reference, all_rows)
+    current_gap = health_age_gap(current_ages, actual_age, label, current_reference, all_rows)
+    indices = bootstrap_indices(len(label), n_bootstrap, seed)
+    differences = np.array(
+        [
+            health_age_gap(new_ages, actual_age, label, new_reference, rows)
+            - health_age_gap(current_ages, actual_age, label, current_reference, rows)
+            for rows in indices
+        ]
+    )
+    gap_difference = interval_or_nan(differences)
+    monotonic = Judgement.PASS if violations == 0 else Judgement.FAIL
+    return HealthAgeCheck(
+        is_computable=True,
+        gap=gap,
+        current_gap=current_gap,
+        gap_difference=gap_difference,
+        monotonic_violations=violations,
+        judgement=combine((judge_not_worse_than_current(gap_difference), monotonic)),
     )
