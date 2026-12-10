@@ -101,7 +101,7 @@ export default function MyPage() {
           <h2 id="my-profile-title" className="home-section-title">
             내 건강 정보
           </h2>
-          {profile && <span className="home-muted">{answeredOn(profile.created_at)} 답 기준</span>}
+          {profile && <p className="home-muted">{answeredOn(profile.created_at)} 응답 기준</p>}
         </div>
         {!profile && !profileError && <p className="home-muted" role="status">설문 답을 불러오고 있어요.</p>}
         {profileError && (
@@ -128,23 +128,11 @@ export default function MyPage() {
             <dl className="my-profile__facts">
               <div>
                 <dt>진단</dt>
-                <dd className="my-profile__chips">
-                  {(summary.diagnosed.length ? summary.diagnosed : ['없음']).map((name) => (
-                    <span key={name} className={`my-profile__chip${summary.diagnosed.length ? ' is-on' : ''}`}>
-                      {name}
-                    </span>
-                  ))}
-                </dd>
+                <dd className={summary.diagnosed.length ? 'is-on' : undefined}>{summary.diagnosed.join(', ') || '없음'}</dd>
               </div>
               <div>
                 <dt>가족력</dt>
-                <dd className="my-profile__chips">
-                  {(summary.family.length ? summary.family : ['없음']).map((name) => (
-                    <span key={name} className={`my-profile__chip${summary.family.length ? ' is-on' : ''}`}>
-                      {name}
-                    </span>
-                  ))}
-                </dd>
+                <dd>{summary.family.join(', ') || '없음'}</dd>
               </div>
               <div>
                 <dt>흡연</dt>
@@ -155,20 +143,15 @@ export default function MyPage() {
                 <dd>{summary.drinking}</dd>
               </div>
             </dl>
-            <div className="my-profile__foot">
-              <button
-                type="button"
-                className="my-profile__toggle"
-                aria-expanded={isAllOpen}
-                aria-controls="my-profile-all"
-                onClick={() => setIsAllOpen((open) => !open)}
-              >
-                {isAllOpen ? '전체 답 접기' : '전체 답 보기'}
-              </button>
-              <Link className="my-profile__edit" to="/survey/edit">
-                설문 고치기
-              </Link>
-            </div>
+            <button
+              type="button"
+              className="my-profile__toggle"
+              aria-expanded={isAllOpen}
+              aria-controls="my-profile-all"
+              onClick={() => setIsAllOpen((open) => !open)}
+            >
+              {isAllOpen ? '설문 답변 접기' : '설문 답변 보기'}
+            </button>
             {isAllOpen && profile && (
               <div id="my-profile-all" className="my-profile__all">
                 {profileAnswers(profile, me?.gender ?? null).map((group) => (
@@ -188,11 +171,9 @@ export default function MyPage() {
             )}
           </>
         )}
-        {profileError && (
-          <Link className="ui-btn ui-btn--secondary" to="/survey/edit">
-            설문 고치기
-          </Link>
-        )}
+        <Link className="my-profile__edit" to="/survey/edit">
+          건강 설문 수정
+        </Link>
       </section>
       <section className="home-card" aria-labelledby="my-health-title">
         <h2 id="my-health-title" className="home-section-title">

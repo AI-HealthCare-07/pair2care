@@ -30,7 +30,7 @@ describe('profileSummary (마이 내 건강 정보)', () => {
       weight: '300kg',
       bmi: '75.0',
       diagnosed: ['당뇨'],
-      family: ['당뇨 (아버지)'],
+      family: ['아버지 당뇨'],
       smoking: '매일',
       drinking: '마셔 본 적 없음',
     })
@@ -40,7 +40,7 @@ describe('profileSummary (마이 내 건강 정보)', () => {
     const none = profileSummary({ ...base, is_diabetes_diagnosed: false, father_diabetes_history: 0 })
     expect([none.diagnosed, none.family]).toEqual([[], []])
     const both = profileSummary({ ...base, mother_diabetes_history: 1, father_hypertension_history: 1 })
-    expect(both.family).toEqual(['당뇨 (아버지, 어머니)', '고혈압 (아버지)'])
+    expect(both.family).toEqual(['아버지, 어머니 당뇨', '아버지 고혈압'])
   })
 })
 
@@ -48,7 +48,7 @@ describe('profileAnswers (전체 답)', () => {
   const flat = (gender: 'MALE' | 'FEMALE') => profileAnswers(base, gender).flatMap((group) => group.rows)
 
   it('다섯 묶음, 남성은 임신 문항 빼고 20개, 888은 "해당 없음", 없는 값은 "응답 없음"', () => {
-    expect(profileAnswers(base, 'MALE').map((group) => group.title)).toEqual(['몸', '가족력', '술', '담배', '진단'])
+    expect(profileAnswers(base, 'MALE').map((group) => group.title)).toEqual(['신체 정보', '가족력', '음주', '흡연', '진단'])
     const rows = flat('MALE')
     expect(rows).toHaveLength(20)
     expect(rows.find((r) => r.name === '하루 개비')?.value).toBe('해당 없음')

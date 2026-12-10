@@ -38,7 +38,7 @@ export interface ProfileSummary {
   weight: string
   bmi: string | null
   diagnosed: string[] // 진단받은 병 ("당뇨")
-  family: string[] // 가족력, 누가인지 같이 ("당뇨 (아버지, 어머니)")
+  family: string[] // 가족력, 누가인지 같이 ("아버지, 어머니 당뇨")
   smoking: string
   drinking: string
 }
@@ -49,13 +49,13 @@ const WHO = [
   ['sibling', '형제자매'],
 ] as const
 
-/** 한눈에 볼 요약 : 키, 몸무게, BMI는 숫자로, 진단과 가족력은 칩으로, 흡연과 음주는 한 줄 */
+/** 한눈에 볼 요약 : 키, 몸무게, BMI는 숫자 타일로, 진단, 가족력, 흡연, 음주는 한 줄씩 */
 export function profileSummary(profile: HealthProfile): ProfileSummary {
   const height = Number(profile.height_cm)
   const weight = Number(profile.weight_kg)
   const family = (['diabetes', 'hypertension'] as const).flatMap((disease) => {
     const who = WHO.filter(([key]) => profile[`${key}_${disease}_history`] === YES).map(([, name]) => name)
-    return who.length ? [`${disease === 'diabetes' ? '당뇨' : '고혈압'} (${who.join(', ')})`] : []
+    return who.length ? [`${who.join(', ')} ${disease === 'diabetes' ? '당뇨' : '고혈압'}`] : []
   })
   return {
     height: text(profile, 'height_cm'),
@@ -77,7 +77,7 @@ export interface AnswerGroup {
 
 // 전체 답은 질문 문장 대신 짧은 이름으로, 다섯 묶음 (문항 번호 순서 그대로)
 const GROUPS: { title: string; fields: [string, string][] }[] = [
-  { title: '몸', fields: [['height_cm', '키'], ['weight_kg', '몸무게'], ['waist_cm', '허리둘레']] },
+  { title: '신체 정보', fields: [['height_cm', '키'], ['weight_kg', '몸무게'], ['waist_cm', '허리둘레']] },
   {
     title: '가족력',
     fields: [
@@ -90,7 +90,7 @@ const GROUPS: { title: string; fields: [string, string][] }[] = [
     ],
   },
   {
-    title: '술',
+    title: '음주',
     fields: [
       ['alcohol_ever', '마셔 본 적'],
       ['alcohol_frequency', '마시는 횟수'],
@@ -99,7 +99,7 @@ const GROUPS: { title: string; fields: [string, string][] }[] = [
     ],
   },
   {
-    title: '담배',
+    title: '흡연',
     fields: [
       ['smoking_lifetime', '지금까지 피운 양'],
       ['smoking_current', '지금 흡연'],
