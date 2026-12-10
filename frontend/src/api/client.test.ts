@@ -125,9 +125,28 @@ describe('새로고침 뒤 토큰이 비었을 때 갱신 먼저 (콘솔 401, 4�
     expect(listener).toHaveBeenCalledTimes(1)
   })
 
-  it('갱신이 네트워크 오류여도 던지지 않고 401로 끝남', async () => {
+  it('갱신이 네트워크 오류면 그대로 던짐 (오프라인이면 로그인 화면이 아니라 오류 화면)', async () => {
+    const listener = vi.fn()
+    onSessionExpired(listener)
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
-    expect((await apiFetch('/users/me')).status).toBe(401)
+    await expect(apiFetch('/users/me')).rejects.toThrow('Failed to fetch')
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('갱신이 도는 사이 로그인했으면 옛 갱신이 실패해도 새 토큰으로 계속 감', async () => {
+    const listener = vi.fn()
+    onSessionExpired(listener)
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        setAccessToken('login') // 갱신 응답이 늦는 동안 로그인 완료
+        return new Response('{}', { status: 401 })
+      })
+      .mockResolvedValueOnce(new Response('{}', { status: 200 })) // /users/me
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await apiFetch('/users/me')).status).toBe(200)
+    expect(new Headers(fetchMock.mock.calls[1][1].headers).get('Authorization')).toBe('Bearer login')
+    expect(listener).not.toHaveBeenCalled()
   })
 
   it('로그인, 가입처럼 isRetry로 부르면 갱신 먼저 안 함', async () => {

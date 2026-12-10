@@ -77,10 +77,11 @@ export async function apiFetch(path: string, options: RequestInit = {}, isRetry 
   // 새로고침, 새 탭이면 메모리 토큰이 비어 있음 → 토큰 없이 보내 401(콘솔 빨간 줄)을 받는 대신 갱신부터 (4주차 멘토링 8번)
   // 로그인, 가입, 로그아웃은 isRetry = true로 불러서 여기 안 옴. 쿠키가 없는 손님은 갱신 401 한 줄은 남음
   const isRefreshedFirst = !accessToken && !isRetry
-  if (isRefreshedFirst && !(await refreshAccessToken().catch(() => false))) {
+  // 갱신이 네트워크 오류면 그대로 던짐 → 오프라인으로 켜도 로그인 화면이 아니라 오류 화면 (develop과 같음, #348 현지 리뷰)
+  // 갱신이 도는 사이 로그인으로 토큰이 생겼으면 그 토큰으로 계속 감 (옛 갱신 실패가 새 세션을 지우지 않게, #348 CodeRabbit)
+  if (isRefreshedFirst && !(await refreshAccessToken()) && !accessToken) {
     // 갱신도 안 되면(로그인 안 함) 보내 봐야 401이라 안 보내고 같은 401로 끝냄 → 빨간 줄 하나 덜 남
     // shortcut: 로그인 없이 부르는 API가 생기면 그 요청은 isRetry = true로 불러야 함 (지금 apiFetch를 쓰는 건 전부 로그인 필요)
-    setAccessToken(null)
     sessionExpiredListener?.()
     return new Response(JSON.stringify({ detail: '로그인이 필요해요.' }), { status: 401 })
   }
