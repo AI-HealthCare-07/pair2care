@@ -227,6 +227,62 @@ class RetrainResult:
     # 교체일 때만: 사용자 쌍(사람마다 마지막 쌍) / 국건영 전체의 위험 단계 바뀜
     level_changes_pairs: LevelChanges | None = None
     level_changes_knhanes: LevelChanges | None = None
+    # MLflow 기록용 집계 (run_update_selection이 채움)
+    n_pairs: int = 0  # 정리 뒤 이 질환 쌍 수
+    persons: PersonCounts | None = None  # 위험, 정상, 섞인, 실제 사람 수
+    dropped: Mapping[str, int] = field(default_factory=dict)  # 뺀 행 이유별 (missing_value, bad_label, duplicate)
+    empty_rounds: int | None = None  # 1단계 빈 회차 수
+    brier_medians: Mapping[str, float] = field(default_factory=dict)  # 후보별 Brier 중앙값 (고르기까지 갔을 때)
+
+
+RECORD_KIND: Final = "retrain_update_selection"  # MLflow 이름표 (학습, 모델 비교 기록과 구분)
+
+
+def mlflow_record(result: RetrainResult, *, disease: str, pairs_sha256: str, exported_on: str) -> dict[str, Any]:
+    """결과를 MLflow에 넣을 모양으로: params(짧은 값), metrics(숫자만), tags(이름표), summary(표, log_dict용).
+
+    집계 값만 담음 (쌍 행, 사람 번호, 입력 값 없음). 파일 지문과 뽑은 날짜는 쌍 CSV를 읽는 쪽이 넘김.
+    """
+    metrics: dict[str, float] = {"n_pairs": float(result.n_pairs)}
+    if result.persons is not None:
+        for key in ("positive", "negative", "mixed", "total"):
+            metrics[f"persons_{key}"] = float(getattr(result.persons, key))
+    metrics.update({f"dropped_{reason}": float(count) for reason, count in result.dropped.items()})
+    if result.empty_rounds is not None:
+        metrics["empty_rounds"] = float(result.empty_rounds)
+    metrics.update({f"brier_median_{name}": float(value) for name, value in result.brier_medians.items()})
+    metrics.update({f"bias_smd_{name}": float(value) for name, value in result.bias_smd.items()})
+    level_tables = {"pairs": result.level_changes_pairs, "knhanes": result.level_changes_knhanes}
+    for group, changes in level_tables.items():
+        if changes is not None:
+            metrics[f"level_changed_rate_{group}"] = float(changes.changed_rate)
+    tags = {
+        "kind": RECORD_KIND,
+        "pairs_sha256": pairs_sha256,
+        "exported_on": exported_on,
+        **{f"judgement_{criterion}": str(judgement) for criterion, judgement in result.judgements.items()},
+    }
+    summary = {
+        "decision": str(result.decision),
+        "defer_reasons": [str(reason) for reason in result.defer_reasons],
+        "judgements": {str(criterion): str(judgement) for criterion, judgement in result.judgements.items()},
+        **{
+            f"level_changes_{group}": {
+                "total": changes.total,
+                "changed_rate": changes.changed_rate,
+                "moves": dict(changes.moves),
+            }
+            for group, changes in level_tables.items()
+            if changes is not None
+        },
+    }
+    params = {
+        "disease": disease,
+        "decision": str(result.decision),
+        "chosen": result.chosen or "none",
+        "defer_reasons": ",".join(str(reason) for reason in result.defer_reasons),
+    }
+    return {"params": params, "metrics": metrics, "tags": tags, "summary": summary}
 
 
 def final_result(
@@ -1157,25 +1213,35 @@ def run_update_selection(
     v2와 계산상 같아 자동 통과(b > 0), ④⑤만 계산 4 결과 이유(final_result), 교체면 새 JSON.
     치우침 집계의 쌍 있는 사람 수는 정리 전 CSV의 이 질환 사람 수와 비교 (check_input_drift.py는 정리를 모름).
     """
-    raw_persons = int(pair_rows.loc[pair_rows["disease"] == cfg.code, "person"].nunique())
-    rows, _ = drop_invalid_rows(pair_rows)
-    rows, _ = drop_duplicate_pairs(rows)
+    disease_rows = pair_rows[pair_rows["disease"] == cfg.code]
+    raw_persons = int(disease_rows["person"].nunique())
+    rows, dropped = drop_invalid_rows(disease_rows)  # 기록은 질환별이라 이 질환 행만 셈
+    rows, duplicates = drop_duplicate_pairs(rows)
     data = select_pairs(rows, cfg)
     counts = count_persons(data.person, data.y)
     bias = check_selection_bias(bias_summary, cfg, n_paired=raw_persons)
     rounds = person_bootstrap_rounds(data.person, n_rounds=bootstrap_rounds, seed=seed)
-    reasons = defer_reasons(counts, count_empty_rounds(data.y, rounds), bias)
+    empty_rounds = count_empty_rounds(data.y, rounds)
+    record_counts: dict[str, Any] = {
+        "n_pairs": len(data.y),
+        "persons": counts,
+        "dropped": {**dropped, "duplicate": duplicates},
+        "empty_rounds": empty_rounds,
+    }
+    reasons = defer_reasons(counts, empty_rounds, bias)
     if reasons:
-        return final_result(reasons, None, {}, bias), None
+        return replace(final_result(reasons, None, {}, bias), **record_counts), None
 
     oob = collect_out_of_bag(data, make_candidates(current_spec, cfg, knhanes_x, knhanes_y), rounds)
-    chosen = choose_update(brier_samples(oob, data.y, data.person, n_rounds=brier_rounds, seed=seed))
+    samples = brier_samples(oob, data.y, data.person, n_rounds=brier_rounds, seed=seed)
+    record_counts["brier_medians"] = {name: float(np.median(values)) for name, values in samples.items()}
+    chosen = choose_update(samples)
     if chosen == "keep":
-        return final_result((), chosen, {}, bias), None
+        return replace(final_result((), chosen, {}, bias), **record_counts), None
 
     fitted = fit_on_all_pairs(chosen, data, current_spec, cfg, knhanes_x, knhanes_y)
     if fitted is None:  # 모든 쌍으로는 ③ 기울기가 0 이하 → 쓸 수 없는 후보라 기준 탈락
-        return final_result((), chosen, {Criterion.SLOPE: Judgement.FAIL}, bias), None
+        return replace(final_result((), chosen, {Criterion.SLOPE: Judgement.FAIL}, bias), **record_counts), None
     new_intercept, new_coefficients = fitted
 
     calibration = check_pair_calibration(oob, chosen, data.y, data.person, n_rounds=brier_rounds, seed=seed)
@@ -1199,7 +1265,7 @@ def run_update_selection(
         for criterion in (Criterion.COEFFICIENT_SIGN, Criterion.KNHANES_VS_AGE_BMI, Criterion.HEALTH_AGE_FACTORS):
             judgements[criterion] = Judgement.PASS
 
-    result = final_result((), chosen, judgements, bias)
+    result = replace(final_result((), chosen, judgements, bias), **record_counts)
     if result.decision is not Decision.REPLACE:
         return result, None
     new_spec = {"intercept": new_intercept, "coefficients": new_coefficients}

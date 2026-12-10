@@ -33,9 +33,11 @@ from ml.evaluate import count_wrong_sign  # noqa: E402
 from ml.retrain import (  # noqa: E402
     CANDIDATE_NAMES,
     BiasStatus,
+    LevelChanges,
     OutOfBag,
     PairData,
     PersonCounts,
+    RetrainResult,
     SelectionBiasCheck,
     brier_samples,
     build_updated_json,
@@ -63,6 +65,7 @@ from ml.retrain import (  # noqa: E402
     judge_not_worse_than_current,
     level_changes,
     make_candidates,
+    mlflow_record,
     needs_refit_checks,
     person_bootstrap_rounds,
     person_folds,
@@ -1241,6 +1244,86 @@ def test_run_records_level_changes_for_pairs_and_knhanes_only_when_replacing() -
     assert replaced.level_changes_knhanes is not None and replaced.level_changes_knhanes.total == len(knhanes_x)
     assert replaced.level_changes_pairs.changed_rate > 0  # 절편이 1만큼 오르면 단계가 올라가는 사람이 생김
     assert kept.level_changes_pairs is None and kept.level_changes_knhanes is None
+
+
+def test_run_returns_counts_for_the_record() -> None:
+    # MLflow에 남길 숫자를 결과가 같이 들고 옴: 쌍 수, 사람 수, 뺀 행 이유별, 빈 회차, 후보별 Brier 중앙값
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    rows = make_run_pairs(spec, RUN_PERSONS, shift=0.0, seed=73)
+    rows.loc[0, "label"] = 2  # 정답이 0, 1이 아닌 행 1개
+    rows = pd.concat([rows, rows.iloc[[1]]], ignore_index=True)  # 똑같은 쌍 1개
+
+    result, _ = run_update_selection(
+        rows, DISEASES["diabetes"], spec, knhanes_x, knhanes_y, no_bias_summary(RUN_PERSONS), "retrain-run", **FAST
+    )
+
+    assert result.n_pairs == RUN_PERSONS - 1
+    assert result.persons is not None and result.persons.total == RUN_PERSONS - 1
+    assert result.dropped == {"missing_value": 0, "bad_label": 1, "duplicate": 1}
+    assert result.empty_rounds == 0
+    assert "keep" in result.brier_medians and set(result.brier_medians) <= set(CANDIDATE_NAMES)
+
+
+def test_mlflow_record_has_counts_and_decision() -> None:
+    # MLflow에 넣을 모양: 숫자(metrics), 짧은 값(params), 이름표(tags), 표(summary). 행 내용 없이 집계만
+    result = RetrainResult(
+        decision=Decision.NOT_JUDGED,
+        defer_reasons=(DeferReason.TOO_FEW_PERSONS, DeferReason.SELECTION_BIAS),
+        chosen=None,
+        judgements={},
+        bias_smd={"age": 0.3},
+        n_pairs=150,
+        persons=PersonCounts(positive=40, negative=90, mixed=5, total=125),
+        dropped={"missing_value": 2, "bad_label": 0, "duplicate": 1},
+        empty_rounds=3,
+        brier_medians={},
+    )
+
+    record = mlflow_record(result, disease="DIABETES", pairs_sha256="abc123", exported_on="2026-12-10")
+
+    assert record["params"] == {
+        "disease": "DIABETES",
+        "decision": "not_judged",
+        "chosen": "none",
+        "defer_reasons": "too_few_persons,selection_bias",
+    }
+    assert record["tags"]["pairs_sha256"] == "abc123"
+    assert record["tags"]["exported_on"] == "2026-12-10"
+    metrics = record["metrics"]
+    assert metrics["n_pairs"] == 150
+    assert (metrics["persons_positive"], metrics["persons_negative"], metrics["persons_mixed"]) == (40, 90, 5)
+    assert metrics["persons_total"] == 125
+    assert metrics["dropped_missing_value"] == 2 and metrics["dropped_duplicate"] == 1
+    assert metrics["empty_rounds"] == 3
+    assert metrics["bias_smd_age"] == pytest.approx(0.3)
+    assert all(isinstance(value, float) for value in metrics.values())  # 숫자만
+    assert record["summary"]["defer_reasons"] == ["too_few_persons", "selection_bias"]
+
+
+def test_mlflow_record_keeps_judgements_and_level_changes_when_replacing() -> None:
+    changes = LevelChanges(total=100, changed_rate=0.06, moves={"CAUTION->HIGH": 0.04, "HIGH->CAUTION": 0.02})
+    result = RetrainResult(
+        decision=Decision.REPLACE,
+        defer_reasons=(),
+        chosen="intercept",
+        judgements=dict.fromkeys(Criterion, Judgement.PASS),
+        bias_smd={},
+        level_changes_pairs=changes,
+        level_changes_knhanes=changes,
+        n_pairs=900,
+        persons=PersonCounts(positive=300, negative=600, mixed=0, total=900),
+        dropped={"missing_value": 0, "bad_label": 0, "duplicate": 0},
+        empty_rounds=0,
+        brier_medians={"keep": 0.21, "intercept": 0.19},
+    )
+
+    record = mlflow_record(result, disease="DIABETES", pairs_sha256="abc123", exported_on="2026-12-10")
+
+    assert record["params"]["chosen"] == "intercept"
+    assert record["metrics"]["brier_median_intercept"] == pytest.approx(0.19)
+    assert record["metrics"]["level_changed_rate_pairs"] == pytest.approx(0.06)
+    assert record["tags"]["judgement_slope"] == "pass"
+    assert record["summary"]["level_changes_knhanes"]["moves"] == {"CAUTION->HIGH": 0.04, "HIGH->CAUTION": 0.02}
 
 
 def test_run_does_not_replace_with_only_mixed_persons() -> None:
