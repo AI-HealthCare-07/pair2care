@@ -10,7 +10,8 @@ from typing import Any, Final
 
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import StratifiedKFold
+from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
 
 from app.models.risk_predictions import Disease
 from app.services.prediction.display_text import years_text
@@ -848,4 +849,81 @@ def record_health_age(
         current_screen_change={
             kg: screen_change_rate(current_model, x, body, means_by_sex, kg) for kg in SCREEN_WEIGHT_CHANGES
         },
+    )
+
+
+# ───── ④⑤ 과적합 기록 (판정 없음, 사람이 판단. 결정기록 12/10, Riley 2020 BMJ: 만든 뒤에는 내부 검증으로 확인) ─────
+OVERFITTING_FOLDS: Final = 5  # v2 EV 2와 같은 5조각
+
+
+def person_folds(
+    pairs: PairData, n_folds: int = OVERFITTING_FOLDS, seed: int = SEED
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """사용자 쌍을 사람 단위로 n_folds조각 (StratifiedGroupKFold). 같은 사람의 쌍은 학습과 시험 중 한쪽에만."""
+    folds = StratifiedGroupKFold(n_splits=n_folds, shuffle=True, random_state=seed)
+    return [
+        (np.asarray(train_rows), np.asarray(test_rows))
+        for train_rows, test_rows in folds.split(pairs.x, pairs.y, groups=pairs.person)
+    ]
+
+
+def subset_pairs(pairs: PairData, rows: np.ndarray) -> PairData:
+    """쌍 중 rows만 (번호는 0부터 다시)."""
+    return PairData(
+        x=pairs.x.iloc[rows].reset_index(drop=True),
+        y=pairs.y.iloc[rows].reset_index(drop=True),
+        person=pairs.person.iloc[rows].reset_index(drop=True),
+    )
+
+
+@dataclass(frozen=True)
+class OverfittingRecord:
+    """④⑤ 과적합 기록 (v2 EV 2의 학습 / CV / 평가와 같은 모양). 학습만 크게 높으면 과적합, 사람이 판단.
+
+    train_auroc: 배포될 모델이 학습에 쓴 사용자 쌍에서 / cv_auroc_*: 사람 단위 교차검증 /
+    out_of_bag_auroc: 3단계에서 모은 안 뽑힌 쌍 예측
+    """
+
+    train_auroc: float
+    cv_auroc_mean: float
+    cv_auroc_std: float
+    out_of_bag_auroc: float
+
+
+def record_overfitting(
+    name: str,
+    knhanes_x: pd.DataFrame,
+    knhanes_y: pd.Series,
+    pairs: PairData,
+    cfg: DiseaseConfig,
+    out_of_bag: np.ndarray,
+    n_folds: int = OVERFITTING_FOLDS,
+    seed: int = SEED,
+) -> OverfittingRecord:
+    """④⑤ 과적합을 AUROC 세 개로 나란히 남김. out_of_bag은 collect_out_of_bag의 그 후보 예측 (NaN인 쌍은 뺌).
+
+    자동 판정은 하지 않음: 극단적 예측은 check_pair_calibration(74줄)이 막고, 3단계도 안 뽑힌 사람으로 채점함.
+    """
+    if not needs_refit_checks(name):
+        raise ValueError(f"{name}은 과적합 기록 대상이 아님 (④⑤만)")
+    intercept, coefficients = refit_function(name, pairs, cfg)(knhanes_x, knhanes_y)
+    spec = {"intercept": intercept, "coefficients": coefficients}
+    train_auroc = float(roc_auc_score(pairs.y, server_probability(spec, pairs.x)))
+
+    fold_aurocs = []
+    for train_rows, test_rows in person_folds(pairs, n_folds, seed):
+        fold_intercept, fold_coefficients = refit_function(name, subset_pairs(pairs, train_rows), cfg)(
+            knhanes_x, knhanes_y
+        )
+        fold_spec = {"intercept": fold_intercept, "coefficients": fold_coefficients}
+        test = subset_pairs(pairs, test_rows)
+        fold_aurocs.append(float(roc_auc_score(test.y, server_probability(fold_spec, test.x))))
+
+    has_prediction = ~np.isnan(out_of_bag)
+    out_of_bag_auroc = float(roc_auc_score(np.asarray(pairs.y)[has_prediction], out_of_bag[has_prediction]))
+    return OverfittingRecord(
+        train_auroc=train_auroc,
+        cv_auroc_mean=float(np.mean(fold_aurocs)),
+        cv_auroc_std=float(np.std(fold_aurocs)),
+        out_of_bag_auroc=out_of_bag_auroc,
     )

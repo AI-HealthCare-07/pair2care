@@ -55,8 +55,10 @@ from ml.retrain import (  # noqa: E402
     make_candidates,
     needs_refit_checks,
     person_bootstrap_rounds,
+    person_folds,
     recalibrated_coefficients,
     record_health_age,
+    record_overfitting,
     select_pairs,
 )
 from ml.retrain_compare import Judgement  # noqa: E402
@@ -783,3 +785,65 @@ def test_factor_screens_use_screen_text() -> None:
     assert texts
     assert all(re.fullmatch(r"[+−](1~4|5~9|10~19)살|[+−]20살 이상", text) for text in texts)
     assert all(len(screen) <= 3 for screen in screens)
+
+
+def test_person_folds_never_split_one_person() -> None:
+    # 한 사람의 쌍은 비슷해서, 같은 사람이 학습과 시험 양쪽에 있으면 교차검증 점수가 부풀려짐 → 사람 단위로 나눔
+    pairs = make_pair_data(200, seed=60)
+
+    folds = person_folds(pairs, n_folds=5, seed=7)
+
+    assert len(folds) == 5
+    for train_rows, test_rows in folds:
+        assert set(pairs.person.iloc[train_rows]).isdisjoint(set(pairs.person.iloc[test_rows]))
+    all_test_rows = np.sort(np.concatenate([test_rows for _, test_rows in folds]))
+    assert np.array_equal(all_test_rows, np.arange(len(pairs.y)))
+
+
+def make_random_label_pairs(n_persons: int, seed: int) -> PairData:
+    """입력과 상관없이 정답이 무작위인 가상 쌍 (외울 것만 있는 데이터).
+
+    정답은 입력과 다른 난수 줄기에서 뽑음. 같은 seed면 첫 값(성별)과 정답이 똑같이 나와 정답 = 성별 − 1이 됨.
+    """
+    x, _ = make_fake_inputs(n_persons, seed)
+    label_rng = np.random.default_rng([seed, 1])  # 입력용 default_rng(seed)와 다른 줄기
+    y = pd.Series(label_rng.integers(0, 2, n_persons))
+    return PairData(x=x, y=y, person=pd.Series(np.arange(1, n_persons + 1)))
+
+
+def test_record_overfitting_shows_train_score_above_cross_validation() -> None:
+    # ⑤ = 정답이 무작위인 적은 쌍만으로 학습 → 학습 쌍에서는 맞히는 것처럼 보이지만 처음 보는 조각에선 못 맞힘 (과적합이 숫자로 보임)
+    knhanes_x, knhanes_y = make_fake_inputs(300, seed=61)
+    pairs = make_random_label_pairs(80, seed=62)
+    out_of_bag = np.random.default_rng(63).random(80)
+    assert not np.array_equal(pairs.y.to_numpy(), pairs.x["sex"].to_numpy() - 1)  # 정답이 입력을 따라가지 않음
+
+    record = record_overfitting(
+        "refit_pairs_only", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], out_of_bag, n_folds=5, seed=7
+    )
+
+    assert record.train_auroc > record.cv_auroc_mean
+    assert record.cv_auroc_std >= 0
+
+
+def test_record_overfitting_out_of_bag_skips_pairs_without_prediction() -> None:
+    # 안 뽑힌 쌍 점수는 3단계에서 모은 예측으로. 한 번도 안 빠진 쌍(NaN)은 빼고 잼
+    knhanes_x, knhanes_y = make_strong_signal_inputs(1000, seed=64)
+    pairs = make_strong_signal_pairs(200, seed=65)
+    out_of_bag = np.random.default_rng(66).random(200)
+    out_of_bag[:5] = np.nan
+
+    record = record_overfitting(
+        "refit_with_knhanes", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], out_of_bag, n_folds=5, seed=7
+    )
+
+    expected = roc_auc_score(pairs.y.iloc[5:], out_of_bag[5:])
+    assert record.out_of_bag_auroc == pytest.approx(expected)
+
+
+def test_record_overfitting_only_for_refit_candidates() -> None:
+    knhanes_x, knhanes_y = make_strong_signal_inputs(300, seed=67)
+    pairs = make_strong_signal_pairs(100, seed=68)
+
+    with pytest.raises(ValueError):
+        record_overfitting("keep", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], np.full(100, 0.5))
