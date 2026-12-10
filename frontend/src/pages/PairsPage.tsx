@@ -10,7 +10,7 @@ import { createInvite, endPair, isPairChallengeEnabled, isPairEnabled, listPairs
 import Button from '../components/common/Button'
 import ComingSoon from '../components/common/ComingSoon'
 import { PairIcon } from '../components/common/NavIcons'
-import { copyText } from '../pair/copyText'
+import { copyText, copyWhenReady } from '../pair/copyText'
 import '../components/pair/pair.css'
 
 // 짝꿍 목록과 보낸 초대는 따로 불러옴 : 하나가 실패해도 다른 쪽의 끊기, 취소 버튼은 남게 (#283 CodeRabbit)
@@ -71,10 +71,19 @@ function Pairs() {
     if (creating) return
     setCreating(true)
     setMessage(null)
+    const creatingInvite = createInvite()
+    // 누른 순간 복사를 걸어 둠 (사파리는 응답을 기다린 뒤 복사하면 막음). 링크 복사 버튼은 그대로 둠
+    const copying = copyWhenReady(creatingInvite.then((invite) => invite.invite_url))
     try {
-      const invite = await createInvite()
+      const invite = await creatingInvite
       setNewLink(invite.invite_url)
       reload()
+      const isCopied = await copying
+      setMessage(
+        isCopied
+          ? { text: '초대 링크를 만들고 복사했어요. 짝꿍에게 보내 주세요.', isError: false }
+          : { text: '초대 링크를 만들었어요. 아래 링크 복사를 눌러 보내 주세요.', isError: false },
+      )
     } catch (problem) {
       setMessage({ text: errorText(problem, '초대 링크를 만들지 못했어요. 잠시 후 다시 시도해 주세요.'), isError: true })
     } finally {

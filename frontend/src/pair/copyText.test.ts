@@ -1,6 +1,6 @@
 // 테스트 환경이 node라(DOM 없음) window, navigator, document를 필요한 만큼만 가짜로 둠
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { copyText } from './copyText'
+import { copyText, copyWhenReady } from './copyText'
 
 class FakeElement {
   isConnected = true
@@ -60,5 +60,40 @@ describe('copyText', () => {
     fakeDocument(true, button)
     await copyText('e')
     expect(button.focus).toHaveBeenCalledWith({ preventScroll: true })
+  })
+})
+
+describe('copyWhenReady (초대 링크 만들면 바로 복사)', () => {
+  it('https면 누른 순간 ClipboardItem에 약속을 넘겨 복사', async () => {
+    const write = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('window', { isSecureContext: true })
+    vi.stubGlobal('navigator', { clipboard: { write } })
+    vi.stubGlobal(
+      'ClipboardItem',
+      class {
+        items: Record<string, Promise<Blob>>
+        constructor(items: Record<string, Promise<Blob>>) {
+          this.items = items
+        }
+      },
+    )
+    expect(await copyWhenReady(Promise.resolve('http://x/invite/a'))).toBe(true)
+    const [[item]] = write.mock.calls[0]
+    expect(await (await item.items['text/plain']).text()).toBe('http://x/invite/a')
+  })
+
+  it('http(클립보드 없음)면 링크가 나온 뒤 execCommand로 복사', async () => {
+    vi.stubGlobal('window', { isSecureContext: false })
+    vi.stubGlobal('navigator', {})
+    const { area } = fakeDocument(true)
+    expect(await copyWhenReady(Promise.resolve('http://x/invite/b'))).toBe(true)
+    expect(area.value).toBe('http://x/invite/b')
+  })
+
+  it('링크 만들기가 실패하면 false (에러는 화면이 따로 처리)', async () => {
+    vi.stubGlobal('window', { isSecureContext: false })
+    vi.stubGlobal('navigator', {})
+    fakeDocument(true)
+    expect(await copyWhenReady(Promise.reject(new Error('500')))).toBe(false)
   })
 })

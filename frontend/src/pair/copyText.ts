@@ -37,3 +37,23 @@ function copyWithSelection(text: string): boolean {
     if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true })
   }
 }
+
+/** 아직 만들어지는 중인 글(초대 링크)을 다 되면 복사. 버튼을 누른 그 순간에 불러야 함.
+ *  사파리는 서버 응답을 기다린 뒤 복사하면 "누른 직후가 아님"으로 막아서, 누를 때 ClipboardItem에 약속(Promise)을 넘겨 둠.
+ *  그게 안 되는 브라우저(http 서버 포함)는 글이 나온 뒤 copyText로 한 번 시도. 실패하면 false (화면이 복사 버튼을 안내) */
+export async function copyWhenReady(textPromise: Promise<string>): Promise<boolean> {
+  if (window.isSecureContext && navigator.clipboard?.write && typeof ClipboardItem === 'function') {
+    try {
+      const blob = textPromise.then((text) => new Blob([text], { type: 'text/plain' }))
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })])
+      return true
+    } catch {
+      // 거부되거나 글 만들기가 실패함 → 아래에서 한 번 더 (글 만들기 실패면 아래도 false)
+    }
+  }
+  try {
+    return await copyText(await textPromise)
+  } catch {
+    return false
+  }
+}
