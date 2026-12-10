@@ -3,6 +3,7 @@
 CI test 작업은 app 그룹만 설치해서 sklearn, mlflow, pyreadstat이 없음 → 없으면 건너뜀. 로컬은 --group ml로 실행.
 """
 
+import re
 from typing import Any
 
 import pytest
@@ -46,6 +47,7 @@ from ml.retrain import (  # noqa: E402
     count_persons,
     drop_duplicate_pairs,
     drop_invalid_rows,
+    factor_screens,
     fit_intercept_shift,
     fit_recalibration,
     has_enough_persons,
@@ -54,6 +56,7 @@ from ml.retrain import (  # noqa: E402
     needs_refit_checks,
     person_bootstrap_rounds,
     recalibrated_coefficients,
+    record_health_age,
     select_pairs,
 )
 from ml.retrain_compare import Judgement  # noqa: E402
@@ -715,3 +718,68 @@ def test_check_health_age_only_for_refit_candidates() -> None:
 
     with pytest.raises(ValueError):
         check_health_age("intercept", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], means_by_sex, n_bootstrap=10)
+
+
+def make_body(x: pd.DataFrame, seed: int) -> pd.DataFrame:
+    """가상 사람마다 BMI에 맞는 키, 몸무게 (체중을 바꿔 BMI를 다시 계산하는 화면 바뀜용)."""
+    rng = np.random.default_rng(seed)
+    height = pd.Series(rng.normal(165, 8, len(x)).round(1), index=x.index)
+    weight = (x["bmi"] * (height / 100) ** 2).round(1)
+    return pd.DataFrame({"height_cm": height, "weight_kg": weight})
+
+
+def scaled_bmi_model(spec: dict[str, Any], scale: float) -> LogisticModel:
+    """v2에서 BMI 계수만 scale배 한 모델 (나머지 계수, 평균은 그대로)."""
+    coefficients = spec["coefficients"] | {"bmi": spec["coefficients"]["bmi"] * scale}
+    return LogisticModel.from_dict(spec | {"coefficients": coefficients})
+
+
+def test_record_health_age_has_no_difference_for_same_model() -> None:
+    # 새 모델과 v2가 같으면 요인 최대 살, 화면 바뀜 비율의 차이가 모두 0
+    spec = read_model_file(Disease.DIABETES)
+    v2 = LogisticModel.from_dict(spec)
+    x, _ = make_fake_inputs(500, seed=50)
+
+    record = record_health_age(v2, v2, x, make_body(x, seed=51), spec["means_by_sex"])
+
+    assert set(record.screen_change) == {-0.5, -3.0}
+    assert record.factor_max_difference == 0
+    assert all(value == 0 for value in record.screen_change_difference.values())
+
+
+def test_record_health_age_shows_larger_factor_max_when_bmi_coefficient_grows() -> None:
+    # BMI 계수가 두 배면 BMI 가감 나이도 두 배 → 99.9% 요인 최대 살이 v2보다 커짐 (기록만, 판정 안 함)
+    spec = read_model_file(Disease.DIABETES)
+    x, _ = make_fake_inputs(500, seed=52)
+
+    record = record_health_age(
+        scaled_bmi_model(spec, 2.0), LogisticModel.from_dict(spec), x, make_body(x, seed=53), spec["means_by_sex"]
+    )
+
+    assert record.factor_max_difference > 0
+
+
+def test_record_health_age_screen_does_not_change_when_bmi_has_no_effect() -> None:
+    # BMI 계수가 0이면 체중이 바뀌어도 요인 화면이 그대로 → 화면 바뀜 0%
+    spec = read_model_file(Disease.DIABETES)
+    x, _ = make_fake_inputs(500, seed=54)
+
+    record = record_health_age(
+        scaled_bmi_model(spec, 0.0), LogisticModel.from_dict(spec), x, make_body(x, seed=55), spec["means_by_sex"]
+    )
+
+    assert record.screen_change == {-0.5: 0.0, -3.0: 0.0}
+
+
+def test_factor_screens_use_screen_text() -> None:
+    # 요인 화면 = 요인 이름 + 방향 + 사용자가 보는 구간 글 (display_text.years_text, 예 "+5~9살"), 최대 3개
+    spec = read_model_file(Disease.DIABETES)
+    x, _ = make_fake_inputs(200, seed=56)
+
+    screens = factor_screens(LogisticModel.from_dict(spec), x, spec["means_by_sex"])
+
+    assert len(screens) == 200
+    texts = [text for screen in screens for _, _, text in screen]
+    assert texts
+    assert all(re.fullmatch(r"[+−](1~4|5~9|10~19)살|[+−]20살 이상", text) for text in texts)
+    assert all(len(screen) <= 3 for screen in screens)

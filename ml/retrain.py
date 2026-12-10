@@ -13,8 +13,9 @@ import pandas as pd
 from sklearn.model_selection import StratifiedKFold
 
 from app.models.risk_predictions import Disease
-from app.services.prediction.features import FEATURE_NAMES, MAX_AGE, MIN_AGE, SEX_CODE_BY_LABEL
-from app.services.prediction.health_age import item_years
+from app.services.prediction.display_text import years_text
+from app.services.prediction.features import FEATURE_NAMES, MAX_AGE, MIN_AGE, SEX_CODE_BY_LABEL, calculate_bmi
+from app.services.prediction.health_age import factors_with_years, item_years
 from app.services.prediction.model import LogisticModel
 from ml.compare import MODELS, N_BOOTSTRAP, auroc_difference, bootstrap_indices, percentile_interval
 from ml.evaluate import count_wrong_sign, to_level, to_score
@@ -755,4 +756,96 @@ def check_health_age(
         gap_difference=gap_difference,
         monotonic_violations=violations,
         judgement=combine((judge_not_worse_than_current(gap_difference), monotonic)),
+    )
+
+
+# ───── ④⑤ 건강 나이 기록 (판정 없음, 사람이 PR 전에 봄. 12/9 결정, HA 10 정의) ─────
+SCREEN_WEIGHT_CHANGES: Final = (-0.5, -3.0)  # HA 10 화면 바뀜: 체중 −0.5kg, −3kg
+FACTOR_MAX_PERCENTILE: Final = 99.9  # HA 10 요인 최대 살 (v2 29.7 / 34.8살)
+
+# 요인 화면 한 사람분: (요인 이름, UP/DOWN, 구간 글 "+5~9살") 최대 3개
+Screen = tuple[tuple[str, str, str], ...]
+
+
+def person_item_years(
+    model: LogisticModel, x: pd.DataFrame, means_by_sex: Mapping[str, Mapping[str, float]]
+) -> list[list[tuple[str, float]]]:
+    """사람마다 7문항 가감 나이(반올림 전), 서버 health_age.item_years 그대로."""
+    label_by_code = {code: label for label, code in SEX_CODE_BY_LABEL.items()}
+    return [item_years(model, row, means_by_sex[label_by_code[int(row["sex"])]]) for row in x.to_dict("records")]
+
+
+def factor_screens(
+    model: LogisticModel, x: pd.DataFrame, means_by_sex: Mapping[str, Mapping[str, float]]
+) -> list[Screen]:
+    """사람마다 사용자가 보는 요인 화면: 서버 factors_with_years(0살 빼고 3개) → 이름, 방향, years_text 구간 글."""
+    screens: list[Screen] = []
+    for items in person_item_years(model, x, means_by_sex):
+        factors = factors_with_years(items)
+        screens.append(
+            tuple((factor["feature"], factor["direction"], years_text(factor["years"]) or "") for factor in factors)
+        )
+    return screens
+
+
+def factor_max(model: LogisticModel, x: pd.DataFrame, means_by_sex: Mapping[str, Mapping[str, float]]) -> float:
+    """사람마다 가장 큰 |가감 나이|의 99.9% 값 (HA 10 요인 최대 살)."""
+    largest = [max(abs(years) for _, years in items) for items in person_item_years(model, x, means_by_sex)]
+    return float(np.percentile(largest, FACTOR_MAX_PERCENTILE))
+
+
+def screen_change_rate(
+    model: LogisticModel,
+    x: pd.DataFrame,
+    body: pd.DataFrame,
+    means_by_sex: Mapping[str, Mapping[str, float]],
+    weight_change: float,
+) -> float:
+    """체중을 weight_change kg 바꿨을 때 요인 화면이 바뀌는 사람 비율 (HA 10). BMI는 서버 calculate_bmi로 다시 계산."""
+    before = factor_screens(model, x, means_by_sex)
+    changed = x.copy()
+    changed["bmi"] = [
+        calculate_bmi(height, weight + weight_change)
+        for height, weight in zip(body["height_cm"], body["weight_kg"], strict=True)
+    ]
+    after = factor_screens(model, changed, means_by_sex)
+    return float(np.mean([old != new for old, new in zip(before, after, strict=True)]))
+
+
+@dataclass(frozen=True)
+class HealthAgeRecord:
+    """④⑤ 건강 나이 기록만 (판정 없음). current는 지금 v2 모델 값."""
+
+    factor_max: float
+    current_factor_max: float
+    screen_change: dict[float, float]  # 체중 변화 kg → 화면 바뀜 비율
+    current_screen_change: dict[float, float]
+
+    @property
+    def factor_max_difference(self) -> float:
+        return self.factor_max - self.current_factor_max
+
+    @property
+    def screen_change_difference(self) -> dict[float, float]:
+        return {kg: self.screen_change[kg] - self.current_screen_change[kg] for kg in self.screen_change}
+
+
+def record_health_age(
+    new_model: LogisticModel,
+    current_model: LogisticModel,
+    x: pd.DataFrame,
+    body: pd.DataFrame,
+    means_by_sex: Mapping[str, Mapping[str, float]],
+) -> HealthAgeRecord:
+    """배포될 ④⑤ 모델과 지금 v2를 국건영 사람들(x, 같은 순서의 키, 몸무게 body)에게 똑같이 계산해 기록.
+
+    나이 계수가 0 이하인 모델은 item_years가 ValueError → check_health_age(is_computable)를 먼저 봄.
+    """
+    return HealthAgeRecord(
+        factor_max=factor_max(new_model, x, means_by_sex),
+        current_factor_max=factor_max(current_model, x, means_by_sex),
+        screen_change={kg: screen_change_rate(new_model, x, body, means_by_sex, kg) for kg in SCREEN_WEIGHT_CHANGES},
+        current_screen_change={
+            kg: screen_change_rate(current_model, x, body, means_by_sex, kg) for kg in SCREEN_WEIGHT_CHANGES
+        },
     )
