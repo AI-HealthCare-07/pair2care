@@ -15,9 +15,18 @@ pytest.importorskip("pyreadstat")
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
+from sklearn.metrics import roc_auc_score  # noqa: E402
 
-from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
-from app.services.prediction.model import LogisticModel  # noqa: E402
+from app.models.risk_predictions import Disease  # noqa: E402
+from app.services.prediction.features import (  # noqa: E402
+    DIABETES_FAMILY_FIELDS,
+    FEATURE_NAMES,
+    HYPERTENSION_FAMILY_FIELDS,
+    SEX_CODE_BY_LABEL,
+)
+from app.services.prediction.health_age import estimate_health_age, factors_with_years, item_years  # noqa: E402
+from app.services.prediction.model import LogisticModel, read_model_file  # noqa: E402
+from ml.evaluate import count_wrong_sign  # noqa: E402
 from ml.retrain import (  # noqa: E402
     CANDIDATE_NAMES,
     OutOfBag,
@@ -37,6 +46,7 @@ from ml.retrain import (  # noqa: E402
     fit_recalibration,
     has_enough_persons,
     make_candidates,
+    needs_refit_checks,
     person_bootstrap_rounds,
     recalibrated_coefficients,
     select_pairs,
@@ -484,3 +494,68 @@ def test_check_level_order_skips_pairs_without_prediction() -> None:
     )
 
     assert result == expected
+
+
+FAMILY_FIELDS_BY_DISEASE = {Disease.DIABETES: DIABETES_FAMILY_FIELDS, Disease.HYPERTENSION: HYPERTENSION_FAMILY_FIELDS}
+# ② 절편만(b=1), ③ 절편과 기울기(b > 0, 1보다 작을 때와 클 때)
+SHIFT_AND_SLOPE = [(0.3, 1.0), (-0.2, 0.7), (0.1, 1.4)]
+
+
+def recalibrated_spec(v2_spec: dict[str, Any], shift: float, slope: float) -> dict[str, Any]:
+    """v2 서버 JSON을 ②③ 방식으로 고친 새 JSON (평균은 v2 그대로)."""
+    intercept, coefficients = recalibrated_coefficients(v2_spec["intercept"], v2_spec["coefficients"], shift, slope)
+    return build_updated_json(v2_spec, intercept=intercept, coefficients=coefficients, run_id="test-run")
+
+
+@pytest.mark.parametrize("disease", [Disease.DIABETES, Disease.HYPERTENSION])
+@pytest.mark.parametrize(("shift", "slope"), SHIFT_AND_SLOPE)
+def test_recalibrated_model_keeps_v2_health_age_and_factors(disease: Disease, shift: float, slope: float) -> None:
+    # 가감 나이 = 계수 × (내 값 − 평균) ÷ 나이 계수 → 모든 계수에 같은 b를 곱하면 b가 지워져 v2와 같음
+    v2_spec = read_model_file(disease)
+    v2 = LogisticModel.from_dict(v2_spec)
+    updated = LogisticModel.from_dict(recalibrated_spec(v2_spec, shift, slope))
+    label_by_code = {code: label for label, code in SEX_CODE_BY_LABEL.items()}
+    x, _ = make_fake_inputs(200, seed=20)
+
+    for _, row in x.iterrows():
+        inputs = row.to_dict()
+        means = v2_spec["means_by_sex"][label_by_code[int(inputs["sex"])]]
+        before = item_years(v2, inputs, means)
+        after = item_years(updated, inputs, means)
+        age = int(inputs["age"])
+
+        assert [name for name, _ in after] == [name for name, _ in before]
+        assert [years for _, years in after] == pytest.approx([years for _, years in before], abs=1e-9)
+        assert estimate_health_age(age, after) == estimate_health_age(age, before)
+        assert factors_with_years(after) == factors_with_years(before)
+
+
+@pytest.mark.parametrize("disease", [Disease.DIABETES, Disease.HYPERTENSION])
+@pytest.mark.parametrize(("shift", "slope"), SHIFT_AND_SLOPE)
+def test_recalibrated_model_keeps_v2_coefficient_signs(disease: Disease, shift: float, slope: float) -> None:
+    # b > 0을 곱해도 부호가 안 바뀜 → 계수 부호 검사 결과가 v2와 같음
+    v2_spec = read_model_file(disease)
+    updated = recalibrated_spec(v2_spec, shift, slope)
+    family_fields = FAMILY_FIELDS_BY_DISEASE[disease]
+
+    assert count_wrong_sign(updated["coefficients"], family_fields) == count_wrong_sign(
+        v2_spec["coefficients"], family_fields
+    )
+
+
+@pytest.mark.parametrize(("shift", "slope"), SHIFT_AND_SLOPE)
+def test_recalibrated_model_keeps_v2_ranking(shift: float, slope: float) -> None:
+    # sigmoid(a + b × 로짓)은 b > 0이면 순서를 안 바꿈 → 사람 줄 세우기(AUROC)가 v2와 같음
+    v2_spec = read_model_file(Disease.DIABETES)
+    updated = recalibrated_spec(v2_spec, shift, slope)
+    x, y = make_fake_inputs(2000, seed=21)
+
+    v2_auroc = roc_auc_score(y, server_probability(v2_spec, x))
+    updated_auroc = roc_auc_score(y, server_probability(updated, x))
+
+    assert updated_auroc == pytest.approx(v2_auroc, abs=1e-12)
+
+
+def test_needs_refit_checks_only_for_refit_candidates() -> None:
+    # ①②③은 위 테스트로 v2와 같음이 확인돼 자동 통과, 계수를 새로 학습하는 ④⑤만 건강 나이, 부호, 국건영 비교를 돌림
+    assert [name for name in CANDIDATE_NAMES if needs_refit_checks(name)] == ["refit_with_knhanes", "refit_pairs_only"]

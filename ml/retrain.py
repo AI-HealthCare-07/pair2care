@@ -30,6 +30,8 @@ from ml.train import SEED, DiseaseConfig, fit_coefficients, server_probability
 Candidate = Callable[[pd.DataFrame, pd.Series, pd.DataFrame], np.ndarray | None]
 # v2를 고치는 방법, 덜 고치는 순서: ① 그대로 ② 절편만 ③ 절편과 기울기 ④ 국건영 + 쌍 다시 학습 ⑤ 쌍만 다시 학습
 CANDIDATE_NAMES: Final = ("keep", "intercept", "recalibrate", "refit_with_knhanes", "refit_pairs_only")
+# 계수를 새로 학습하는 후보 (④⑤). ①②③은 건강 나이, 요인, 계수 부호, 줄 세우기가 v2와 같아 자동 통과 (b > 0)
+REFIT_CANDIDATES: Final = frozenset({"refit_with_knhanes", "refit_pairs_only"})
 BOOTSTRAP_ROUNDS: Final = 100  # 1단계 사람 단위 다시 뽑기 횟수 (Davis 2019 업데이트 고르기)
 BRIER_ROUNDS: Final = 1000  # 2단계 모은 예측을 사람 단위로 다시 뽑는 횟수 (Davis 2019)
 PROBABILITY_EPSILON: Final = 1e-12  # 확률을 로짓으로 바꿀 때 0, 1에서 무한대가 되지 않게 자르는 폭
@@ -198,6 +200,11 @@ def person_bootstrap_rounds(
         outside = np.concatenate([rows_by_person[p] for p in not_drawn]) if len(not_drawn) else np.array([], dtype=int)
         rounds.append((inside, outside))
     return rounds
+
+
+def needs_refit_checks(name: str) -> bool:
+    """건강 나이, 계수 부호, 국건영 비교 검사를 돌려야 하는 후보인가 (④⑤만). ①②③은 v2와 계산이 같아 자동 통과."""
+    return name in REFIT_CANDIDATES
 
 
 def current_logit(spec: Mapping[str, Any], x: pd.DataFrame) -> np.ndarray:
