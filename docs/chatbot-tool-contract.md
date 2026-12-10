@@ -200,6 +200,7 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
   - 금지 목록은 두 층 : 모든 Tool 공통(진단, 원인 단정, 앞날 예측 등)과 위험도 Tool이 아닌 Tool에만 거는 말("위험도", "위험 단계", "건강 나이"). 위험도 Tool은 자기 결과를 설명해야 하니까 (현지 리뷰)
   - 출력 쪽은 숫자 대조가 먼저. 나머지 출력 가드레일은 시간이 모자라면 뺄 수 있음 (4주차 멘토링)
 - 보류 이유 기록 (#247 `GuardrailCheck` 재사용, 건강 값은 로그에 안 남김)
+- facts의 `not_counted` 문장(빠진 기록 알림)이 답에 없으면 답 끝에 붙임. Tool은 문장만 넣음 (`chatbot-common-frame.md` 1절)
 
 ## 8. 아직 안 정한 것 (12/10)
 
