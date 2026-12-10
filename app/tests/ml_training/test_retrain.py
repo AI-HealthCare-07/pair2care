@@ -61,6 +61,7 @@ from ml.retrain import (  # noqa: E402
     has_enough_persons,
     health_age_gap,
     judge_not_worse_than_current,
+    level_changes,
     make_candidates,
     needs_refit_checks,
     person_bootstrap_rounds,
@@ -1196,6 +1197,50 @@ def test_run_defers_without_json_when_too_few_persons() -> None:
     assert result.decision is Decision.NOT_JUDGED
     assert DeferReason.TOO_FEW_PERSONS in result.defer_reasons
     assert new_json is None
+
+
+def test_level_changes_counts_moves_between_levels() -> None:
+    # 교체하면 같은 사람도 화면 단계가 바뀔 수 있음 → 바뀐 비율과 어디서 어디로 갔는지 표 (feedback-loop.md "단계가 바뀌는 사용자 비율")
+    # 서버와 같은 점수(0.5 올림), 단계(30 미만 낮음, 30–59 주의, 60 이상 높음)
+    old = np.array([0.10, 0.10, 0.45, 0.45, 0.80])
+    new = np.array([0.10, 0.45, 0.45, 0.80, 0.45])
+
+    changes = level_changes(old, new)
+
+    assert changes.total == 5
+    assert changes.changed_rate == pytest.approx(0.6)
+    assert changes.moves == pytest.approx({"LOW->CAUTION": 0.2, "CAUTION->HIGH": 0.2, "HIGH->CAUTION": 0.2})
+
+
+def test_run_records_level_changes_for_pairs_and_knhanes_only_when_replacing() -> None:
+    # 교체일 때만 두 묶음으로 남김: 사용자 쌍(실제 사용자, 사람마다 마지막 쌍) / 국건영(주 대상 전체, 쌍이 치우쳐도 비교용)
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    replaced, _ = run_update_selection(
+        make_run_pairs(spec, RUN_PERSONS, shift=1.0, seed=72),
+        DISEASES["diabetes"],
+        spec,
+        knhanes_x,
+        knhanes_y,
+        no_bias_summary(RUN_PERSONS),
+        "retrain-run",
+        **FAST,
+    )
+    kept, _ = run_update_selection(
+        make_run_pairs(spec, RUN_PERSONS, shift=0.0, seed=73),
+        DISEASES["diabetes"],
+        spec,
+        knhanes_x,
+        knhanes_y,
+        no_bias_summary(RUN_PERSONS),
+        "retrain-run",
+        **FAST,
+    )
+
+    assert replaced.decision is Decision.REPLACE
+    assert replaced.level_changes_pairs is not None and replaced.level_changes_pairs.total == RUN_PERSONS
+    assert replaced.level_changes_knhanes is not None and replaced.level_changes_knhanes.total == len(knhanes_x)
+    assert replaced.level_changes_pairs.changed_rate > 0  # 절편이 1만큼 오르면 단계가 올라가는 사람이 생김
+    assert kept.level_changes_pairs is None and kept.level_changes_knhanes is None
 
 
 def test_run_does_not_replace_with_only_mixed_persons() -> None:

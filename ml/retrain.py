@@ -6,7 +6,7 @@
 
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
@@ -185,6 +185,36 @@ def defer_reasons(counts: PersonCounts, empty_rounds: int, bias: SelectionBiasCh
     return tuple(reasons)
 
 
+LEVEL_NAMES: Final = ("LOW", "CAUTION", "HIGH")  # to_level 0, 1, 2 (서버 단계 이름)
+
+
+@dataclass(frozen=True)
+class LevelChanges:
+    """교체 전후 위험 단계 바뀜 (집계만). moves는 "LOW->CAUTION" 같은 바뀐 방향마다 전체 대비 비율 (바뀐 방향만)."""
+
+    total: int
+    changed_rate: float
+    moves: Mapping[str, float]
+
+
+def level_changes(old_probability: np.ndarray, new_probability: np.ndarray) -> LevelChanges:
+    """같은 사람들의 v2 확률과 새 확률을 서버와 같은 점수, 단계로 바꿔 단계가 바뀐 비율과 방향별 비율을 셈.
+
+    교체하면 같은 답에도 화면 단계가 바뀌어서 PR에 적고 팀에 알림 (docs/feedback-loop.md ④).
+    """
+    old_level = to_level(to_score(np.asarray(old_probability)))
+    new_level = to_level(to_score(np.asarray(new_probability)))
+    total = len(old_level)
+    moves: dict[str, float] = {}
+    for old_code, old_name in enumerate(LEVEL_NAMES):
+        for new_code, new_name in enumerate(LEVEL_NAMES):
+            count = int(np.sum((old_level == old_code) & (new_level == new_code)))
+            if old_code != new_code and count > 0:
+                moves[f"{old_name}->{new_name}"] = count / total
+    changed = int(np.sum(old_level != new_level))
+    return LevelChanges(total=total, changed_rate=changed / total if total else float("nan"), moves=moves)
+
+
 @dataclass(frozen=True)
 class RetrainResult:
     """최종 결과와 이유. 집계 값만 (행 내용 없음)."""
@@ -194,6 +224,9 @@ class RetrainResult:
     chosen: str | None  # 고른 후보 이름 (판정 미룸이면 None)
     judgements: Mapping[str, Judgement]  # 기준별 판정 (고친 후보가 뽑혔을 때만)
     bias_smd: Mapping[str, float]  # 치우침으로 걸린 입력의 SMD
+    # 교체일 때만: 사용자 쌍(사람마다 마지막 쌍) / 국건영 전체의 위험 단계 바뀜
+    level_changes_pairs: LevelChanges | None = None
+    level_changes_knhanes: LevelChanges | None = None
 
 
 def final_result(
@@ -1169,6 +1202,20 @@ def run_update_selection(
     result = final_result((), chosen, judgements, bias)
     if result.decision is not Decision.REPLACE:
         return result, None
+    new_spec = {"intercept": new_intercept, "coefficients": new_coefficients}
+    last_pair = ~data.person.duplicated(
+        keep="last"
+    ).to_numpy()  # 사용자 쌍은 사람마다 마지막 쌍 (지금 답에 가장 가까움)
+    pairs_x = data.x[last_pair]
+    result = replace(
+        result,
+        level_changes_pairs=level_changes(
+            server_probability(dict(current_spec), pairs_x), server_probability(new_spec, pairs_x)
+        ),
+        level_changes_knhanes=level_changes(
+            server_probability(dict(current_spec), knhanes_x), server_probability(new_spec, knhanes_x)
+        ),
+    )
     return result, build_updated_json(
         current_spec, intercept=new_intercept, coefficients=new_coefficients, run_id=run_id
     )
