@@ -82,6 +82,7 @@ from ml.retrain import (  # noqa: E402
     run_from_files,
     run_update_selection,
     select_pairs,
+    summary_text,
 )
 from ml.retrain_compare import Criterion, Decision, DeferReason, Judgement  # noqa: E402
 from ml.train import DISEASES, file_sha256, fit_coefficients, server_probability  # noqa: E402
@@ -1430,6 +1431,51 @@ def test_run_from_files_saves_new_json_only_when_replacing(tmp_path: Path) -> No
     assert kept.decision is Decision.KEEP_CURRENT_BEST
     assert not_saved is None
     assert not (tmp_path / "out_keep").exists() or not any((tmp_path / "out_keep").iterdir())
+
+
+def longest_list(value: Any) -> int:
+    """기록 안 목록 중 가장 긴 길이 (사람마다 한 칸이면 사람 수만큼 길어짐)."""
+    if isinstance(value, dict):
+        return max((longest_list(item) for item in value.values()), default=0)
+    if isinstance(value, list | tuple):
+        return max([len(value), *(longest_list(item) for item in value)])
+    return 0
+
+
+def test_outputs_have_no_row_contents(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    # 쌍 CSV는 실제 사용자 건강 정보라 서버 안에서만 씀. 오래 남는 MLflow 기록, 터미널 요약, 새 JSON, 로그에
+    # 사람 번호나 행이 들어가면 안 됨 (레포 규칙: 개인 건강정보를 로그에 남기지 않음)
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    rows = make_run_pairs(spec, RUN_PERSONS, shift=1.0, seed=72)
+    rows["person"] = rows["person"] + 100000  # 눈에 띄는 사람 번호 100001–103000
+    pairs_csv = tmp_path / "pairs.csv"
+    rows.to_csv(pairs_csv, index=False)
+    bias_path = tmp_path / "selection_bias.json"
+    bias_path.write_text(json.dumps(no_bias_summary(RUN_PERSONS)), encoding="utf-8")
+    caplog.set_level("DEBUG")
+
+    result, record, saved = run_from_files(
+        pairs_csv,
+        cfg=DISEASES["diabetes"],
+        current_spec=spec,
+        knhanes_x=knhanes_x,
+        knhanes_y=knhanes_y,
+        bias_path=bias_path,
+        exported_on=date(2026, 12, 10),
+        run_id="retrain-run",
+        out_dir=tmp_path / "out",
+        **FAST,
+    )
+
+    assert result.decision is Decision.REPLACE  # 기록 칸(판정, Brier, 단계 바뀜)이 다 차는 길로 확인
+    assert saved is not None
+    text = " ".join(
+        [json.dumps(record, ensure_ascii=False), summary_text(result, DISEASES["diabetes"]), saved.read_text("utf-8")]
+    )
+    numbers = set(re.findall(r"\d+(?:\.\d+)?", text))  # 낱말 일치 (확률 소수점 속 숫자는 안 걸림)
+    assert numbers.isdisjoint({str(person) for person in rows["person"]})
+    assert longest_list(record) <= len(CANDIDATE_NAMES) + 1  # 행이 통째로 들어가면 사람 수만큼 길어짐
+    assert not [entry for entry in caplog.records if entry.name.startswith(("ml", "app"))]
 
 
 def test_run_does_not_replace_with_only_mixed_persons() -> None:
