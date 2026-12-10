@@ -71,7 +71,13 @@ export default function ChallengeDetailPage() {
     try {
       if (checkedToday) await undoChallengeCheck(challengeId)
       else await checkChallenge(challengeId)
-      setResult((current) => current?.id === challengeId ? { ...current, checkedToday: !checkedToday } : current)
+      const day = dateInSeoul()
+      // 달력과 누적도 같이 (CodeRabbit #353)
+      setResult((current) =>
+        current?.id === challengeId
+          ? { ...current, checkedToday: !checkedToday, myChecks: checkedToday ? current.myChecks.filter((date) => date !== day) : [...current.myChecks, day] }
+          : current,
+      )
       setProgressKey((key) => key + 1)
     } catch (problem) {
       setSaveError(problem instanceof Error ? problem.message : '완료 체크를 저장하지 못했어요.')
@@ -209,6 +215,7 @@ function ChallengeRecord({ challenge, today }: { challenge: Detail; today: strin
               <span className="ui-visually-hidden">
                 {' '}
                 주, {week.checked}번{week.isMet ? ', 목표 채움' : ''}
+                {week.checked > 0 && `, ${week.days.flatMap((day, i) => (day.isChecked && day.isInPeriod ? [WEEKDAY_LABEL[WEEKDAYS[i]]] : [])).join(' ')} 완료`}
               </span>
             </span>
             {week.days.map((day) => (

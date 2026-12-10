@@ -26,6 +26,9 @@ function findChallenge(id: number): Challenge {
   return challenge
 }
 
+// 가짜 모드에서 새로 만든 챌린지는 고른 기간 그대로, 기록 없이 시작 (CodeRabbit #353)
+const createdPeriods: Record<number, { startsOn: string; endsOn: string | null }> = {}
+
 // 상세 기간, 기록 데모 : 3주 전 월요일에 시작, 4주짜리. 3번은 지난주에 끝난 챌린지
 function demoPeriod(id: number): { startsOn: string; endsOn: string | null } {
   const monday = weekStartOf(dateInSeoul())
@@ -51,7 +54,8 @@ function demoChecks(challenge: Challenge, startsOn: string): string[] {
 
 export function readChallenge(id: number) {
   const challenge = findChallenge(id)
-  const { startsOn, endsOn } = demoPeriod(id)
+  const created = createdPeriods[id]
+  const { startsOn, endsOn } = created ?? demoPeriod(id)
   const isOver = endsOn !== null && dateInSeoul() > endsOn
   return {
     id,
@@ -63,7 +67,7 @@ export function readChallenge(id: number) {
     endsOn,
     isOver,
     partners: partners[id] ? [partners[id].nickname] : [],
-    myChecks: demoChecks(challenge, startsOn),
+    myChecks: created ? (challenge.checked_today ? [dateInSeoul()] : []) : demoChecks(challenge, startsOn),
   }
 }
 
@@ -140,6 +144,7 @@ export function createChallenge(body: ChallengeCreateBody): { id: number; crisis
   })
   // shortcut: 가짜 모드는 초대받은 짝꿍이 바로 함께하는 것으로 둠 (실서버는 상대가 8-8 join 해야 JOINED). 수락 대기 화면은 API 나온 뒤
   const partnerName = body.mode === 'PAIR' && body.invite_user_ids[0] !== undefined ? partnerNickname(body.invite_user_ids[0]) : null
+  createdPeriods[id] = { startsOn: body.starts_on, endsOn: body.ends_on }
   if (partnerName) partners[id] = { nickname: partnerName, target: body.times_per_week, checkedDays: [] }
   const compact = (body.title ?? '').replace(/\s/g, '')
   return { id, crisisNotice: DEMO_CRISIS_WORDS.some((word) => compact.includes(word)) ? DEMO_CRISIS_NOTICE : null }
