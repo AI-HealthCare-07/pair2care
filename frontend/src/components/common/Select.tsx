@@ -39,6 +39,7 @@ export default function Select({ id: idProp, 'aria-label': ariaLabel, placeholde
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
+  const isJustOpened = useRef(false) // 막 열었으면 고른 줄을 가운데로 (아래 effect)
 
   const selectedIndex = options.findIndex((o) => o.value === value)
   const selected = selectedIndex >= 0 ? options[selectedIndex] : undefined
@@ -75,7 +76,6 @@ export default function Select({ id: idProp, 'aria-label': ariaLabel, placeholde
   }, [isOpen])
 
   // 열 때는 고른 줄을 목록 가운데에, 키로 옮길 때는 보이는 만큼만 스크롤 (scrollIntoView는 페이지까지 움직여서 안 씀)
-  const isJustOpened = useRef(false)
   useEffect(() => {
     const list = listRef.current
     const item = list?.children[active] as HTMLElement | undefined
@@ -141,6 +141,9 @@ export default function Select({ id: idProp, 'aria-label': ariaLabel, placeholde
           role="listbox"
           aria-label={ariaLabel}
           className={`ui-select__list${isUpward ? ' is-upward' : ''}`}
+          // 줄 사이 여백이나 스크롤바를 눌러도 포커스가 버튼에 남게 (안 그러면 Esc, Enter가 안 먹음, #336 현지, CodeRabbit).
+          // 스크롤바 끌기는 그대로 됨
+          onMouseDown={(e) => e.preventDefault()}
         >
           {options.map((o, i) => (
             <li
@@ -149,7 +152,6 @@ export default function Select({ id: idProp, 'aria-label': ariaLabel, placeholde
               role="option"
               aria-selected={o.value === value}
               className={`ui-select__option${i === active ? ' is-active' : ''}`}
-              onMouseDown={(e) => e.preventDefault()} // 눌러도 버튼 포커스 유지
               onMouseEnter={() => setActive(i)}
               onClick={() => choose(i)}
             >
