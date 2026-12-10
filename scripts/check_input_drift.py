@@ -17,19 +17,26 @@
   - SMD 기준은 위와 같음. 나이·BMI·음주 코드는 전체 사용자 표준편차로 나눔. 쌍 있는 사람이 MIN_USERS명보다 적으면 숫자 안 보임
   - 치우침이 크면 재학습 전에 가중치나 보정을 검토 (docs/feedback-loop.md 한계). 자동으로 막지는 않음
 출력: 집계 표만 (user_id·이메일·개별 값 없음).
+  - --summary 경로를 주면 두 번째 표를 집계 JSON으로도 저장 (retrain.py --selection-bias가 읽음, 12/8 현영님 조건).
+    질환별 전체 사람 수, 쌍 있는 사람 수, 입력별 SMD, 모델 버전, 실행 날짜(KST). 쌍 있는 사람이 MIN_USERS명보다 적으면 inputs는 null
 
 실행
-  - 로컬: DB_HOST=localhost uv run --env-file envs/.local.env python -m scripts.check_input_drift
+  - 로컬: DB_HOST=localhost uv run --env-file envs/.local.env python -m scripts.check_input_drift [--summary selection_bias.json]
   - 운영 서버 (#249 지연 리뷰): 운영 이미지에는 scripts/가 없어서 데모 시드(seed_demo_on_server.sh)처럼 잠깐 넣고 돌린 뒤 지움.
     맥에서 `scp scripts/__init__.py scripts/check_input_drift.py scripts/export_feedback.py ubuntu@<EC2>:~/project/drift/scripts/`
     뒤 EC2에서 (쌍 계산에 export_feedback.py가 같이 필요)
-    `cd ~/project && docker compose cp drift/scripts fastapi:/app/scripts && docker compose exec -T fastapi uv run --no-sync python -m scripts.check_input_drift; docker compose exec -T fastapi rm -rf /app/scripts; rm -rf drift`
+    `cd ~/project && docker compose cp drift/scripts fastapi:/app/scripts && docker compose exec -T fastapi uv run --no-sync python -m scripts.check_input_drift --summary /tmp/selection_bias.json; docker compose exec -T fastapi rm -rf /app/scripts; rm -rf drift`
+    집계 JSON은 컨테이너 안에 생기므로 꺼냄: `docker compose cp fastapi:/tmp/selection_bias.json ./selection_bias.json`
 """
 
+import argparse
 import asyncio
+import json
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import date, datetime
+from pathlib import Path
 from typing import Any, Final
 
 from tortoise import Tortoise
@@ -38,6 +45,7 @@ from app.core import default_logger as logger
 from app.core.db.databases import TORTOISE_ORM
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
 from app.models.users import User
+from app.services.health_log_rules import KST
 from app.services.prediction.features import FEATURE_NAMES
 from app.services.prediction.model import read_model_file
 from scripts.export_feedback import consent_times_by_user, pairs_for_user
@@ -208,6 +216,26 @@ def group_report(disease: Disease, n_all: int, n_paired: int, rows: Iterable[Dri
     return "\n".join(lines) + "\n"
 
 
+def group_summary(
+    disease: Disease, n_all: int, n_paired: int, rows: Iterable[DriftRow], model_version: str
+) -> dict[str, Any]:
+    """group_report와 같은 내용을 retrain.py가 읽을 집계로. 쌍 있는 사람이 적으면 inputs=None (표처럼 숫자 안 남김)."""
+    inputs = {row.feature: {"smd": row.smd, "is_used": row.is_used} for row in rows} if n_paired >= MIN_USERS else None
+    return {
+        "disease": disease.value,
+        "model_version": model_version,
+        "n_all": n_all,
+        "n_paired": n_paired,
+        "inputs": inputs,
+    }
+
+
+def write_summary(path: Path, summaries: Sequence[Mapping[str, Any]], run_date: date) -> None:
+    """질환별 집계를 실행 날짜와 함께 JSON 파일로 (user_id·이메일·개별 값 없음)."""
+    payload = {"run_date": run_date.isoformat(), "diseases": list(summaries)}
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 # ───── DB 읽기 ─────
 async def service_user_ids() -> list[int]:
     """데모·테스트(@example.com)와 탈퇴 계정을 뺀 사용자."""
@@ -249,9 +277,11 @@ async def paired_user_ids(user_ids: Sequence[int]) -> dict[Disease, set[int]]:
     return by_disease
 
 
-async def build_group_report(user_ids: Sequence[int]) -> str:
+async def build_group_report(user_ids: Sequence[int]) -> tuple[str, list[dict[str, Any]]]:
+    """두 번째 표와 같은 내용의 집계(group_summary)를 같이 돌려줌."""
     paired = await paired_user_ids(user_ids)
     sections = []
+    summaries = []
     for disease in (Disease.DIABETES, Disease.HYPERTENSION):
         # 전체와 쌍 있는 사람을 한 번 조회한 결과에서 나눔 (두 번 조회하면 그 사이 새 설문으로 같은 사람 값이 어긋남, #296 CodeRabbit).
         # 쌍 있는 사람 값도 쌍을 만든 그때 설문이 아니라 가장 최근 설문 값 → "지금 누가 남았나"를 봄.
@@ -259,14 +289,22 @@ async def build_group_report(user_ids: Sequence[int]) -> str:
         inputs_by_user = await latest_model_inputs_by_user(disease, user_ids)
         all_inputs = list(inputs_by_user.values())
         group_inputs = [inputs for user_id, inputs in inputs_by_user.items() if user_id in paired[disease]]
-        coefficients = read_model_file(disease)["coefficients"]
-        rows = compare_groups(all_inputs, group_inputs, coefficients) if len(group_inputs) >= MIN_USERS else []
+        model_file = read_model_file(disease)
+        rows = (
+            compare_groups(all_inputs, group_inputs, model_file["coefficients"])
+            if len(group_inputs) >= MIN_USERS
+            else []
+        )
         sections.append(group_report(disease, len(all_inputs), len(group_inputs), rows))
+        summaries.append(
+            group_summary(disease, len(all_inputs), len(group_inputs), rows, str(model_file["model_version"]))
+        )
         logger.info("쌍 있는 사람 비교 %s: %d명 / %d명", disease.value, len(group_inputs), len(all_inputs))
-    return "## 재학습 쌍에 들어간 사람 vs 전체 사용자 (이탈, 동의, 검진 입력 편향)\n\n" + "\n".join(sections)
+    text = "## 재학습 쌍에 들어간 사람 vs 전체 사용자 (이탈, 동의, 검진 입력 편향)\n\n" + "\n".join(sections)
+    return text, summaries
 
 
-async def build_report() -> str:
+async def build_report() -> tuple[str, list[dict[str, Any]]]:
     user_ids = await service_user_ids()
     sections = []
     for disease in (Disease.DIABETES, Disease.HYPERTENSION):
@@ -280,16 +318,25 @@ async def build_report() -> str:
         sections.append(report(disease, len(user_inputs), rows))
         logger.info("입력 분포 비교 %s: 사용자 %d명", disease.value, len(user_inputs))
     knhanes = "## 서비스 입력 vs 학습 데이터(국건영)\n\n" + "\n".join(sections)
-    return knhanes + "\n" + await build_group_report(user_ids)
+    group_text, summaries = await build_group_report(user_ids)
+    return knhanes + "\n" + group_text, summaries
 
 
-async def main() -> None:
+async def main(summary_path: Path | None = None) -> None:
     await Tortoise.init(config=TORTOISE_ORM)
     try:
-        print(await build_report())  # 사람이 읽는 표 (집계값만, measure_latency와 같은 방식)
+        text, summaries = await build_report()
+        print(text)  # 사람이 읽는 표 (집계값만, measure_latency와 같은 방식)
+        if summary_path is not None:
+            write_summary(summary_path, summaries, datetime.now(KST).date())
+            logger.info("집계 JSON 저장: %s", summary_path.name)
     finally:
         await Tortoise.close_connections()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description="서비스 입력 vs 학습 평균, 재학습 쌍 치우침 비교")
+    parser.add_argument(
+        "--summary", type=Path, default=None, help="집계 JSON 저장 경로 (retrain.py --selection-bias용)"
+    )
+    asyncio.run(main(parser.parse_args().summary))

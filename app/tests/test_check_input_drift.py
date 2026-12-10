@@ -2,7 +2,8 @@
 
 import json
 import math
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -25,12 +26,14 @@ from scripts.check_input_drift import (
     compare_groups,
     compare_inputs,
     group_report,
+    group_summary,
     latest_model_inputs,
     mean_and_sd,
     paired_user_ids,
     proportion_smd,
     report,
     service_user_ids,
+    write_summary,
 )
 
 TRAIN_MEANS = {name: 0.0 for name in FEATURE_NAMES} | {"sex": 1.5, "age": 50.0, "bmi": 24.0, "smoking_current": 0.2}
@@ -135,6 +138,42 @@ def test_group_report_needs_enough_paired_users_and_shows_coverage() -> None:
     full = group_report(Disease.DIABETES, 100, MIN_USERS, rows)
     assert f"쌍 있는 사람 {MIN_USERS}명 / 전체 100명" in full
     assert "| 현재 흡연 | 50.0% | 0.0% |" in full
+
+
+# ───── 집계 JSON (재학습 치우침 검사가 읽는 파일. 30명 미만 숫자 안 남김, 모델 버전, 실행 날짜) ─────
+RUN_DATE = date(2026, 12, 10)
+
+
+def test_group_summary_has_counts_smd_version() -> None:
+    rows = compare_groups([user_row(smoking_current=1)] * 4 + [user_row()] * 6, [user_row()] * 5)
+    summary = group_summary(Disease.DIABETES, 100, MIN_USERS, rows, "v2")
+    assert summary["disease"] == "DIABETES"
+    assert summary["model_version"] == "v2"
+    assert (summary["n_all"], summary["n_paired"]) == (100, MIN_USERS)
+    assert list(summary["inputs"]) == list(FEATURE_NAMES)
+    smoking = summary["inputs"]["smoking_current"]
+    assert smoking["smd"] == pytest.approx(proportion_smd(0.4, 0.0))
+    assert smoking["is_used"] is True
+
+
+def test_group_summary_hides_smd_when_too_few_paired() -> None:
+    rows = compare_groups([user_row(smoking_current=1)] * 4 + [user_row()] * 6, [user_row()] * 5)
+    summary = group_summary(Disease.DIABETES, 300, MIN_USERS - 1, rows, "v2")
+    assert (summary["n_all"], summary["n_paired"]) == (300, MIN_USERS - 1)
+    assert summary["inputs"] is None  # 적은 인원은 SMD도 안 남김 (사람 수는 표처럼 남김)
+
+
+def test_write_summary_round_trips_without_user_level_keys(tmp_path: Path) -> None:
+    rows = compare_groups([user_row(age=40), user_row(age=60)], [user_row(age=60)])
+    summaries = [
+        group_summary(Disease.DIABETES, 100, MIN_USERS, rows, "v2"),
+        group_summary(Disease.HYPERTENSION, 100, MIN_USERS - 1, rows, "v2"),
+    ]
+    path = tmp_path / "selection_bias.json"
+    write_summary(path, summaries, RUN_DATE)
+    text = path.read_text(encoding="utf-8")
+    assert json.loads(text) == {"run_date": "2026-12-10", "diseases": summaries}
+    assert "user_id" not in text and "email" not in text
 
 
 @patch(LOAD_MODEL_TARGET, new=fixed_model)
