@@ -157,7 +157,11 @@ def test_day_reports_not_counted_meals() -> None:
     result = meal_record_day(meals, FOOD_NAMES, DAY)
 
     assert result.facts["counted_meals"] == "1끼"
-    assert result.facts["not_counted"] == ["분석 중 2끼 빠짐", "음식 안 고른 1끼 빠짐"]
+    # 답에 그대로 쓸 수 있는 문장 (LLM이 바꿔 쓰면 공통 틀이 끝에 또 붙여서, #331)
+    assert result.facts["not_counted"] == [
+        "분석 중인 2끼는 합계에 안 들어갔어요.",
+        "음식을 안 고른 1끼는 합계에 안 들어갔어요.",
+    ]
     assert item_of(result, "sodium_mg")["total"] == 844.2
 
 
@@ -205,11 +209,11 @@ def test_resolve_day_and_kst_window() -> None:
 
 
 def test_last_meal_matches_feedback_screen() -> None:
-    """가장 최근 끼니는 화면 10 9와 같은 한 끼 퍼센트와 누적 판정을 준다."""
+    """가장 최근 끼니는 화면 10 9와 같은 한 끼 퍼센트와 누적 판정을 준다. 그 전의 분석 중 끼니는 셈에서 빠짐."""
     meals = [
+        FakeMeal(3, at(7), status=MealStatus.PENDING),
         FakeMeal(1, at(8), YUKGAEJANG_ID, YUKGAEJANG),
         FakeMeal(2, at(12, 30), JJAMPPONG_ID, JJAMPPONG),
-        FakeMeal(3, at(19), status=MealStatus.PENDING),
     ]
 
     result = meal_record_last_meal(meals, FOOD_NAMES, DAY)
@@ -249,6 +253,28 @@ def test_last_meal_null_nutrient_has_no_numbers() -> None:
     result = meal_record_last_meal(meals, FOOD_NAMES, DAY)
 
     assert item_of(result, "carbs_g") == {"key": "carbs_g", "judgment": "영양 정보 없음"}
+
+
+@pytest.mark.parametrize(
+    ("latest_status", "reason"),
+    [
+        (MealStatus.PENDING, "MEAL_ANALYZING"),
+        (MealStatus.PROCESSING, "MEAL_ANALYZING"),
+        (MealStatus.COMPLETED, "FOOD_NOT_SELECTED"),
+        (MealStatus.FAILED, "FOOD_NOT_SELECTED"),
+    ],
+)
+def test_last_meal_latest_meal_without_food_is_no_data(latest_status: MealStatus, reason: str) -> None:
+    """가장 최근 끼니가 아직 음식이 없으면 그 전 끼니로 답하지 않는다 (점심을 물었는데 아침 얘기가 나가지 않게)."""
+    meals = [
+        FakeMeal(1, at(8), YUKGAEJANG_ID, YUKGAEJANG),
+        FakeMeal(2, at(12, 30), status=latest_status),
+    ]
+
+    result = meal_record_last_meal(meals, FOOD_NAMES, DAY)
+
+    assert (result.status, result.reason) == ("no_data", reason)
+    assert "meals" not in result.facts
 
 
 def test_last_meal_without_counted_meal_is_no_data() -> None:
@@ -346,6 +372,20 @@ def test_food_rank_top_three_skipping_null_and_ties_by_name() -> None:
     assert [food["food"] for food in high.facts["foods"]] == ["짬뽕", "닭개장", "칼국수"]
 
 
+def test_food_rank_says_one_serving_basis() -> None:
+    """순위는 늘 1인분 기준이라 facts에 기준을 같이 넣는다 (LLM이 1.5인분으로 말하지 않게)."""
+    result = food_rank("sodium_mg", "low", CATALOG)
+
+    assert result.facts["portion"] == "1인분"
+
+
+def test_food_values_same_food_twice_is_listed_once() -> None:
+    """같은 음식을 두 번 넘겨도(공백만 달라도) 한 번만 준다."""
+    result = food_values(["짬뽕", "짬 뽕"], Decimal("1.0"), "sodium_mg", CATALOG)
+
+    assert [entry["food"] for entry in result.facts["foods"]] == ["짬뽕"]
+
+
 def test_food_reference_gives_daily_references_and_meal_share() -> None:
     """기준치 3개와 한 끼 3분의 1 기준."""
     result = food_reference()
@@ -405,7 +445,7 @@ def test_meal_record_ok_fallback_reads_day_totals() -> None:
 
     assert text == (
         "12월 9일 기록한 2끼 기준으로 나트륨 2794.2mg(하루 기준치의 139.7%), 당류 12.8g(12.8%), "
-        "탄수화물 155.5g(48%)이에요. 분석 중 1끼 빠짐."
+        "탄수화물 155.5g(48%)이에요. 분석 중인 1끼는 합계에 안 들어갔어요."
     )
 
 
@@ -424,11 +464,23 @@ def test_last_meal_fallback_puts_meal_percent_next_to_meal_value() -> None:
     )
 
 
+def test_last_meal_fallback_puts_daily_reference_on_first_item_with_value() -> None:
+    """첫 항목(나트륨)이 비어 있으면 "하루 기준치의"를 값이 있는 첫 항목에 붙인다."""
+    meals = [FakeMeal(1, at(8), YUKGAEJANG_ID, {"sodium_mg": None, "sugar_g": 3.2, "carbs_g": 6.3})]
+
+    text = meal_record_fallback(meal_record_last_meal(meals, FOOD_NAMES, DAY))
+
+    assert (
+        text
+        == "12월 9일 08:00 육개장 한 끼는 나트륨 정보 없음, 당류 3.2g(하루 기준치의 3.2%), 탄수화물 6.3g(1.9%)이에요."
+    )
+
+
 def all_ok_results() -> list[Any]:
     meals = [
+        FakeMeal(3, at(7), status=MealStatus.FAILED),
         FakeMeal(1, at(8), YUKGAEJANG_ID, YUKGAEJANG),
         FakeMeal(2, at(12, 30), JJAMPPONG_ID, {"sodium_mg": 1950.0, "sugar_g": 9.6, "carbs_g": None}),
-        FakeMeal(3, at(19), status=MealStatus.FAILED),
     ]
     return [
         (meal_record_fallback, meal_record_day(meals, FOOD_NAMES, DAY)),

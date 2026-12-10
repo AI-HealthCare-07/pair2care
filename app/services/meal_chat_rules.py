@@ -45,6 +45,8 @@ LEVEL_JUDGMENTS: Final[dict[FeedbackLevel, str]] = {
 DayArg = Literal["today", "yesterday"]
 FeedbackKey = Literal["sodium_mg", "sugar_g", "carbs_g"]
 RankOrder = Literal["low", "high"]
+# 식단 Tool이 쓰는 no_data 이유. 공통 틀 NoDataReason(ai_worker/chatbot/tool_base.py)의 일부라 그대로 넘김
+MealNoDataReason = Literal["NO_RECORD", "MEAL_ANALYZING", "FOOD_NOT_SELECTED", "NOT_IN_CATALOG"]
 RANK_LIMIT: Final = 3
 ORDER_TEXTS: Final[dict[str, str]] = {"low": "적은 순", "high": "많은 순"}
 
@@ -58,6 +60,28 @@ NO_DATA_TEXTS: Final[dict[str, str]] = {
     "MEAL_ANALYZING": "사진을 분석하고 있어요. 잠시 후 다시 물어봐 주세요.",
     "FOOD_NOT_SELECTED": "음식을 고르면 영양을 알려 드릴 수 있어요.",
 }
+
+# 식단 Tool 답에만 더 막는 말 (Tool 문서 "막는 말" 표). 공통 금지(진단, 원인 단정 등)는 공통 틀이 따로 검사
+MEAL_FORBIDDEN_PHRASES: Final[tuple[str, ...]] = (
+    # 음식 판정
+    "나쁜 음식",
+    "건강에 해로운",
+    "칼로리 폭탄",
+    # 처방
+    "먹지 마세요",
+    "끊으세요",
+    "피하세요",
+    # 몸 결과 약속 ("살이 빠져요", "살이 빠질"을 다 잡으려고 어간까지만)
+    "살이 빠",
+    "살이 찌",
+    "혈압이 떨어",
+    # 우리가 안 쓰는 기준 이름 (기준치는 식약처 1일 영양성분 기준치)
+    "권장 섭취량",
+    "적정량",
+    # 내부 판정 코드 (facts엔 한국어 판정만 넣지만 안전망으로)
+    "MEAL_HIGH",
+    "DAILY_OVER",
+)
 
 # 음식이 없는 끼니 중 아직 워커가 보는 상태 (나머지 COMPLETED, FAILED는 사용자가 음식을 안 고른 끼니)
 ANALYZING_STATUSES: Final = frozenset({MealStatus.PENDING, MealStatus.PROCESSING})
@@ -91,7 +115,20 @@ class ChatFacts:
 
     status: Literal["ok", "no_data"]
     facts: dict[str, Any] = field(default_factory=dict)
-    reason: str | None = None
+    reason: MealNoDataReason | None = None
+
+
+class FactsResult(Protocol):
+    """기본 문장이 읽는 결과 모양. ChatFacts와 공통 틀 ToolResult가 둘 다 맞음 (읽기만)."""
+
+    @property
+    def status(self) -> str: ...
+
+    @property
+    def facts(self) -> dict[str, Any]: ...
+
+    @property
+    def reason(self) -> str | None: ...
 
 
 def resolve_day(today: date, day: DayArg) -> date:
@@ -126,10 +163,15 @@ def meal_record_day(meals: Sequence[ChatMeal], food_names: Mapping[int, str], da
 
 
 def meal_record_last_meal(meals: Sequence[ChatMeal], food_names: Mapping[int, str], day: date) -> ChatFacts:
-    """그날 가장 최근에 고른 끼니 하나. 숫자와 판정은 화면 10-9 피드백과 같음."""
+    """그날 가장 최근 끼니 하나. 숫자와 판정은 화면 10-9 피드백과 같음.
+
+    가장 최근 끼니가 아직 음식이 없으면(분석 중, 음식 안 고름) 그 전 끼니로 답하지 않고 no_data.
+    "방금 먹은 거"를 물었는데 앞 끼니 얘기가 나가지 않게.
+    """
     counted = counted_meals(meals)
-    if not counted:
-        return no_data(meals, day)
+    latest = max(meals, key=lambda meal: (as_kst(meal.eaten_at), meal.id), default=None)
+    if latest is None or latest.food_id is None:
+        return no_data_for_latest(latest, day)
 
     last_meal = counted[-1]
     nutrients = last_meal.nutrients or {}
@@ -140,6 +182,18 @@ def meal_record_last_meal(meals: Sequence[ChatMeal], food_names: Mapping[int, st
         "items": [last_meal_item(item) for item in items],
     }
     return ChatFacts("ok", facts)
+
+
+def no_data_for_latest(latest: ChatMeal | None, day: date) -> ChatFacts:
+    """가장 최근 끼니만 보고 이유를 고름. 끼니가 없으면 NO_RECORD."""
+    reason: MealNoDataReason
+    if latest is None:
+        reason = "NO_RECORD"
+    elif latest.status in ANALYZING_STATUSES:
+        reason = "MEAL_ANALYZING"
+    else:
+        reason = "FOOD_NOT_SELECTED"
+    return ChatFacts("no_data", {"date": korean_date(day)}, reason)
 
 
 def counted_meals(meals: Sequence[ChatMeal]) -> list[ChatMeal]:
@@ -195,7 +249,7 @@ def last_meal_item(item: FeedbackItem) -> dict[str, Any]:
     }
 
 
-def no_data_reason(meal_count: int, analyzing_count: int) -> str:
+def no_data_reason(meal_count: int, analyzing_count: int) -> MealNoDataReason:
     """셀 끼니가 없을 때 이유. 식단이 아예 없음 > 분석 중인 끼니가 있음 > 음식을 안 고름."""
     if meal_count == 0:
         return "NO_RECORD"
@@ -205,12 +259,15 @@ def no_data_reason(meal_count: int, analyzing_count: int) -> str:
 
 
 def not_counted_texts(analyzing_count: int, not_selected_count: int) -> list[str]:
-    """합계에서 빠진 끼니 문장. 0끼는 안 넣음."""
+    """합계에서 빠진 끼니 문장. 0끼는 안 넣음.
+
+    답에 그대로 쓸 수 있는 문장으로 넣음: LLM이 말을 바꾸면 공통 틀이 답 끝에 이 문장을 또 붙임 (#331).
+    """
     texts = []
     if analyzing_count:
-        texts.append(f"분석 중 {analyzing_count}끼 빠짐")
+        texts.append(f"분석 중인 {analyzing_count}끼는 합계에 안 들어갔어요.")
     if not_selected_count:
-        texts.append(f"음식 안 고른 {not_selected_count}끼 빠짐")
+        texts.append(f"음식을 안 고른 {not_selected_count}끼는 합계에 안 들어갔어요.")
     return texts
 
 
@@ -291,7 +348,8 @@ def food_values(
 
     keys = (nutrient,) if nutrient else FEEDBACK_KEYS
     entries = []
-    for food in matched:
+    unique = {food.name: food for food in matched}  # 같은 음식을 두 번 넘겨도 한 번만 (넘긴 순서 유지)
+    for food in unique.values():
         snapshot = nutrient_snapshot(food.nutrients, portion)
         entries.append({"food": food.name, "items": [value_item(key, snapshot[key]) for key in keys]})
     return ChatFacts("ok", {"portion": f"{portion.normalize()}인분", "foods": entries})
@@ -308,7 +366,8 @@ def food_rank(nutrient: FeedbackKey, order: RankOrder, catalog: Sequence[Catalog
         {"rank": rank, "food": name, "value": float(value), "percent": float(percent_of_daily(nutrient, value))}
         for rank, (value, name) in enumerate(ranked, start=1)
     ]
-    return ChatFacts("ok", {"nutrient": nutrient, "order": ORDER_TEXTS[order], "foods": foods})
+    # 순위는 늘 1인분 기준 (LLM이 넘긴 portion은 안 씀). 기준을 facts에 같이 넣어서 다른 양으로 말하지 않게
+    return ChatFacts("ok", {"nutrient": nutrient, "order": ORDER_TEXTS[order], "portion": "1인분", "foods": foods})
 
 
 def food_reference() -> ChatFacts:
@@ -343,7 +402,7 @@ def value_item(key: str, value: Decimal | None) -> dict[str, Any]:
     }
 
 
-def meal_record_fallback(result: ChatFacts) -> str:
+def meal_record_fallback(result: FactsResult) -> str:
     """meal_record 기본 문장. no_data면 reason별, ok면 facts 숫자만으로 만듦 (숫자 대조에 다시 걸리지 않게)."""
     facts = result.facts
     if result.status == "no_data":
@@ -353,34 +412,33 @@ def meal_record_fallback(result: ChatFacts) -> str:
     if len(facts["meals"]) == 1 and "counted_meals" not in facts:
         meal = facts["meals"][0]
         head = f"{facts['date']} {meal['time']} {meal['food']} 한 끼는"
+        value_key = "meal_value"
     else:
         head = f"{facts['date']} 기록한 {facts['counted_meals']} 기준으로"
-    parts = [
-        nutrient_text(item, "meal_value" if "meal_value" in item else "total", index == 0)
-        for index, item in enumerate(facts["items"])
-    ]
+        value_key = "total"
+    parts = nutrient_parts(facts["items"], value_key)
     text = f"{head} {', '.join(parts)}이에요."
     for note in facts.get("not_counted", []):
-        text += f" {note}."
+        text += f" {note}"
     return text
 
 
-def food_facts_fallback(result: ChatFacts) -> str:
+def food_facts_fallback(result: FactsResult) -> str:
     """food_facts 기본 문장."""
     facts = result.facts
     if result.status == "no_data":
         catalog = facts["catalog"]
         return f"지금은 {len(catalog)}가지 음식만 알 수 있어요. {', '.join(catalog)} 중에서 물어봐 주세요."
-    if "foods" in facts and "portion" in facts:
-        lines = []
-        for food in facts["foods"]:
-            parts = [nutrient_text(item, "value", index == 0) for index, item in enumerate(food["items"])]
-            lines.append(f"{food['food']} {facts['portion']}은 {', '.join(parts)}이에요.")
-        return " ".join(lines)
-    if "order" in facts:
+    if "order" in facts:  # rank (values와 rank 둘 다 foods, portion이 있어서 order로 가름)
         label, unit = NUTRIENT_LABELS[facts["nutrient"]]
         ranked = ", ".join(f"{food['food']} {number(food['value'])}{unit}" for food in facts["foods"])
-        return f"1인분 기준 {label} {facts['order']}으로 {ranked}이에요."
+        return f"{facts['portion']} 기준 {label} {facts['order']}으로 {ranked}이에요."
+    if "foods" in facts:  # values
+        lines = []
+        for food in facts["foods"]:
+            parts = nutrient_parts(food["items"], "value")
+            lines.append(f"{food['food']} {facts['portion']}은 {', '.join(parts)}이에요.")
+        return " ".join(lines)
     references = ", ".join(
         f"{NUTRIENT_LABELS[item['key']][0]} {number(item['daily_reference'])}{NUTRIENT_LABELS[item['key']][1]}"
         for item in facts["items"]
@@ -388,6 +446,12 @@ def food_facts_fallback(result: ChatFacts) -> str:
     return (
         f"{facts['basis']}는 {references}이에요. 한 끼 기준은 하루 기준치의 {number(facts['meal_high_percent'])}%예요."
     )
+
+
+def nutrient_parts(items: Sequence[Mapping[str, Any]], value_key: str) -> list[str]:
+    """항목 문장들. "하루 기준치의"는 값이 있는 첫 항목에만 붙임 (첫 항목이 정보 없음이어도 한 번은 나오게)."""
+    first_valued = next((index for index, item in enumerate(items) if value_key in item), None)
+    return [nutrient_text(item, value_key, index == first_valued) for index, item in enumerate(items)]
 
 
 def nutrient_text(item: Mapping[str, Any], value_key: str, is_first: bool) -> str:
