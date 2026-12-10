@@ -55,6 +55,7 @@ from ml.retrain import (  # noqa: E402
     drop_invalid_rows,
     factor_screens,
     final_result,
+    fit_calibration_line,
     fit_intercept_shift,
     fit_recalibration,
     has_enough_persons,
@@ -667,6 +668,27 @@ def test_check_pair_calibration_fails_when_mean_is_off() -> None:
     assert result.judgement == Judgement.FAIL
 
 
+def test_calibration_line_cannot_be_computed_without_spread() -> None:
+    # 예측이 모두 같은 값이면 기울기를 잴 퍼짐이 없음 → 멈추지 않고 "계산 불가"(None). ③ 후보도 그 회차 실패
+    logit = np.zeros(200)
+    y = np.array([1, 0] * 100)
+
+    assert fit_calibration_line(logit, y) is None
+    assert fit_recalibration(logit, y) is None
+
+
+def test_check_pair_calibration_is_undecided_when_slope_cannot_be_computed() -> None:
+    # 고른 후보의 예측이 모두 같으면(다시 학습이 배울 게 없을 때) 기울기 계산 불가 → 한 번이라도 나오면 판단 불가
+    # (빈 단계, 빈 회차와 같은 원칙: 빼고 억지로 판정하지 않음)
+    person = pd.Series(np.repeat(np.arange(300), 2))
+    label = pd.Series([1, 0] * 300)
+
+    result = check_pair_calibration(single_round_oob(np.full(600, 0.5)), CHOSEN, label, person, n_rounds=50)
+
+    assert result.uncomputable_rounds > 0
+    assert result.judgement == Judgement.UNDECIDED
+
+
 def test_check_pair_calibration_judges_one_model_at_a_time() -> None:
     # 회차마다 모델이 크게 흔들리면(과적합) 한 모델의 예측은 너무 극단적임. 회차 예측을 평균내면 흔들림이 가려지지만
     # 쌓은 예측을 한 회차씩 보면 기울기 구간이 0.8 아래로 나와 탈락해야 함 (12/10 독립 리뷰 지적)
@@ -1173,6 +1195,30 @@ def test_run_defers_without_json_when_too_few_persons() -> None:
 
     assert result.decision is Decision.NOT_JUDGED
     assert DeferReason.TOO_FEW_PERSONS in result.defer_reasons
+    assert new_json is None
+
+
+def test_run_does_not_replace_with_only_mixed_persons() -> None:
+    # 극단 경우 (12/8 섞인 사람은 양쪽에 셈의 보완): 100명 모두 위험 쌍 하나 + 정상 쌍 하나, 입력은 같음.
+    # 위험 100명, 정상 100명으로 세져 인원 문턱은 통과하지만, 같은 입력에 정답이 반반이라 배울 게 없음 → 교체 아님
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    x, _ = make_fake_inputs(100, seed=75)
+    rows = pd.concat([x, x], ignore_index=True)
+    rows.insert(0, "disease", "DIABETES")
+    rows.insert(0, "person", np.tile(np.arange(1, 101), 2))
+    rows.insert(0, "seq", np.arange(1, 201))
+    rows["label"] = [1] * 100 + [0] * 100
+    rows["gap_days"] = 3
+    assert count_persons(rows["person"], rows["label"]) == PersonCounts(
+        positive=100, negative=100, mixed=100, total=100
+    )
+
+    result, new_json = run_update_selection(
+        rows, DISEASES["diabetes"], spec, knhanes_x, knhanes_y, no_bias_summary(100), "retrain-run", **FAST
+    )
+
+    assert result.decision is not Decision.NOT_JUDGED  # 문턱을 넘어 끝까지 판정함 (미룸으로 피한 게 아님)
+    assert result.decision is not Decision.REPLACE, (result.chosen, result.judgements)
     assert new_json is None
 
 
