@@ -2,6 +2,8 @@
 // 기록 탭 화면 규칙 (DB·화면 없이 테스트하는 순수 함수): 조회 기간, 그래프 좌표, 날짜 문구, 입력 기본 시각
 
 import { dateInSeoul } from '../api/challenges'
+import type { DailyLogType, HealthLog } from '../api/healthLogs'
+import { unusualDistance } from './recordTypes'
 
 export const CHART_DAYS = 14 // Figma M07 "최근 2주"
 
@@ -14,7 +16,7 @@ export function recentRange(): { from: string; to: string } {
 export interface ChartPoint {
   x: number
   y: number
-  isUnusual?: boolean // 평소 범위를 크게 벗어난 값 → 그래프에서 빨간 점과 값 (isUnusualValue)
+  flag?: number // 그날 원래 기록 중 평소 범위를 크게 벗어난 값 → 빨간 점과 이 값 (점 y는 하루 평균이라 따로)
 }
 
 /**
@@ -81,4 +83,26 @@ export function nowInSeoulInput(now = new Date()): string {
   }).formatToParts(now)
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
   return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`
+}
+
+/** "2026-11-19T07:40:00+09:00" → "2026-11-19" (서울 날짜, 7-2 bucket=day의 date와 같은 기준) */
+function seoulDate(measuredAt: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(measuredAt))
+}
+
+/**
+ * 날짜별로 평소 범위를 가장 크게 벗어난 원래 기록 하나 (없는 날은 빠짐).
+ * 그래프 점은 하루 평균이라 같은 날 400과 100을 넣으면 250이 돼서 안 보임 → 원래 기록으로 판정 (#349 현지, CodeRabbit 리뷰)
+ */
+export function unusualLogsByDay(logs: HealthLog[], logType: DailyLogType): Map<string, HealthLog> {
+  const score = (log: HealthLog) =>
+    unusualDistance(logType, 'value', log.value) + (log.value2 === null ? 0 : unusualDistance(logType, 'value2', log.value2))
+  const byDay = new Map<string, HealthLog>()
+  for (const log of logs) {
+    if (score(log) === 0) continue
+    const day = seoulDate(log.measured_at)
+    const prev = byDay.get(day)
+    if (!prev || score(log) > score(prev)) byDay.set(day, log)
+  }
+  return byDay
 }

@@ -19,7 +19,7 @@ import RiskTrendCard from '../components/record/RiskTrendCard'
 import WeeklySurveyCard from '../components/record/WeeklySurveyCard'
 import '../components/record/record.css'
 import { DEFAULT_RECORD_KIND, formatLogValue, isUnusualValue, recordTypeOf, type RecordType } from '../records/recordTypes'
-import { dayPosition, logTimeLabel, recentRange } from '../records/recordView'
+import { dayPosition, logTimeLabel, recentRange, unusualLogsByDay } from '../records/recordView'
 
 const LIST_LIMIT = 7 // 목록엔 최근 7개만 (그래프는 2주 전부)
 
@@ -94,11 +94,12 @@ function RecordHistory({ type, logs, days, from }: { type: RecordType; logs: Hea
 
   const last = logs[logs.length - 1]
   const at = (day: DayPoint) => dayPosition(day.date, from)
-  const point = (day: DayPoint, key: 'value' | 'value2', y: number) => ({
-    x: at(day),
-    y,
-    isUnusual: isUnusualValue(type.logType, key, y),
-  })
+  const unusual = unusualLogsByDay(logs, type.logType)
+  const point = (day: DayPoint, key: 'value' | 'value2', y: number) => {
+    const raw = unusual.get(day.date)?.[key]
+    // 이완기 값이 없는 날은 수축기 값으로 그리지만 판정은 원래 기록으로만 (#349 성은 리뷰)
+    return { x: at(day), y, flag: raw != null && isUnusualValue(type.logType, key, raw) ? raw : undefined }
+  }
   const series =
     type.logType === 'BLOOD_PRESSURE'
       ? [
@@ -113,6 +114,13 @@ function RecordHistory({ type, logs, days, from }: { type: RecordType; logs: Hea
       <RecordChart
         series={series}
         summary={`최근 2주 ${type.title} 기록 ${logs.length}개, 마지막 ${formatLogValue(type, last.value, last.value2)}`}
+        unusualNote={
+          unusual.size > 0
+            ? `빨간 점은 평소 범위를 크게 벗어난 기록이 있는 날이에요. ${[...unusual.values()]
+                .map((log) => `${logTimeLabel(log.measured_at).split(' ').slice(0, 2).join(' ')} ${formatLogValue(type, log.value, log.value2)}`)
+                .join(', ')}`
+            : undefined
+        }
       />
       <ul className="record-list" aria-label={`최근 ${type.title} 기록`}>
         {recent.map((log) => (
