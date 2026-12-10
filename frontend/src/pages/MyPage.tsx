@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { logout } from '../api/auth'
+import { getLatestCheckup, type CheckupRecord } from '../api/checkups'
 import { ApiError } from '../api/client'
 import { getConsents, saveConsent } from '../api/consents'
 import type { HealthProfile } from '../api/healthProfiles'
@@ -12,6 +13,7 @@ import { useAuth } from '../auth/useAuth'
 import Button from '../components/common/Button'
 import Checkbox from '../components/common/Checkbox'
 import HomeScreenGuide from '../components/common/HomeScreenGuide'
+import { checkupValueTexts } from '../checkup/checkupFields'
 import { needsHomeScreenHere, needsSafariFirst } from '../notifications/homeScreen'
 import { canInstall, promptInstall, subscribeInstall } from '../notifications/install'
 import { profileAnswers, profileSummary } from '../survey/profileSummary'
@@ -31,6 +33,7 @@ export default function MyPage() {
   const [profile, setProfile] = useState<HealthProfile | null>(null)
   const [profileError, setProfileError] = useState<string | null>(null)
   const [isAllOpen, setIsAllOpen] = useState(false)
+  const [checkup, setCheckup] = useState<CheckupRecord | null>(null) // 최근 검진 (없거나 못 불러오면 줄을 안 보임)
   const summary = profile ? profileSummary(profile) : null
 
   // 최근 설문(3-2) : 가입이나 고치기, 재설문 때 뭐라고 답했는지 보여 줌. 화면에만 두고 로그에 남기지 않음
@@ -44,6 +47,12 @@ export default function MyPage() {
       .catch(() => {
         if (alive) setProfileError('설문 답을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.')
       })
+    // 최근 검진(4-2) : 위험도에도 쓰이는 값이라 같이 보여 줌. 실패하면 줄만 빼고 조용히 넘어감 (아래 검진 카드에서 입력 가능)
+    getLatestCheckup()
+      .then((latest) => {
+        if (alive) setCheckup(latest)
+      })
+      .catch(() => {})
     return () => {
       alive = false
     }
@@ -142,6 +151,19 @@ export default function MyPage() {
                 <dt>음주</dt>
                 <dd>{summary.drinking}</dd>
               </div>
+              {checkup && (
+                <div className="my-profile__checkup">
+                  <dt>
+                    최근 검진
+                    <small>{answeredOn(checkup.checked_on)}</small>
+                  </dt>
+                  <dd>
+                    {checkupValueTexts(checkup).map((value) => (
+                      <span key={value}>{value}</span>
+                    ))}
+                  </dd>
+                </div>
+              )}
             </dl>
             <button
               type="button"
@@ -257,7 +279,15 @@ export default function MyPage() {
   )
 }
 
-/** "12월 10일" (서울 기준) */
+/** "12월 10일", 올해가 아니면 "2025년 5월 10일" (서울 기준) */
 function answeredOn(iso: string): string {
-  return new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', timeZone: 'Asia/Seoul' }).format(new Date(iso))
+  const date = new Date(iso)
+  const year = (d: Date) => new Intl.DateTimeFormat('ko-KR', { year: 'numeric', timeZone: 'Asia/Seoul' }).format(d)
+  const withYear = year(date) !== year(new Date())
+  return new Intl.DateTimeFormat('ko-KR', {
+    ...(withYear ? { year: 'numeric' } : {}),
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'Asia/Seoul',
+  }).format(date)
 }
