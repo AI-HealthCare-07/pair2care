@@ -142,18 +142,15 @@ function DailyContent({ recommendation }: { recommendation: DailyRecommendation 
     <>
       <p className="home-daily__content">{content}</p>
       {sources.map((source) => (
-        // 멘토링 8번: 링크 한 줄로는 왜 골랐는지 안 보여서 "왜 나에게?"와 가이드 내용을 펼쳐 보여 줌
+        // 멘토링 8번: 링크 한 줄로는 왜 골랐는지 안 보여서 고른 이유와 가이드 내용을 펼쳐 보여 줌
         <details key={source.number} className="home-daily__why">
           <summary>근거 보기</summary>
           {source.reasons && source.reasons.length > 0 && (
-            <>
-              <h3>왜 나에게?</h3>
-              <ul>
-                {source.reasons.map((reason) => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
-            </>
+            <ul aria-label="이 추천을 고른 이유">
+              {source.reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
           )}
           {source.summary && (
             <>

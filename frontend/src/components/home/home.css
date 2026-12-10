@@ -55,7 +55,7 @@
 .home-daily__why summary::after { content: "›"; transform: rotate(90deg); transition: transform 0.15s; }
 .home-daily__why[open] summary::after { transform: rotate(-90deg); }
 .home-daily__why h3 { margin: 8px 0 4px; font-size: 14px; color: var(--color-text); }
-.home-daily__why ul { margin: 0; padding-left: 18px; }
+.home-daily__why ul { margin: 4px 0 0; padding-left: 18px; }
 .home-daily__why p { margin: 0; }
 .home-daily__why .home-daily__source { margin-top: 10px; font-size: 14px; }
 .home-daily__why a { color: inherit; }
