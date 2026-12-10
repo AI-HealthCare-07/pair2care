@@ -166,7 +166,7 @@ export default function MyPage() {
                 {isAllOpen ? '전체 답 접기' : '전체 답 보기'}
               </button>
               <Link className="my-profile__edit" to="/survey/edit">
-                설문 고치기 &gt;
+                설문 고치기
               </Link>
             </div>
             {isAllOpen && profile && (
