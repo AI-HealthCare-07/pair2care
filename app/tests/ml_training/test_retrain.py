@@ -30,6 +30,7 @@ from app.services.prediction.model import LogisticModel, read_model_file  # noqa
 from ml.evaluate import count_wrong_sign  # noqa: E402
 from ml.retrain import (  # noqa: E402
     CANDIDATE_NAMES,
+    OutOfBag,
     PairData,
     PersonCounts,
     brier_samples,
@@ -454,10 +455,24 @@ def make_calibration_case(shift: float, slope: float, seed: int) -> tuple[np.nda
     return probability, label, person
 
 
+CHOSEN = "recalibrate"  # 테스트에서 고른 후보 이름
+
+
+def single_round_oob(probability: np.ndarray, name: str = CHOSEN) -> OutOfBag:
+    """쌍마다 안 뽑힌 회차가 하나뿐인 쌓은 예측 (사람을 다시 뽑는 것만 남는 단순한 경우)."""
+    n_pairs = len(probability)
+    return OutOfBag(
+        round_ids=np.zeros(n_pairs, dtype=int),
+        pair_ids=np.arange(n_pairs),
+        predictions={name: probability},
+        failed_rounds={name: 0},
+    )
+
+
 def test_check_pair_calibration_passes_well_calibrated_predictions() -> None:
     probability, label, person = make_calibration_case(shift=0.0, slope=1.0, seed=13)
 
-    result = check_pair_calibration(probability, label, person, n_rounds=200)
+    result = check_pair_calibration(single_round_oob(probability), CHOSEN, label, person, n_rounds=200)
 
     # 95% 구간은 20번 중 1번꼴로 참값을 비켜 가서 "1을 포함"이 아니라 기준 범위 안인지를 봄
     assert 0.8 <= result.slope[0] and result.slope[1] <= 1.2
@@ -469,7 +484,7 @@ def test_check_pair_calibration_fails_when_predictions_too_extreme() -> None:
     # 실제 기울기 0.5 = 예측이 실제보다 너무 극단적 → 기울기 구간이 0.8 아래
     probability, label, person = make_calibration_case(shift=0.0, slope=0.5, seed=14)
 
-    result = check_pair_calibration(probability, label, person, n_rounds=200)
+    result = check_pair_calibration(single_round_oob(probability), CHOSEN, label, person, n_rounds=200)
 
     assert result.slope[1] < 0.8
     assert result.judgement == Judgement.FAIL
@@ -479,31 +494,38 @@ def test_check_pair_calibration_fails_when_mean_is_off() -> None:
     # 실제 위험이 예측보다 크게 높음 → 평균 예측 − 실제 구간이 −3%p 아래 (기울기는 맞아도 탈락)
     probability, label, person = make_calibration_case(shift=1.0, slope=1.0, seed=15)
 
-    result = check_pair_calibration(probability, label, person, n_rounds=200)
+    result = check_pair_calibration(single_round_oob(probability), CHOSEN, label, person, n_rounds=200)
 
     assert result.mean_gap[1] < -0.03
     assert result.judgement == Judgement.FAIL
 
 
-def test_check_pair_calibration_skips_pairs_without_prediction() -> None:
-    # 한 번도 안 빠진 쌍(예측 NaN)은 빼고 잼. 앞 5명(10쌍)을 NaN으로 두면 그 5명을 지운 것과 같은 결과
-    probability, label, person = make_calibration_case(shift=0.0, slope=1.0, seed=16)
-    with_missing = probability.copy()
-    with_missing[:10] = np.nan
-
-    result = check_pair_calibration(with_missing, label, person, n_rounds=50)
-    expected = check_pair_calibration(
-        probability[10:], label.iloc[10:].reset_index(drop=True), person.iloc[10:].reset_index(drop=True), n_rounds=50
+def test_check_pair_calibration_judges_one_model_at_a_time() -> None:
+    # 회차마다 모델이 크게 흔들리면(과적합) 한 모델의 예측은 너무 극단적임. 회차 예측을 평균내면 흔들림이 가려지지만
+    # 쌓은 예측을 한 회차씩 보면 기울기 구간이 0.8 아래로 나와 탈락해야 함 (12/10 독립 리뷰 지적)
+    rng = np.random.default_rng(20)
+    n_persons, n_model_rounds = 1500, 20
+    logit = rng.normal(-1.0, 1.0, n_persons)
+    label = pd.Series((rng.random(n_persons) < 1 / (1 + np.exp(-logit))).astype(int))
+    noisy = logit[None, :] + rng.normal(0.0, 1.5, (n_model_rounds, n_persons))  # 회차마다 흔들리는 모델
+    oob = OutOfBag(
+        round_ids=np.repeat(np.arange(n_model_rounds), n_persons),
+        pair_ids=np.tile(np.arange(n_persons), n_model_rounds),
+        predictions={CHOSEN: (1 / (1 + np.exp(-noisy))).ravel()},
+        failed_rounds={CHOSEN: 0},
     )
 
-    assert result == expected
+    result = check_pair_calibration(oob, CHOSEN, label, pd.Series(np.arange(n_persons)), n_rounds=100)
+
+    assert result.slope[1] < 0.8
+    assert result.judgement == Judgement.FAIL
 
 
 def test_check_level_order_passes_when_actual_risk_rises_with_level() -> None:
     # 잘 맞는 예측: 낮음 < 주의 < 높음 순으로 실제 위험 비율이 올라감 → 두 차이 구간 아래 끝 모두 > 0
     probability, label, person = make_calibration_case(shift=0.0, slope=1.0, seed=17)
 
-    result = check_level_order(probability, label, person, n_rounds=200)
+    result = check_level_order(single_round_oob(probability), CHOSEN, label, person, n_rounds=200)
 
     assert result.empty_level_rounds == 0
     assert result.caution_minus_low[0] > 0
@@ -515,7 +537,7 @@ def test_check_level_order_fails_when_order_is_reversed() -> None:
     # 실제 위험이 예측과 반대로 감(기울기 −1) → 차이 구간 위 끝 < 0 → 탈락
     probability, label, person = make_calibration_case(shift=0.0, slope=-1.0, seed=18)
 
-    result = check_level_order(probability, label, person, n_rounds=200)
+    result = check_level_order(single_round_oob(probability), CHOSEN, label, person, n_rounds=200)
 
     assert result.caution_minus_low[1] < 0
     assert result.judgement == Judgement.FAIL
@@ -529,24 +551,10 @@ def test_check_level_order_is_undecided_when_a_level_is_empty_in_some_round() ->
     label = pd.Series(np.where(person % 2 == 0, (person % 10 == 0).astype(int), (person % 4 == 1).astype(int)))
     label.iloc[0] = 1
 
-    result = check_level_order(probability, label, person, n_rounds=100)
+    result = check_level_order(single_round_oob(probability), CHOSEN, label, person, n_rounds=100)
 
     assert result.empty_level_rounds > 0
     assert result.judgement == Judgement.UNDECIDED
-
-
-def test_check_level_order_skips_pairs_without_prediction() -> None:
-    # 한 번도 안 빠진 쌍(예측 NaN)은 빼고 잼. 앞 5명(10쌍)을 NaN으로 두면 그 5명을 지운 것과 같은 결과
-    probability, label, person = make_calibration_case(shift=0.0, slope=1.0, seed=19)
-    with_missing = probability.copy()
-    with_missing[:10] = np.nan
-
-    result = check_level_order(with_missing, label, person, n_rounds=50)
-    expected = check_level_order(
-        probability[10:], label.iloc[10:].reset_index(drop=True), person.iloc[10:].reset_index(drop=True), n_rounds=50
-    )
-
-    assert result == expected
 
 
 FAMILY_FIELDS_BY_DISEASE = {Disease.DIABETES: DIABETES_FAMILY_FIELDS, Disease.HYPERTENSION: HYPERTENSION_FAMILY_FIELDS}
@@ -875,29 +883,32 @@ def test_record_overfitting_shows_train_score_above_cross_validation() -> None:
     # ⑤ = 정답이 무작위인 적은 쌍만으로 학습 → 학습 쌍에서는 맞히는 것처럼 보이지만 처음 보는 조각에선 못 맞힘 (과적합이 숫자로 보임)
     knhanes_x, knhanes_y = make_fake_inputs(300, seed=61)
     pairs = make_random_label_pairs(80, seed=62)
-    out_of_bag = np.random.default_rng(63).random(80)
+    oob = single_round_oob(np.random.default_rng(63).random(80), "refit_pairs_only")
     assert not np.array_equal(pairs.y.to_numpy(), pairs.x["sex"].to_numpy() - 1)  # 정답이 입력을 따라가지 않음
 
     record = record_overfitting(
-        "refit_pairs_only", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], out_of_bag, n_folds=5, seed=7
+        "refit_pairs_only", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], oob, n_folds=5, seed=7
     )
 
     assert record.train_auroc > record.cv_auroc_mean
     assert record.cv_auroc_std >= 0
 
 
-def test_record_overfitting_out_of_bag_skips_pairs_without_prediction() -> None:
-    # 안 뽑힌 쌍 점수는 3단계에서 모은 예측으로. 한 번도 안 빠진 쌍(NaN)은 빼고 잼
+def test_record_overfitting_out_of_bag_uses_every_stacked_row() -> None:
+    # 안 뽑힌 쌍 점수는 3단계에서 쌓은 예측의 모든 줄(줄마다 모델 하나의 예측)로 잼
     knhanes_x, knhanes_y = make_strong_signal_inputs(1000, seed=64)
     pairs = make_strong_signal_pairs(200, seed=65)
-    out_of_bag = np.random.default_rng(66).random(200)
-    out_of_bag[:5] = np.nan
-
-    record = record_overfitting(
-        "refit_with_knhanes", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], out_of_bag, n_folds=5, seed=7
+    name = "refit_with_knhanes"
+    oob = OutOfBag(
+        round_ids=np.repeat([0, 1], 200),
+        pair_ids=np.tile(np.arange(200), 2),
+        predictions={name: np.random.default_rng(66).random(400)},
+        failed_rounds={name: 0},
     )
 
-    expected = roc_auc_score(pairs.y.iloc[5:], out_of_bag[5:])
+    record = record_overfitting(name, knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], oob, n_folds=5, seed=7)
+
+    expected = roc_auc_score(pairs.y.to_numpy()[oob.pair_ids], oob.predictions[name])
     assert record.out_of_bag_auroc == pytest.approx(expected)
 
 
@@ -906,4 +917,6 @@ def test_record_overfitting_only_for_refit_candidates() -> None:
     pairs = make_strong_signal_pairs(100, seed=68)
 
     with pytest.raises(ValueError):
-        record_overfitting("keep", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], np.full(100, 0.5))
+        record_overfitting(
+            "keep", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], single_round_oob(np.full(100, 0.5), "keep")
+        )

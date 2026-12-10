@@ -403,26 +403,25 @@ class CalibrationCheck:
 
 
 def check_pair_calibration(
-    probability: np.ndarray, label: pd.Series, person: pd.Series, n_rounds: int = BRIER_ROUNDS, seed: int = SEED
+    oob: OutOfBag, name: str, label: pd.Series, person: pd.Series, n_rounds: int = BRIER_ROUNDS, seed: int = SEED
 ) -> CalibrationCheck:
-    """고른 후보의 모은 예측이 사용자 쌍에 맞는지 (4단계 안전 검사). 기울기 0.8–1.2, 평균 차이 ±3%p 안이면 통과.
+    """고른 후보(name)의 쌓은 예측이 사용자 쌍에 맞는지 (4단계 안전 검사). 기울기 0.8–1.2, 평균 차이 ±3%p 안이면 통과.
 
-    사람 단위로 n_rounds번 다시 뽑아 구간을 냄. 예측이 빈 쌍(한 번도 안 빠짐)은 뺌.
+    pooled_resamples로 사람 단위로 n_rounds번 다시 뽑아 구간을 냄. 줄마다 모델 하나의 예측이라
+    한 모델이 과적합해 예측이 극단적이면 기울기가 1보다 작게 그대로 보임 (평균내면 가려짐).
     정답이 한쪽만 뽑힌 회차는 기울기를 잴 수 없어 NaN(구간 계산에서 빠짐).
     """
-    has_prediction = ~np.isnan(probability)
-    p = probability[has_prediction]
-    labels = np.asarray(label)[has_prediction]
-    clipped = np.clip(p, PROBABILITY_EPSILON, 1 - PROBABILITY_EPSILON)
+    p_all = oob.predictions[name]
+    labels = np.asarray(label)[oob.pair_ids]
+    clipped = np.clip(p_all, PROBABILITY_EPSILON, 1 - PROBABILITY_EPSILON)
     logit = np.log(clipped / (1 - clipped))
-    rounds = person_bootstrap_rounds(pd.Series(np.asarray(person)[has_prediction]), n_rounds=n_rounds, seed=seed)
     slopes = np.full(n_rounds, np.nan)
     mean_gaps = np.empty(n_rounds)
-    for i, (inside, _) in enumerate(rounds):
-        drawn_labels = labels[inside]
-        mean_gaps[i] = float(np.mean(p[inside]) - np.mean(drawn_labels))
+    for i, rows in enumerate(pooled_resamples(oob, person, n_rounds=n_rounds, seed=seed)):
+        drawn_labels = labels[rows]
+        mean_gaps[i] = float(np.mean(p_all[rows]) - np.mean(drawn_labels))
         if drawn_labels.min() != drawn_labels.max():
-            _, slopes[i] = fit_calibration_line(logit[inside], drawn_labels)
+            _, slopes[i] = fit_calibration_line(logit[rows], drawn_labels)
     slope = percentile_interval(slopes)
     mean_gap = percentile_interval(mean_gaps)
     judgement = combine((judge_slope(slope), judge_mean_gap(mean_gap)))
@@ -462,22 +461,19 @@ def interval_or_nan(samples: np.ndarray) -> Interval:
 
 
 def check_level_order(
-    probability: np.ndarray, label: pd.Series, person: pd.Series, n_rounds: int = BRIER_ROUNDS, seed: int = SEED
+    oob: OutOfBag, name: str, label: pd.Series, person: pd.Series, n_rounds: int = BRIER_ROUNDS, seed: int = SEED
 ) -> LevelOrderCheck:
-    """고른 후보의 모은 예측을 서버 단계(30/60)로 나눠 낮음 < 주의 < 높음 순으로 실제 위험 비율이 오르는지 (4단계 안전 검사).
+    """고른 후보(name)의 쌓은 예측을 서버 단계(30/60)로 나눠 낮음 < 주의 < 높음 순으로 실제 위험 비율이 오르는지 (4단계 안전 검사).
 
-    사람 단위로 n_rounds번 다시 뽑아 "주의 − 낮음", "높음 − 주의" 구간을 냄 (12/8, 단계마다 20쌍 규칙 대신).
+    pooled_resamples로 사람 단위로 n_rounds번 다시 뽑아 "주의 − 낮음", "높음 − 주의" 구간을 냄 (12/8, 단계마다 20쌍 규칙 대신).
     한 단계라도 0명인 회차가 한 번이라도 나오면 판단 불가 (빈 회차와 같은 원칙: 빼고 억지로 판정하지 않음).
-    예측이 빈 쌍(한 번도 안 빠짐)은 뺌.
     """
-    has_prediction = ~np.isnan(probability)
-    level = to_level(to_score(probability[has_prediction]))
-    labels = np.asarray(label)[has_prediction]
-    rounds = person_bootstrap_rounds(pd.Series(np.asarray(person)[has_prediction]), n_rounds=n_rounds, seed=seed)
+    level = to_level(to_score(oob.predictions[name]))
+    labels = np.asarray(label)[oob.pair_ids]
     gaps = np.full((n_rounds, 2), np.nan)
     empty_level_rounds = 0
-    for i, (inside, _) in enumerate(rounds):
-        drawn_level, drawn_labels = level[inside], labels[inside]
+    for i, rows in enumerate(pooled_resamples(oob, person, n_rounds=n_rounds, seed=seed)):
+        drawn_level, drawn_labels = level[rows], labels[rows]
         if not all(np.any(drawn_level == code) for code in LEVEL_CODES):
             empty_level_rounds += 1
             continue
@@ -930,11 +926,11 @@ def record_overfitting(
     knhanes_y: pd.Series,
     pairs: PairData,
     cfg: DiseaseConfig,
-    out_of_bag: np.ndarray,
+    oob: OutOfBag,
     n_folds: int = OVERFITTING_FOLDS,
     seed: int = SEED,
 ) -> OverfittingRecord:
-    """④⑤ 과적합을 AUROC 세 개로 나란히 남김. out_of_bag은 collect_out_of_bag의 그 후보 예측 (NaN인 쌍은 뺌).
+    """④⑤ 과적합을 AUROC 세 개로 나란히 남김. 안 뽑힌 쌍 AUROC는 3단계에서 쌓은 그 후보 예측의 모든 줄로 잼.
 
     자동 판정은 하지 않음: 극단적 예측은 check_pair_calibration이 보고, 3단계도 안 뽑힌 사람으로 채점함.
     """
@@ -953,8 +949,7 @@ def record_overfitting(
         test = subset_pairs(pairs, test_rows)
         fold_aurocs.append(float(roc_auc_score(test.y, server_probability(fold_spec, test.x))))
 
-    has_prediction = ~np.isnan(out_of_bag)
-    out_of_bag_auroc = float(roc_auc_score(np.asarray(pairs.y)[has_prediction], out_of_bag[has_prediction]))
+    out_of_bag_auroc = float(roc_auc_score(np.asarray(pairs.y)[oob.pair_ids], oob.predictions[name]))
     return OverfittingRecord(
         train_auroc=train_auroc,
         cv_auroc_mean=float(np.mean(fold_aurocs)),
