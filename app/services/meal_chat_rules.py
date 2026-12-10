@@ -417,10 +417,8 @@ def meal_record_fallback(result: FactsResult) -> str:
         head = f"{facts['date']} 기록한 {facts['counted_meals']} 기준으로"
         value_key = "total"
     parts = nutrient_parts(facts["items"], value_key)
-    text = f"{head} {', '.join(parts)}이에요."
-    for note in facts.get("not_counted", []):
-        text += f" {note}"
-    return text
+    # 빠진 끼니 문장(not_counted)은 넣지 않음: 공통 틀이 fallback 답에도 붙여서 넣으면 두 번 나감 (#331)
+    return f"{head} {', '.join(parts)}이에요."
 
 
 def food_facts_fallback(result: FactsResult) -> str:

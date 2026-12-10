@@ -434,7 +434,7 @@ def test_food_facts_not_in_catalog_fallback_lists_catalog() -> None:
 
 
 def test_meal_record_ok_fallback_reads_day_totals() -> None:
-    """숫자 대조에 걸렸을 때 쓰는 기본 문장. 빠진 끼니도 같이 말함."""
+    """숫자 대조에 걸렸을 때 쓰는 기본 문장. 빠진 끼니 문장은 공통 틀이 붙이므로 넣지 않음 (#331)."""
     meals = [
         FakeMeal(1, at(8), YUKGAEJANG_ID, YUKGAEJANG),
         FakeMeal(2, at(12, 30), JJAMPPONG_ID, JJAMPPONG),
@@ -445,7 +445,7 @@ def test_meal_record_ok_fallback_reads_day_totals() -> None:
 
     assert text == (
         "12월 9일 기록한 2끼 기준으로 나트륨 2794.2mg(하루 기준치의 139.7%), 당류 12.8g(12.8%), "
-        "탄수화물 155.5g(48%)이에요. 분석 중인 1끼는 합계에 안 들어갔어요."
+        "탄수화물 155.5g(48%)이에요."
     )
 
 
