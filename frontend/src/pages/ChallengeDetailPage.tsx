@@ -7,7 +7,8 @@ import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import { checkChallenge, dateInSeoul, readChallenge, readChallengeProgress, undoChallengeCheck, type ChallengeProgress } from '../api/challenges'
 import { isPairChallengeEnabled } from '../api/pairs'
-import { WEEKDAY_LABEL, memberSummary, slots, weekStartOf } from '../challenges/progress'
+import { WEEKDAYS, WEEKDAY_LABEL, memberSummary, slots, weekStartOf } from '../challenges/progress'
+import { monthDay, periodText, recordWeeks } from '../challenges/record'
 import '../components/challenge/challenge.css'
 import '../components/pair/pair.css'
 
@@ -31,6 +32,7 @@ export default function ChallengeDetailPage() {
   const [saveError, setSaveError] = useState('')
   const [saving, setSaving] = useState(false)
   const challengeId = Number(id)
+  const today = dateInSeoul()
   // 8-11 함께 채운 칸 (짝꿍 API와 같이 생김). 못 불러와도 상세는 그대로 보이게 카드만 뺌
   // 받은 챌린지 id와 같이 저장해서, 다른 챌린지로 넘어갔을 때 앞 챌린지 칸이 남지 않게 (#283 CodeRabbit)
   const [progressState, setProgress] = useState<{ forId: number; value: ChallengeProgress } | null>(null)
@@ -92,7 +94,7 @@ export default function ChallengeDetailPage() {
           ) : result?.id === challengeId ? (
             <>
               <h1 className="challenge-detail__title">{result.title}</h1>
-              <p className="challenge-muted">주 {result.timesPerWeek}회</p>
+              <p className="challenge-muted">{periodText(result.startsOn, result.endsOn, today).where}</p>
               {result.checkedToday && <p role="status">오늘 완료했어요.</p>}
               {result.canCheck && (
                 <Button
@@ -116,7 +118,8 @@ export default function ChallengeDetailPage() {
             <p role="status">챌린지를 불러오고 있어요.</p>
           )}
         </section>
-        {progress && validId && result?.id === challengeId && (
+        {validId && result?.id === challengeId && <ChallengeSettings challenge={result} today={today} />}
+        {progress && validId && result?.id === challengeId && !result.isOver && (
           <section className="challenge-detail__card" aria-labelledby="progress-title">
             <h2 id="progress-title" className="challenge-section__title">
               {progress.members.length > 1 ? '이번 주 함께 채운 칸' : '이번 주 채운 칸'}
@@ -142,7 +145,83 @@ export default function ChallengeDetailPage() {
             {progress.members.length > 1 && <p className="challenge-muted">짝꿍에게는 날짜별 완료 여부만 보여요.</p>}
           </section>
         )}
+        {validId && result?.id === challengeId && <ChallengeRecord challenge={result} today={today} />}
       </div>
     </div>
+  )
+}
+
+type Detail = Awaited<ReturnType<typeof readChallenge>>
+
+/** 기간과 설정 (12/10 "상세에 체크 버튼만 있음" 의견) */
+function ChallengeSettings({ challenge, today }: { challenge: Detail; today: string }) {
+  const period = periodText(challenge.startsOn, challenge.endsOn, today)
+  return (
+    <section className="challenge-detail__card" aria-labelledby="settings-title">
+      <h2 id="settings-title" className="challenge-section__title">
+        기간과 설정
+      </h2>
+      <dl className="challenge-facts">
+        <div>
+          <dt>기간</dt>
+          <dd>{period.range}</dd>
+        </div>
+        <div>
+          <dt>목표</dt>
+          <dd>주 {challenge.timesPerWeek}회</dd>
+        </div>
+        <div>
+          <dt>함께</dt>
+          <dd>{challenge.partners.length > 0 ? `${challenge.partners.join(', ')}님과 함께` : '혼자 하기'}</dd>
+        </div>
+      </dl>
+    </section>
+  )
+}
+
+/** 내 기록 : 누적, 목표 채운 주, 주별 칸 (최신 주가 위) */
+function ChallengeRecord({ challenge, today }: { challenge: Detail; today: string }) {
+  const weeks = recordWeeks(challenge.startsOn, challenge.endsOn, challenge.myChecks, challenge.timesPerWeek, today)
+  if (weeks.length === 0) return null
+  const total = weeks.reduce((sum, week) => sum + week.checked, 0)
+  // 이번 주는 아직 진행 중이라 "채운 주"에서 빼고 셈 (8-9 연속과 같은 기준). 끝난 챌린지는 마지막 주까지
+  const finished = challenge.isOver ? weeks : weeks.filter((week) => week.weekStart !== weekStartOf(today))
+  const met = finished.filter((week) => week.isMet).length
+  return (
+    <section className="challenge-detail__card" aria-labelledby="record-title">
+      <h2 id="record-title" className="challenge-section__title">
+        내 기록
+      </h2>
+      <p className="challenge-record__total">
+        누적 {total}번{finished.length > 0 && <span className="challenge-muted">, 목표 채운 주 {finished.length}주 중 {met}주</span>}
+      </p>
+      <div className="challenge-record__head" aria-hidden="true">
+        <span />
+        {WEEKDAYS.map((day) => (
+          <span key={day}>{WEEKDAY_LABEL[day]}</span>
+        ))}
+      </div>
+      <ul className="challenge-record">
+        {weeks.map((week) => (
+          <li key={week.weekStart} className={week.isMet ? 'challenge-record__week is-met' : 'challenge-record__week'}>
+            <span className="challenge-record__label">
+              {monthDay(week.weekStart)}
+              <span className="ui-visually-hidden">
+                {' '}
+                주, {week.checked}번{week.isMet ? ', 목표 채움' : ''}
+              </span>
+            </span>
+            {week.days.map((day) => (
+              <span
+                key={day.date}
+                aria-hidden="true"
+                className={`challenge-record__day${day.isChecked && day.isInPeriod ? ' is-checked' : ''}${day.isInPeriod ? '' : ' is-out'}`}
+              />
+            ))}
+          </li>
+        ))}
+      </ul>
+      <p className="challenge-muted">진한 칸은 완료한 날, 테두리 주는 목표를 채운 주예요.</p>
+    </section>
   )
 }

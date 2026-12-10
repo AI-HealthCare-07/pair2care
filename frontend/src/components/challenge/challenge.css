@@ -47,3 +47,21 @@
 .habit-picked strong { flex: 1; min-width: 0; }
 .habit-picked__change { flex-shrink: 0; color: var(--color-muted); font-size: 15px; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
 .habit-picked__change[aria-disabled='true'] { opacity: 0.4; pointer-events: none; } /* 저장 중엔 못 누름 */
+
+/* 상세 기간과 설정, 내 기록 (12/10) */
+.challenge-facts { display: grid; gap: 10px; margin: 0; }
+.challenge-facts div { display: flex; justify-content: space-between; gap: 12px; }
+.challenge-facts dt { color: var(--color-muted); }
+.challenge-facts dd { margin: 0; font-weight: 600; text-align: right; }
+.challenge-record__total { font-size: 17px; font-weight: 700; }
+.challenge-record__total .challenge-muted { font-weight: 400; }
+.challenge-record__head,
+.challenge-record__week { display: grid; grid-template-columns: 64px repeat(7, 1fr); align-items: center; gap: 6px; }
+.challenge-record__head span { font-size: 13px; text-align: center; color: var(--color-muted); }
+.challenge-record { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.challenge-record__week { padding: 4px 6px; border: 1px solid transparent; border-radius: 10px; }
+.challenge-record__week.is-met { border-color: var(--color-primary); }
+.challenge-record__label { font-size: 13px; color: var(--color-muted); }
+.challenge-record__day { justify-self: center; width: 22px; height: 22px; border-radius: 6px; background: #e8eaf8; }
+.challenge-record__day.is-checked { background: var(--color-primary); }
+.challenge-record__day.is-out { background: transparent; border: 1px dashed var(--color-line); }

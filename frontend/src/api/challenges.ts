@@ -78,16 +78,26 @@ export async function readChallenge(id: number, signal: AbortSignal) {
   const response = await apiFetch('/challenges/' + id, { signal })
   if (!response.ok) throw await toApiError(response)
   const challenge: {
-    id: number; title: string; status: string; times_per_week: number;
-    participants: { is_me: boolean; status: string }[];
+    id: number; title: string; status: string; times_per_week: number; mode: string;
+    starts_on: string; ends_on: string | null;
+    participants: { is_me: boolean; status: string; times_per_week: number; nickname: string }[];
     my_checks: string[];
   } = await response.json()
+  const today = dateInSeoul()
+  const me = challenge.participants.find((member) => member.is_me)
+  const isOver = challenge.status !== 'ACTIVE' || (challenge.ends_on !== null && today > challenge.ends_on)
   return {
     id: challenge.id,
     title: challenge.title,
-    timesPerWeek: challenge.times_per_week,
-    canCheck: challenge.status === 'ACTIVE' && challenge.participants.some((member) => member.is_me && member.status === 'JOINED'),
-    checkedToday: challenge.my_checks.includes(dateInSeoul()),
+    timesPerWeek: me?.times_per_week ?? challenge.times_per_week, // 내 개인 목표 (8-8 PATCH /me), 없으면 챌린지 기본값
+    // 종료일이 지나도 서버 상태는 ACTIVE로 남아 있어서(12/10 기준) 날짜로도 막음, 서버도 기간 밖 체크는 409
+    canCheck: !isOver && me?.status === 'JOINED',
+    checkedToday: challenge.my_checks.includes(today),
+    startsOn: challenge.starts_on,
+    endsOn: challenge.ends_on,
+    isOver,
+    partners: challenge.participants.filter((member) => !member.is_me && member.status === 'JOINED').map((member) => member.nickname),
+    myChecks: challenge.my_checks,
   }
 }
 

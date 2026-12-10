@@ -2,7 +2,7 @@ import { dateInSeoul, type Challenge, type ChallengeCreateBody, type ChallengePr
 import type { CrisisNotice } from './crisisNotice'
 import { ApiError } from './client'
 import { partnerNickname } from './pairs.mock'
-import { WEEKDAYS, weekdayOf } from '../challenges/progress'
+import { WEEKDAYS, weekStartOf, weekdayOf } from '../challenges/progress'
 
 const demoChallenges: Challenge[] = [
   { id: 1, title: '점심 후 10분 걷기', challenge_template_id: 1, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 2, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 9, streak_weeks: 2 },
@@ -26,14 +26,44 @@ function findChallenge(id: number): Challenge {
   return challenge
 }
 
+// 상세 기간, 기록 데모 : 3주 전 월요일에 시작, 4주짜리. 3번은 지난주에 끝난 챌린지
+function demoPeriod(id: number): { startsOn: string; endsOn: string | null } {
+  const monday = weekStartOf(dateInSeoul())
+  const shift = (date: string, days: number) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10)
+  if (id === 3) return { startsOn: shift(monday, -28), endsOn: shift(monday, -1) }
+  if (id === 2) return { startsOn: shift(monday, -14), endsOn: null }
+  return { startsOn: shift(monday, -21), endsOn: shift(monday, 6) }
+}
+
+/** 지난 주들은 목표 근처로 채우고, 이번 주는 목록의 this_week, checked_today와 맞춤 */
+function demoChecks(challenge: Challenge, startsOn: string): string[] {
+  const monday = weekStartOf(dateInSeoul())
+  const at = (date: string, days: number) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10)
+  const past: string[] = []
+  for (let week = Date.parse(startsOn + 'T00:00:00Z'); week < Date.parse(monday + 'T00:00:00Z'); week += 7 * 86_400_000) {
+    const start = new Date(week).toISOString().slice(0, 10)
+    const count = Math.max(0, challenge.this_week.target - (past.length % 2)) // 주마다 목표, 목표-1 번갈아
+    for (let i = 0; i < count; i += 1) past.push(at(start, (i * 2) % 7))
+  }
+  const thisWeek = myCheckedDays(challenge).map((day) => at(monday, WEEKDAYS.indexOf(day)))
+  return [...past, ...thisWeek]
+}
+
 export function readChallenge(id: number) {
   const challenge = findChallenge(id)
+  const { startsOn, endsOn } = demoPeriod(id)
+  const isOver = endsOn !== null && dateInSeoul() > endsOn
   return {
     id,
     title: challenge.title,
     timesPerWeek: challenge.this_week.target,
-    canCheck: !challenge.decision_required,
+    canCheck: !challenge.decision_required && !isOver,
     checkedToday: challenge.checked_today,
+    startsOn,
+    endsOn,
+    isOver,
+    partners: partners[id] ? [partners[id].nickname] : [],
+    myChecks: demoChecks(challenge, startsOn),
   }
 }
 
