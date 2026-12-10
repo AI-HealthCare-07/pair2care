@@ -59,9 +59,11 @@ export function listPairs(status: 'ACCEPTED' | 'PENDING'): Pair[] {
   return pairs.filter((pair) => pair.status === status).map((pair) => ({ ...pair }))
 }
 
-export function endPair(pairId: number): void {
+export function endPair(pairId: number, expectedStatus: 'PENDING' | 'ACCEPTED'): void {
   const pair = pairs.find((item) => item.pair_id === pairId && item.status !== 'ENDED')
   if (!pair) throw new ApiError(404, '짝꿍을 찾을 수 없어요.')
+  if (pair.status !== expectedStatus)
+    throw new ApiError(409, '그사이 짝꿍 상태가 바뀌었어요. 목록을 다시 불러와 주세요.', 'PAIR_STATUS_CHANGED')
   pair.status = 'ENDED'
   const code = codeOfPair[pairId]
   if (code && invites[code]) invites[code].status = 'ENDED'

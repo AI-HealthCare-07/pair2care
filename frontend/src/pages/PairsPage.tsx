@@ -6,7 +6,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../api/client'
-import { createInvite, endPair, isPairChallengeEnabled, isPairEnabled, listPairs, type Pair } from '../api/pairs'
+import {
+  createInvite,
+  endPair,
+  isPairChallengeEnabled,
+  isPairEnabled,
+  isPairStatusChanged,
+  listPairs,
+  type Pair,
+} from '../api/pairs'
 import Button from '../components/common/Button'
 import ComingSoon from '../components/common/ComingSoon'
 import { PairIcon } from '../components/common/NavIcons'
@@ -110,7 +118,7 @@ function Pairs() {
     if (!window.confirm(question)) return
     setMessage(null)
     try {
-      await endPair(pair.pair_id)
+      await endPair(pair.pair_id, pair.partner ? 'ACCEPTED' : 'PENDING')
       setMessage({ text: pair.partner ? '짝꿍을 해제했어요.' : '초대를 취소했어요.', isError: false })
       if (!pair.partner && pair.invite_url) {
         const url = pair.invite_url
@@ -121,6 +129,15 @@ function Pairs() {
       }
       reload()
     } catch (problem) {
+      if (isPairStatusChanged(problem)) {
+        // 초대를 보고 취소했는데 그사이 수락됨 → 끊지 않고 목록만 새로 (#306)
+        const text = pair.partner
+          ? '그사이 짝꿍 상태가 바뀌었어요. 목록을 새로 불러왔어요.'
+          : '그사이 상대가 초대를 수락해서 짝꿍이 됐어요. 목록을 새로 불러왔어요.'
+        setMessage({ text, isError: true })
+        reload()
+        return
+      }
       setMessage({ text: errorText(problem, '처리하지 못했어요. 잠시 후 다시 시도해 주세요.'), isError: true })
     }
   }
