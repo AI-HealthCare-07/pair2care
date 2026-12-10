@@ -41,4 +41,9 @@
 .challenge-detail__card p { margin: 0; }
 .challenge-detail__title { margin: 0; font-size: 22px; line-height: 1.4; }
 /* 습관을 고른 뒤 내려 줄 자리 : 위 고정 바(TopBar)에 이름 칸이 가리지 않게 여백 */
-.challenge-create__details { scroll-margin-top: calc(80px + env(safe-area-inset-top, 0px)); }
+.challenge-step-title { margin: 0; font-size: 18px; font-weight: 700; }
+/* S-14 ② 맨 위 고른 습관 한 줄 */
+.habit-picked { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 2px solid var(--color-primary); border-radius: 16px; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); font-size: 17px; }
+.habit-picked strong { flex: 1; min-width: 0; }
+.habit-picked__change { flex-shrink: 0; color: var(--color-muted); font-size: 15px; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+.habit-picked__change[aria-disabled='true'] { opacity: 0.4; pointer-events: none; } /* 저장 중엔 못 누름 */
