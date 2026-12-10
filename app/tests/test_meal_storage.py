@@ -199,6 +199,106 @@ def test_unknown_storage_fails_at_startup(env: Env, storage: str) -> None:
     assert_no_setting_values(error)
 
 
+# R2_ENDPOINT는 https://호스트[:포트][/]만 (#326 리뷰). 스킴 https만 소문자, 호스트 대소문자는 상관없음. Cloudflare 도메인 제한 없음
+BAD_R2_ENDPOINTS = [
+    "http://r2.example.com",
+    "ftp://r2.example.com",
+    "r2.example.com",
+    "HTTPS://r2.example.com",
+    "Https://r2.example.com",
+    "https:/r2.example.com",
+    "https:r2.example.com",
+    "https://",
+    "https:///r2.example.com",
+    "https://user:pass@r2.example.com",
+    "https://user@r2.example.com",
+    "https://r2.example.com?a=1",
+    "https://r2.example.com/?",
+    "https://r2.example.com/#",
+    "https://r2.example.com#x",
+    " https://r2.example.com",
+    "https://r2.example.com ",
+    "https://r2.exa mple.com",
+    "https://r2.example.com\t",
+    "https://r2.example.com\x7f",
+    "https://r2.example.com\\bucket",
+    "https://r2.example.com:",
+    "https://r2.example.com:0",
+    "https://r2.example.com:abc",
+    "https://r2.example.com:65536",
+    "https://r2.example.com:+1",
+    "https://r2.example.com/bucket",
+    "https://r2.example.com/.",
+    "https://r2.example.com//",
+    "https://r2%41.example.com",
+    "https://r2.example.com;x",
+    "https://r2_x.example.com",
+    "https://[2001:db8::1",
+    "https://[not-ip]",
+]
+R2_ENDPOINT_ERROR_START = re.escape("R2_ENDPOINT는 https 주소여야 해요 (스킴 https는 소문자로만")
+PYDANTIC_LINK = re.compile(r"https://errors\.pydantic\.dev\S*")
+GOOD_R2_ENDPOINTS = [
+    "https://r2.example.com",
+    f"https://{HEX}.r2.example.com",  # 실제 R2 모양(계정 id 32자리.r2.…)을 example.com으로
+    f"https://{HEX}.eu.r2.example.com",  # 관할 지역 모양
+    "https://r2.example.com/",
+    "https://r2.example.com:8443",
+    "https://R2.Example.COM",  # 호스트 대문자는 됨 (대문자 스킴 HTTPS://는 위 BAD_R2_ENDPOINTS)
+    "https://192.0.2.10",
+    "https://[2001:db8::1]:443/",
+]
+
+
+@pytest.mark.usefixtures("clean_storage_env")
+@pytest.mark.parametrize("env", [Env.LOCAL, Env.PROD])
+@pytest.mark.parametrize("endpoint", BAD_R2_ENDPOINTS)
+def test_r2_storage_rejects_non_https_endpoint_at_startup(env: Env, endpoint: str) -> None:
+    """r2면 R2_ENDPOINT가 https 주소가 아닐 때 시작 못 함. 문구엔 설정 이름만, 넣은 값·다른 값은 없음."""
+    with pytest.raises(ValidationError, match=R2_ENDPOINT_ERROR_START) as error:
+        make_storage_config(env, MEAL_STORAGE="r2", **{**R2_SETTINGS, "R2_ENDPOINT": endpoint})
+
+    # 오류 끝에 붙는 pydantic 안내 링크(https://errors.pydantic.dev/...)는 빼고 봄 ("https://"만 넣은 경우)
+    message = PYDANTIC_LINK.sub("", str(error.value))
+    assert endpoint.strip() not in message
+    assert_no_setting_values(error)
+
+
+@pytest.mark.usefixtures("clean_storage_env")
+@pytest.mark.parametrize("env", [Env.LOCAL, Env.DEV, Env.PROD])
+def test_r2_storage_rejects_http_endpoint_in_every_env(env: Env) -> None:
+    with pytest.raises(ValidationError, match=R2_ENDPOINT_ERROR_START):
+        make_storage_config(env, MEAL_STORAGE="r2", **{**R2_SETTINGS, "R2_ENDPOINT": "http://r2.example.com"})
+
+
+@pytest.mark.usefixtures("clean_storage_env")
+@pytest.mark.parametrize("endpoint", GOOD_R2_ENDPOINTS)
+def test_r2_storage_accepts_https_endpoint(endpoint: str) -> None:
+    """포트, 끝 `/`, IP 주소도 됨. 값은 고치지 않고 그대로 보관."""
+    settings = make_storage_config(Env.PROD, MEAL_STORAGE="r2", **{**R2_SETTINGS, "R2_ENDPOINT": endpoint})
+
+    assert settings.R2_ENDPOINT == endpoint
+
+
+@pytest.mark.usefixtures("clean_storage_env")
+@pytest.mark.parametrize("empty_value", ["", "   "])
+def test_r2_empty_endpoint_reports_empty_before_https(empty_value: str) -> None:
+    """빈 R2_ENDPOINT는 https 검사보다 빈 설정 검사가 먼저 (기존 문구 그대로)."""
+    with pytest.raises(ValidationError, match="R2 설정이 비어 있어요: R2_ENDPOINT") as error:
+        make_storage_config(Env.PROD, MEAL_STORAGE="r2", **{**R2_SETTINGS, "R2_ENDPOINT": empty_value})
+
+    assert "https" not in error.value.errors()[0]["msg"]
+
+
+@pytest.mark.usefixtures("clean_storage_env")
+@pytest.mark.parametrize("endpoint", ["http://r2.example.com", "not a url"])
+def test_local_storage_ignores_r2_endpoint(endpoint: str) -> None:
+    """local은 R2_ENDPOINT를 보지 않음 (로컬 개발은 그대로)."""
+    settings = make_storage_config(Env.LOCAL, MEAL_STORAGE="local", R2_ENDPOINT=endpoint)
+
+    assert settings.MEAL_STORAGE == "local"
+
+
 # ---------- 로컬 디스크 ----------
 
 
@@ -423,6 +523,29 @@ def test_r2_missing_setting_fails_on_first_use_without_values(
     assert empty_setting in message
     assert all(value not in message for value in (FAKE_SECRET, R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_BUCKET))
     meal_storage.reset_r2_client()
+
+
+@pytest.mark.parametrize("endpoint", BAD_R2_ENDPOINTS)
+@pytest.mark.parametrize("call", ["get", "put"])
+def test_r2_non_https_endpoint_fails_on_first_use(
+    r2_settings: None, monkeypatch: pytest.MonkeyPatch, endpoint: str, call: str
+) -> None:
+    """시작 뒤 R2_ENDPOINT가 바뀌어도 클라이언트를 처음 만들 때 같은 규칙으로 막음. boto3 클라이언트는 안 만들고 값도 안 보임."""
+    monkeypatch.setattr(config, "R2_ENDPOINT", endpoint)
+    made: list[str] = []
+    monkeypatch.setattr(meal_storage.boto3, "client", lambda *args, **kwargs: made.append("client"))
+
+    with pytest.raises(meal_storage.MealStorageConfigError) as error:
+        if call == "get":
+            meal_storage.get(f"meals/7/{HEX}.jpg")
+        else:
+            meal_storage.put(7, IMAGE, "jpg")
+
+    message = str(error.value)
+    assert "R2_ENDPOINT" in message
+    assert all(value not in message for value in (endpoint, FAKE_SECRET, R2_ACCESS_KEY_ID, R2_BUCKET, "pass"))
+    assert error.value.__context__ is None  # pydantic 오류(입력값 포함)가 딸려 나가지 않게
+    assert made == []
 
 
 def test_unknown_storage_mode_fails_on_first_use(monkeypatch: pytest.MonkeyPatch) -> None:
