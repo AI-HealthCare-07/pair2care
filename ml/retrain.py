@@ -4,13 +4,17 @@
 쌍 내용(행)은 로그, MLflow, 출력에 남기지 않음. 개수와 지표만.
 """
 
+import argparse
 import json
-from collections.abc import Callable, Mapping
+import os
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
 
+import mlflow
 import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
@@ -20,7 +24,7 @@ from app.models.risk_predictions import Disease
 from app.services.prediction.display_text import years_text
 from app.services.prediction.features import FEATURE_NAMES, MAX_AGE, MIN_AGE, SEX_CODE_BY_LABEL, calculate_bmi
 from app.services.prediction.health_age import factors_with_years, item_years
-from app.services.prediction.model import LogisticModel
+from app.services.prediction.model import LogisticModel, read_model_file
 from ml.compare import MODELS, N_BOOTSTRAP, auroc_difference, bootstrap_indices, percentile_interval
 from ml.evaluate import count_wrong_sign, to_level, to_score
 from ml.retrain_compare import (
@@ -38,7 +42,19 @@ from ml.retrain_compare import (
     judge_slope,
 )
 from ml.serving_json import to_server_json
-from ml.train import SEED, DiseaseConfig, fit_coefficients, server_probability, split_holdout
+from ml.train import (
+    DISEASES,
+    SEED,
+    DiseaseConfig,
+    build_xy,
+    file_sha256,
+    fit_coefficients,
+    load_raw,
+    select_target,
+    server_probability,
+    setup_mlflow,
+    split_holdout,
+)
 
 # 후보 = 학습용 쌍(x, y)으로 만들어 시험 입력에 확률을 냄. 만들 수 없으면 None
 Candidate = Callable[[pd.DataFrame, pd.Series, pd.DataFrame], np.ndarray | None]
@@ -1306,3 +1322,122 @@ def run_update_selection(
     return result, build_updated_json(
         current_spec, intercept=new_intercept, coefficients=new_coefficients, run_id=run_id
     )
+
+
+# ───── 명령줄 ─────
+# 실행 (레포 루트, 원본 위치는 envs/.local.env의 KNHANES_DIR. 쌍 CSV는 scripts/export_feedback.py, 치우침 JSON은
+# scripts/check_input_drift.py --summary가 만든 파일):
+#   uv run --env-file envs/.local.env --group ml python -m ml.retrain --pairs 쌍.csv --disease diabetes \
+#       --selection-bias selection_bias.json --exported-on 2026-12-10 --out-dir 레포밖폴더
+# 교체면 새 JSON은 --out-dir에만 저장. 레포 model_files/ 교체는 사람이 결과를 보고 PR (train.py와 같음)
+
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="재학습 비교: 사용자 쌍으로 지금 모델을 그대로 둘지, 어떻게 고칠지 고름"
+    )
+    parser.add_argument("--pairs", type=Path, required=True, help="쌍 CSV (scripts/export_feedback.py)")
+    parser.add_argument("--disease", choices=tuple(DISEASES), required=True)
+    parser.add_argument(
+        "--selection-bias", type=Path, default=None, help="치우침 집계 JSON (없으면 치우침 판단 불가로 교체 안 됨)"
+    )
+    parser.add_argument(
+        "--exported-on",
+        type=date.fromisoformat,
+        required=True,
+        help="쌍 CSV를 꺼낸 날짜 YYYY-MM-DD (CSV에 날짜 칸이 없어서 직접 입력)",
+    )
+    parser.add_argument(
+        "--out-dir", type=Path, default=None, help="교체일 때 새 서버 JSON을 저장할 폴더 (레포 밖 권장)"
+    )
+    return parser.parse_args(argv)
+
+
+def run_from_files(
+    pairs_path: Path,
+    *,
+    cfg: DiseaseConfig,
+    current_spec: Mapping[str, Any],
+    knhanes_x: pd.DataFrame,
+    knhanes_y: pd.Series,
+    bias_path: Path | None,
+    exported_on: date,
+    run_id: str,
+    out_dir: Path | None,
+    bootstrap_rounds: int = BOOTSTRAP_ROUNDS,
+    brier_rounds: int = BRIER_ROUNDS,
+    check_rounds: int = N_BOOTSTRAP,
+    seed: int = SEED,
+) -> tuple[RetrainResult, dict[str, Any], Path | None]:
+    """파일로 한 질환 재학습 비교. (결과, MLflow 기록 모양, 저장한 새 JSON 경로 또는 None).
+
+    쌍 CSV 내용은 이 안에서만 쓰고 기록에는 파일 지문(sha256)과 집계만 남김.
+    """
+    result, new_json = run_update_selection(
+        pd.read_csv(pairs_path),
+        cfg,
+        current_spec,
+        knhanes_x,
+        knhanes_y,
+        read_selection_bias(bias_path),
+        run_id,
+        bootstrap_rounds=bootstrap_rounds,
+        brier_rounds=brier_rounds,
+        check_rounds=check_rounds,
+        seed=seed,
+    )
+    record = mlflow_record(
+        result, disease=cfg.code, pairs_sha256=file_sha256(pairs_path), exported_on=exported_on.isoformat()
+    )
+    saved = None
+    if new_json is not None and out_dir is not None:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        saved = out_dir / cfg.file_name
+        saved.write_text(json.dumps(new_json, ensure_ascii=False, indent=2), encoding="utf-8")
+    return result, record, saved
+
+
+def summary_text(result: RetrainResult, cfg: DiseaseConfig) -> str:
+    """터미널에 보일 집계 요약 한 줄 (행 내용 없음)."""
+    persons = result.persons
+    people = (
+        f"위험 {persons.positive} / 정상 {persons.negative} / 섞인 {persons.mixed}명" if persons else "사람 수 없음"
+    )
+    reasons = ",".join(str(reason) for reason in result.defer_reasons) or "-"
+    return (
+        f"{cfg.code}: 판정 {result.decision} | 고른 후보 {result.chosen or '-'} | 미룸 이유 {reasons} "
+        f"| 쌍 {result.n_pairs}개, {people}"
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    args = parse_args(argv)
+    if "KNHANES_DIR" not in os.environ:
+        raise SystemExit("KNHANES_DIR가 없음: envs/.local.env에 넣고 --env-file로 실행")
+    cfg = DISEASES[args.disease]
+    knhanes_x, knhanes_y = build_xy(select_target(load_raw(Path(os.environ["KNHANES_DIR"])), args.disease))
+    current_spec = read_model_file(Disease(cfg.code))
+    setup_mlflow()
+    with mlflow.start_run(run_name=f"retrain:{cfg.code}") as run:
+        result, record, saved = run_from_files(
+            args.pairs,
+            cfg=cfg,
+            current_spec=current_spec,
+            knhanes_x=knhanes_x,
+            knhanes_y=knhanes_y,
+            bias_path=args.selection_bias,
+            exported_on=args.exported_on,
+            run_id=run.info.run_id,
+            out_dir=args.out_dir,
+        )
+        mlflow.log_params(record["params"])
+        mlflow.log_metrics(record["metrics"])
+        mlflow.set_tags(record["tags"])
+        mlflow.log_dict(record["summary"], "retrain_summary.json")
+    print(summary_text(result, cfg))
+    if saved is not None:
+        print(f"새 모델 JSON: {saved} (레포 model_files 교체는 결과를 보고 PR)")
+
+
+if __name__ == "__main__":
+    main()

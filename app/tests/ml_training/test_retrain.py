@@ -6,6 +6,7 @@ CI test 작업은 app 그룹만 설치해서 sklearn, mlflow, pyreadstat이 없�
 import json
 import re
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +70,7 @@ from ml.retrain import (  # noqa: E402
     mlflow_record,
     needs_curve_review,
     needs_refit_checks,
+    parse_args,
     person_bootstrap_rounds,
     person_folds,
     pooled_resamples,
@@ -77,11 +79,12 @@ from ml.retrain import (  # noqa: E402
     record_health_age,
     record_overfitting,
     reference_values,
+    run_from_files,
     run_update_selection,
     select_pairs,
 )
 from ml.retrain_compare import Criterion, Decision, DeferReason, Judgement  # noqa: E402
-from ml.train import DISEASES, fit_coefficients, server_probability  # noqa: E402
+from ml.train import DISEASES, file_sha256, fit_coefficients, server_probability  # noqa: E402
 
 
 def make_pair_rows() -> pd.DataFrame:
@@ -1376,6 +1379,57 @@ def test_mlflow_record_keeps_judgements_and_level_changes_when_replacing() -> No
     assert record["metrics"]["level_changed_rate_pairs"] == pytest.approx(0.06)
     assert record["tags"]["judgement_slope"] == "pass"
     assert record["summary"]["level_changes_knhanes"]["moves"] == {"CAUTION->HIGH": 0.04, "HIGH->CAUTION": 0.02}
+
+
+# ───── 명령줄 (파일 읽기, 교체일 때만 저장. 국건영 원자료, MLflow 쓰기는 main에서만) ─────
+
+
+def test_parse_args_requires_exported_on_as_date() -> None:
+    # 뽑은 날짜는 쌍 CSV에 칸이 없어서 꺼낸 사람이 직접 입력 (12/10 성은 결정). 빠지거나 날짜 모양이 아니면 바로 멈춤
+    base = ["--pairs", "pairs.csv", "--disease", "diabetes", "--selection-bias", "bias.json"]
+
+    args = parse_args([*base, "--exported-on", "2026-12-10"])
+
+    assert args.exported_on == date(2026, 12, 10)
+    assert args.disease == "diabetes"
+    with pytest.raises(SystemExit):
+        parse_args(base)
+    with pytest.raises(SystemExit):
+        parse_args([*base, "--exported-on", "12/10"])
+    with pytest.raises(SystemExit):
+        parse_args(["--pairs", "pairs.csv", "--disease", "cancer", "--exported-on", "2026-12-10"])
+
+
+def test_run_from_files_saves_new_json_only_when_replacing(tmp_path: Path) -> None:
+    # 파일 경로로 돌림: 쌍 CSV, 치우침 JSON → 결과, MLflow 기록 모양(파일 지문, 뽑은 날짜), 교체일 때만 --out-dir에 새 JSON
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    bias_path = tmp_path / "selection_bias.json"
+    bias_path.write_text(json.dumps(no_bias_summary(RUN_PERSONS)), encoding="utf-8")
+    replace_csv, keep_csv = tmp_path / "replace.csv", tmp_path / "keep.csv"
+    make_run_pairs(spec, RUN_PERSONS, shift=1.0, seed=72).to_csv(replace_csv, index=False)
+    make_run_pairs(spec, RUN_PERSONS, shift=0.0, seed=73).to_csv(keep_csv, index=False)
+    common = {
+        "cfg": DISEASES["diabetes"],
+        "current_spec": spec,
+        "knhanes_x": knhanes_x,
+        "knhanes_y": knhanes_y,
+        "bias_path": bias_path,
+        "exported_on": date(2026, 12, 10),
+        "run_id": "retrain-run",
+        **FAST,
+    }
+
+    replaced, record, saved = run_from_files(replace_csv, out_dir=tmp_path / "out_replace", **common)
+    kept, _, not_saved = run_from_files(keep_csv, out_dir=tmp_path / "out_keep", **common)
+
+    assert replaced.decision is Decision.REPLACE
+    assert record["tags"]["pairs_sha256"] == file_sha256(replace_csv)
+    assert record["tags"]["exported_on"] == "2026-12-10"
+    assert saved == tmp_path / "out_replace" / "diabetes.json"
+    assert json.loads(saved.read_text(encoding="utf-8"))["model_version"] == "diabetes_risk:v3"
+    assert kept.decision is Decision.KEEP_CURRENT_BEST
+    assert not_saved is None
+    assert not (tmp_path / "out_keep").exists() or not any((tmp_path / "out_keep").iterdir())
 
 
 def test_run_does_not_replace_with_only_mixed_persons() -> None:
