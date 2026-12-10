@@ -674,14 +674,14 @@ class HealthAgeCheck:
 
     is_computable: 나이 계수 > 0 (아니면 건강 나이를 계산할 수 없어 탈락)
     gap, current_gap: 5겹 교차 적합 정확도(가중 |차이|), 새 모델과 v2 방식(국건영만)
-    gap_difference: (새 − v2) 95% 구간 / monotonic_violations: 배포될 모델의 단조 위반 사람 수
+    gap_difference: (새 − v2) 95% 구간 / monotonic_violations: 배포될 모델의 단조 위반 사람 수 (계산 못 하면 None)
     """
 
     is_computable: bool
     gap: float
     current_gap: float
     gap_difference: Interval
-    monotonic_violations: int
+    monotonic_violations: int | None
     judgement: Judgement
 
 
@@ -690,7 +690,7 @@ NOT_COMPUTABLE: Final = HealthAgeCheck(
     gap=float("nan"),
     current_gap=float("nan"),
     gap_difference=(float("nan"), float("nan")),
-    monotonic_violations=0,
+    monotonic_violations=None,
     judgement=Judgement.FAIL,
 )
 

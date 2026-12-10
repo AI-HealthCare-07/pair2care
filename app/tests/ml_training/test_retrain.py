@@ -51,6 +51,7 @@ from ml.retrain import (  # noqa: E402
     fit_intercept_shift,
     fit_recalibration,
     has_enough_persons,
+    health_age_gap,
     judge_not_worse_than_current,
     make_candidates,
     needs_refit_checks,
@@ -59,6 +60,7 @@ from ml.retrain import (  # noqa: E402
     recalibrated_coefficients,
     record_health_age,
     record_overfitting,
+    reference_values,
     select_pairs,
 )
 from ml.retrain_compare import Judgement  # noqa: E402
@@ -331,6 +333,25 @@ def test_collect_out_of_bag_averages_predictions_from_rounds_where_pair_was_left
     assert np.all(np.isnan(result.predictions["constant"][~left_out]))
     assert np.all(np.isnan(result.predictions["never"]))
     assert result.failed_rounds == {"constant": 0, "age": 0, "never": 30}
+
+
+def test_collect_out_of_bag_trains_only_on_drawn_pairs() -> None:
+    # "학습한 정답의 평균"을 내는 후보: 뽑힌 쌍으로 학습했는지에 따라 값이 달라짐 → 안 뽑힌 쌍으로 학습하면(누수) 실패
+    data = make_pair_data(40, seed=10)
+    rounds = person_bootstrap_rounds(data.person, n_rounds=30, seed=11)
+    candidates = {"train_mean": lambda train_x, train_y, test_x: np.full(len(test_x), float(train_y.mean()))}
+
+    result = collect_out_of_bag(data, candidates, rounds)
+
+    labels = data.y.to_numpy()
+    sums, counts = np.zeros(len(labels)), np.zeros(len(labels))
+    for inside, outside in rounds:
+        if len(outside) == 0:
+            continue
+        sums[outside] += labels[inside].mean()
+        counts[outside] += 1
+    left_out = counts > 0
+    assert np.allclose(result.predictions["train_mean"][left_out], sums[left_out] / counts[left_out])
 
 
 def test_count_empty_rounds_counts_rounds_without_both_labels_left_out() -> None:
@@ -686,7 +707,24 @@ def test_check_health_age_fails_when_age_coefficient_is_not_positive() -> None:
     )
 
     assert not result.is_computable
+    assert result.monotonic_violations is None  # 계산하지 않은 것을 "위반 0"으로 보이지 않게
     assert result.judgement == Judgement.FAIL
+
+
+def test_health_age_gap_matches_hand_calculation() -> None:
+    # 가상 남자 5명. 기준 위험 = 같은 성별 ±2살 실제 위험 (40, 41세: 40–42세 3명 중 2명 = 2/3, 52세: 52세 1명 = 0)
+    # 5번째(건강 나이 75)는 69세 초과라 비교에서 빠짐
+    x = pd.DataFrame({"sex": [1, 1, 1, 1, 1], "age": [40, 41, 42, 52, 45]})
+    y = pd.Series([1, 0, 1, 0, 1])
+    health_age = np.array([40.0, 41.0, 52.0, 52.0, 75.0])
+
+    reference = reference_values(health_age, x, y)
+    gap = health_age_gap(health_age, x["age"].to_numpy(dtype=float), y.to_numpy(), reference, np.arange(5))
+
+    assert np.allclose(reference[:4], [2 / 3, 2 / 3, 0.0, 0.0])
+    assert np.isnan(reference[4])
+    # (건강 나이 − 실제 나이) 구간: 0살 구간 {1, 2, 4번째} 실제 1/3 vs 기준 4/9 → 1/9 × 3명, 10살 구간 {3번째} 1 vs 0 → 1 × 1명
+    assert gap == pytest.approx((1 / 9 * 3 + 1 * 1) / 4)
 
 
 def test_count_monotonic_violations_counts_people_whose_health_age_drops() -> None:
