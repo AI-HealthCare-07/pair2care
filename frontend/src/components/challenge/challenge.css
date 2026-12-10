@@ -46,3 +46,4 @@
 .habit-picked { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 2px solid var(--color-primary); border-radius: 16px; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); font-size: 17px; }
 .habit-picked strong { flex: 1; min-width: 0; }
 .habit-picked__change { flex-shrink: 0; color: var(--color-muted); font-size: 15px; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+.habit-picked__change[aria-disabled='true'] { opacity: 0.4; pointer-events: none; } /* 저장 중엔 못 누름 */

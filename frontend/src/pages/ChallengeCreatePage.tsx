@@ -57,12 +57,6 @@ export default function ChallengeCreatePage() {
   const [saving, setSaving] = useState(false)
   // 저장을 기다리는 동안 뒤로 가서 화면을 떠났으면, 끝난 뒤 상세로 다시 끌고 가지 않음 (#258 CodeRabbit)
   const mounted = useRef(true)
-  // 저장을 기다리는 사이 다른 습관이나 ①로 옮겼으면 앞 요청 결과(상세로 이동, 오류)는 버림 (#340 CodeRabbit).
-  // 같은 주소의 화면이라 컴포넌트가 그대로 남아서 mounted만으로는 못 막음
-  const currentSearch = useRef(location.search)
-  useEffect(() => {
-    currentSearch.current = location.search
-  }, [location.search])
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -86,6 +80,7 @@ export default function ChallengeCreatePage() {
   // ②에서 뒤로 : 들어온 곳(① 또는 S-13)으로. 주소를 바로 열었으면(앞 기록 없음) ①로, partner는 그대로 (#340 CodeRabbit)
   // ①에서 뒤로 : 목록
   function back() {
+    if (saving) return // 저장 중엔 머묾 (위 submit 참고)
     if (!isDetails) navigate('/challenges', { replace: true })
     else if (location.key !== 'default') navigate(-1)
     else navigate(createPath(null), { replace: true })
@@ -152,17 +147,15 @@ export default function ChallengeCreatePage() {
     if (Object.keys(found).length > 0) return
     setServerError(null)
     setSaving(true)
-    const requestSearch = location.search
-    const isStale = () => currentSearch.current !== requestSearch
+    // 저장하는 동안은 다른 습관, 뒤로 버튼을 막음. 그래도 브라우저 뒤로 가기로 ①에 갔으면 결과를 버리지 않고 만든 챌린지 상세로 보냄
+    // (버리면 서버엔 이미 생겼는데 모르고 다시 저장해서 두 개가 됨, #340 현지 리뷰)
     try {
       const { id, crisisNotice } = await createChallenge(toCreateRequest(form))
       // 109 안내는 상세 화면 위에 띄움 (만들자마자 넘어가서 여기선 보일 틈이 없음, REQ-NFR-015)
       if (!mounted.current) return
-      if (isStale()) return setSaving(false)
       navigate(`/challenges/${id}`, { replace: true, state: { crisis_notice: crisisNotice } })
     } catch (problem) {
       if (!mounted.current) return
-      if (isStale()) return setSaving(false)
       setServerError(problem instanceof ApiError ? problem.message : '챌린지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.')
       setSaving(false)
     }
@@ -215,124 +208,132 @@ export default function ChallengeCreatePage() {
       <form className="challenge-form" onSubmit={(event) => void submit(event)} noValidate>
         {loading}
         {retry}
+        {/* 고른 습관이 나오기 전(목록 불러오는 중, 실패)엔 아래 칸을 숨김. 저장해도 반응이 없던 문제 (#340 현지 리뷰) */}
         {preset && (
-          <div className="habit-picked">
-            <HabitIcon category={preset.category} selected />
-            <strong>{preset.title}</strong>
-            <Link className="habit-picked__change" to={createPath(null)}>
-              다른 습관
-            </Link>
-          </div>
-        )}
+          <>
+            <div className="habit-picked">
+              <HabitIcon category={preset.category} selected />
+              <strong>{preset.title}</strong>
+              <Link
+                className="habit-picked__change"
+                to={createPath(null)}
+                aria-disabled={saving || undefined}
+                onClick={(event) => saving && event.preventDefault()}
+              >
+                다른 습관
+              </Link>
+            </div>
 
-        <Input
-          label="챌린지 이름"
-          hint="비워 두면 고른 습관 이름으로 만들어요"
-          placeholder={form.templateTitle || '예) 점심 먹고 10분 걷기'}
-          value={form.title}
-          maxLength={100}
-          onChange={(event) => setForm((prev) => ({ ...prev, title: event.target.value }))}
-          error={errors.title}
-        />
+            <Input
+              label="챌린지 이름"
+              hint="비워 두면 고른 습관 이름으로 만들어요"
+              placeholder={form.templateTitle || '예) 점심 먹고 10분 걷기'}
+              value={form.title}
+              maxLength={100}
+              onChange={(event) => setForm((prev) => ({ ...prev, title: event.target.value }))}
+              error={errors.title}
+            />
 
-        <fieldset>
-          <legend>일주일에 몇 번 할까요?</legend>
-          <div className="times-stepper">
-            <button
-              type="button"
-              aria-label="한 번 줄이기"
-              disabled={form.timesPerWeek <= MIN_TIMES_PER_WEEK}
-              onClick={() => setForm((prev) => ({ ...prev, timesPerWeek: clampTimesPerWeek(prev.timesPerWeek - 1) }))}
-            >
-              −
-            </button>
-            <output aria-live="polite">주 {form.timesPerWeek}회</output>
-            <button
-              type="button"
-              aria-label="한 번 늘리기"
-              disabled={form.timesPerWeek >= MAX_TIMES_PER_WEEK}
-              onClick={() => setForm((prev) => ({ ...prev, timesPerWeek: clampTimesPerWeek(prev.timesPerWeek + 1) }))}
-            >
-              +
-            </button>
-          </div>
-        </fieldset>
+            <fieldset>
+              <legend>일주일에 몇 번 할까요?</legend>
+              <div className="times-stepper">
+                <button
+                  type="button"
+                  aria-label="한 번 줄이기"
+                  disabled={form.timesPerWeek <= MIN_TIMES_PER_WEEK}
+                  onClick={() => setForm((prev) => ({ ...prev, timesPerWeek: clampTimesPerWeek(prev.timesPerWeek - 1) }))}
+                >
+                  −
+                </button>
+                <output aria-live="polite">주 {form.timesPerWeek}회</output>
+                <button
+                  type="button"
+                  aria-label="한 번 늘리기"
+                  disabled={form.timesPerWeek >= MAX_TIMES_PER_WEEK}
+                  onClick={() => setForm((prev) => ({ ...prev, timesPerWeek: clampTimesPerWeek(prev.timesPerWeek + 1) }))}
+                >
+                  +
+                </button>
+              </div>
+            </fieldset>
 
-        <Input
-          label="시작일"
-          type="date"
-          min={today}
-          value={form.startsOn}
-          onChange={(event) => setForm((prev) => ({ ...prev, startsOn: event.target.value }))}
-          error={errors.startsOn}
-        />
-        <Input
-          label="종료일"
-          type="date"
-          min={form.startsOn || today}
-          hint="비워 두면 기한 없이 계속해요"
-          value={form.endsOn}
-          onChange={(event) => setForm((prev) => ({ ...prev, endsOn: event.target.value }))}
-          error={errors.endsOn}
-        />
+            <Input
+              label="시작일"
+              type="date"
+              min={today}
+              value={form.startsOn}
+              onChange={(event) => setForm((prev) => ({ ...prev, startsOn: event.target.value }))}
+              error={errors.startsOn}
+            />
+            <Input
+              label="종료일"
+              type="date"
+              min={form.startsOn || today}
+              hint="비워 두면 기한 없이 계속해요"
+              value={form.endsOn}
+              onChange={(event) => setForm((prev) => ({ ...prev, endsOn: event.target.value }))}
+              error={errors.endsOn}
+            />
 
-        <fieldset>
-          <legend>누구와 할까요?</legend>
-          <div className="mode-choices" role="radiogroup" aria-label="함께하는 사람">
-            <Chip mode="radio" selected={form.mode !== 'PAIR'} onClick={() => pickMode('SOLO')}>
-              혼자 하기
-            </Chip>
-            <Chip mode="radio" selected={form.mode === 'PAIR'} disabled={!isPairChallengeEnabled} onClick={() => pickMode('PAIR')}>
-              {isPairChallengeEnabled ? '짝꿍과 함께' : '짝꿍과 함께 (준비 중)'}
-            </Chip>
-          </div>
-          {form.mode === 'PAIR' && (
-            <>
-              {partners === null && !partnersError && <p role="status">짝꿍 목록을 불러오고 있어요.</p>}
-              {partnersError && (
-                <p className="challenge-alert" role="alert">
-                  {partnersError}
-                </p>
-              )}
-              {partners?.length === 0 && (
-                <p className="challenge-muted">
-                  아직 짝꿍이 없어요. <Link to="/pairs">짝꿍 탭</Link>에서 초대 링크를 보내 보세요.
-                </p>
-              )}
-              {partners && partners.length > 0 && (
-                <div className="mode-choices" role="radiogroup" aria-label="함께할 짝꿍">
-                  {partners.map((pair) =>
-                    pair.partner ? (
-                      <Chip
-                        key={pair.pair_id}
-                        mode="radio"
-                        selected={form.partnerUserId === pair.partner.user_id}
-                        onClick={() => pair.partner && pickPartner(pair.partner.user_id)}
-                      >
-                        {pair.partner.nickname}
-                      </Chip>
-                    ) : null,
+            <fieldset>
+              <legend>누구와 할까요?</legend>
+              <div className="mode-choices" role="radiogroup" aria-label="함께하는 사람">
+                <Chip mode="radio" selected={form.mode !== 'PAIR'} onClick={() => pickMode('SOLO')}>
+                  혼자 하기
+                </Chip>
+                <Chip mode="radio" selected={form.mode === 'PAIR'} disabled={!isPairChallengeEnabled} onClick={() => pickMode('PAIR')}>
+                  {isPairChallengeEnabled ? '짝꿍과 함께' : '짝꿍과 함께 (준비 중)'}
+                </Chip>
+              </div>
+              {form.mode === 'PAIR' && (
+                <>
+                  {partners === null && !partnersError && <p role="status">짝꿍 목록을 불러오고 있어요.</p>}
+                  {partnersError && (
+                    <p className="challenge-alert" role="alert">
+                      {partnersError}
+                    </p>
                   )}
-                </div>
+                  {partners?.length === 0 && (
+                    <p className="challenge-muted">
+                      아직 짝꿍이 없어요. <Link to="/pairs">짝꿍 탭</Link>에서 초대 링크를 보내 보세요.
+                    </p>
+                  )}
+                  {partners && partners.length > 0 && (
+                    <div className="mode-choices" role="radiogroup" aria-label="함께할 짝꿍">
+                      {partners.map((pair) =>
+                        pair.partner ? (
+                          <Chip
+                            key={pair.pair_id}
+                            mode="radio"
+                            selected={form.partnerUserId === pair.partner.user_id}
+                            onClick={() => pair.partner && pickPartner(pair.partner.user_id)}
+                          >
+                            {pair.partner.nickname}
+                          </Chip>
+                        ) : null,
+                      )}
+                    </div>
+                  )}
+                  <p className="challenge-muted">짝꿍에게는 닉네임과 날짜별 완료 여부만 보여요.</p>
+                  {errors.partner && (
+                    <p className="challenge-alert" role="alert">
+                      {errors.partner}
+                    </p>
+                  )}
+                </>
               )}
-              <p className="challenge-muted">짝꿍에게는 닉네임과 날짜별 완료 여부만 보여요.</p>
-              {errors.partner && (
-                <p className="challenge-alert" role="alert">
-                  {errors.partner}
-                </p>
-              )}
-            </>
-          )}
-        </fieldset>
+            </fieldset>
 
-        {serverError && (
-          <p className="challenge-alert" role="alert">
-            {serverError}
-          </p>
+            {serverError && (
+              <p className="challenge-alert" role="alert">
+                {serverError}
+              </p>
+            )}
+            <Button type="submit" fullWidth loading={saving}>
+              {saving ? '챌린지를 만들고 있어요' : '챌린지 시작하기'}
+            </Button>
+          </>
         )}
-        <Button type="submit" fullWidth loading={saving}>
-          {saving ? '챌린지를 만들고 있어요' : '챌린지 시작하기'}
-        </Button>
       </form>
     </div>
   )
