@@ -1,0 +1,276 @@
+"""식단 Tool 2개 (ai_worker/chatbot/tools/meal_record.py, food_facts.py). DB 없이 저장소를 바꿔치기해서 확인함.
+
+숫자 규칙은 app/tests/test_meal_chat_rules.py에서 봄. 여기서는 인자 검증, 저장소 호출(ctx 값만), ToolResult 모양, 등록만 봄.
+"""
+
+import subprocess
+import sys
+from datetime import date, datetime
+from decimal import Decimal
+from types import SimpleNamespace
+from typing import Any
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from pydantic import ValidationError
+
+from ai_worker.chatbot.tool_base import ToolContext, ToolResult
+from ai_worker.chatbot.tools.food_facts import FoodFactsArgs, FoodFactsTool
+from ai_worker.chatbot.tools.meal_record import MealRecordArgs, MealRecordTool
+from app.models.meals import MealStatus
+from app.services.health_log_rules import KST
+from app.services.meal_chat_rules import JUDGMENT_DAILY_OVER, MEAL_FORBIDDEN_PHRASES
+
+RECORD_MODULE = "ai_worker.chatbot.tools.meal_record"
+FACTS_MODULE = "ai_worker.chatbot.tools.food_facts"
+CTX = ToolContext(user_id=7, today=date(2026, 12, 10), now=datetime(2026, 12, 10, 13, 0, tzinfo=KST))
+NUTRIENTS = {"sodium_mg": "1400.0", "sugar_g": "6.0", "carbs_g": "70.0"}
+
+
+def food(food_id: int, name: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        id=food_id,
+        name=name,
+        model_label=name,
+        sodium_mg=Decimal("1400.0"),
+        sugar_g=Decimal("6.0"),
+        carbs_g=Decimal("70.0"),
+        kcal=None,
+        protein_g=None,
+        fat_g=None,
+    )
+
+
+FOODS = [food(1, "육개장"), food(2, "짬뽕")]
+
+
+def meal(meal_id: int, hour: int, food_id: int | None, status: MealStatus = MealStatus.COMPLETED) -> SimpleNamespace:
+    return SimpleNamespace(
+        id=meal_id,
+        eaten_at=datetime(2026, 12, 10, hour, 0, tzinfo=KST),
+        food_id=food_id,
+        nutrients=NUTRIENTS if food_id else None,
+        status=status,
+        portion=Decimal("1.0"),
+    )
+
+
+class MealRecordToolTests(IsolatedAsyncioTestCase):
+    async def run_tool(self, meals: list[Any], args: MealRecordArgs) -> tuple[ToolResult, AsyncMock]:
+        list_meals = AsyncMock(return_value=meals)
+        with (
+            patch(f"{RECORD_MODULE}.MealChatRepository.list_meals_on_day", list_meals),
+            patch(f"{RECORD_MODULE}.MealChatRepository.list_foods", AsyncMock(return_value=FOODS)),
+        ):
+            result = await MealRecordTool().run(CTX, args)
+        return result, list_meals
+
+    async def test_day_reads_only_ctx_user_and_today(self) -> None:
+        result, list_meals = await self.run_tool([meal(1, 8, 1), meal(2, 12, 2)], MealRecordArgs())
+
+        assert list_meals.await_args is not None
+        user_id, start, end = list_meals.await_args.args
+        assert user_id == CTX.user_id
+        assert (start, end) == (datetime(2026, 12, 10, tzinfo=KST), datetime(2026, 12, 11, tzinfo=KST))
+        assert result.tool == "meal_record"
+        assert result.status == "ok"
+        assert result.facts["counted_meals"] == "2끼"
+        assert result.facts["items"][0] == {
+            "key": "sodium_mg",
+            "total": 2800.0,
+            "daily_reference": 2000.0,
+            "percent": 140.0,
+            "judgment": JUDGMENT_DAILY_OVER,
+            "over_by": 800.0,
+        }
+
+    async def test_yesterday_reads_day_before(self) -> None:
+        _, list_meals = await self.run_tool([], MealRecordArgs(day="yesterday"))
+
+        assert list_meals.await_args is not None
+        _, start, end = list_meals.await_args.args
+        assert (start, end) == (datetime(2026, 12, 9, tzinfo=KST), datetime(2026, 12, 10, tzinfo=KST))
+
+    async def test_last_meal_returns_latest_meal_only(self) -> None:
+        result, _ = await self.run_tool([meal(1, 8, 1), meal(2, 12, 2)], MealRecordArgs(scope="last_meal"))
+
+        assert result.status == "ok"
+        assert [entry["food"] for entry in result.facts["meals"]] == ["짬뽕"]
+
+    async def test_last_meal_waits_for_latest_meal_being_analyzed(self) -> None:
+        meals = [meal(1, 8, 1), meal(2, 12, None, MealStatus.PROCESSING)]
+
+        result, _ = await self.run_tool(meals, MealRecordArgs(scope="last_meal"))
+
+        assert (result.status, result.reason) == ("no_data", "MEAL_ANALYZING")
+        assert MealRecordTool().fallback_text(result) == "사진을 분석하고 있어요. 잠시 후 다시 물어봐 주세요."
+
+    async def test_no_meals_is_no_record_with_date(self) -> None:
+        result, _ = await self.run_tool([], MealRecordArgs())
+
+        assert (result.status, result.reason, result.facts) == ("no_data", "NO_RECORD", {"date": "12월 10일"})
+
+    async def test_only_analyzing_meal_is_meal_analyzing(self) -> None:
+        result, _ = await self.run_tool([meal(1, 8, None, MealStatus.PROCESSING)], MealRecordArgs())
+
+        assert (result.status, result.reason) == ("no_data", "MEAL_ANALYZING")
+
+    async def test_fallback_text_uses_result_only(self) -> None:
+        tool = MealRecordTool()
+        no_record, _ = await self.run_tool([], MealRecordArgs())
+        ok, _ = await self.run_tool([meal(1, 8, 1), meal(2, 12, 2)], MealRecordArgs())
+
+        assert tool.fallback_text(no_record) == "12월 10일에 기록한 식단이 없어요."
+        assert tool.fallback_text(ok).startswith("12월 10일 기록한 2끼 기준으로 나트륨 2800mg(하루 기준치의 140%)")
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"day": "tomorrow"},
+        {"scope": "week"},
+        {"user_id": 1},  # 사용자는 ctx로만 (IN-4)
+        {"date": "2026-12-01"},  # 날짜는 LLM이 계산하지 않음
+    ],
+)
+def test_meal_record_args_reject_values_outside_allow_list(raw: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        MealRecordArgs.model_validate(raw)
+
+
+def test_meal_record_args_default_is_today_day() -> None:
+    args = MealRecordArgs()
+
+    assert (args.day, args.scope) == ("today", "day")
+
+
+def test_meal_record_tool_shape() -> None:
+    tool = MealRecordTool()
+
+    assert tool.name == "meal_record"
+    assert tool.args_model is MealRecordArgs
+    assert tool.forbidden_phrases == MEAL_FORBIDDEN_PHRASES
+    assert "food_facts" in tool.description  # 다른 Tool과 경계 (#318 3-1)
+    assert "not_counted" in tool.description
+    assert "meal_percent" in tool.description  # 한 끼 %와 누적 %를 섞어 말하지 않게
+
+
+def test_meal_forbidden_phrases_match_tool_doc() -> None:
+    """Tool 문서 '막는 말' 표: 음식 판정, 처방, 몸 결과 약속, 안 쓰는 기준 이름, 내부 코드."""
+    assert MEAL_FORBIDDEN_PHRASES == (
+        "나쁜 음식",
+        "건강에 해로운",
+        "칼로리 폭탄",
+        "먹지 마세요",
+        "끊으세요",
+        "피하세요",
+        "살이 빠",
+        "살이 찌",
+        "혈압이 떨어",
+        "권장 섭취량",
+        "적정량",
+        "MEAL_HIGH",
+        "DAILY_OVER",
+    )
+
+
+class FoodFactsToolTests(IsolatedAsyncioTestCase):
+    async def run_tool(self, args: FoodFactsArgs) -> tuple[ToolResult, AsyncMock]:
+        list_meals = AsyncMock(return_value=[])
+        with (
+            patch(f"{FACTS_MODULE}.MealChatRepository.list_meals_on_day", list_meals),
+            patch(f"{FACTS_MODULE}.MealChatRepository.list_foods", AsyncMock(return_value=FOODS)),
+        ):
+            result = await FoodFactsTool().run(CTX, args)
+        return result, list_meals
+
+    async def test_values_never_read_my_meals(self) -> None:
+        result, list_meals = await self.run_tool(FoodFactsArgs(ask="values", foods=["짬뽕"], nutrient="sodium_mg"))
+
+        list_meals.assert_not_awaited()  # 개인 기록과 상관없는 Tool
+        assert result.tool == "food_facts"
+        assert result.status == "ok"
+        assert result.facts == {
+            "portion": "1인분",
+            "foods": [
+                {
+                    "food": "짬뽕",
+                    "items": [{"key": "sodium_mg", "value": 1400.0, "daily_reference": 2000.0, "percent": 70.0}],
+                }
+            ],
+        }
+
+    async def test_values_multiplies_portion(self) -> None:
+        result, _ = await self.run_tool(
+            FoodFactsArgs.model_validate({"ask": "values", "foods": ["육개장"], "portion": 1.5})
+        )
+
+        assert result.facts["portion"] == "1.5인분"
+        assert result.facts["foods"][0]["items"][0]["value"] == 2100.0
+
+    async def test_unknown_food_is_not_in_catalog_without_echoing_name(self) -> None:
+        result, _ = await self.run_tool(FoodFactsArgs(ask="values", foods=["짬뽕밥"]))
+
+        assert (result.status, result.reason) == ("no_data", "NOT_IN_CATALOG")
+        assert result.facts == {"catalog": ["육개장", "짬뽕"]}
+        assert "짬뽕밥" not in FoodFactsTool().fallback_text(result)
+
+    async def test_rank_defaults_to_sodium_low(self) -> None:
+        result, _ = await self.run_tool(FoodFactsArgs(ask="rank"))
+
+        assert (result.facts["nutrient"], result.facts["order"]) == ("sodium_mg", "적은 순")
+        assert [entry["food"] for entry in result.facts["foods"]] == ["육개장", "짬뽕"]
+
+    async def test_reference(self) -> None:
+        result, _ = await self.run_tool(FoodFactsArgs(ask="reference"))
+
+        assert result.facts["meal_high_percent"] == 33.3
+        assert FoodFactsTool().fallback_text(result).startswith("식약처 1일 영양성분 기준치는 나트륨 2000mg")
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"ask": "recipe"},
+        {"ask": "values"},  # 음식 없이 값을 물으면 거절 (공통 틀이 다시 물음)
+        {"ask": "values", "foods": ["짬뽕", "칼국수", "육개장", "갈비탕"]},  # 최대 3개
+        {"ask": "values", "foods": [""]},
+        {"ask": "values", "foods": ["가" * 21]},
+        {"ask": "values", "foods": ["짬뽕"], "portion": 2.0},
+        {"ask": "values", "foods": ["짬뽕"], "portion": 0},
+        {"ask": "rank", "nutrient": "energy_kcal"},
+        {"ask": "rank", "order": "middle"},
+        {"ask": "reference", "user_id": 1},
+    ],
+)
+def test_food_facts_args_reject_values_outside_allow_list(raw: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        FoodFactsArgs.model_validate(raw)
+
+
+def test_food_facts_args_shows_portion_choices_to_llm() -> None:
+    schema = FoodFactsArgs.model_json_schema()
+
+    assert schema["properties"]["portion"]["enum"] == [0.5, 1.0, 1.5]
+    assert schema["properties"]["portion"]["default"] == 1.0  # enum과 같은 숫자 (문자열 "1.0" 아님)
+    assert schema["additionalProperties"] is False
+
+
+def test_food_facts_tool_shape() -> None:
+    tool = FoodFactsTool()
+
+    assert tool.name == "food_facts"
+    assert tool.args_model is FoodFactsArgs
+    assert tool.forbidden_phrases == MEAL_FORBIDDEN_PHRASES
+    assert "meal_record" in tool.description
+    assert "1인분 기준" in tool.description
+
+
+def test_tools_package_import_registers_meal_tools() -> None:
+    # 새 프로세스에서 tools 패키지만 불러와도 등록되는지 (공통 틀이 쓰는 경로)
+    code = (
+        "import ai_worker.chatbot.tools; from ai_worker.chatbot.tool_base import TOOLS; "
+        "assert {'meal_record', 'food_facts'} <= set(TOOLS)"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
