@@ -3,7 +3,9 @@
 CI test 작업은 app 그룹만 설치해서 sklearn, mlflow, pyreadstat이 없음 → 없으면 건너뜀. 로컬은 --group ml로 실행.
 """
 
+import json
 import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -30,6 +32,7 @@ from app.services.prediction.model import LogisticModel, read_model_file  # noqa
 from ml.evaluate import count_wrong_sign  # noqa: E402
 from ml.retrain import (  # noqa: E402
     CANDIDATE_NAMES,
+    BiasStatus,
     OutOfBag,
     PairData,
     PersonCounts,
@@ -40,6 +43,7 @@ from ml.retrain import (  # noqa: E402
     check_level_order,
     check_pair_calibration,
     check_refit_signs,
+    check_selection_bias,
     choose_update,
     collect_out_of_bag,
     count_empty_rounds,
@@ -58,6 +62,7 @@ from ml.retrain import (  # noqa: E402
     person_bootstrap_rounds,
     person_folds,
     pooled_resamples,
+    read_selection_bias,
     recalibrated_coefficients,
     record_health_age,
     record_overfitting,
@@ -148,6 +153,95 @@ def test_has_enough_persons_needs_100_people_each() -> None:
     assert has_enough_persons(PersonCounts(positive=100, negative=100, mixed=0, total=200))
     assert not has_enough_persons(PersonCounts(positive=99, negative=500, mixed=0, total=599))
     assert not has_enough_persons(PersonCounts(positive=500, negative=99, mixed=0, total=599))
+
+
+def make_bias_summary(
+    inputs: dict[str, dict[str, Any]] | None, n_paired: int = 120, disease: str = "DIABETES"
+) -> dict[str, Any]:
+    """check_input_drift.py --summary와 같은 모양의 가짜 집계 (한 질환). 숫자는 가상 값."""
+    return {
+        "run_date": "2026-12-10",
+        "diseases": [{"disease": disease, "model_version": "v2", "n_all": 400, "n_paired": n_paired, "inputs": inputs}],
+    }
+
+
+def test_selection_bias_passes_when_used_inputs_are_close() -> None:
+    # 모델이 쓰는 입력이 모두 |SMD| 0.1 미만이면 치우침 없음 (Austin 2009)
+    summary = make_bias_summary({"age": {"smd": 0.09, "is_used": True}, "bmi": {"smd": -0.05, "is_used": True}})
+
+    check = check_selection_bias(summary, DISEASES["diabetes"], n_paired=120)
+
+    assert check.status is BiasStatus.OK
+    assert check.flagged == ()
+
+
+def test_selection_bias_defers_when_any_used_input_reaches_0_1() -> None:
+    # 하나라도 |SMD| 0.1 이상이면 판정 미룸. 음수도 크기로 보고, 0.1 딱 그 값도 걸림 (check_input_drift.py와 같은 기준)
+    summary = make_bias_summary(
+        {
+            "age": {"smd": -0.1, "is_used": True},
+            "bmi": {"smd": 0.02, "is_used": True},
+            "alcohol_frequency": {"smd": 0.3, "is_used": True},
+        }
+    )
+
+    check = check_selection_bias(summary, DISEASES["diabetes"], n_paired=120)
+
+    assert check.status is BiasStatus.BIASED
+    assert check.flagged == ("age", "alcohol_frequency")
+
+
+def test_selection_bias_ignores_unused_inputs_and_missing_smd() -> None:
+    # 계수 0인 입력(is_used false)은 점수에 영향이 없어 빼고, SMD가 없는 입력(값이 모두 같음)도 빼서 check_input_drift.py "다름" 표시와 같게
+    summary = make_bias_summary(
+        {
+            "father_hypertension_history": {"smd": 0.5, "is_used": False},
+            "smoking_current": {"smd": None, "is_used": True},
+            "age": {"smd": 0.0, "is_used": True},
+        }
+    )
+
+    check = check_selection_bias(summary, DISEASES["diabetes"], n_paired=120)
+
+    assert check.status is BiasStatus.OK
+
+
+def test_selection_bias_undecided_without_file_or_disease() -> None:
+    # 검사 결과가 없으면 치우침을 모르는 것이라 판단 불가 (통과로 두지 않음)
+    assert check_selection_bias(None, DISEASES["diabetes"], n_paired=120).status is BiasStatus.NO_FILE
+
+    only_hypertension = make_bias_summary({"age": {"smd": 0.0, "is_used": True}}, disease="HYPERTENSION")
+    check = check_selection_bias(only_hypertension, DISEASES["diabetes"], n_paired=120)
+
+    assert check.status is BiasStatus.NO_DISEASE
+
+
+def test_selection_bias_undecided_when_too_few_paired() -> None:
+    # 쌍 있는 사람이 30명 미만이면 check_input_drift.py가 숫자를 안 남김(inputs null) → 판단 불가
+    check = check_selection_bias(make_bias_summary(None, n_paired=20), DISEASES["diabetes"], n_paired=20)
+
+    assert check.status is BiasStatus.TOO_FEW_PAIRED
+
+
+def test_selection_bias_undecided_when_paired_count_differs() -> None:
+    # 집계의 쌍 있는 사람 수가 이번 CSV와 다르면 다른 시점, 다른 사람들을 본 결과라 판단 불가
+    summary = make_bias_summary({"age": {"smd": 0.0, "is_used": True}}, n_paired=120)
+
+    check = check_selection_bias(summary, DISEASES["diabetes"], n_paired=121)
+
+    assert check.status is BiasStatus.COUNT_MISMATCH
+
+
+def test_read_selection_bias_reads_json_or_none(tmp_path: Path) -> None:
+    # 파일이 없으면 None (→ 판단 불가), 있으면 check_input_drift.py가 쓴 JSON 그대로
+    assert read_selection_bias(None) is None
+    assert read_selection_bias(tmp_path / "missing.json") is None
+
+    path = tmp_path / "selection_bias.json"
+    summary = make_bias_summary({"age": {"smd": 0.0, "is_used": True}})
+    path.write_text(json.dumps(summary, ensure_ascii=False), encoding="utf-8")
+
+    assert read_selection_bias(path) == summary
 
 
 def test_fit_intercept_shift_recovers_known_shift() -> None:

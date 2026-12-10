@@ -4,8 +4,11 @@
 쌍 내용(행)은 로그, MLflow, 출력에 남기지 않음. 개수와 지표만.
 """
 
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
 from typing import Any, Final
 
 import numpy as np
@@ -110,6 +113,55 @@ def count_persons(person: pd.Series, label: pd.Series) -> PersonCounts:
 def has_enough_persons(counts: PersonCounts) -> bool:
     """위험, 정상 사람이 각각 MIN_PERSONS_EACH(100명) 이상인가. 아니면 학습하지 않고 판정 안 함 (12/8)."""
     return counts.positive >= MIN_PERSONS_EACH and counts.negative >= MIN_PERSONS_EACH
+
+
+SELECTION_BIAS_SMD: Final = (
+    0.1  # 쌍 있는 사람 vs 전체 사용자 |SMD| 이 값 이상이면 치우침 (Austin 2009, check_input_drift.py와 같음)
+)
+
+
+class BiasStatus(StrEnum):
+    OK = "ok"  # 모델이 쓰는 입력 모두 |SMD| < 0.1
+    BIASED = "biased"  # 하나라도 0.1 이상 → 판정 미룸
+    NO_FILE = "no_file"  # 치우침 검사 결과 없음 → 판단 불가
+    NO_DISEASE = "no_disease"  # 결과에 이 질환이 없음 → 판단 불가
+    TOO_FEW_PAIRED = "too_few_paired"  # 쌍 있는 사람 30명 미만이라 숫자 없음 → 판단 불가
+    COUNT_MISMATCH = "count_mismatch"  # 쌍 있는 사람 수가 이번 CSV와 다름 → 판단 불가
+
+
+@dataclass(frozen=True)
+class SelectionBiasCheck:
+    status: BiasStatus
+    flagged: tuple[str, ...] = ()  # |SMD| 0.1 이상인 입력 이름 (집계 이름만)
+
+
+def read_selection_bias(path: Path | None) -> dict[str, Any] | None:
+    """check_input_drift.py --summary가 쓴 집계 JSON. 경로가 없거나 파일이 없으면 None."""
+    if path is None or not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def check_selection_bias(summary: Mapping[str, Any] | None, cfg: DiseaseConfig, n_paired: int) -> SelectionBiasCheck:
+    """쌍 있는 사람이 전체 사용자와 입력이 다른지. 모델이 안 쓰는 입력, SMD가 없는 입력은 뺌 (check_input_drift.py와 같음).
+
+    n_paired는 이번 쌍 CSV에서 이 질환의 사람 수. 집계와 다르면 다른 시점 결과라 판단 불가.
+    """
+    if summary is None:
+        return SelectionBiasCheck(BiasStatus.NO_FILE)
+    group = next((g for g in summary.get("diseases", []) if g.get("disease") == cfg.code), None)
+    if group is None:
+        return SelectionBiasCheck(BiasStatus.NO_DISEASE)
+    if group.get("inputs") is None:
+        return SelectionBiasCheck(BiasStatus.TOO_FEW_PAIRED)
+    if group.get("n_paired") != n_paired:
+        return SelectionBiasCheck(BiasStatus.COUNT_MISMATCH)
+    flagged = tuple(
+        name
+        for name, value in group["inputs"].items()
+        if value.get("is_used") and value.get("smd") is not None and abs(value["smd"]) >= SELECTION_BIAS_SMD
+    )
+    return SelectionBiasCheck(BiasStatus.BIASED if flagged else BiasStatus.OK, flagged)
 
 
 def fit_intercept_shift(logit: np.ndarray, y: np.ndarray) -> float:
