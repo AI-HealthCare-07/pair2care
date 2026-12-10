@@ -132,8 +132,8 @@ function Pairs() {
       if (isPairStatusChanged(problem)) {
         // 초대를 보고 취소했는데 그사이 수락됨 → 끊지 않고 목록만 새로 (#306)
         const text = pair.partner
-          ? '그사이 짝꿍 상태가 바뀌었어요. 목록을 새로 불러왔어요.'
-          : '그사이 상대가 초대를 수락해서 짝꿍이 됐어요. 목록을 새로 불러왔어요.'
+          ? '그사이 짝꿍 상태가 바뀌었어요. 목록을 다시 불러올게요.'
+          : '그사이 상대가 초대를 수락해서 짝꿍이 됐어요. 목록을 다시 불러올게요.'
         setMessage({ text, isError: true })
         reload()
         return
