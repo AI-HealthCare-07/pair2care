@@ -6,7 +6,7 @@
 
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
@@ -25,9 +25,12 @@ from ml.compare import MODELS, N_BOOTSTRAP, auroc_difference, bootstrap_indices,
 from ml.evaluate import count_wrong_sign, to_level, to_score
 from ml.retrain_compare import (
     MIN_PERSONS_EACH,
+    Decision,
+    DeferReason,
     Interval,
     Judgement,
     combine,
+    decide,
     is_valid_interval,
     judge_auroc_gain,
     judge_mean_gap,
@@ -132,7 +135,7 @@ class BiasStatus(StrEnum):
 @dataclass(frozen=True)
 class SelectionBiasCheck:
     status: BiasStatus
-    flagged: tuple[str, ...] = ()  # |SMD| 0.1 이상인 입력 이름 (집계 이름만)
+    flagged: Mapping[str, float] = field(default_factory=dict)  # |SMD| 0.1 이상인 입력 이름과 SMD (집계 숫자만)
 
     @property
     def judgement(self) -> Judgement:
@@ -161,12 +164,49 @@ def check_selection_bias(summary: Mapping[str, Any] | None, cfg: DiseaseConfig, 
         return SelectionBiasCheck(BiasStatus.TOO_FEW_PAIRED)
     if group.get("n_paired") != n_paired:
         return SelectionBiasCheck(BiasStatus.COUNT_MISMATCH)
-    flagged = tuple(
-        name
+    flagged = {
+        name: float(value["smd"])
         for name, value in group["inputs"].items()
         if value.get("is_used") and value.get("smd") is not None and abs(value["smd"]) >= SELECTION_BIAS_SMD
-    )
+    }
     return SelectionBiasCheck(BiasStatus.BIASED if flagged else BiasStatus.OK, flagged)
+
+
+def defer_reasons(counts: PersonCounts, empty_rounds: int, bias: SelectionBiasCheck) -> tuple[DeferReason, ...]:
+    """판정 미룸 이유를 모두 모음 (하나 걸려도 나머지를 확인). 치우침 결과가 없으면 미룸이 아니라 기준에서 판단 불가."""
+    reasons = []
+    if not has_enough_persons(counts):
+        reasons.append(DeferReason.TOO_FEW_PERSONS)
+    if empty_rounds > 0:
+        reasons.append(DeferReason.EMPTY_ROUNDS)
+    if bias.status is BiasStatus.BIASED:
+        reasons.append(DeferReason.SELECTION_BIAS)
+    return tuple(reasons)
+
+
+@dataclass(frozen=True)
+class RetrainResult:
+    """최종 결과와 이유. 집계 값만 (행 내용 없음)."""
+
+    decision: Decision
+    defer_reasons: tuple[DeferReason, ...]
+    chosen: str | None  # 고른 후보 이름 (판정 미룸이면 None)
+    judgements: Mapping[str, Judgement]  # 기준별 판정 (고친 후보가 뽑혔을 때만)
+    bias_smd: Mapping[str, float]  # 치우침으로 걸린 입력의 SMD
+
+
+def final_result(
+    reasons: tuple[DeferReason, ...],
+    chosen: str | None,
+    judgements: Mapping[str, Judgement],
+    bias: SelectionBiasCheck,
+) -> RetrainResult:
+    """이유를 나눈 최종 결과: 판정 미룸 / v2가 가장 좋아서 유지 / 기준 탈락 / 판단 불가 / 교체."""
+    if reasons:
+        return RetrainResult(Decision.NOT_JUDGED, reasons, None, {}, dict(bias.flagged))
+    if chosen == "keep":
+        return RetrainResult(Decision.KEEP_CURRENT_BEST, (), chosen, {}, dict(bias.flagged))
+    return RetrainResult(decide(judgements, enough_pairs=True), (), chosen, dict(judgements), dict(bias.flagged))
 
 
 def fit_intercept_shift(logit: np.ndarray, y: np.ndarray) -> float:
@@ -743,15 +783,15 @@ def count_monotonic_violations(
         ("smoking_current", x["smoking_current"] == 0, x["smoking_current"] + 1),
         ("alcohol_frequency", x["alcohol_frequency"] < 6, x["alcohol_frequency"] + 1),
         ("alcohol_amount", x["alcohol_amount"] < 5, x["alcohol_amount"] + 1),
-        *[(field, x[field] == 0, x[field] + 1) for field in own_family_fields],
+        *[(column, x[column] == 0, x[column] + 1) for column in own_family_fields],
     ]
     dropped = np.zeros(len(x), dtype=bool)
-    for field, applies, worse_value in changes:
+    for column, applies, worse_value in changes:
         mask = applies.to_numpy()
         if not mask.any():
             continue
         changed = x.loc[mask].copy()
-        changed[field] = worse_value[mask]
+        changed[column] = worse_value[mask]
         after = raw_health_ages(model, changed, means_by_sex)
         dropped[mask] |= after < base[mask] - MONOTONIC_TOLERANCE
     return int(dropped.sum())

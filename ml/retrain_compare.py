@@ -49,10 +49,19 @@ REQUIRED_CRITERIA: Final = frozenset(Criterion)
 
 
 class Decision(StrEnum):
-    REPLACE = "replace"  # 모두 통과 → 새 model_version
-    KEEP = "keep"  # 하나라도 탈락 → 지금 모델 유지
+    REPLACE = "replace"  # 고친 후보가 기준 모두 통과 → 새 model_version
+    KEEP_CURRENT_BEST = "keep_current_best"  # 고르기에서 "그대로 쓰기"가 가장 좋음 → 지금 모델 유지
+    KEEP = "keep"  # 기준 하나라도 탈락 → 지금 모델 유지
     KEEP_UNDECIDED = "keep_undecided"  # 탈락은 없지만 판단 불가가 있음 → 지금 모델 유지
-    NOT_JUDGED = "not_judged"  # 위험·정상 각 100명 미만 → 판정하지 않고 유지
+    NOT_JUDGED = "not_judged"  # 판정 미룸 (이유는 DeferReason) → 판정하지 않고 유지
+
+
+class DeferReason(StrEnum):
+    """판정 미룸 이유. 데이터가 더 쌓이거나 쌍이 전체를 대표하면 다시 판정할 수 있는 경우."""
+
+    TOO_FEW_PERSONS = "too_few_persons"  # 위험, 정상 중 하나라도 100명 미만
+    EMPTY_ROUNDS = "empty_rounds"  # 안 뽑힌 쪽에 위험이나 정상이 0인 회차가 1번 이상
+    SELECTION_BIAS = "selection_bias"  # 쌍 있는 사람이 전체 사용자와 입력이 다름 (|SMD| 0.1 이상)
 
 
 def is_valid_interval(interval: Interval) -> bool:

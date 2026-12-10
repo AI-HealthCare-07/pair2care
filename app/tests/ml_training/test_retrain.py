@@ -50,9 +50,11 @@ from ml.retrain import (  # noqa: E402
     count_empty_rounds,
     count_monotonic_violations,
     count_persons,
+    defer_reasons,
     drop_duplicate_pairs,
     drop_invalid_rows,
     factor_screens,
+    final_result,
     fit_intercept_shift,
     fit_recalibration,
     has_enough_persons,
@@ -70,7 +72,7 @@ from ml.retrain import (  # noqa: E402
     reference_values,
     select_pairs,
 )
-from ml.retrain_compare import Judgement  # noqa: E402
+from ml.retrain_compare import Criterion, Decision, DeferReason, Judgement  # noqa: E402
 from ml.train import DISEASES, fit_coefficients, server_probability  # noqa: E402
 
 
@@ -173,7 +175,7 @@ def test_selection_bias_passes_when_used_inputs_are_close() -> None:
     check = check_selection_bias(summary, DISEASES["diabetes"], n_paired=120)
 
     assert check.status is BiasStatus.OK
-    assert check.flagged == ()
+    assert check.flagged == {}
 
 
 def test_selection_bias_defers_when_any_used_input_reaches_0_1() -> None:
@@ -189,7 +191,7 @@ def test_selection_bias_defers_when_any_used_input_reaches_0_1() -> None:
     check = check_selection_bias(summary, DISEASES["diabetes"], n_paired=120)
 
     assert check.status is BiasStatus.BIASED
-    assert check.flagged == ("age", "alcohol_frequency")
+    assert check.flagged == {"age": -0.1, "alcohol_frequency": 0.3}  # 걸린 입력 이름과 SMD (집계 숫자만)
 
 
 def test_selection_bias_ignores_unused_inputs_and_missing_smd() -> None:
@@ -239,6 +241,60 @@ def test_selection_bias_judgement_passes_only_without_bias() -> None:
     for status in BiasStatus:
         expected = Judgement.PASS if status is BiasStatus.OK else Judgement.UNDECIDED
         assert SelectionBiasCheck(status).judgement == expected
+
+
+ENOUGH_PERSONS = PersonCounts(positive=100, negative=100, mixed=0, total=200)
+ALL_CRITERIA_PASS = dict.fromkeys(Criterion, Judgement.PASS)
+
+
+def test_defer_reasons_collects_every_reason() -> None:
+    # 판정 미룸 이유는 하나 걸려도 나머지를 다 확인해 같이 남김 ("사람도 부족하고 치우침도 있음"이 한 번에 보이게)
+    few = PersonCounts(positive=50, negative=300, mixed=0, total=350)
+    biased = SelectionBiasCheck(BiasStatus.BIASED, {"age": 0.3})
+
+    assert defer_reasons(few, empty_rounds=2, bias=biased) == (
+        DeferReason.TOO_FEW_PERSONS,
+        DeferReason.EMPTY_ROUNDS,
+        DeferReason.SELECTION_BIAS,
+    )
+    assert defer_reasons(ENOUGH_PERSONS, empty_rounds=0, bias=biased) == (DeferReason.SELECTION_BIAS,)
+
+
+def test_defer_reasons_empty_when_ready_or_bias_unknown() -> None:
+    # 치우침 파일이 없거나 30명 미만이면 판정 미룸이 아니라 판단 불가 (치우침이 "있다"는 증거가 아님)
+    assert defer_reasons(ENOUGH_PERSONS, empty_rounds=0, bias=SelectionBiasCheck(BiasStatus.OK)) == ()
+    assert defer_reasons(ENOUGH_PERSONS, empty_rounds=0, bias=SelectionBiasCheck(BiasStatus.NO_FILE)) == ()
+
+
+def test_final_result_defers_with_reasons_and_bias_smd() -> None:
+    # 판정 미룸이면 고르기, 기준 판정을 하지 않고, 이유와 걸린 입력의 SMD를 남김
+    biased = SelectionBiasCheck(BiasStatus.BIASED, {"bmi": -0.15})
+
+    result = final_result((DeferReason.SELECTION_BIAS,), chosen=None, judgements={}, bias=biased)
+
+    assert result.decision is Decision.NOT_JUDGED
+    assert result.defer_reasons == (DeferReason.SELECTION_BIAS,)
+    assert result.bias_smd == {"bmi": -0.15}
+
+
+def test_final_result_keeps_when_current_is_best() -> None:
+    # 고르기에서 "그대로 쓰기"가 뽑히면 기준 탈락과 다른 이유로 유지 (v2가 가장 좋음)
+    result = final_result((), chosen="keep", judgements={}, bias=SelectionBiasCheck(BiasStatus.OK))
+
+    assert result.decision is Decision.KEEP_CURRENT_BEST
+    assert result.chosen == "keep"
+
+
+def test_final_result_separates_replace_fail_and_undecided() -> None:
+    # 고친 후보가 뽑힌 뒤: 기준 모두 통과면 교체, 하나라도 탈락이면 기준 탈락으로 유지, 탈락 없이 판단 불가면 판단 불가로 유지
+    ok = SelectionBiasCheck(BiasStatus.OK)
+
+    assert final_result((), "intercept", ALL_CRITERIA_PASS, ok).decision is Decision.REPLACE
+    failed = {**ALL_CRITERIA_PASS, Criterion.SLOPE: Judgement.FAIL}
+    assert final_result((), "intercept", failed, ok).decision is Decision.KEEP
+    unknown_bias = {**ALL_CRITERIA_PASS, Criterion.SELECTION_BIAS: Judgement.UNDECIDED}
+    no_file = SelectionBiasCheck(BiasStatus.NO_FILE)
+    assert final_result((), "intercept", unknown_bias, no_file).decision is Decision.KEEP_UNDECIDED
 
 
 def test_read_selection_bias_reads_json_or_none(tmp_path: Path) -> None:
