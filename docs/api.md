@@ -1760,8 +1760,8 @@ S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatb
 **처리 순서**
 1. **[제안] 위기 표현(IN-1)은 API에서 바로 봄** : `question`에 위기 표현이 있으면 큐에 넣지 않고 **200** + 109 안내. 워커가 멈춰 있어도 위기 안내는 나가게 하려는 것 (`has_crisis_expression`, REQ-NFR-015)
 2. **[제안] 하루 질문 수 제한** : 사용자당 KST 하루 50번. 넘으면 **429** `"오늘 질문할 수 있는 횟수를 다 썼어요. 내일 다시 물어봐 주세요."` + `code: CHAT_DAILY_LIMIT` (LLM 비용 보호, nginx IP 제한과 따로). 위기 안내(1번), 큐 등록 실패(503), `FAILED`로 끝난 질문은 세지 않음 (워커가 `FAILED`를 낼 때 1 줄임)
-3. `task_id`를 만들고 질문과 `history`를 Redis `chat:q:{task_id}`(TTL 10분)에 둔 뒤 `TaskMessage(task_type = CHATBOT_ANSWER, user_id, target_id = 0)`을 `ai:tasks`에 등록. **메시지에는 질문 글을 넣지 않음** (11-6과 같은 규칙, 질문에 건강 수치가 들 수 있음)
-4. 큐 등록 실패면 **503** `{ "detail": "작업을 시작하지 못했어요. 잠시 후 다시 시도해 주세요." }` (10-1, 11-5와 같음)
+3. `task_id`를 만들고 질문과 `history`를 Redis `chat:q:{task_id}`(TTL 10분)에, `{user_id, status: PENDING}`을 `chat:a:{task_id}`(TTL 10분)에 둔 뒤 `TaskMessage(task_type = CHATBOT_ANSWER, user_id, target_id = 0)`을 `ai:tasks`에 등록. **메시지에는 질문 글을 넣지 않음** (11-6과 같은 규칙, 질문에 건강 수치가 들 수 있음)
+4. 큐 등록 실패면 **503** `{ "detail": "작업을 시작하지 못했어요. 잠시 후 다시 시도해 주세요." }` (10-1, 11-5와 같음). 3번에서 둔 `chat:q`, `chat:a`를 지우고 하루 횟수도 되돌림 (지희 리뷰)
 
 **응답 202**
 ```json
@@ -1780,7 +1780,7 @@ S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatb
 event: task
 data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_ANSWER", "target_id": 0, "status": "COMPLETED"}
 ```
-- 답은 Redis `chat:a:{task_id}`에 10분 둠. 지났거나 남의 `task_id`면 **404** `"답을 찾을 수 없어요. 다시 물어봐 주세요."` (남의 것도 404로 같게, 있는지 없는지 안 알려 줌)
+- `chat:a:{task_id}`는 질문을 받을 때 `PENDING`으로 만들고(13-1 3번) 워커가 답으로 덮어씀. 둘 다 TTL 10분이고 `user_id`가 같이 있어서 주인만 봄. 지났거나 남의 `task_id`면 **404** `"답을 찾을 수 없어요. 다시 물어봐 주세요."` (남의 것도 404로 같게, 있는지 없는지 안 알려 줌)
 
 **응답 200**
 ```json
@@ -1803,9 +1803,9 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - 응답에 Tool facts, 숫자 대조 결과, 근거 글은 넣지 않음
 
 ### 13-3. 워커 처리 (API 아님)
-1. `chat:q:{task_id}`를 읽고 바로 지움. 없으면(10분 지남) `FAILED`
+1. `chat:q:{task_id}`를 읽음 (지우지 않음: 워커 재시도 3번이나 XAUTOCLAIM으로 다른 워커가 다시 처리할 때 다시 읽어야 함, 지희 리뷰). 없으면(10분 지남) `FAILED`
 2. 공통 틀 1절 1~9단계 (IN-1부터 출력 확인, `not_counted` 붙이기까지)
-3. 결과를 `chat:a:{task_id}`(TTL 10분)에 쓰고 `ai:results`에 `COMPLETED` 또는 `FAILED` 발행
+3. 결과를 `chat:a:{task_id}`(TTL 10분, `user_id` 유지)에 쓰고 `ai:results`에 `COMPLETED` 또는 `FAILED` 발행. 이때 `chat:q:{task_id}`를 지움 (못 지워도 TTL 10분이 안전장치)
 4. 가드레일 한 줄(공통 틀 8절), LLM 호출별 `llm_usage_logs`. 질문 원문, 답 원문, 건강 값은 로그에 안 남김
 
 ---
