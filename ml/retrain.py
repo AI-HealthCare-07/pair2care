@@ -268,46 +268,83 @@ def make_candidates(
 
 @dataclass(frozen=True)
 class OutOfBag:
-    """안 뽑힌 회차의 예측을 쌍마다 평균낸 것.
+    """안 뽑힌 쌍에 낸 예측을 회차별로 쌓은 것 (Davis 2019: "Holdout set predictions are pooled across iterations").
 
-    predictions: 후보 이름 → 쌍마다 평균 확률 (한 번도 안 빠졌거나 그 후보가 매번 탈락이면 NaN)
-    times_out: 쌍마다 안 뽑힌 회차 수
-    failed_rounds: 후보 이름 → 만들 수 없어(None) 뺀 회차 수 (③ 기울기 0 이하)
+    한 줄 = (회차, 쌍) 하나. 평균내지 않아서 줄마다 그 회차 모델 하나의 예측 그대로임.
+    round_ids, pair_ids: 줄마다 회차 번호, 쌍 위치
+    predictions: 후보 이름 → 줄마다 예측 확률 (그 회차에 만들 수 없던 후보는 NaN)
+    failed_rounds: 후보 이름 → 만들 수 없던(None) 회차 수 (③ 기울기 0 이하)
     """
 
+    round_ids: np.ndarray
+    pair_ids: np.ndarray
     predictions: dict[str, np.ndarray]
-    times_out: np.ndarray
     failed_rounds: dict[str, int]
 
 
 def collect_out_of_bag(
     data: PairData, candidates: Mapping[str, Candidate], rounds: list[tuple[np.ndarray, np.ndarray]]
 ) -> OutOfBag:
-    """회차마다 뽑힌 쌍으로 후보를 만들어 안 뽑힌 쌍에 예측하고, 쌍마다 평균을 모음 (Davis 2019 1단계).
+    """회차마다 뽑힌 쌍으로 후보를 만들어 안 뽑힌 쌍에 예측하고, 회차별로 쌓음 (Davis 2019 1단계).
 
     모든 예측이 그 쌍을 학습에 안 쓴 모델의 예측이라 외워서 맞힌 점수가 섞이지 않음.
     """
-    n_pairs = len(data.y)
-    sums = {name: np.zeros(n_pairs) for name in candidates}
-    counts = {name: np.zeros(n_pairs) for name in candidates}
-    times_out = np.zeros(n_pairs)
+    round_ids: list[np.ndarray] = []
+    pair_ids: list[np.ndarray] = []
+    stacked: dict[str, list[np.ndarray]] = {name: [] for name in candidates}
     failed_rounds = dict.fromkeys(candidates, 0)
-    for inside, outside in rounds:
+    for round_id, (inside, outside) in enumerate(rounds):
         if len(outside) == 0:
             continue
-        times_out[outside] += 1
+        round_ids.append(np.full(len(outside), round_id))
+        pair_ids.append(np.asarray(outside))
         train_x, train_y = data.x.iloc[inside], data.y.iloc[inside]
         test_x = data.x.iloc[outside]
         for name, candidate in candidates.items():
             p = candidate(train_x, train_y, test_x)
             if p is None:
                 failed_rounds[name] += 1
-                continue
-            sums[name][outside] += p
-            counts[name][outside] += 1
-    with np.errstate(invalid="ignore", divide="ignore"):
-        predictions = {name: np.where(counts[name] > 0, sums[name] / counts[name], np.nan) for name in candidates}
-    return OutOfBag(predictions=predictions, times_out=times_out, failed_rounds=failed_rounds)
+                p = np.full(len(outside), np.nan)
+            stacked[name].append(np.asarray(p, dtype=float))
+    return OutOfBag(
+        round_ids=np.concatenate(round_ids) if round_ids else np.array([], dtype=int),
+        pair_ids=np.concatenate(pair_ids) if pair_ids else np.array([], dtype=int),
+        predictions={name: np.concatenate(parts) if parts else np.array([]) for name, parts in stacked.items()},
+        failed_rounds=failed_rounds,
+    )
+
+
+def pooled_resamples(
+    oob: OutOfBag, person: pd.Series, n_rounds: int = BRIER_ROUNDS, seed: int = SEED
+) -> list[np.ndarray]:
+    """쌓은 예측에서 사람 단위로 n_rounds번 다시 뽑음. 회차마다 쌓은 줄 위치 배열 (Davis 2019 2단계를 사람 단위로).
+
+    Davis는 쌓은 예측에서 관측을 업데이트 데이터 수만큼 뽑음("sample with replacement n observations from P").
+    우리는 한 사람의 쌍이 여럿이라 사람 단위로 뽑음(Pang 2023 cluster bootstrap): 안 뽑힌 적 있는 사람을
+    그 수만큼 복원 추출하고, 뽑힌 사람마다 그 사람이 빠졌던 회차 하나를 골라 그 회차의 그 사람 쌍을 전부 넣음.
+    그래서 줄마다 모델 하나의 예측이고, 뽑는 크기는 사람 수와 같음.
+    """
+    if len(oob.pair_ids) == 0:
+        raise ValueError("안 뽑힌 예측이 없음 (사람 수 확인 먼저)")
+    rows = pd.DataFrame(
+        {"person": np.asarray(person)[oob.pair_ids], "round": oob.round_ids, "row": np.arange(len(oob.pair_ids))}
+    )
+    rows_by_person_round = {key: group["row"].to_numpy() for key, group in rows.groupby(["person", "round"])}
+    rounds_by_person: dict[Any, list[Any]] = {}
+    for person_id, round_id in rows_by_person_round:
+        rounds_by_person.setdefault(person_id, []).append(round_id)
+    eligible = np.array(sorted(rounds_by_person))
+    rng = np.random.default_rng(seed)
+    resamples: list[np.ndarray] = []
+    for _ in range(n_rounds):
+        drawn = rng.choice(eligible, size=len(eligible), replace=True)
+        picks = []
+        for person_id in drawn:
+            person_rounds = rounds_by_person[person_id]
+            round_id = person_rounds[int(rng.integers(len(person_rounds)))]
+            picks.append(rows_by_person_round[(person_id, round_id)])
+        resamples.append(np.concatenate(picks))
+    return resamples
 
 
 def count_empty_rounds(label: pd.Series, rounds: list[tuple[np.ndarray, np.ndarray]]) -> int:
@@ -327,20 +364,17 @@ def count_empty_rounds(label: pd.Series, rounds: list[tuple[np.ndarray, np.ndarr
 def brier_samples(
     oob: OutOfBag, label: pd.Series, person: pd.Series, n_rounds: int = BRIER_ROUNDS, seed: int = SEED
 ) -> dict[str, np.ndarray]:
-    """모은 예측을 사람 단위로 n_rounds번 다시 뽑아 후보마다 Brier(작을수록 좋음)를 잼 (Davis 2019 2단계).
+    """쌓은 예측을 사람 단위로 n_rounds번 다시 뽑아(pooled_resamples) 후보마다 Brier(작을수록 좋음)를 잼 (Davis 2019 2단계).
 
-    회차마다 모든 후보를 같은 사람들로 재서 짝지어 비교할 수 있음. 예측이 빈 쌍은 모든 후보에서 같이 빼고,
-    예측이 하나도 없는 후보(매번 탈락)는 비교에서 뺌.
+    회차마다 모든 후보를 같은 줄로 재서 짝지어 비교할 수 있음. 한 회차라도 만들 수 없던 후보(③ 기울기 0 이하)는
+    비교에서 뺌: 실패한 회차를 빼고 재면 그 후보에 유리해지고, 데이터가 그 방법을 받쳐 주지 못한다는 신호라서.
     """
-    usable = {name: p for name, p in oob.predictions.items() if np.any(~np.isnan(p))}
-    has_all = np.all([~np.isnan(p) for p in usable.values()], axis=0)
-    labels = np.asarray(label)[has_all]
-    kept = {name: p[has_all] for name, p in usable.items()}
-    rounds = person_bootstrap_rounds(pd.Series(np.asarray(person)[has_all]), n_rounds=n_rounds, seed=seed)
-    samples = {name: np.empty(n_rounds) for name in kept}
-    for i, (inside, _) in enumerate(rounds):
-        for name, p in kept.items():
-            samples[name][i] = float(np.mean((p[inside] - labels[inside]) ** 2))
+    usable = [name for name in oob.predictions if oob.failed_rounds[name] == 0]
+    labels = np.asarray(label)[oob.pair_ids]
+    samples = {name: np.empty(n_rounds) for name in usable}
+    for i, rows in enumerate(pooled_resamples(oob, person, n_rounds=n_rounds, seed=seed)):
+        for name in usable:
+            samples[name][i] = float(np.mean((oob.predictions[name][rows] - labels[rows]) ** 2))
     return samples
 
 
@@ -348,7 +382,7 @@ def choose_update(samples: Mapping[str, np.ndarray]) -> str:
     """중앙값 Brier가 가장 작은 후보를 찾고, ①부터 더 단순한 후보와의 짝지은 차이 95% 구간이 0을 포함하면
     그 단순한 후보를 고름 (확실히 낫다고 말할 수 없으면 덜 고친 쪽, Davis 2019). 가장 좋은 게 ①이면 유지.
 
-    samples에 없는 후보(매번 탈락)는 건너뜀.
+    samples에 없는 후보(한 회차라도 만들 수 없던 후보, brier_samples가 뺌)는 건너뜀.
     """
     names = [name for name in CANDIDATE_NAMES if name in samples]
     best = min(names, key=lambda name: float(np.median(samples[name])))

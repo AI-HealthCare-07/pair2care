@@ -30,7 +30,6 @@ from app.services.prediction.model import LogisticModel, read_model_file  # noqa
 from ml.evaluate import count_wrong_sign  # noqa: E402
 from ml.retrain import (  # noqa: E402
     CANDIDATE_NAMES,
-    OutOfBag,
     PairData,
     PersonCounts,
     brier_samples,
@@ -57,6 +56,7 @@ from ml.retrain import (  # noqa: E402
     needs_refit_checks,
     person_bootstrap_rounds,
     person_folds,
+    pooled_resamples,
     recalibrated_coefficients,
     record_health_age,
     record_overfitting,
@@ -310,9 +310,8 @@ def make_pair_data(n_persons: int, seed: int) -> PairData:
     return PairData(x=x, y=y, person=person)
 
 
-def test_collect_out_of_bag_averages_predictions_from_rounds_where_pair_was_left_out() -> None:
-    # 모든 예측이 "그 쌍을 학습에 안 쓴 모델"의 예측이어야 외워서 맞힌 점수가 안 섞임.
-    # 진짜 학습 대신 결과가 뻔한 가짜 후보로 모은 값과 횟수만 확인
+def test_collect_out_of_bag_stacks_predictions_round_by_round() -> None:
+    # Davis 2019 "Holdout set predictions are pooled across iterations": 평균내지 않고 (회차, 쌍) 한 줄씩 쌓음
     data = make_pair_data(40, seed=8)
     rounds = person_bootstrap_rounds(data.person, n_rounds=30, seed=9)
     candidates = {
@@ -323,20 +322,18 @@ def test_collect_out_of_bag_averages_predictions_from_rounds_where_pair_was_left
 
     result = collect_out_of_bag(data, candidates, rounds)
 
-    expected_times_out = np.zeros(len(data.y))
-    for _, outside in rounds:
-        expected_times_out[outside] += 1
-    assert np.array_equal(result.times_out, expected_times_out)
-    left_out = expected_times_out > 0
-    assert np.allclose(result.predictions["constant"][left_out], 0.3)
-    assert np.allclose(result.predictions["age"][left_out], data.x["age"].to_numpy()[left_out] / 100)
-    assert np.all(np.isnan(result.predictions["constant"][~left_out]))
+    expected_rounds = np.concatenate([np.full(len(outside), r) for r, (_, outside) in enumerate(rounds)])
+    expected_pairs = np.concatenate([outside for _, outside in rounds])
+    assert np.array_equal(result.round_ids, expected_rounds)
+    assert np.array_equal(result.pair_ids, expected_pairs)
+    assert np.allclose(result.predictions["constant"], 0.3)
+    assert np.allclose(result.predictions["age"], data.x["age"].to_numpy()[expected_pairs] / 100)
     assert np.all(np.isnan(result.predictions["never"]))
     assert result.failed_rounds == {"constant": 0, "age": 0, "never": 30}
 
 
-def test_collect_out_of_bag_trains_only_on_drawn_pairs() -> None:
-    # "학습한 정답의 평균"을 내는 후보: 뽑힌 쌍으로 학습했는지에 따라 값이 달라짐 → 안 뽑힌 쌍으로 학습하면(누수) 실패
+def test_collect_out_of_bag_trains_only_on_drawn_pairs_each_round() -> None:
+    # "학습한 정답의 평균"을 내는 후보: 줄마다 그 회차에 뽑힌 쌍으로만 학습한 값이어야 함 → 안 뽑힌 쌍으로 학습하면(누수) 실패
     data = make_pair_data(40, seed=10)
     rounds = person_bootstrap_rounds(data.person, n_rounds=30, seed=11)
     candidates = {"train_mean": lambda train_x, train_y, test_x: np.full(len(test_x), float(train_y.mean()))}
@@ -344,14 +341,60 @@ def test_collect_out_of_bag_trains_only_on_drawn_pairs() -> None:
     result = collect_out_of_bag(data, candidates, rounds)
 
     labels = data.y.to_numpy()
-    sums, counts = np.zeros(len(labels)), np.zeros(len(labels))
-    for inside, outside in rounds:
-        if len(outside) == 0:
-            continue
-        sums[outside] += labels[inside].mean()
-        counts[outside] += 1
-    left_out = counts > 0
-    assert np.allclose(result.predictions["train_mean"][left_out], sums[left_out] / counts[left_out])
+    expected = np.array([labels[rounds[r][0]].mean() for r in result.round_ids])
+    assert np.allclose(result.predictions["train_mean"], expected)
+
+
+def test_pooled_resamples_draw_people_and_one_round_each() -> None:
+    # 사람 단위(Pang 2023): 사람을 사람 수만큼 다시 뽑고, 뽑힌 사람마다 그 사람이 빠졌던 회차 하나의 쌍 전부를 씀
+    data = make_pair_data(40, seed=12)
+    rounds = person_bootstrap_rounds(data.person, n_rounds=30, seed=13)
+    oob = collect_out_of_bag(data, {"flat": lambda train_x, train_y, test_x: np.full(len(test_x), 0.5)}, rounds)
+    person = data.person.to_numpy()
+    pairs_per_person = data.person.value_counts()
+    eligible = np.unique(person[oob.pair_ids])
+
+    first = pooled_resamples(oob, data.person, n_rounds=50, seed=14)
+    second = pooled_resamples(oob, data.person, n_rounds=50, seed=14)
+
+    assert len(first) == 50
+    assert all(np.array_equal(a, b) for a, b in zip(first, second, strict=True))
+    for rows in first:
+        groups = pd.DataFrame({"person": person[oob.pair_ids[rows]], "round": oob.round_ids[rows]})
+        draws = 0
+        for (p, r), group in groups.groupby(["person", "round"]):
+            assert p in set(person[rounds[r][1]])  # 그 사람이 빠졌던 회차
+            assert len(group) % pairs_per_person[p] == 0  # 그 회차의 그 사람 쌍 전부
+            draws += len(group) // pairs_per_person[p]
+        assert draws == len(eligible)  # 뽑는 크기 = 대상 사람 수 (Davis "samples of equal size")
+
+
+def test_brier_samples_skip_candidates_that_failed_any_round() -> None:
+    # 잘 맞는 후보가 Brier가 작음. 한 회차라도 만들 수 없던 후보(③ 기울기 ≤ 0)는 뺌: 실패 회차를 빼면 그 후보에 유리해짐
+    data = make_pair_data(60, seed=15)
+    rounds = person_bootstrap_rounds(data.person, n_rounds=30, seed=16)
+    labels = data.y.to_numpy()
+    calls = {"count": 0}
+
+    def sometimes(train_x: pd.DataFrame, train_y: pd.Series, test_x: pd.DataFrame) -> np.ndarray | None:
+        calls["count"] += 1
+        return None if calls["count"] == 3 else np.full(len(test_x), 0.5)
+
+    candidates = {
+        "good": lambda train_x, train_y, test_x: np.where(labels[test_x.index] == 1, 0.8, 0.2),
+        "flat": lambda train_x, train_y, test_x: np.full(len(test_x), 0.5),
+        "sometimes": sometimes,
+    }
+    oob = collect_out_of_bag(data, candidates, rounds)
+
+    first = brier_samples(oob, data.y, data.person, n_rounds=200, seed=17)
+    second = brier_samples(oob, data.y, data.person, n_rounds=200, seed=17)
+
+    assert oob.failed_rounds["sometimes"] == 1
+    assert set(first) == {"good", "flat"}
+    assert all(len(values) == 200 and np.all(np.isfinite(values)) for values in first.values())
+    assert np.median(first["good"]) < np.median(first["flat"])
+    assert all(np.array_equal(first[name], second[name]) for name in first)
 
 
 def test_count_empty_rounds_counts_rounds_without_both_labels_left_out() -> None:
@@ -364,27 +407,6 @@ def test_count_empty_rounds_counts_rounds_without_both_labels_left_out() -> None
     ]
 
     assert count_empty_rounds(label, rounds) == 2
-
-
-def test_brier_samples_compare_candidates_on_same_people() -> None:
-    # 모은 예측을 사람 단위로 다시 뽑아 후보마다 Brier(작을수록 좋음). 같은 회차는 같은 사람들로 재야 짝지어 비교 가능
-    data = make_pair_data(60, seed=10)
-    label = data.y.to_numpy()
-    good = np.where(label == 1, 0.8, 0.2)
-    good[0] = np.nan  # 이 쌍은 모든 후보에서 같이 빠져야 함
-    oob = OutOfBag(
-        predictions={"good": good, "flat": np.full(len(label), 0.5), "dropped": np.full(len(label), np.nan)},
-        times_out=np.ones(len(label)),
-        failed_rounds={"good": 0, "flat": 0, "dropped": 100},
-    )
-
-    first = brier_samples(oob, data.y, data.person, n_rounds=200, seed=11)
-    second = brier_samples(oob, data.y, data.person, n_rounds=200, seed=11)
-
-    assert set(first) == {"good", "flat"}
-    assert all(len(values) == 200 and np.all(np.isfinite(values)) for values in first.values())
-    assert np.median(first["good"]) < np.median(first["flat"])
-    assert all(np.array_equal(first[name], second[name]) for name in first)
 
 
 def make_brier(offsets: dict[str, float], noise: float) -> dict[str, np.ndarray]:
