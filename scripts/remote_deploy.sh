@@ -35,6 +35,19 @@ check_env() {
   if (( ${#missing[@]} )); then
     echo "❌ .env : 비어 있는 값 ${missing[*]} (값은 출력 안 함)"; return 1
   fi
+  if [[ "$storage" == "r2" ]] && ! is_r2_endpoint "$(env_value R2_ENDPOINT)"; then
+    echo "❌ .env : R2_ENDPOINT는 소문자 https://호스트[:포트][/] 모양이어야 해요 (값은 출력 안 함)"; return 1
+  fi
+}
+
+# app/core/config.py is_r2_endpoint(#330)와 같은 모양만 통과: 소문자 https://, 호스트[:포트], 끝 / 까지만
+# shortcut: 숫자, 괄호 호스트(999.1.1.1, 1.2.3, 123, [abcd])는 모양만 보고 통과시킴 (앱 시작 검사가 잡음), R2 주소를 IP로 쓰게 되면 python ipaddress로 바꿈
+is_r2_endpoint() {
+  local label='[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?'
+  local re="^https://(\\[[0-9A-Fa-f:.]+\\]|${label}(\\.${label})*\\.?)(:([0-9]{1,5}))?/?$"
+  [[ "$1" =~ $re ]] || return 1
+  local port=${BASH_REMATCH[6]}
+  [[ -z "$port" ]] || (( 10#$port >= 1 && 10#$port <= 65535 ))
 }
 
 # CD는 서버 파일을 바꾸기 전에 이것만 먼저 돌림 (deploy.yml "서버 .env 먼저 검사")

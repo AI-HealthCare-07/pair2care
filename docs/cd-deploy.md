@@ -8,7 +8,7 @@
 2. **build** (깃허브 컴퓨터) : 이미지를 만들어 Docker Hub에 올리고, 화면을 빌드함. Docker Hub에 **이미 있는 버전이면 빌드하지 않고 그 이미지를 그대로 씀** (롤백이 옛 이미지를 덮어쓰지 않게)
 3. **deploy** (EC2 안 러너) : 먼저 지금 서버 `.env`를 검사하고(걸리면 서버 파일을 하나도 안 바꾸고 멈춤), 통과하면 compose 파일과 nginx 설정을 바꾸고, 서버 `~/project/.env`의 `APP_VERSION`, `AI_WORKER_VERSION` 줄만 고친 뒤 `scripts/remote_deploy.sh` 실행
    - `remote_deploy.sh`는 맥 수동 배포와 같은 파일 (컨테이너 올리기, nginx 다시 만들기, `aerich upgrade`, 이미지 정리)
-   - `.env` 검사 : 운영인데 `MEAL_STORAGE`가 r2가 아니거나 R2 값 4개 중 빈 게 있으면 멈춤 (#326, 값은 출력 안 함). 줄 끝 `# 주석`과 따옴표는 앱(python-dotenv)과 같은 규칙으로 읽음
+   - `.env` 검사 : 운영인데 `MEAL_STORAGE`가 r2가 아니거나 R2 값 4개 중 빈 게 있거나, `R2_ENDPOINT`가 소문자 `https://호스트[:포트][/]` 모양이 아니면 멈춤 (#326, #330과 같은 규칙, 값은 출력 안 함). 줄 끝 `# 주석`과 따옴표는 앱(python-dotenv)과 같은 규칙으로 읽음
 
 러너가 EC2 안에서 깃허브에 "할 일 있어?" 하고 물어 가는 방식이라 **EC2 22번 포트를 열 필요가 없음**. API 키가 든 `.env`는 서버에만 있고 깃허브 시크릿에 올리지 않음
 
