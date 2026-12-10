@@ -13,7 +13,7 @@ import pandas as pd
 
 from app.services.prediction.features import FEATURE_NAMES
 from ml.compare import percentile_interval
-from ml.evaluate import to_level, to_score
+from ml.evaluate import count_wrong_sign, to_level, to_score
 from ml.retrain_compare import (
     MIN_PERSONS_EACH,
     Interval,
@@ -454,3 +454,21 @@ def check_level_order(
         empty_level_rounds=empty_level_rounds,
         judgement=judgement,
     )
+
+
+@dataclass(frozen=True)
+class SignCheck:
+    """④⑤ 계수 부호 검사. wrong_count는 진료지침과 반대인 계수 수."""
+
+    wrong_count: int
+    judgement: Judgement
+
+
+def check_refit_signs(coefficients: Mapping[str, float], cfg: DiseaseConfig) -> SignCheck:
+    """④⑤로 새로 학습한 계수의 부호가 진료지침과 맞는지 (4단계 안전 검사). 위반 0이면 통과, 하나라도 있으면 탈락.
+
+    학습 때와 같은 규칙(count_wrong_sign): BMI, 나이, 음주 빈도, 음주량, 해당 질환 가족력 양수, 흡연 0 이상.
+    """
+    wrong_count = count_wrong_sign(coefficients, cfg.own_family_fields)
+    judgement = Judgement.PASS if wrong_count == 0 else Judgement.FAIL
+    return SignCheck(wrong_count=wrong_count, judgement=judgement)

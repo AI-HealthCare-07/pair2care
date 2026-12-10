@@ -36,6 +36,7 @@ from ml.retrain import (  # noqa: E402
     build_updated_json,
     check_level_order,
     check_pair_calibration,
+    check_refit_signs,
     choose_update,
     collect_out_of_bag,
     count_empty_rounds,
@@ -559,3 +560,33 @@ def test_recalibrated_model_keeps_v2_ranking(shift: float, slope: float) -> None
 def test_needs_refit_checks_only_for_refit_candidates() -> None:
     # ①②③은 위 테스트로 v2와 같음이 확인돼 자동 통과, 계수를 새로 학습하는 ④⑤만 건강 나이, 부호, 국건영 비교를 돌림
     assert [name for name in CANDIDATE_NAMES if needs_refit_checks(name)] == ["refit_with_knhanes", "refit_pairs_only"]
+
+
+def test_check_refit_signs_passes_v2_coefficients() -> None:
+    # v2는 부호 위반 0 (학습 때 count_wrong_sign 확인) → 같은 규칙으로 통과해야 함
+    coefficients = read_model_file(Disease.DIABETES)["coefficients"]
+
+    result = check_refit_signs(coefficients, DISEASES["diabetes"])
+
+    assert result.wrong_count == 0
+    assert result.judgement == Judgement.PASS
+
+
+def test_check_refit_signs_fails_when_smoking_is_negative() -> None:
+    # 흡연은 0 이상이어야 함 (EV 8: 가상 사용자로 다시 학습하면 고혈압 흡연 부호가 뒤집힌 적 있음)
+    coefficients = read_model_file(Disease.HYPERTENSION)["coefficients"] | {"smoking_current": -0.1}
+
+    result = check_refit_signs(coefficients, DISEASES["hypertension"])
+
+    assert result.wrong_count == 1
+    assert result.judgement == Judgement.FAIL
+
+
+def test_check_refit_signs_fails_when_own_family_history_is_zero() -> None:
+    # 해당 질환 가족력은 양수여야 함. 0도 "양수 아님"이라 탈락 (다른 질환 가족력은 원래 0이라 안 봄)
+    coefficients = read_model_file(Disease.HYPERTENSION)["coefficients"] | {"father_hypertension_history": 0.0}
+
+    result = check_refit_signs(coefficients, DISEASES["hypertension"])
+
+    assert result.wrong_count == 1
+    assert result.judgement == Judgement.FAIL
