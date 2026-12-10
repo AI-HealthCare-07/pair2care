@@ -67,6 +67,8 @@ NoDataReason = Literal[
     "AGE_OUT_OF_RANGE",   # 위험도 : 30~69세 밖
     "FOOD_NOT_SELECTED",  # 식단 : 사진은 올렸는데 음식을 아직 안 고른 끼니 (분석 실패 포함)
     "MEAL_ANALYZING",     # 식단 : 사진을 분석하고 있는 끼니
+    "NO_CHALLENGE",       # 챌린지 : 참여 중인 챌린지가 없음
+    "NO_CHALLENGE_IN_PERIOD",  # 챌린지 : 참여 중인 챌린지는 있지만 지난주 집계 대상이 없음
 ]  # Tool 담당이 필요한 이유를 12/10까지 더함. 공통 틀이 Tool의 fallback_text를 불러 이유별 문장으로 답함
 
 
@@ -210,6 +212,6 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 - 정할 것 4 : 숫자 대조 범위 세부 (정수 반올림 허용, 문자열 속 숫자 모으는 방식)
 - 정할 것 5 : 코드 위치 최종 (지금은 워커로 가정), 요인 문장을 서버로 옮길 곳
 - 의도 분류 방식 : 규칙, 하이쿠, 가드레일 전용 모델 비교 (12/11)
-- `NoDataReason` 목록 : Tool 담당이 필요한 이유 추가 (식단 `FOOD_NOT_SELECTED`, `MEAL_ANALYZING` 12/9 추가)
+- `NoDataReason` 목록 : Tool 담당이 필요한 이유 추가 (식단 `FOOD_NOT_SELECTED`, `MEAL_ANALYZING` 12/9 추가, 챌린지 `NO_CHALLENGE`, `NO_CHALLENGE_IN_PERIOD` 12/10 지희 요청)
 - 정할 것 10 : 한 질문에 Tool 둘이 걸릴 때 (성은님 의견)
 - Tool 하나가 한 번에 돌려줄 facts 크기 상한 (2KB 정도 생각 중)

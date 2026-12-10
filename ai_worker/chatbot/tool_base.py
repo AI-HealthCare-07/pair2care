@@ -19,6 +19,8 @@ NoDataReason = Literal[
     "AGE_OUT_OF_RANGE",  # 위험도 : 30~69세 밖
     "FOOD_NOT_SELECTED",  # 식단 : 사진은 올렸는데 음식을 아직 안 고른 끼니 (분석 실패 포함)
     "MEAL_ANALYZING",  # 식단 : 사진을 분석하고 있는 끼니
+    "NO_CHALLENGE",  # 챌린지 : 참여 중인 챌린지가 없음
+    "NO_CHALLENGE_IN_PERIOD",  # 챌린지 : 참여 중인 챌린지는 있지만 지난주 집계 대상이 없음
 ]
 
 
