@@ -54,7 +54,8 @@ class TestRecommendations(TruncationTestCase):
     async def test_daily_deduplicates_and_completes_through_redis(self) -> None:
         client = self.client
         redis = self.redis
-        assert (await client.get(DAILY)).status_code == 404
+        empty = await client.get(DAILY)
+        assert (empty.status_code, empty.json()) == (200, None)  # 저장본 없음은 404가 아니라 200 null
         assert (await client.get(DAILY, params={"target_on": "invalid"})).status_code == 422
         responses = await asyncio.gather(client.post(DAILY), client.post(DAILY))
         created, existing = sorted(responses, key=lambda response: -response.status_code)
@@ -234,6 +235,8 @@ class TestRecommendations(TruncationTestCase):
             portion=Decimal("1.5"),
         )
         assert (await client.get(f"/api/v1/meals/{other_meal.id}/recommendation")).status_code == 404
+        no_rec = await client.get(f"/api/v1/meals/{meal.id}/recommendation")
+        assert (no_rec.status_code, no_rec.json()) == (200, None)  # 내 식단에 추천만 없으면 200 null
         assert (await client.post(f"/api/v1/meals/{meal.id}/recommendation")).status_code == 409
         await Meal.filter(id=meal.id).update(food_id=food.id)
         assert (await client.post(f"/api/v1/meals/{other_meal.id}/recommendation")).status_code == 404
