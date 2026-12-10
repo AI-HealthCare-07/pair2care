@@ -1,8 +1,8 @@
 // frontend/src/api/client.test.ts
 // apiFetch 시간 제한: 서버가 멈추면 ApiError(0, TIMEOUT), 화면이 취소한 건 그대로 AbortError
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { anySignal, ApiError, apiFetch, onSessionExpired, TIMEOUT_DETAIL } from './client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { anySignal, ApiError, apiFetch, onSessionExpired, setAccessToken, TIMEOUT_DETAIL } from './client'
 
 // 응답 없이 멈춘 서버: signal이 끊길 때만 reject
 function hangingFetch(_url: string, init: RequestInit): Promise<Response> {
@@ -24,6 +24,9 @@ afterEach(() => {
 })
 
 describe('apiFetch 시간 제한', () => {
+  beforeEach(() => setAccessToken('t')) // 로그인한 뒤 : 갱신 먼저가 끼지 않게
+  afterEach(() => setAccessToken(null))
+
   it('시간이 지나면 ApiError(0, TIMEOUT)', async () => {
     vi.stubGlobal('fetch', vi.fn(hangingFetch))
     const timeout = controllableTimeout()
@@ -53,7 +56,11 @@ describe('apiFetch 시간 제한', () => {
 })
 
 describe('세션 만료 알림', () => {
-  afterEach(() => onSessionExpired(null))
+  beforeEach(() => setAccessToken('t')) // 쓰다가 토큰이 만료된 경우
+  afterEach(() => {
+    onSessionExpired(null)
+    setAccessToken(null)
+  })
 
   it('401 뒤 refresh도 실패하면 알림 한 번', async () => {
     const listener = vi.fn()
@@ -87,6 +94,48 @@ describe('세션 만료 알림', () => {
     vi.stubGlobal('fetch', fetchMock)
     expect((await apiFetch('/users/me')).status).toBe(200)
     expect(listener).not.toHaveBeenCalled()
+  })
+})
+
+describe('새로고침 뒤 토큰이 비었을 때 갱신 먼저 (콘솔 401, 4주차 멘토링 8번)', () => {
+  afterEach(() => {
+    onSessionExpired(null)
+    setAccessToken(null)
+  })
+
+  it('갱신이 되면 토큰 없는 요청을 안 보냄 (401 없음)', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'new' }), { status: 200 })) // refresh
+      .mockResolvedValueOnce(new Response('{}', { status: 200 })) // /users/me
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await apiFetch('/users/me')).status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/auth/token/refresh')
+    expect(new Headers(fetchMock.mock.calls[1][1].headers).get('Authorization')).toBe('Bearer new')
+  })
+
+  it('로그인 안 했으면 갱신 401 하나로 끝내고 원래 요청은 안 보냄', async () => {
+    const listener = vi.fn()
+    onSessionExpired(listener)
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 401 }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await apiFetch('/users/me')).status).toBe(401)
+    expect(fetchMock).toHaveBeenCalledTimes(1) // refresh만
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('갱신이 네트워크 오류여도 던지지 않고 401로 끝남', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    expect((await apiFetch('/users/me')).status).toBe(401)
+  })
+
+  it('로그인, 가입처럼 isRetry로 부르면 갱신 먼저 안 함', async () => {
+    const fetchMock = vi.fn<(url: string) => Promise<Response>>(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await apiFetch('/auth/login', { method: 'POST', body: '{}' }, true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/auth/login')
   })
 })
 
