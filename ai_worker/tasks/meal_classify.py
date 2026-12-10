@@ -8,7 +8,7 @@
   - 전처리와 특징은 학습 노트북과 로컬 확인 스크립트(run_food_cls.py, v1 체크포인트로 테스트 539장 top-1 0.853 재현)와 똑같이:
     EXIF 방향 반영 → RGB → 224×224 BICUBIC → ImageNet 평균·표준편차
     → 특징 = CLS(pooler_output) + 패치 평균(CLS 뒤 레지스터 토큰은 건너뜀) → (특징 - mu) / sd → 헤드 → softmax
-  - 모델은 워커 시작 때 한 번만 불러옴(load_classifier). classify()는 CPU를 오래 쓰는 동기 함수라
+  - 모델은 첫 식단 작업 때 한 번만 불러옴(load_classifier). classify()는 CPU를 오래 쓰는 동기 함수라
     워커에서는 asyncio.to_thread로 부름 (이벤트 루프를 막지 않게)
   - 백본은 Hugging Face 커밋(revision)까지 고정해서 읽음 (MEAL_BACKBONE_REVISION).
     고정하지 않으면 모델 저장소가 갱신될 때 같은 체크포인트인데 특징이 달라질 수 있음
@@ -32,7 +32,12 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from torchvision import transforms
 from transformers import AutoModel
 
-from ai_worker.tasks.meal_candidates import Candidate, top_candidates
+from ai_worker.tasks.meal_candidates import (  # 예외는 torch 없이 쓰려고 meal_candidates에 둠 (워커 연결)
+    Candidate,
+    MealImageError,
+    MealModelError,
+    top_candidates,
+)
 
 # ImageNet 평균·표준편차 (DINOv3 기본 전처리, 학습 때와 같음)
 IMAGE_MEAN: Final = (0.485, 0.456, 0.406)
@@ -45,14 +50,6 @@ CHECKPOINT_KEYS: Final = ("head", "mu", "sd", "class_names", "model_id", "img_si
 MAX_IMAGE_PIXELS: Final = 60_000_000
 # JPEG는 img_size × 이 배수 이상으로만 풀기 (224 → 896, 최종 크기보다 커서 정확도 영향 없음)
 DRAFT_SCALE: Final = 4
-
-
-class MealModelError(Exception):
-    """체크포인트가 없거나 모양이 맞지 않음 → 워커 시작 때 바로 멈춰야 하는 오류"""
-
-
-class MealImageError(Exception):
-    """사진을 열 수 없음(깨진 파일 등) → 다시 해도 같으니 재시도할 필요 없는 오류"""
 
 
 @dataclass(frozen=True)
@@ -192,7 +189,7 @@ class MealClassifier:
 
 
 def load_classifier(path: str | Path, revision: str) -> MealClassifier:
-    """워커 시작 때 한 번: 체크포인트 + DINOv3 백본 (백본은 HF_HOME 캐시, 처음 한 번만 받음, HF_TOKEN 필요).
+    """첫 식단 작업 때 한 번: 체크포인트 + DINOv3 백본 (백본은 HF_HOME 캐시, 처음 한 번만 받음, HF_TOKEN 필요).
 
     revision = 학습 때 쓴 백본 커밋 (config.MEAL_BACKBONE_REVISION). 빈 값이면 최신을 받게 되니 막음
     """

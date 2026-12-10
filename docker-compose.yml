@@ -63,6 +63,7 @@ services:
     volumes:
       - ./app:/app/app  # 로컬의 app 디렉토리를 컨테이너의 /app/app에 마운트(수정사항 즉시 반영)
       - static_volume:/app/templates
+      - meal_media:/app/media  # 식단 사진 (MEAL_STORAGE=local, MEAL_LOCAL_DIR). ai-worker와 같은 볼륨·경로 (api.md 10-1)
     restart: always
     ports:
       - "8000:8000"
@@ -92,6 +93,7 @@ services:
     volumes:
       - ./ml_models:/app/ml_models:ro  # 식단 분류 모델 파일 (MEAL_MODEL_PATH). S3로 정해지면 받아 오는 단계만 추가
       - hf_cache:/app/.cache/huggingface  # HF_HOME, DINOv3 백본 캐시
+      - meal_media:/app/media  # 식단 사진: fastapi가 저장한 걸 워커가 get으로 읽음 (같은 볼륨·경로)
     restart: always
     mem_limit: 4G
     networks:
@@ -120,6 +122,7 @@ volumes:
   mysql_data:
   static_volume:
   hf_cache:
+  meal_media:
 
 networks:
   ws:

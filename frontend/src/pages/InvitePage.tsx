@@ -3,11 +3,12 @@
 //  - 로그인해야 들어옴. 로그인 안 했으면 로그인 뒤 이 주소로 돌아옴 (RequireAuth)
 //  - 거절 버튼은 따로 없음 (8-4 : 링크를 무시하면 됨). "다음에 할게요"는 홈으로
 //  - 이미 쓴 초대, 만료된 초대는 미리보기 status로 바로 알려 줌. 수락 중 서버 409, 410 문구는 그대로 보여 줌
+//  - 다시 눌러도 같은 실패(내 초대 400, 404, 409, 410)면 수락 버튼을 없앰 (연타 막기, 4주차 멘토링 13번)
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { clearPendingInvite } from '../auth/pendingInvite'
-import { acceptInvite, isPairChallengeEnabled, isPairEnabled, readInvite, type InvitePreview, type PairPartner } from '../api/pairs'
+import { acceptInvite, isFinalAcceptError, isPairChallengeEnabled, isPairEnabled, readInvite, type InvitePreview, type PairPartner } from '../api/pairs'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import '../components/pair/pair.css'
@@ -38,6 +39,7 @@ function Invite({ code }: { code: string }) {
   const [view, setView] = useState<View>({ kind: 'loading' })
   const [accepting, setAccepting] = useState(false)
   const [acceptError, setAcceptError] = useState<string | null>(null)
+  const [acceptClosed, setAcceptClosed] = useState(false) // 다시 눌러도 같은 실패면 true → 버튼 없앰
   const [loadKey, setLoadKey] = useState(0) // 미리보기를 다시 부를 때 늘림
   // 수락을 기다리는 동안 화면을 떠났으면 결과로 상태를 바꾸지 않음
   const mounted = useRef(true)
@@ -78,14 +80,16 @@ function Invite({ code }: { code: string }) {
   }
 
   async function accept() {
-    if (accepting) return
+    if (accepting || acceptClosed) return
     setAccepting(true)
     setAcceptError(null)
     try {
       const { partner } = await acceptInvite(code)
       if (mounted.current) setView({ kind: 'accepted', partner })
     } catch (problem) {
-      if (mounted.current) setAcceptError(errorText(problem, '수락하지 못했어요. 잠시 후 다시 시도해 주세요.'))
+      if (!mounted.current) return
+      setAcceptError(errorText(problem, '수락하지 못했어요. 잠시 후 다시 시도해 주세요.'))
+      if (isFinalAcceptError(problem)) setAcceptClosed(true)
     } finally {
       if (mounted.current) setAccepting(false)
     }
@@ -154,12 +158,20 @@ function Invite({ code }: { code: string }) {
                 {acceptError}
               </p>
             )}
-            <Button variant="accent" fullWidth loading={accepting} onClick={() => void accept()}>
-              {accepting ? '수락하고 있어요' : '짝꿍 되기'}
-            </Button>
-            <Button variant="ghost" fullWidth onClick={goHome}>
-              다음에 할게요
-            </Button>
+            {acceptClosed ? (
+              <Button variant="secondary" fullWidth onClick={goHome}>
+                홈으로 가기
+              </Button>
+            ) : (
+              <>
+                <Button variant="accent" fullWidth loading={accepting} onClick={() => void accept()}>
+                  {accepting ? '수락하고 있어요' : '짝꿍 되기'}
+                </Button>
+                <Button variant="ghost" fullWidth onClick={goHome}>
+                  다음에 할게요
+                </Button>
+              </>
+            )}
           </div>
         )}
       </div>

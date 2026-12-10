@@ -7,6 +7,11 @@ from redis.exceptions import ResponseError
 
 from ai_worker.core import config
 from ai_worker.core import default_logger as logger
+
+# meal_runner가 app 설정(app.core.config)을 불러옴 → 워커 시작 때 Config 검사가 돌아,
+# 설정이 틀리면(운영인데 MEAL_STORAGE=local, R2 값 빔, 짧은 SECRET_KEY) Redis 작업을 받기 전에 끝남
+# (#326 CodeRabbit 지적 2). 함수 안으로 옮기면 이 검사가 사라짐 → ai_worker/tests/test_worker_startup_config.py
+from ai_worker.tasks.meal_runner import meal_status, run_meal_classify
 from shared.tasks import DEAD_LETTER_KEY, GROUP_NAME, RESULT_CHANNEL, STREAM_KEY, TaskMessage, TaskResult, TaskType
 
 CONSUMER_NAME = config.WORKER_NAME or socket.gethostname()
@@ -39,9 +44,9 @@ async def ensure_group(redis: Redis) -> None:
 
 
 async def handle(task: TaskMessage) -> None:
-    """작업 종류별 처리. 식단은 mock이고 LLM은 실제 추천 함수에 연결됨."""
+    """작업 종류별 처리. 식단은 분류 runner, LLM은 추천 runner에 연결됨."""
     if task.task_type == TaskType.MEAL_CLASSIFY:
-        await asyncio.sleep(1)  # TODO: 현지님 분류 함수로 교체
+        await run_meal_classify(task)
     elif task.task_type == TaskType.RECOMMEND_LLM:
         from ai_worker.tasks.recommendation_runner import run_recommendation
 
@@ -101,21 +106,23 @@ async def process_message(redis: Redis, message_id: str, fields: dict[str, str])
 
 
 async def finish_message(redis: Redis, message_id: str, task: TaskMessage, is_success: bool) -> None:
-    status = "COMPLETED" if is_success else "FAILED"
-    if task.task_type != TaskType.RECOMMEND_LLM:
-        await redis.xack(STREAM_KEY, GROUP_NAME, message_id)
-    else:
+    # 발행할 상태는 DB가 정함: 3번 다 실패면 여기서 FAILED로 바꾸고, 식단의 재시도 없는 실패(없는 라벨 등)는
+    # runner가 이미 FAILED로 저장하고 정상으로 끝남
+    status: str | None
+    if task.task_type == TaskType.RECOMMEND_LLM:
         from ai_worker.tasks.recommendation_runner import recommendation_status
 
         status = await recommendation_status(task, mark_failed=not is_success)
-        if status not in ("COMPLETED", "FAILED"):
-            await redis.xack(STREAM_KEY, GROUP_NAME, message_id)
-            return
+    else:
+        status = await meal_status(task, mark_failed=not is_success)
+    if status not in ("COMPLETED", "FAILED"):
+        await redis.xack(STREAM_KEY, GROUP_NAME, message_id)
+        return
     # 결과 양식은 shared/tasks.py의 TaskResult 하나 (작업 필드 + status). model_validate로 status 값도 검사
     result = TaskResult.model_validate({**task.model_dump(), "status": status})
     await redis.publish(RESULT_CHANNEL, result.model_dump_json())
-    if task.task_type == TaskType.RECOMMEND_LLM:
-        await redis.xack(STREAM_KEY, GROUP_NAME, message_id)
+    # 발행한 뒤에 ACK: 발행 전에 워커가 죽으면 다시 처리해서 알림을 잃지 않음 (api.md 10-2)
+    await redis.xack(STREAM_KEY, GROUP_NAME, message_id)
 
 
 async def handle_claimed(redis: Redis, message_id: str, fields: dict[str, str]) -> None:

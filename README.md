@@ -189,6 +189,9 @@ docker compose up -d --build ai_worker
 - 배포용 환경 변수 설정 (`envs/.prod.env`)
 - 도메인 구매 (Gabia, GoDaddy, AWS Route53 등)
 
+#### 버튼으로 배포 (CD)
+Actions 탭의 **deploy** 워크플로로 배포합니다. 처음 설정과 쓰는 법은 [`docs/cd-deploy.md`](docs/cd-deploy.md)를 봐 주세요. 아래 스크립트는 비상용입니다.
+
 #### 자동 배포 스크립트 실행
 `scripts/deployment.sh`는 도커 이미지 빌드, 레포지토리 푸시, EC2 접속 및 컨테이너 실행 과정을 자동화합니다.
 
