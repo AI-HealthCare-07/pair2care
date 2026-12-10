@@ -229,7 +229,7 @@ function withFeedback(meal: MealDetail): MealDetail {
 export async function uploadMeal(_image: File, eatenAt?: string): Promise<MealTaskResponse> {
   await wait()
   if (eatenAt && new Date(eatenAt).getTime() > Date.now()) {
-    throw new MealApiError(400, '먹은 시간은 지금 이후로 할 수 없어요.')
+    throw new MealApiError(422, '먹은 시간은 지금 이후로 할 수 없어요.')
   }
   const id = nextId++
   const m = baseMeal(id, '12:00', 'PENDING')
@@ -293,10 +293,10 @@ export async function updateMeal(id: number, body: UpdateMealBody): Promise<Meal
     throw new MealApiError(422, 'portion은 0.5 / 1.0 / 1.5만 가능해요.')
   }
   if (body.eaten_at && new Date(body.eaten_at).getTime() > Date.now()) {
-    throw new MealApiError(400, '먹은 시간은 지금 이후로 할 수 없어요.')
+    throw new MealApiError(422, '먹은 시간은 지금 이후로 할 수 없어요.')
   }
   if (body.food_id === undefined && body.portion !== undefined && !m.food) {
-    throw new MealApiError(400, '음식을 먼저 골라 주세요.')
+    throw new MealApiError(409, '음식을 먼저 골라 주세요.')
   }
   if (body.food_id !== undefined && !FOODS.some((f) => f.id === body.food_id)) {
     throw new MealApiError(404, '음식을 찾을 수 없어요.')

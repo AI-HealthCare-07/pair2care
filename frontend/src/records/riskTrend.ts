@@ -68,7 +68,7 @@ const UNIT: Record<string, string> = { height_cm: 'cm', weight_kg: 'kg' }
 // 설문에서 건너뛴 문항은 비해당 8로 저장되는데 보기에 없어서 숫자 8로 보였음 (#322 성은 님).
 // 서버 display_text.py _NOT_APPLICABLE_LABEL과 같은 글 (챗봇과 화면이 같은 문장)
 const NOT_APPLICABLE = 8
-const NOT_APPLICABLE_LABEL: Record<string, string> = {
+export const NOT_APPLICABLE_LABEL: Record<string, string> = {
   alcohol_frequency: '마셔 본 적 없음',
   alcohol_amount: '최근 1년 안 마심',
   smoking_current: '피운 적 없음',

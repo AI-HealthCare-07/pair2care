@@ -42,13 +42,13 @@ const MOCK_DAILY: DailyRecommendation = {
   target_on: '2026-11-25',
 }
 
-/** 11-2. 오늘 저장본이 없으면(404) null → 화면이 11-1로 생성 요청 */
+/** 11-2. 오늘 저장본이 없으면 서버가 200 null → 화면이 11-1로 생성 요청 (12/10부터 404 대신 null) */
 export async function getDailyRecommendation(signal?: AbortSignal): Promise<DailyRecommendation | null> {
   if (useMock) return MOCK_DAILY
   const res = await apiFetch('/recommendations/daily', { signal, cache: 'no-store' })
-  if (res.status === 404) return null
+  if (res.status === 404) return null // shortcut: 바뀌기 전 서버(404)도 받음, 배포가 끝나면 지워도 됨
   if (!res.ok) throw await toApiError(res)
-  return (await res.json()) as DailyRecommendation
+  return (await res.json()) as DailyRecommendation | null
 }
 
 /** 11-1. 202(새 작업)·200(이미 있음) 둘 다 성공 → 결과는 11-2로 다시 읽음. 429(횟수 다 씀)·503(큐 실패)은 ApiError */

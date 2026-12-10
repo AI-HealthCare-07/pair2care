@@ -19,7 +19,7 @@ recommendation_router = APIRouter(tags=["recommendations"])
 async def get_daily(
     user: Annotated[User, Depends(get_request_user)],
     target_on: Annotated[date | None, Query()] = None,
-) -> dict:
+) -> dict | None:
     return await RecommendationService().get_daily(user.id, target_on)
 
 
@@ -36,7 +36,7 @@ async def put_feedback(id: int, data: FeedbackRequest, user: Annotated[User, Dep
 
 
 @recommendation_router.get("/meals/{id}/recommendation")
-async def get_meal_recommendation(id: int, user: Annotated[User, Depends(get_request_user)]) -> dict:
+async def get_meal_recommendation(id: int, user: Annotated[User, Depends(get_request_user)]) -> dict | None:
     return await RecommendationService().get_meal(user.id, id)
 
 

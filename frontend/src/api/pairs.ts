@@ -83,9 +83,18 @@ export async function listPairs(status: 'ACCEPTED' | 'PENDING', signal: AbortSig
   return payload.items
 }
 
-/** 8-6 보낸 초대 취소, 짝꿍 끊기 */
-export async function endPair(pairId: number): Promise<void> {
-  if (isChallengeDemo) return (await loadMock()).endPair(pairId)
-  const response = await apiFetch('/pairs/' + pairId + '/end', { method: 'POST' })
+/** 8-6 보낸 초대 취소(PENDING), 짝꿍 끊기(ACCEPTED). 화면에서 본 상태를 같이 보내서
+ *  그사이 상대가 수락했으면 409 PAIR_STATUS_CHANGED로 끊지 않음 (#306, #335) */
+export async function endPair(pairId: number, expectedStatus: 'PENDING' | 'ACCEPTED'): Promise<void> {
+  if (isChallengeDemo) return (await loadMock()).endPair(pairId, expectedStatus)
+  const response = await apiFetch('/pairs/' + pairId + '/end', {
+    method: 'POST',
+    body: JSON.stringify({ expected_status: expectedStatus }),
+  })
   if (!response.ok) throw await toApiError(response)
+}
+
+/** 8-6 409 : 화면에서 본 상태와 지금 상태가 다름 → 목록을 다시 불러와야 함 */
+export function isPairStatusChanged(problem: unknown): boolean {
+  return problem instanceof ApiError && problem.code === 'PAIR_STATUS_CHANGED'
 }

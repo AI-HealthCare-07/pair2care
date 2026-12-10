@@ -1,8 +1,8 @@
 // frontend/src/api/checkups.ts
-// 4장 검진 수치 (api.md 4-1). 지금은 S-07 저장만. 목록·수정·삭제(4-2·4-4·4-5)는 마이 수정 화면 만들 때
+// 4장 검진 수치 (api.md 4-1). S-07 저장, 마이 "내 건강 정보"의 최근 검진(4-2 첫 행). 수정, 삭제(4-4, 4-5)는 마이 수정 화면 만들 때
 
 import { apiFetch, toApiError } from './client'
-import type { CheckupValues } from '../checkup/checkupFields'
+import type { CheckupKey, CheckupValues } from '../checkup/checkupFields'
 
 const useMock = import.meta.env.VITE_USE_MOCK === 'true'
 
@@ -20,4 +20,29 @@ export async function createCheckup(checkedOn: string, values: CheckupValues): P
   if (!res.ok) throw await toApiError(res)
   const body = (await res.json()) as { prediction_error?: boolean }
   return { predictionError: body.prediction_error === true }
+}
+
+/** 4-2 목록의 한 행 (안 넣은 칸은 null) */
+export type CheckupRecord = { id: number; checked_on: string } & Record<CheckupKey, number | null>
+
+/** 4-2 가장 최근 검진 한 건 (날짜 최신순 첫 행). 없으면 null */
+export async function getLatestCheckup(): Promise<CheckupRecord | null> {
+  if (useMock) return MOCK_LATEST_CHECKUP
+  const res = await apiFetch('/checkup-records?limit=1')
+  if (!res.ok) throw await toApiError(res)
+  const body = (await res.json()) as { items: CheckupRecord[] }
+  return body.items[0] ?? null
+}
+
+// 가짜 모드 : api.md 4-1 예시 값 (중성지방, HDL은 안 넣은 경우)
+const MOCK_LATEST_CHECKUP: CheckupRecord = {
+  id: 1,
+  checked_on: '2026-05-10',
+  systolic_bp: 134,
+  diastolic_bp: 86,
+  fasting_glucose: 108,
+  waist_cm: 91,
+  triglyceride: null,
+  hdl_cholesterol: null,
+  hba1c: 5.8,
 }

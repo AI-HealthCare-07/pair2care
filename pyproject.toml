@@ -25,6 +25,8 @@ ai = [
     "torchvision",
     "torchaudio",
     "sentence-transformers>=5.2.0",
+    # 식단 분류 워커(meal_classify.py)가 직접 씀. food-cls-v2를 학습한 버전과 같게 고정 (MLflow transformers_version 5.0.0)
+    "transformers==5.0.0",
     "boto3>=1.44.20",
 ]
 app = [

@@ -6,7 +6,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../api/client'
-import { createInvite, endPair, isPairChallengeEnabled, isPairEnabled, listPairs, type Pair } from '../api/pairs'
+import {
+  createInvite,
+  endPair,
+  isPairChallengeEnabled,
+  isPairEnabled,
+  isPairStatusChanged,
+  listPairs,
+  type Pair,
+} from '../api/pairs'
 import Button from '../components/common/Button'
 import ComingSoon from '../components/common/ComingSoon'
 import { PairIcon } from '../components/common/NavIcons'
@@ -120,18 +128,39 @@ function Pairs() {
       : '이 초대를 취소할까요? 보낸 링크는 더 이상 쓸 수 없어요.'
     if (!window.confirm(question)) return
     setMessage(null)
+    // 이 초대 링크는 더 못 씀 (취소, 그사이 수락, 이미 없음) : 띄워 둔 링크와 늦게 끝난 복사 실패를 같이 치움 (#338 CodeRabbit 리뷰)
+    const dropInvite = () => {
+      if (pair.partner || !pair.invite_url) return
+      const url = pair.invite_url
+      canceled.current.add(url)
+      // 취소 요청이 도는 사이에 바뀐 값도 지우려고 지금 값으로 비교
+      setNewLink((current) => (current === url ? null : current))
+      setFailedCopy((current) => (current === url ? null : current))
+    }
     try {
-      await endPair(pair.pair_id)
+      await endPair(pair.pair_id, pair.partner ? 'ACCEPTED' : 'PENDING')
       setMessage({ text: pair.partner ? '짝꿍을 해제했어요.' : '초대를 취소했어요.', isError: false })
-      if (!pair.partner && pair.invite_url) {
-        const url = pair.invite_url
-        canceled.current.add(url)
-        // 취소 요청이 도는 사이에 바뀐 값도 지우려고 지금 값으로 비교
-        setNewLink((current) => (current === url ? null : current))
-        setFailedCopy((current) => (current === url ? null : current))
-      }
+      dropInvite()
       reload()
     } catch (problem) {
+      if (isPairStatusChanged(problem)) {
+        // 초대를 보고 취소했는데 그사이 수락됨 → 끊지 않고 목록만 새로 (#306)
+        const text = pair.partner
+          ? '그사이 짝꿍 상태가 바뀌었어요. 목록을 다시 불러올게요.'
+          : '그사이 상대가 초대를 수락해서 짝꿍이 됐어요. 목록을 다시 불러올게요.'
+        setMessage({ text, isError: true })
+        dropInvite()
+        reload()
+        return
+      }
+      if (problem instanceof ApiError && problem.status === 404) {
+        // 그사이 상대가 먼저 해제했거나 다른 탭에서 취소한 관계 → 끝난 줄이 남지 않게 목록만 새로 (#338 현지 리뷰)
+        const text = pair.partner ? '이미 끝난 짝꿍이에요. 목록을 다시 불러올게요.' : '이미 취소된 초대예요. 목록을 다시 불러올게요.'
+        setMessage({ text, isError: true })
+        dropInvite()
+        reload()
+        return
+      }
       setMessage({ text: errorText(problem, '처리하지 못했어요. 잠시 후 다시 시도해 주세요.'), isError: true })
     }
   }

@@ -16,6 +16,15 @@
 }
 
 /* ───── 항목 탭 (가로 스크롤) ───── */
+/* 옆에 탭이 더 있으면 그쪽 끝을 흐리게 + 오른쪽 › 버튼 (12/10 멘토링 "오른쪽에 더 있는지 모르겠다") */
+.record-tabs-wrap { position: relative; }
+.record-tabs-wrap::before,
+.record-tabs-wrap::after { content: ""; position: absolute; top: 0; bottom: 0; width: 48px; pointer-events: none; opacity: 0; transition: opacity 0.15s; }
+.record-tabs-wrap::before { left: 0; border-radius: 14px 0 0 14px; background: linear-gradient(to right, #e8eaf8 20%, rgba(232, 234, 248, 0)); }
+.record-tabs-wrap::after { right: 0; border-radius: 0 14px 14px 0; background: linear-gradient(to left, #e8eaf8 40%, rgba(232, 234, 248, 0)); }
+.record-tabs-wrap.has-left::before,
+.record-tabs-wrap.has-right::after { opacity: 1; }
+.record-tabs__more { position: absolute; z-index: 1; top: 50%; right: 6px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--color-surface); color: var(--color-primary); box-shadow: 0 1px 4px rgba(24, 33, 77, 0.18); transform: translateY(-50%); cursor: pointer; }
 .record-tabs {
   display: flex;
   gap: 4px;
@@ -94,7 +103,7 @@
 .record-form__error { margin: 0; color: #b3261e; font-size: 15px; }
 
 /* 식단 탭(현지 님 MealsPage)은 flex 간격이 없어서 탭 아래만 띄움 */
-.meal-page > .record-tabs { margin-bottom: 16px; }
+.meal-page > .record-tabs-wrap { margin-bottom: 16px; }
 .meal-page > .record-card { margin-bottom: 16px; } /* 식단 탭 위 챌린지 달성률 카드 (기록 탭은 flex gap) */
 
 /* S-07 검진 "더 입력하기" (CheckupPage) */
