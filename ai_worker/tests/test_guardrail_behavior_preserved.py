@@ -33,8 +33,8 @@ async def run_one(case: dict[str, Any]) -> dict[str, Any]:
     return {
         "candidates": [guide.id for guide in candidates],
         "content": result.content,
-        # summary, reasons(화면용 "왜 나에게?")는 가드레일 동작이 아니라서 기준 비교에서 뺌
-        "sources": [{k: v for k, v in s.items() if k not in ("summary", "reasons")} for s in result.sources],
+        # reasons(화면용 "이걸 고른 이유")는 가드레일 동작이 아니라서 기준 비교에서 뺌
+        "sources": [{k: v for k, v in s.items() if k != "reasons"} for s in result.sources],
         "called_model": result.called_model,
     }
 

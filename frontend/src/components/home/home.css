@@ -49,16 +49,8 @@
   font-weight: 700;
   line-height: 1.55;
 }
-.home-daily__why { font-size: 15px; color: var(--color-muted); }
-.home-daily__why summary { width: fit-content; min-height: 44px; display: flex; align-items: center; gap: 4px; color: var(--color-primary); font-weight: 600; cursor: pointer; list-style: none; }
-.home-daily__why summary::-webkit-details-marker { display: none; }
-.home-daily__why summary::after { content: "›"; transform: rotate(90deg); transition: transform 0.15s; }
-.home-daily__why[open] summary::after { transform: rotate(-90deg); }
-.home-daily__why h3 { margin: 8px 0 4px; font-size: 14px; color: var(--color-text); }
-.home-daily__why ul { margin: 4px 0 0; padding-left: 18px; }
-.home-daily__why p { margin: 0; }
-.home-daily__why .home-daily__source { margin-top: 10px; font-size: 14px; }
-.home-daily__why a { color: inherit; }
+.home-daily__why { margin: 0; font-size: 14px; line-height: 1.5; color: var(--color-muted); }
+.home-daily__why a { color: var(--color-primary); font-weight: 600; white-space: nowrap; }
 
 /* 오늘의 한 가지 피드백 (11-9) */
 .home-feedback { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--color-line); }

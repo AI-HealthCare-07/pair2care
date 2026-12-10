@@ -104,7 +104,7 @@ async def recommendation_observation(
                 and selected in recording.offered_ids  # 원래 검색 결과 말고 실제로 받은 후보 기준
                 and result.content == f"{guide.action} [1]"
                 and [{k: s[k] for k in ("number", "title", "url")} for s in result.sources]
-                == [{"number": 1, "title": guide.title, "url": guide.url}]  # summary, reasons는 화면용
+                == [{"number": 1, "title": guide.title, "url": guide.url}]  # reasons는 화면용
             )
             attempts.append(
                 {

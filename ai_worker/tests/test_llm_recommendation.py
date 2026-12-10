@@ -110,8 +110,8 @@ class RecommendationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.input_tokens, 30)
         self.assertEqual(result.output_tokens, 12)
 
-    async def test_source_says_why_and_what_guide_says(self):
-        # 멘토링 8번: 근거에 "왜 나에게?"(맞은 신호)와 가이드 요약을 같이 실음
+    async def test_source_says_why_it_was_chosen(self):
+        # 멘토링 8번: 근거에 이걸 고른 이유(맞은 신호)를 문장으로 실음
         facts = {
             "is_hypertension_diagnosed": False,
             "is_hypertension_risk_elevated": True,
@@ -119,8 +119,7 @@ class RecommendationTests(unittest.IsolatedAsyncioTestCase):
         }
         result = await generate_recommendation("DAILY_ACTION", facts, selector=FakeSelector("htn_movement"))
         source = result.sources[0]
-        self.assertEqual(source["reasons"], ["고혈압 위험도 참고값이 주의로 나왔어요."])
-        self.assertIn("걷기", source["summary"])
+        self.assertEqual(source["reasons"], ["고혈압 위험도 참고값이 주의로 나와서 골랐어요."])
 
         result = await generate_recommendation(
             "MEAL_ALTERNATIVE", {"sodium_mg": 1200, "is_broth_dish": True}, selector=FakeSelector("htn_less_salt")

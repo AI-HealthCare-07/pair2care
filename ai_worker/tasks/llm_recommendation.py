@@ -165,17 +165,17 @@ def _signal_matches(kind: str, facts: dict[str, Any], signal: str) -> bool:
     return bool(facts.get(signal))
 
 
-# 오늘의 한 가지 "왜 나에게?" 문구 (멘토링 8번: 근거 링크만으로는 왜 골랐는지 안 보임)
-# 신호가 맞은 것만 화면에 보임. 예측은 "위험도 참고값"이라 "진단" 대신 "위험도가 ~로 나왔어요"
+# 오늘의 한 가지 "이걸 고른 이유" 문구 (멘토링 8번: 근거 링크만으로는 왜 골랐는지 안 보임)
+# 신호가 맞은 것만, 가이드의 신호 순서대로. 화면은 첫 줄만 보임. 예측은 "진단" 대신 "위험도 참고값"
 _REASON_TEXT = {
-    "is_hypertension_diagnosed": "설문에서 고혈압이 있다고 답했어요.",
-    "is_diabetes_diagnosed": "설문에서 당뇨병이 있다고 답했어요.",
-    "has_zero_walk_days": "최근 걷기 기록이 0일이에요.",
-    "has_walk_days": "최근 걷기를 이어 가고 있어요.",
-    "is_current_smoker": "설문에서 담배를 피운다고 답했어요.",
-    "has_fewer_strength_days": "근력 운동이 주 2일보다 적어요.",
-    "has_short_weekday_sleep": "평일 잠이 7시간보다 짧아요.",
-    "has_reported_alcohol": "설문에서 한 달에 한 번 이상 술을 마신다고 답했어요.",
+    "is_hypertension_diagnosed": "설문에서 고혈압이 있다고 답해서 골랐어요.",
+    "is_diabetes_diagnosed": "설문에서 당뇨병이 있다고 답해서 골랐어요.",
+    "has_zero_walk_days": "최근 걷기 기록이 0일이라 골랐어요.",
+    "has_walk_days": "요즘 걷기를 잘 이어 가고 있어서 골랐어요.",
+    "is_current_smoker": "설문에서 담배를 피운다고 답해서 골랐어요.",
+    "has_fewer_strength_days": "근력 운동이 주 2일보다 적어서 골랐어요.",
+    "has_short_weekday_sleep": "평일 잠이 7시간보다 짧아서 골랐어요.",
+    "has_reported_alcohol": "설문에서 한 달에 한 번 이상 술을 마신다고 답해서 골랐어요.",
 }
 _DISEASE_NAME = {"hypertension": "고혈압", "diabetes": "당뇨병"}
 _LEVEL_NAME = {"HIGH": "높음으로", "CAUTION": "주의로"}
@@ -190,7 +190,7 @@ def daily_reasons(guide: Evidence, facts: dict[str, Any]) -> list[str]:
         disease = _ELEVATED_SIGNALS.get(signal)
         if disease is not None:
             level = _LEVEL_NAME[facts[f"{disease}_risk_level"]]
-            reasons.append(f"{_DISEASE_NAME[disease]} 위험도 참고값이 {level} 나왔어요.")
+            reasons.append(f"{_DISEASE_NAME[disease]} 위험도 참고값이 {level} 나와서 골랐어요.")
         elif signal in _REASON_TEXT:
             reasons.append(_REASON_TEXT[signal])
     return reasons
@@ -442,7 +442,6 @@ async def generate_recommendation(
                 "number": 1,
                 "title": guide.title,
                 "url": guide.url,
-                "summary": guide.summary,
                 "reasons": daily_reasons(guide, sanitized) if kind == "DAILY_ACTION" else [],
             }
         ],

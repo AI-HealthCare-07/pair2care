@@ -10,8 +10,7 @@ export interface RecommendationSource {
   number: number // 본문의 [1]과 같은 번호
   title: string
   url: string
-  summary?: string // 가이드가 말하는 내용 한두 줄 (12/10부터, 그 전 저장본엔 없음)
-  reasons?: string[] // 왜 나에게? 이 근거를 고르게 한 내 기록, 설문 (오늘의 한 가지만)
+  reasons?: string[] // 이 근거를 고른 이유 문장 (오늘의 한 가지만, 12/10부터. 그 전 저장본엔 없음)
 }
 
 /** 11-5 저장 추천 공통 형식 (화면에서 쓰는 필드만) */
@@ -44,8 +43,7 @@ const MOCK_DAILY: DailyRecommendation = {
       number: 1,
       title: '질병관리청 신체활동 지침(예시)',
       url: 'https://example.com/activity-guide',
-      summary: '개인 상태에 맞춘 신체활동은 활동하지 않는 것보다 건강에 도움이 된다.',
-      reasons: ['최근 걷기 기록이 0일이에요.', '고혈압 위험도 참고값이 주의로 나왔어요.'],
+      reasons: ['최근 걷기 기록이 0일이라 골랐어요.'],
     },
   ],
   retry_count: 0,
