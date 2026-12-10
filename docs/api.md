@@ -87,7 +87,7 @@ S-02, S-03 · REQ-USER-001·005 · 로그인 필요 없음
 | nickname | 2~20자. 중복 허용 (짝꿍 화면엔 닉네임만 보여서 같은 이름이 있어도 됨) |
 | gender | `MALE` / `FEMALE` (예측 입력 sex, 설문 임신 문항, 대사증후군 기준에 씀) |
 | birthday | 만 14세 미만이면 422 `"만 14세 미만은 가입할 수 없어요."` + `code: SIGNUP_UNDER_14`, `field: birthday` (날짜 형식이 틀리면 422) |
-| consents | **필수 3종(TERMS·PRIVACY·SENSITIVE_HEALTH) 모두 `is_agreed: true` 필수**, 아니면 422 `"필수 약관에 모두 동의해 주세요."` + `code: SIGNUP_TERMS_REQUIRED`, `field: consents`. `version`은 서버의 현재 약관 버전과 같아야 함 → 아니면 409 `"약관 버전이 바뀌었어요. 새로고침해 주세요."` (2-6과 같음) → 정할 것 22번. 검사 순서: 나이 → 약관 → 이메일 중복(409) |
+| consents | **필수 3종(TERMS·PRIVACY·SENSITIVE_HEALTH) 모두 `is_agreed: true` 필수**, 아니면 422 `"필수 약관에 모두 동의해 주세요."` + `code: SIGNUP_TERMS_REQUIRED`, `field: consents`. `version`은 서버의 현재 약관 버전과 같아야 함 → 아니면 409 `"약관 버전이 바뀌었어요. 새로고침해 주세요."` (2-6과 같음). 코드를 바꾸기 전에는 버전이 달라도 400 `"필수 약관에 모두 동의해 주세요."` + `SIGNUP_TERMS_REQUIRED`가 나옴 → 정할 것 22번. 검사 순서: 나이 → 약관 → 이메일 중복(409) |
 
 - 선택 동의 `MODEL_IMPROVEMENT`(모델 개선에 내 데이터 활용, REQ-NFR-018 · `docs/feedback-loop.md`): 안 보내거나 `false`여도 가입됨. 보낼 땐 `version`도 현재 버전이어야 함 (아니면 같은 409). 화면은 기본 체크 해제
 - 같은 `agreement`를 두 번 보내면 422
@@ -285,7 +285,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
   { "detail": "한 번에 마시는 양을 골라 주세요.", "code": "SURVEY_FIELD_INVALID", "field": "alcohol_amount" }
   ```
   - 성별 조건(21번) 422도 같은 모양, `field: "is_pregnant"`. `code`·`field`는 1장 `AppError` 규칙으로 내려줌 (3-1 구현 때 `field` 추가)
-- WEEKLY의 `binge_frequency`·`cigarettes_per_day` (survey-mapping.md 재설문 규칙): 직전에 비해당(8 / 888)이었는데 이번 답으로 해당되면(예: 비흡연 → 매일 흡연) 다시 받음 → 빠지면 409 (직전 설문과 비교해야 알아서). 이번 답으로 비해당이 되면 8 / 888 자동 저장. 그 외엔 직전 값 복사
+- WEEKLY의 `binge_frequency`·`cigarettes_per_day` (survey-mapping.md 재설문 규칙): 직전에 비해당(8 / 888)이었는데 이번 답으로 해당되면(예: 비흡연 → 매일 흡연) 다시 받음 → 빠지면 422 `SURVEY_FIELD_INVALID` + 그 문항 `field` (직전 설문과 비교하지만 프론트가 그 문항으로 이동해야 해서 문항 오류로 통일하는 예외). 이번 답으로 비해당이 되면 8 / 888 자동 저장. 그 외엔 직전 값 복사
   - 프론트는 직전 값을 따로 조회하지 않고, 3-6 `kind=WEEKLY` 응답의 `ask_when_applicable`로 다시 물을지 앎
   - `ask_when_applicable: false`인 문항에 값이 오면: 이번 답으로 해당이면 **무시하고 직전 값 복사**(안 묻는 문항과 같음), 이번 답으로 비해당이면 건너뛰기 위반이라 **422**. 판단은 요청에 온 플래그가 아니라 **서버가 직전 행으로 다시** 함 (11/23 최현영 리뷰)
 - 나이는 이 행의 `created_at`(KST) 기준 만 나이로 계산 (survey-mapping.md)
