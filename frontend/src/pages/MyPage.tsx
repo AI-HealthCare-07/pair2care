@@ -1,17 +1,20 @@
 // frontend/src/pages/MyPage.tsx
-// S-27 마이 (Figma M18). 건강 정보(검진 수치 입력·설문 고치기)·데이터 활용(선택 동의 켜기·끄기, 2-6)·알림(아이폰이면 C-03 홈 화면 추가 안내, 크롬이 설치 조건을 주면 앱 설치 버튼)·계정(내 정보 + 로그아웃). 짝꿍 묶음은 화면이 생기면 붙임
+// S-27 마이 (Figma M18). 내 건강 정보(가입, 최근 설문 답 요약, 12/10)·건강 정보(검진 수치 입력·설문 고치기)·데이터 활용(선택 동의 켜기·끄기, 2-6)·알림(아이폰이면 C-03 홈 화면 추가 안내, 크롬이 설치 조건을 주면 앱 설치 버튼)·계정(내 정보 + 로그아웃). 짝꿍 묶음은 화면이 생기면 붙임
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { logout } from '../api/auth'
 import { ApiError } from '../api/client'
 import { getConsents, saveConsent } from '../api/consents'
+import type { HealthProfile } from '../api/healthProfiles'
+import { healthProfilesApi } from '../api/healthProfilesApi'
 import { useAuth } from '../auth/useAuth'
 import Button from '../components/common/Button'
 import Checkbox from '../components/common/Checkbox'
 import HomeScreenGuide from '../components/common/HomeScreenGuide'
 import { needsHomeScreenHere, needsSafariFirst } from '../notifications/homeScreen'
 import { canInstall, promptInstall, subscribeInstall } from '../notifications/install'
+import { profileAnswers, profileSummary } from '../survey/profileSummary'
 import '../components/home/home.css'
 
 export default function MyPage() {
@@ -25,6 +28,24 @@ export default function MyPage() {
   const [pushNotice, setPushNotice] = useState<'guide' | 'soon' | null>(null)
   const pushButtonRef = useRef<HTMLButtonElement>(null) // 안내를 닫으면 포커스를 이 버튼으로 돌려줌 (#184 리뷰)
   const installable = useSyncExternalStore(subscribeInstall, canInstall) // 크롬이 설치 조건을 줬을 때만 true
+  const [profile, setProfile] = useState<HealthProfile | null>(null)
+  const [profileError, setProfileError] = useState<string | null>(null)
+
+  // 최근 설문(3-2) : 가입이나 고치기, 재설문 때 뭐라고 답했는지 보여 줌. 화면에만 두고 로그에 남기지 않음
+  useEffect(() => {
+    let alive = true
+    healthProfilesApi
+      .getLatestHealthProfile()
+      .then((latest) => {
+        if (alive) setProfile(latest)
+      })
+      .catch(() => {
+        if (alive) setProfileError('설문 답을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.')
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -73,17 +94,54 @@ export default function MyPage() {
       <h1 id="my-title" className="home-header__title">
         마이
       </h1>
+      <section className="home-card" aria-labelledby="my-profile-title">
+        <div className="my-profile__head">
+          <h2 id="my-profile-title" className="home-section-title">
+            내 건강 정보
+          </h2>
+          {profile && <span className="home-muted">{answeredOn(profile.created_at)} 답 기준</span>}
+        </div>
+        {!profile && !profileError && <p className="home-muted" role="status">설문 답을 불러오고 있어요.</p>}
+        {profileError && (
+          <p className="ui-field__note is-error" role="alert">
+            {profileError}
+          </p>
+        )}
+        {profile && (
+          <>
+            <dl className="my-profile__rows">
+              {profileSummary(profile).map((row) => (
+                <div key={row.name}>
+                  <dt>{row.name}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+            <details className="my-profile__all">
+              <summary>전체 답 보기</summary>
+              <dl className="my-profile__rows">
+                {profileAnswers(profile, me?.gender ?? null).map((row) => (
+                  <div key={row.name}>
+                    <dt>{row.name}</dt>
+                    <dd>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+          </>
+        )}
+        <p className="home-muted">키, 몸무게, 가족력이 바뀌었으면 설문을 고쳐 주세요. 위험도를 다시 계산해요.</p>
+        <Link className="ui-btn ui-btn--secondary" to="/survey/edit">
+          설문 고치기
+        </Link>
+      </section>
       <section className="home-card" aria-labelledby="my-health-title">
         <h2 id="my-health-title" className="home-section-title">
-          건강 정보
+          검진 수치
         </h2>
         <p className="home-muted">검진 결과를 넣으면 수치로도 확인할 수 있어요.</p>
         <Link className="ui-btn ui-btn--secondary" to="/checkup">
           검진 수치 입력하기
-        </Link>
-        <p className="home-muted">키, 몸무게, 가족력이 바뀌었으면 설문을 고쳐 주세요. 위험도를 다시 계산해요.</p>
-        <Link className="ui-btn ui-btn--secondary" to="/survey/edit">
-          설문 고치기
         </Link>
       </section>
       <section className="home-card" aria-labelledby="my-data-title">
@@ -157,4 +215,9 @@ export default function MyPage() {
       </section>
     </section>
   )
+}
+
+/** "12월 10일" (서울 기준) */
+function answeredOn(iso: string): string {
+  return new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', timeZone: 'Asia/Seoul' }).format(new Date(iso))
 }
