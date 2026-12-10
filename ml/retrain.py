@@ -119,6 +119,17 @@ def has_enough_persons(counts: PersonCounts) -> bool:
     return counts.positive >= MIN_PERSONS_EACH and counts.negative >= MIN_PERSONS_EACH
 
 
+# 위험, 정상 각각 이 사람 수 이상이면 곡선 보정을 검토할 때 (12/8, Van Calster 2016: 적은 데이터에서 곡선 보정은 불안정)
+CURVE_REVIEW_PERSONS_EACH: Final = 200
+
+
+def needs_curve_review(counts: PersonCounts | None) -> bool:
+    """곡선 보정 "검토할 때" 표시. 표시만 하고 넣지는 않음 (사람이 곡선 어긋남을 보고 정함). 사람 수는 섞인 사람을 양쪽에 셈."""
+    if counts is None:
+        return False
+    return counts.positive >= CURVE_REVIEW_PERSONS_EACH and counts.negative >= CURVE_REVIEW_PERSONS_EACH
+
+
 SELECTION_BIAS_SMD: Final = (
     0.1  # 쌍 있는 사람 vs 전체 사용자 |SMD| 이 값 이상이면 치우침 (Austin 2009, check_input_drift.py와 같음)
 )
@@ -266,6 +277,7 @@ def mlflow_record(result: RetrainResult, *, disease: str, pairs_sha256: str, exp
         "kind": RECORD_KIND,
         "pairs_sha256": pairs_sha256,
         "exported_on": exported_on,
+        "curve_calibration_review": str(needs_curve_review(result.persons)).lower(),
         **{f"judgement_{criterion}": str(judgement) for criterion, judgement in result.judgements.items()},
     }
     summary = {

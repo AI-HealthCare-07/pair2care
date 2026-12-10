@@ -5,6 +5,7 @@ CI test 작업은 app 그룹만 설치해서 sklearn, mlflow, pyreadstat이 없�
 
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +67,7 @@ from ml.retrain import (  # noqa: E402
     level_changes,
     make_candidates,
     mlflow_record,
+    needs_curve_review,
     needs_refit_checks,
     person_bootstrap_rounds,
     person_folds,
@@ -1281,6 +1283,37 @@ def test_run_records_actual_rate_next_to_v2_mean() -> None:
     record = mlflow_record(result, disease="DIABETES", pairs_sha256="abc123", exported_on="2026-12-10")
     assert record["metrics"]["actual_rate"] == pytest.approx(result.actual_rate)
     assert record["metrics"]["current_mean_prediction"] == pytest.approx(result.current_mean_prediction)
+
+
+def test_curve_review_flag_needs_200_persons_each() -> None:
+    # 곡선 보정은 사람이 적으면 불안정해서 지금은 안 넣고, 위험, 정상 각 200명 이상이면 "검토할 때" 표시만 (12/8, Van Calster 2016)
+    assert needs_curve_review(PersonCounts(positive=200, negative=200, mixed=0, total=400))
+    assert not needs_curve_review(PersonCounts(positive=199, negative=500, mixed=0, total=699))
+    assert not needs_curve_review(PersonCounts(positive=500, negative=199, mixed=0, total=699))
+    assert not needs_curve_review(None)
+
+    enough = RetrainResult(
+        decision=Decision.KEEP_CURRENT_BEST,
+        defer_reasons=(),
+        chosen="keep",
+        judgements={},
+        bias_smd={},
+        persons=PersonCounts(positive=250, negative=400, mixed=10, total=640),
+    )
+    few = replace(enough, persons=PersonCounts(positive=150, negative=400, mixed=10, total=540))
+
+    assert (
+        mlflow_record(enough, disease="DIABETES", pairs_sha256="abc", exported_on="2026-12-10")["tags"][
+            "curve_calibration_review"
+        ]
+        == "true"
+    )
+    assert (
+        mlflow_record(few, disease="DIABETES", pairs_sha256="abc", exported_on="2026-12-10")["tags"][
+            "curve_calibration_review"
+        ]
+        == "false"
+    )
 
 
 def test_mlflow_record_has_counts_and_decision() -> None:
