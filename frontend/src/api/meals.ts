@@ -21,7 +21,7 @@ export interface Nutrients {
   fat_g: number | null
 }
 
-/** 서버 에러 본문 (503·429·409·400 등 공통) */
+/** 서버 에러 본문 (503·429·422·409 등 공통) */
 export interface ApiErrorBody {
   detail: string
 }
@@ -207,7 +207,7 @@ export interface UpdateMealBody {
 
 /**
  * 10-5 PATCH /meals/{id}. 응답은 10-4와 같은 형식 (food·nutrients·feedback 채워짐)
- * 400(음식 먼저) · 404(food_id 없음) · 409(분석 중) · 422(portion 값)
+ * 404(food_id 없음) · 409(분석 중, 음식 먼저) · 422(portion 값, 미래 시각)
  */
 export async function updateMeal(id: number, body: UpdateMealBody): Promise<MealDetail> {
   return request<MealDetail>(`/meals/${id}`, { method: 'PATCH', body: JSON.stringify(body) })

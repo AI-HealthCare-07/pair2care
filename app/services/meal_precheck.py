@@ -2,7 +2,7 @@
 
 10-1이 형식·크기 검사 뒤, 사진과 meals를 저장하기 전에 부르는 순수 함수 (DB, FastAPI 의존 없음).
 - 통과: 저장할 바이트와 확장자(PrecheckedImage)를 돌려줌. 10-1은 그대로 meal_storage.put에 넘김
-- 걸림: MealPrecheckError(detail). 10-1은 400 {"detail": detail}로 그대로 내보냄
+- 걸림: MealPrecheckError(detail). 10-1은 422 {"detail": detail}로 그대로 내보냄
 - CPU 작업이라 10-1은 run_in_threadpool로 부름
 """
 
@@ -123,7 +123,7 @@ def precheck_meal_image(image_bytes: bytes, *, face_detector: FaceDetector | Non
 
 
 def open_header(image_bytes: bytes) -> Image.Image:
-    """헤더만 읽음 (Image.open은 픽셀을 아직 풀지 않음). 이미지가 아니거나 픽셀이 너무 많으면 형식 400."""
+    """헤더만 읽음 (Image.open은 픽셀을 아직 풀지 않음). 이미지가 아니거나 픽셀이 너무 많으면 형식 422."""
     try:
         image = Image.open(io.BytesIO(image_bytes), formats=list(EXTENSIONS))
     except READ_ERRORS as error:
@@ -141,7 +141,7 @@ def check_size(width: int, height: int) -> None:
 
 
 def load_pixels(image: Image.Image) -> None:
-    """픽셀을 풂. 헤더는 멀쩡한데 중간에 끊긴 파일도 여기서 형식 400 (500이 나지 않게)"""
+    """픽셀을 풂. 헤더는 멀쩡한데 중간에 끊긴 파일도 여기서 형식 422 (500이 나지 않게)"""
     try:
         image.load()
     except READ_ERRORS as error:

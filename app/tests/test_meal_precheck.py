@@ -71,7 +71,7 @@ def encode(image: Image.Image, image_format: str, **params: object) -> bytes:
     return buffer.getvalue()
 
 
-# ───── 형식 400: 이미지로 읽을 수 없는 파일 ─────
+# ───── 형식 422: 이미지로 읽을 수 없는 파일 ─────
 
 
 @pytest.mark.parametrize(
@@ -519,7 +519,7 @@ def test_short_side_224_passes(size: tuple[int, int]) -> None:
 
 @pytest.mark.parametrize("image_format", ["JPEG", "PNG"])
 def test_truncated_image_is_rejected_as_format(image_format: str) -> None:
-    # 머리(헤더)는 멀쩡해서 열리지만 픽셀을 풀다 끊기는 파일 → 500이 아니라 형식 400
+    # 머리(헤더)는 멀쩡해서 열리지만 픽셀을 풀다 끊기는 파일 → 500이 아니라 형식 422
     whole = encode(noise_image(640, 480), image_format)
     with pytest.raises(MealPrecheckError) as caught:
         precheck_meal_image(whole[: len(whole) // 2])
