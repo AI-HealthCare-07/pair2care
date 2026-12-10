@@ -34,6 +34,7 @@ from ml.retrain import (  # noqa: E402
     PersonCounts,
     brier_samples,
     build_updated_json,
+    check_beats_age_bmi,
     check_level_order,
     check_pair_calibration,
     check_refit_signs,
@@ -590,3 +591,62 @@ def test_check_refit_signs_fails_when_own_family_history_is_zero() -> None:
 
     assert result.wrong_count == 1
     assert result.judgement == Judgement.FAIL
+
+
+def make_strong_signal_inputs(n_rows: int, seed: int, flip_label: bool = False) -> tuple[pd.DataFrame, pd.Series]:
+    """가족력, 흡연이 위험을 크게 올려 나이+BMI만으로는 덜 맞히는 가상 사람들 (국건영도 사용자도 아님).
+
+    flip_label이면 위험을 뒤집어 정답을 만듦 (망가진 쌍 흉내).
+    """
+    rng = np.random.default_rng(seed)
+    x = pd.DataFrame(0.0, index=range(n_rows), columns=list(FEATURE_NAMES))
+    x["sex"] = rng.integers(1, 3, n_rows)
+    x["age"] = rng.integers(30, 70, n_rows)
+    x["bmi"] = rng.normal(24, 3, n_rows).round(1)
+    x["father_diabetes_history"] = rng.integers(0, 2, n_rows)
+    x["smoking_current"] = rng.integers(0, 2, n_rows)
+    z = -6 + 0.04 * x["age"] + 0.1 * x["bmi"] + 2.0 * x["father_diabetes_history"] + 1.0 * x["smoking_current"]
+    risk = 1 / (1 + np.exp(-z))
+    if flip_label:
+        risk = 1 - risk
+    y = pd.Series((rng.random(n_rows) < risk).astype(int))
+    return x, y
+
+
+def make_strong_signal_pairs(n_persons: int, seed: int, flip_label: bool = False) -> PairData:
+    """사람마다 쌍 1개인 가상 쌍 (make_strong_signal_inputs)."""
+    x, y = make_strong_signal_inputs(n_persons, seed, flip_label)
+    return PairData(x=x, y=y, person=pd.Series(np.arange(1, n_persons + 1)))
+
+
+def test_check_beats_age_bmi_passes_when_refit_uses_all_inputs() -> None:
+    # ④ = 국건영 80% + 쌍으로 학습 → 가족력, 흡연까지 쓰니 국건영 20%에서 나이+BMI보다 확실히 나음
+    knhanes_x, knhanes_y = make_strong_signal_inputs(3000, seed=30)
+    pairs = make_strong_signal_pairs(400, seed=31)
+
+    result = check_beats_age_bmi(
+        "refit_with_knhanes", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], n_bootstrap=300
+    )
+
+    assert result.difference[0] > 0
+    assert result.judgement == Judgement.PASS
+
+
+def test_check_beats_age_bmi_fails_when_pairs_are_broken() -> None:
+    # ⑤ = 쌍만으로 학습. 정답이 뒤집힌 쌍이면 국건영 20%에서 나이+BMI보다 확실히 못함 → 탈락
+    knhanes_x, knhanes_y = make_strong_signal_inputs(3000, seed=32)
+    pairs = make_strong_signal_pairs(400, seed=33, flip_label=True)
+
+    result = check_beats_age_bmi("refit_pairs_only", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], n_bootstrap=300)
+
+    assert result.difference[1] < 0
+    assert result.judgement == Judgement.FAIL
+
+
+def test_check_beats_age_bmi_only_for_refit_candidates() -> None:
+    # ①②③은 v2와 줄 세우기가 같아 자동 통과 → 이 검사에 넣으면 잘못 쓴 것
+    knhanes_x, knhanes_y = make_strong_signal_inputs(300, seed=34)
+    pairs = make_strong_signal_pairs(100, seed=35)
+
+    with pytest.raises(ValueError):
+        check_beats_age_bmi("recalibrate", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], n_bootstrap=10)

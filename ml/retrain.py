@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from app.services.prediction.features import FEATURE_NAMES
-from ml.compare import percentile_interval
+from ml.compare import MODELS, N_BOOTSTRAP, auroc_difference, bootstrap_indices, percentile_interval
 from ml.evaluate import count_wrong_sign, to_level, to_score
 from ml.retrain_compare import (
     MIN_PERSONS_EACH,
@@ -20,11 +20,12 @@ from ml.retrain_compare import (
     Judgement,
     combine,
     is_valid_interval,
+    judge_auroc_gain,
     judge_mean_gap,
     judge_slope,
 )
 from ml.serving_json import to_server_json
-from ml.train import SEED, DiseaseConfig, fit_coefficients, server_probability
+from ml.train import SEED, DiseaseConfig, fit_coefficients, server_probability, split_holdout
 
 # 후보 = 학습용 쌍(x, y)으로 만들어 시험 입력에 확률을 냄. 만들 수 없으면 None
 Candidate = Callable[[pd.DataFrame, pd.Series, pd.DataFrame], np.ndarray | None]
@@ -472,3 +473,52 @@ def check_refit_signs(coefficients: Mapping[str, float], cfg: DiseaseConfig) -> 
     wrong_count = count_wrong_sign(coefficients, cfg.own_family_fields)
     judgement = Judgement.PASS if wrong_count == 0 else Judgement.FAIL
     return SignCheck(wrong_count=wrong_count, judgement=judgement)
+
+
+AGE_BMI_MODEL: Final = "age_bmi"  # compare.MODELS의 나이+BMI 모델 (v2도 이 모델보다 높았음)
+
+
+@dataclass(frozen=True)
+class AgeBmiCheck:
+    """④⑤ vs 나이+BMI 모델. point는 국건영 평가 세트 AUROC 차이(후보 − 나이+BMI), difference는 그 95% 구간."""
+
+    point: float
+    difference: Interval
+    judgement: Judgement
+
+
+def check_beats_age_bmi(
+    name: str,
+    knhanes_x: pd.DataFrame,
+    knhanes_y: pd.Series,
+    pairs: PairData,
+    cfg: DiseaseConfig,
+    n_bootstrap: int = N_BOOTSTRAP,
+    seed: int = SEED,
+) -> AgeBmiCheck:
+    """④⑤로 다시 학습한 모델이 국건영 평가 세트(20%)에서 나이+BMI 모델보다 유의하게 나은지 (4단계 안전 검사).
+
+    국건영은 train.py와 같은 80/20(split_holdout). ④는 국건영 80% + 모든 쌍, ⑤는 모든 쌍으로 학습.
+    나이+BMI 모델은 국건영 80%로 학습. 같은 20%를 n_bootstrap번 다시 뽑아 AUROC 차이 95% 구간 → judge_auroc_gain.
+    """
+    if not needs_refit_checks(name):
+        raise ValueError(f"{name}은 나이+BMI 비교 대상이 아님 (④⑤만)")
+    x_tr, x_te, y_tr, y_te = split_holdout(knhanes_x, knhanes_y)
+    if name == "refit_with_knhanes":
+        train_x = pd.concat([x_tr, pairs.x], ignore_index=True)
+        train_y = pd.concat([y_tr, pairs.y], ignore_index=True)
+    else:
+        train_x, train_y = pairs.x, pairs.y
+    intercept, coefficients = fit_coefficients(train_x, train_y, cfg)
+    probability = server_probability({"intercept": intercept, "coefficients": coefficients}, x_te)
+    columns, factory = MODELS[AGE_BMI_MODEL]
+    use = list(columns) if columns else list(x_tr.columns)
+    base_model = factory().fit(x_tr[use], y_tr)  # type: ignore[attr-defined]
+    base_probability = base_model.predict_proba(x_te[use])[:, 1]
+    y_test = y_te.to_numpy()
+    indices = bootstrap_indices(len(y_test), n_bootstrap, seed)
+    result = auroc_difference(y_test, probability, base_probability, indices)
+    difference = (result["auroc_diff_ci_low"], result["auroc_diff_ci_high"])
+    return AgeBmiCheck(
+        point=result["auroc_diff_vs_logistic"], difference=difference, judgement=judge_auroc_gain(difference)
+    )
