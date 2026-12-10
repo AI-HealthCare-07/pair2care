@@ -17,7 +17,7 @@
 flowchart TD
     A["홈 S-12 열기"] --> B{"11-2 GET<br/>오늘 저장본 있음?"}
     B -- 있음 --> Z["카드 표시"]
-    B -- "404" --> C["11-1 POST"]
+    B -- "없음 (200 null)" --> C["11-1 POST"]
     C --> D[("recommendations<br/>PENDING 1행<br/>사용자·종류·날짜당 1개")]
     D --> E["ai:tasks 등록<br/>TaskMessage (id만, 건강 수치 없음)"]
     E --> F["AI 워커<br/>PROCESSING"]
