@@ -110,6 +110,23 @@ class RecommendationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.input_tokens, 30)
         self.assertEqual(result.output_tokens, 12)
 
+    async def test_source_says_why_and_what_guide_says(self):
+        # 멘토링 8번: 근거에 "왜 나에게?"(맞은 신호)와 가이드 요약을 같이 실음
+        facts = {
+            "is_hypertension_diagnosed": False,
+            "is_hypertension_risk_elevated": True,
+            "hypertension_risk_level": "CAUTION",
+        }
+        result = await generate_recommendation("DAILY_ACTION", facts, selector=FakeSelector("htn_movement"))
+        source = result.sources[0]
+        self.assertEqual(source["reasons"], ["고혈압 위험도 참고값이 주의로 나왔어요."])
+        self.assertIn("걷기", source["summary"])
+
+        result = await generate_recommendation(
+            "MEAL_ALTERNATIVE", {"sodium_mg": 1200, "is_broth_dish": True}, selector=FakeSelector("htn_less_salt")
+        )
+        self.assertEqual(result.sources[0]["reasons"], [])  # 식단 화면은 이유를 안 씀
+
     async def test_reject_invalid_source_id(self):
         with self.assertRaises(ValueError):
             await generate_recommendation(

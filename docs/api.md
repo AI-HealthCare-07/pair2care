@@ -1494,7 +1494,8 @@ S-23 · REQ-LLM-002
   "status": "COMPLETED",
   "content": "점심을 먹고 가능한 날에 가볍게 걸어보는 건 어때요? [1]",
   "sources": [
-    { "number": 1, "guide_id": "prevention_walk", "title": "신체활동 가이드(예시)", "url": "https://example.com/activity-guide" }
+    { "number": 1, "guide_id": "prevention_walk", "title": "신체활동 가이드(예시)", "url": "https://example.com/activity-guide",
+      "summary": "개인 상태에 맞춘 신체활동은 활동하지 않는 것보다 건강에 도움이 된다.", "reasons": ["최근 걷기 기록이 0일이에요."] }
   ],
   "retry_count": 0,
   "my_feedback": null,
@@ -1511,6 +1512,7 @@ S-23 · REQ-LLM-002
 - `retry_count`는 10-6과 같이 추천 한 건의 누적 작업 실패 횟수. 최초 값은 0이며 워커가 한 작업을 최종 `FAILED`로 저장할 때 1 증가함. **최초 생성 1번 + 재생성 2번**까지로, `retry_count >= 3`이면 **429** `"추천을 다시 요청할 수 있는 횟수를 모두 사용했어요."`.
 - 워커 내부 실행은 한 작업당 최대 3번(최초 1번 포함). 내부 재시도마다 `retry_count`를 올리지 않음.
 - 근거가 부족하면 `COMPLETED`로 저장하되 추천을 지어내지 않고 `content = "지금은 근거가 충분하지 않아 추천하기 어려워요."`, `sources = []`를 반환함. 기술적인 생성 실패(`FAILED`)와 구분함.
+- `sources[].summary`: 근거 가이드가 말하는 내용 한두 줄(`health_guides.json`의 `summary`). `sources[].reasons`: 이 근거를 고르게 한 내 설문, 기록, 위험도 신호를 화면 문구로 (`DAILY_ACTION`만, 식단은 `[]`). 홈 "근거 보기"를 펼치면 보임 (12/10 멘토링 8번). 그 전에 저장된 추천엔 두 필드가 없으니 화면은 없을 때 링크만 보여 줌
 - `sources[].guide_id`: 근거로 쓴 가이드 ID (`ai_worker/resources/health_guides.json`의 `id`). 가이드별 피드백 집계용(11-9), 화면엔 안 씀
 - 결과마다 `model`·`prompt_version`·`guide_version`(가이드 파일 버전)을 따로 저장해서 프롬프트 변경과 가이드 변경의 영향을 나눠 봄 (정할 것 32, 11/27 확정)
 

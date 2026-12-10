@@ -165,6 +165,37 @@ def _signal_matches(kind: str, facts: dict[str, Any], signal: str) -> bool:
     return bool(facts.get(signal))
 
 
+# 오늘의 한 가지 "왜 나에게?" 문구 (멘토링 8번: 근거 링크만으로는 왜 골랐는지 안 보임)
+# 신호가 맞은 것만 화면에 보임. 예측은 "위험도 참고값"이라 "진단" 대신 "위험도가 ~로 나왔어요"
+_REASON_TEXT = {
+    "is_hypertension_diagnosed": "설문에서 고혈압이 있다고 답했어요.",
+    "is_diabetes_diagnosed": "설문에서 당뇨병이 있다고 답했어요.",
+    "has_zero_walk_days": "최근 걷기 기록이 0일이에요.",
+    "has_walk_days": "최근 걷기를 이어 가고 있어요.",
+    "is_current_smoker": "설문에서 담배를 피운다고 답했어요.",
+    "has_fewer_strength_days": "근력 운동이 주 2일보다 적어요.",
+    "has_short_weekday_sleep": "평일 잠이 7시간보다 짧아요.",
+    "has_reported_alcohol": "설문에서 한 달에 한 번 이상 술을 마신다고 답했어요.",
+}
+_DISEASE_NAME = {"hypertension": "고혈압", "diabetes": "당뇨병"}
+_LEVEL_NAME = {"HIGH": "높음으로", "CAUTION": "주의로"}
+
+
+def daily_reasons(guide: Evidence, facts: dict[str, Any]) -> list[str]:
+    """이 근거를 고르게 한 신호를 화면 문구로 (DAILY_ACTION만, 식단은 화면에 안 씀)."""
+    reasons: list[str] = []
+    for signal in guide.signals:
+        if not _signal_matches("DAILY_ACTION", facts, signal):
+            continue
+        disease = _ELEVATED_SIGNALS.get(signal)
+        if disease is not None:
+            level = _LEVEL_NAME[facts[f"{disease}_risk_level"]]
+            reasons.append(f"{_DISEASE_NAME[disease]} 위험도 참고값이 {level} 나왔어요.")
+        elif signal in _REASON_TEXT:
+            reasons.append(_REASON_TEXT[signal])
+    return reasons
+
+
 def _meal_guide_allowed(guide: Evidence, facts: dict[str, Any]) -> bool:
     """식단 추천 후보가 음식 유형과 영양 기준에 맞는지 확인한다."""
     if guide.id in {"htn_less_salt", "meal_less_salty_seasoning"}:
@@ -406,7 +437,15 @@ async def generate_recommendation(
     # 출처 번호와 추천 문구는 서버가 확정: 잘못된 URL이나 의료 문구 생성 차단.
     return RecommendationResult(
         content=f"{guide.action} [1]",
-        sources=[{"number": 1, "title": guide.title, "url": guide.url}],
+        sources=[
+            {
+                "number": 1,
+                "title": guide.title,
+                "url": guide.url,
+                "summary": guide.summary,
+                "reasons": daily_reasons(guide, sanitized) if kind == "DAILY_ACTION" else [],
+            }
+        ],
         model=MODEL,
         prompt_version=version,
         **tokens,

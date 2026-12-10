@@ -10,6 +10,8 @@ export interface RecommendationSource {
   number: number // 본문의 [1]과 같은 번호
   title: string
   url: string
+  summary?: string // 가이드가 말하는 내용 한두 줄 (12/10부터, 그 전 저장본엔 없음)
+  reasons?: string[] // 왜 나에게? 이 근거를 고르게 한 내 기록, 설문 (오늘의 한 가지만)
 }
 
 /** 11-5 저장 추천 공통 형식 (화면에서 쓰는 필드만) */
@@ -37,7 +39,15 @@ const MOCK_DAILY: DailyRecommendation = {
   id: 1,
   status: 'COMPLETED',
   content: '점심 먹고 엘리베이터 대신 계단으로 2층만 올라가 볼까요? [1]',
-  sources: [{ number: 1, title: '질병관리청 신체활동 지침(예시)', url: 'https://example.com/activity-guide' }],
+  sources: [
+    {
+      number: 1,
+      title: '질병관리청 신체활동 지침(예시)',
+      url: 'https://example.com/activity-guide',
+      summary: '개인 상태에 맞춘 신체활동은 활동하지 않는 것보다 건강에 도움이 된다.',
+      reasons: ['최근 걷기 기록이 0일이에요.', '고혈압 위험도 참고값이 주의로 나왔어요.'],
+    },
+  ],
   retry_count: 0,
   target_on: '2026-11-25',
 }

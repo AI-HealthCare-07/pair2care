@@ -141,23 +141,39 @@ function DailyContent({ recommendation }: { recommendation: DailyRecommendation 
   return (
     <>
       <p className="home-daily__content">{content}</p>
-      {sources.length > 0 && (
-        <ul className="home-daily__sources" aria-label="근거">
-          {sources.map((source) => (
-            <li key={source.number}>
-              근거:{' '}
-              {/^https:\/\//.test(source.url) ? (
-                <a href={source.url} target="_blank" rel="noreferrer">
-                  {source.title}
-                </a>
-              ) : (
-                source.title
-              )}{' '}
-              [{source.number}]
-            </li>
-          ))}
-        </ul>
-      )}
+      {sources.map((source) => (
+        // 멘토링 8번: 링크 한 줄로는 왜 골랐는지 안 보여서 "왜 나에게?"와 가이드 내용을 펼쳐 보여 줌
+        <details key={source.number} className="home-daily__why">
+          <summary>근거 보기</summary>
+          {source.reasons && source.reasons.length > 0 && (
+            <>
+              <h3>왜 나에게?</h3>
+              <ul>
+                {source.reasons.map((reason) => (
+                  <li key={reason}>{reason}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          {source.summary && (
+            <>
+              <h3>가이드 내용</h3>
+              <p>{source.summary}</p>
+            </>
+          )}
+          <p className="home-daily__source">
+            [{source.number}]{' '}
+            {/^https:\/\//.test(source.url) ? (
+              <a href={source.url} target="_blank" rel="noreferrer">
+                {source.title} 원문 보기
+                <span className="ui-visually-hidden"> (새 창)</span> ↗
+              </a>
+            ) : (
+              source.title
+            )}
+          </p>
+        </details>
+      ))}
       {canGiveFeedback(recommendation) && (
         <DailyFeedback recommendationId={recommendation.id} initial={recommendation.my_feedback ?? null} />
       )}
