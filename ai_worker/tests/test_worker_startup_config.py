@@ -55,6 +55,6 @@ def test_r2_with_http_endpoint_stops_without_showing_values() -> None:
     output = result.stderr + result.stdout
 
     assert result.returncode != 0
-    assert "R2_ENDPOINT는 소문자 https 주소여야 해요" in result.stderr
+    assert "R2_ENDPOINT는 https 주소여야 해요 (스킴 https는 소문자로만" in result.stderr
     assert "Connection" not in result.stderr
     assert all(value not in output for value in (endpoint, "fake-secret-for-startup-test", SECRET_KEY))

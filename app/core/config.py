@@ -32,8 +32,10 @@ FRONTEND_BASE_URL_ERROR = (
     "FRONTEND_BASE_URL은 http(s)://호스트[:포트][/경로] 형식이어야 해요 (아이디·비밀번호, ?쿼리, #조각 없이)."
 )
 # 문구에 "https://"를 쓰지 않음 (넣은 값이 "https://"뿐일 때 값이 문구에 보이는 것처럼 되지 않게)
+# 소문자는 스킴(https)만 해당, 호스트 대소문자는 상관없음 (#330 현지 리뷰)
 R2_ENDPOINT_ERROR = (
-    "R2_ENDPOINT는 소문자 https 주소여야 해요: 호스트[:포트]와 끝 / 까지만 (아이디·비밀번호, 경로, ?쿼리, #조각 없이)."
+    "R2_ENDPOINT는 https 주소여야 해요 (스킴 https는 소문자로만, 호스트 대소문자는 상관없음): "
+    "호스트[:포트]와 끝 / 까지만 (아이디·비밀번호, 경로, ?쿼리, #조각 없이)."
 )
 R2_ENDPOINT_PREFIX = "https://"
 # 호스트 이름: 영문·숫자·하이픈 라벨을 점으로 이음 (끝 점 허용). HttpUrl이 바꿔서 통과시키는 %·;·_ 등은 여기서 막음
@@ -65,7 +67,8 @@ def is_frontend_base_url(base_url: str) -> bool:
 def is_r2_endpoint(endpoint: str) -> bool:
     """R2 엔드포인트로 쓸 수 있는 https 주소인지 (#326 리뷰). 서버 시작 검사와 meal_storage 첫 사용이 같이 씀.
 
-    is_frontend_base_url과 같은 방식에 더해: 소문자 `https://`로 시작해야 함(HttpUrl·urlsplit은 대문자를 소문자로 고쳐서 받음),
+    is_frontend_base_url과 같은 방식에 더해: 스킴은 소문자 `https`만 (`https://`로 시작, HttpUrl·urlsplit은 대문자 스킴을 소문자로
+    고쳐서 받아서 글자로 봄. 호스트 대소문자는 상관없음),
     경로는 빈 경로나 `/`만 (path 방식이라 boto3가 뒤에 버킷을 붙임), 호스트는 영문·숫자·하이픈 이름이나 IP.
     예외를 밖으로 내지 않고 bool만 돌려줌 → 부르는 쪽 오류에 입력값이 든 pydantic 오류가 딸려 가지 않음.
     """
@@ -83,10 +86,10 @@ def is_r2_endpoint(endpoint: str) -> bool:
         return False
     if parts.path not in ("", "/") or not parts.hostname or port == 0 or parts.netloc.endswith(":"):
         return False
-    return is_host(parts.hostname, is_bracketed=parts.netloc.startswith("["))
+    return _is_r2_host(parts.hostname, is_bracketed=parts.netloc.startswith("["))
 
 
-def is_host(hostname: str, is_bracketed: bool) -> bool:
+def _is_r2_host(hostname: str, is_bracketed: bool) -> bool:
     """[IPv6], IPv4, 호스트 이름 중 하나인지 (urlsplit이 소문자로 바꾼 값)."""
     try:
         if is_bracketed:

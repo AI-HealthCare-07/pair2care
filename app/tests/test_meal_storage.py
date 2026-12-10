@@ -199,7 +199,7 @@ def test_unknown_storage_fails_at_startup(env: Env, storage: str) -> None:
     assert_no_setting_values(error)
 
 
-# R2_ENDPOINT는 소문자 https://호스트[:포트][/]만 (#326 리뷰). Cloudflare 도메인으로 제한하지는 않음
+# R2_ENDPOINT는 https://호스트[:포트][/]만 (#326 리뷰). 스킴 https만 소문자, 호스트 대소문자는 상관없음. Cloudflare 도메인 제한 없음
 BAD_R2_ENDPOINTS = [
     "http://r2.example.com",
     "ftp://r2.example.com",
@@ -236,6 +236,7 @@ BAD_R2_ENDPOINTS = [
     "https://[2001:db8::1",
     "https://[not-ip]",
 ]
+R2_ENDPOINT_ERROR_START = re.escape("R2_ENDPOINT는 https 주소여야 해요 (스킴 https는 소문자로만")
 PYDANTIC_LINK = re.compile(r"https://errors\.pydantic\.dev\S*")
 GOOD_R2_ENDPOINTS = [
     "https://r2.example.com",
@@ -243,6 +244,7 @@ GOOD_R2_ENDPOINTS = [
     f"https://{HEX}.eu.r2.example.com",  # 관할 지역 모양
     "https://r2.example.com/",
     "https://r2.example.com:8443",
+    "https://R2.Example.COM",  # 호스트 대문자는 됨 (대문자 스킴 HTTPS://는 위 BAD_R2_ENDPOINTS)
     "https://192.0.2.10",
     "https://[2001:db8::1]:443/",
 ]
@@ -253,7 +255,7 @@ GOOD_R2_ENDPOINTS = [
 @pytest.mark.parametrize("endpoint", BAD_R2_ENDPOINTS)
 def test_r2_storage_rejects_non_https_endpoint_at_startup(env: Env, endpoint: str) -> None:
     """r2면 R2_ENDPOINT가 https 주소가 아닐 때 시작 못 함. 문구엔 설정 이름만, 넣은 값·다른 값은 없음."""
-    with pytest.raises(ValidationError, match="R2_ENDPOINT는 소문자 https 주소") as error:
+    with pytest.raises(ValidationError, match=R2_ENDPOINT_ERROR_START) as error:
         make_storage_config(env, MEAL_STORAGE="r2", **{**R2_SETTINGS, "R2_ENDPOINT": endpoint})
 
     # 오류 끝에 붙는 pydantic 안내 링크(https://errors.pydantic.dev/...)는 빼고 봄 ("https://"만 넣은 경우)
@@ -265,7 +267,7 @@ def test_r2_storage_rejects_non_https_endpoint_at_startup(env: Env, endpoint: st
 @pytest.mark.usefixtures("clean_storage_env")
 @pytest.mark.parametrize("env", [Env.LOCAL, Env.DEV, Env.PROD])
 def test_r2_storage_rejects_http_endpoint_in_every_env(env: Env) -> None:
-    with pytest.raises(ValidationError, match="R2_ENDPOINT는 소문자 https 주소"):
+    with pytest.raises(ValidationError, match=R2_ENDPOINT_ERROR_START):
         make_storage_config(env, MEAL_STORAGE="r2", **{**R2_SETTINGS, "R2_ENDPOINT": "http://r2.example.com"})
 
 
