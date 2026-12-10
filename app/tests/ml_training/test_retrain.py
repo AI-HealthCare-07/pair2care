@@ -41,6 +41,7 @@ from ml.retrain import (  # noqa: E402
     PersonCounts,
     RetrainResult,
     SelectionBiasCheck,
+    body_from_target,
     brier_samples,
     build_updated_json,
     check_beats_age_bmi,
@@ -1349,6 +1350,83 @@ def test_run_records_check_intervals_behind_judgements() -> None:
     metrics = mlflow_record(result, disease="DIABETES", pairs_sha256="abc", exported_on="2026-12-10")["metrics"]
     assert metrics["check_slope_low"] == pytest.approx(intervals["slope_low"])
     assert metrics["check_empty_level_rounds"] == 0
+
+
+def pairs_to_rows(pairs: PairData) -> pd.DataFrame:
+    """PairData → export_feedback.py CSV 모양 (당뇨)."""
+    rows = pairs.x.copy()
+    rows.insert(0, "disease", "DIABETES")
+    rows.insert(0, "person", pairs.person.to_numpy())
+    rows.insert(0, "seq", np.arange(1, len(rows) + 1))
+    rows["label"] = pairs.y.to_numpy()
+    rows["gap_days"] = 3
+    return rows
+
+
+def test_run_records_overfitting_and_health_age_when_refit_is_chosen() -> None:
+    # 다시 학습 후보가 골라지면 과적합(학습, 교차검증, 안 뽑힌 쌍 AUROC)과 건강 나이(요인 최대, 화면 바뀜)를 기록만 함
+    # (사람이 PR 전에 봄. 함수는 있었지만 전체 실행에 연결이 안 돼 있었음, 12/11). 판정은 안 바뀜
+    # 지금 모델(가상 국건영)은 흡연 효과를 모르고, 사용자 쌍은 흡연, 가족력 효과가 커서 다시 학습이 확실히 나음
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    rows = pairs_to_rows(make_strong_signal_pairs(RUN_PERSONS, seed=76))
+
+    result, _ = run_update_selection(
+        rows,
+        DISEASES["diabetes"],
+        spec,
+        knhanes_x,
+        knhanes_y,
+        no_bias_summary(RUN_PERSONS),
+        "retrain-run",
+        knhanes_body=make_body(knhanes_x, seed=77),
+        **FAST,
+    )
+
+    assert result.chosen in {"refit_with_knhanes", "refit_pairs_only"}, result.chosen
+    assert set(result.overfitting) == {"train_auroc", "cv_auroc_mean", "cv_auroc_std", "out_of_bag_auroc"}
+    assert set(result.health_age_record) == {
+        "factor_max",
+        "current_factor_max",
+        "screen_change_0.5kg",
+        "screen_change_3.0kg",
+        "current_screen_change_0.5kg",
+        "current_screen_change_3.0kg",
+    }
+    metrics = mlflow_record(result, disease="DIABETES", pairs_sha256="abc", exported_on="2026-12-11")["metrics"]
+    assert metrics["overfit_train_auroc"] == pytest.approx(result.overfitting["train_auroc"])
+    assert metrics["health_age_factor_max"] == pytest.approx(result.health_age_record["factor_max"])
+
+
+def test_run_has_no_refit_records_for_other_candidates() -> None:
+    # 평균만 맞추기가 골라지면 계수가 v2와 같은 비율이라 과적합, 건강 나이 기록이 없음 (빈 칸)
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    rows = make_run_pairs(spec, RUN_PERSONS, shift=1.0, seed=72)
+
+    result, _ = run_update_selection(
+        rows,
+        DISEASES["diabetes"],
+        spec,
+        knhanes_x,
+        knhanes_y,
+        no_bias_summary(RUN_PERSONS),
+        "retrain-run",
+        knhanes_body=make_body(knhanes_x, seed=77),
+        **FAST,
+    )
+
+    assert result.chosen == "intercept"
+    assert result.overfitting == {} and result.health_age_record == {}
+
+
+def test_body_from_target_keeps_height_weight_in_same_order() -> None:
+    # 명령줄이 국건영 대상 표(select_target 결과)에서 키, 몸무게를 x와 같은 순서로 꺼냄 (화면 바뀜 계산에 BMI 다시 계산)
+    target = pd.DataFrame({"HE_ht": [160.0, 172.5], "HE_wt": [55.0, 70.2], "sex": [2, 1]}, index=[10, 3])
+
+    body = body_from_target(target)
+
+    assert list(body.columns) == ["height_cm", "weight_kg"]
+    assert list(body.index) == [10, 3]
+    assert list(body["height_cm"]) == [160.0, 172.5]
 
 
 def test_mlflow_record_skips_check_values_that_are_not_numbers() -> None:

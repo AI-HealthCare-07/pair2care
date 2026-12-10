@@ -266,6 +266,10 @@ class RetrainResult:
     # 안전 검사 판정 뒤의 숫자 (고친 후보가 뽑혀 검사까지 갔을 때): 보정 기울기, 평균 차이, 단계 간 차이 95% 구간 끝,
     # 빈 단계 회차, 기울기 계산 불가 회차. 판정 글자만으로는 왜 판단 불가인지 설명할 수 없어서 같이 남김
     check_intervals: Mapping[str, float] = field(default_factory=dict)
+    # 다시 학습 후보가 골라졌을 때만 (기록만, 판정 없음, 사람이 PR 전에 봄): 과적합(학습, 교차검증, 안 뽑힌 쌍 AUROC),
+    # 건강 나이(요인 최대, 체중 −0.5, −3kg 화면 바뀜. 지금 모델 값과 나란히)
+    overfitting: Mapping[str, float] = field(default_factory=dict)
+    health_age_record: Mapping[str, float] = field(default_factory=dict)
 
 
 RECORD_KIND: Final = "retrain_update_selection"  # MLflow 이름표 (학습, 모델 비교 기록과 구분)
@@ -285,9 +289,12 @@ def mlflow_record(result: RetrainResult, *, disease: str, pairs_sha256: str, exp
         metrics["empty_rounds"] = float(result.empty_rounds)
     metrics.update({f"brier_median_{name}": float(value) for name, value in result.brier_medians.items()})
     metrics.update({f"bias_smd_{name}": float(value) for name, value in result.bias_smd.items()})
-    metrics.update(
-        {f"check_{name}": float(value) for name, value in result.check_intervals.items() if np.isfinite(value)}
-    )
+    for prefix, values in (
+        ("check", result.check_intervals),
+        ("overfit", result.overfitting),
+        ("health_age", result.health_age_record),
+    ):
+        metrics.update({f"{prefix}_{name}": float(value) for name, value in values.items() if np.isfinite(value)})
     if result.actual_rate is not None and result.current_mean_prediction is not None:
         metrics["actual_rate"] = float(result.actual_rate)
         metrics["current_mean_prediction"] = float(result.current_mean_prediction)
@@ -1241,6 +1248,7 @@ def run_update_selection(
     bias_summary: Mapping[str, Any] | None,
     run_id: str,
     *,
+    knhanes_body: pd.DataFrame | None = None,
     bootstrap_rounds: int = BOOTSTRAP_ROUNDS,
     brier_rounds: int = BRIER_ROUNDS,
     check_rounds: int = N_BOOTSTRAP,
@@ -1312,9 +1320,31 @@ def run_update_selection(
         judgements[Criterion.KNHANES_VS_AGE_BMI] = check_beats_age_bmi(
             chosen, knhanes_x, knhanes_y, data, cfg, n_bootstrap=check_rounds, seed=seed
         ).judgement
-        judgements[Criterion.HEALTH_AGE_FACTORS] = check_health_age(
+        health = check_health_age(
             chosen, knhanes_x, knhanes_y, data, cfg, current_spec["means_by_sex"], n_bootstrap=check_rounds, seed=seed
-        ).judgement
+        )
+        judgements[Criterion.HEALTH_AGE_FACTORS] = health.judgement
+        overfit = record_overfitting(chosen, knhanes_x, knhanes_y, data, cfg, oob, seed=seed)
+        record_counts["overfitting"] = {
+            "train_auroc": overfit.train_auroc,
+            "cv_auroc_mean": overfit.cv_auroc_mean,
+            "cv_auroc_std": overfit.cv_auroc_std,
+            "out_of_bag_auroc": overfit.out_of_bag_auroc,
+        }
+        if health.is_computable and knhanes_body is not None:  # 나이 계수 ≤ 0이면 건강 나이를 계산할 수 없음
+            age_record = record_health_age(
+                checking_model(new_intercept, new_coefficients, cfg),
+                checking_model(float(current_spec["intercept"]), current_spec["coefficients"], cfg),
+                knhanes_x,
+                knhanes_body,
+                current_spec["means_by_sex"],
+            )
+            record_counts["health_age_record"] = {
+                "factor_max": age_record.factor_max,
+                "current_factor_max": age_record.current_factor_max,
+                **{f"screen_change_{abs(kg)}kg": rate for kg, rate in age_record.screen_change.items()},
+                **{f"current_screen_change_{abs(kg)}kg": rate for kg, rate in age_record.current_screen_change.items()},
+            }
     else:
         for criterion in (Criterion.COEFFICIENT_SIGN, Criterion.KNHANES_VS_AGE_BMI, Criterion.HEALTH_AGE_FACTORS):
             judgements[criterion] = Judgement.PASS
@@ -1381,6 +1411,7 @@ def run_from_files(
     exported_on: date,
     run_id: str,
     out_dir: Path | None,
+    knhanes_body: pd.DataFrame | None = None,
     bootstrap_rounds: int = BOOTSTRAP_ROUNDS,
     brier_rounds: int = BRIER_ROUNDS,
     check_rounds: int = N_BOOTSTRAP,
@@ -1398,6 +1429,7 @@ def run_from_files(
         knhanes_y,
         read_selection_bias(bias_path),
         run_id,
+        knhanes_body=knhanes_body,
         bootstrap_rounds=bootstrap_rounds,
         brier_rounds=brier_rounds,
         check_rounds=check_rounds,
@@ -1412,6 +1444,11 @@ def run_from_files(
         saved = out_dir / cfg.file_name
         saved.write_text(json.dumps(new_json, ensure_ascii=False, indent=2), encoding="utf-8")
     return result, record, saved
+
+
+def body_from_target(target: pd.DataFrame) -> pd.DataFrame:
+    """국건영 대상 표(train.select_target 결과)에서 키, 몸무게를 x와 같은 순서로 (건강 나이 화면 바뀜에서 BMI 다시 계산)."""
+    return target[["HE_ht", "HE_wt"]].rename(columns={"HE_ht": "height_cm", "HE_wt": "weight_kg"})
 
 
 def summary_text(result: RetrainResult, cfg: DiseaseConfig) -> str:
@@ -1432,7 +1469,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     if "KNHANES_DIR" not in os.environ:
         raise SystemExit("KNHANES_DIR가 없음: envs/.local.env에 넣고 --env-file로 실행")
     cfg = DISEASES[args.disease]
-    knhanes_x, knhanes_y = build_xy(select_target(load_raw(Path(os.environ["KNHANES_DIR"])), args.disease))
+    target = select_target(load_raw(Path(os.environ["KNHANES_DIR"])), args.disease)
+    knhanes_x, knhanes_y = build_xy(target)
     current_spec = read_model_file(Disease(cfg.code))
     setup_mlflow()
     with mlflow.start_run(run_name=f"retrain:{cfg.code}") as run:
@@ -1446,6 +1484,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             exported_on=args.exported_on,
             run_id=run.info.run_id,
             out_dir=args.out_dir,
+            knhanes_body=body_from_target(target),
         )
         mlflow.log_params(record["params"])
         mlflow.log_metrics(record["metrics"])
