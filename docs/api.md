@@ -1735,7 +1735,7 @@ data: {"task_id": "8f1c...", "task_type": "MEAL_CLASSIFY", "target_id": 101, "st
 
 S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatbot-common-frame.md`, Tool 양식은 `docs/chatbot-tool-contract.md`
 
-- 질문은 **워커**가 처리함 (공통 틀 5절). LLM을 최대 2번 불러 몇 초 걸려서 추천(11장)과 같은 길: API → Redis Stream → 워커 → `ai:results` → 공통 SSE(12-6)
+- 질문은 **워커**가 처리함 (공통 틀 5절). LLM을 최대 2번(의도 분류를 후보 B 하이쿠로 고르면 3번) 불러 몇 초 걸려서 추천(11장)과 같은 길: API → Redis Stream → 워커 → `ai:results` → 공통 SSE(12-6)
 - **대화는 DB에 저장하지 않음** (공통 틀 8절, 1차). 질문과 답은 Redis에 짧게(10분) 두고 지움. 남는 운영 기록은 가드레일 한 줄과 `llm_usage_logs`뿐
 - 아래 [제안] 표시는 12/10 초안에서 정한 값. 리뷰에서 바꿀 수 있음
 
@@ -1751,7 +1751,7 @@ S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatb
 }
 ```
 - `question` : 1~300자 (앞뒤 공백 뗀 뒤). 넘거나 비면 422
-- `history` : 최근 3턴까지, 오래된 것부터. 각 `question`, `answer` 300자까지. 없으면 `[]` (생략 가능)
+- `history` : 최근 3턴까지, 오래된 것부터. `question` 300자, `answer` 500자까지 (받은 `answer`를 그대로 넣음. LLM 답 300자 뒤에 `not_counted` 문장이 붙을 수 있어서 넉넉히). 없으면 `[]` (생략 가능)
   - **[제안] 최근 3턴은 화면이 보냄** (공통 틀 8절 "화면이 보내기 vs Redis TTL" 중 화면). 워커가 여러 대라도 상태를 안 나눠 가져도 되고, 새로 고침하면 대화가 비는 것도 "저장 안 함"과 맞음
   - `history`는 LLM 문맥으로만 씀. 숫자 대조는 **이번 턴 Tool의 facts만** 봄 (공통 틀 4절 1번) → 화면이 `answer`를 바꿔 보내도 그 숫자는 답에 못 씀
   - `history`의 `question`도 IN-1(위기), IN-2(공격) 검사를 같이 거침

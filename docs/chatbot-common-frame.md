@@ -88,7 +88,7 @@ LLM 호출 2번의 모양을 나눔
 
 ## 5. 정할 것 5 : 코드 위치, 동기 호출 vs 워커
 
-**워커로 결정 제안.** LLM을 최대 2번 부르고 몇 초 걸려서, 지금 추천과 같은 길(FastAPI → Redis Stream → 워커 → Pub/Sub → SSE)을 탐
+**워커로 결정 제안.** LLM을 최대 2번(후보 B면 3번) 부르고 몇 초 걸려서, 지금 추천과 같은 길(FastAPI → Redis Stream → 워커 → Pub/Sub → SSE)을 탐
 
 ```
 ai_worker/chatbot/
