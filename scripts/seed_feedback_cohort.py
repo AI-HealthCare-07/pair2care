@@ -15,10 +15,13 @@
 실행 (레포 루트, MySQL이 떠 있는 로컬):
     DB_HOST=localhost uv run --env-file envs/.local.env python -m scripts.seed_feedback_cohort
     COHORT_SIZE=500 ... (기본 300명), COHORT_DROPOUT=1 ... (이탈 시나리오)
+    COHORT_LABEL_SHIFT=1.0 ... (정답 확률을 로짓으로 옮김, 기본 0. 정답이 v2 예측과 같으면 재학습이 늘 "그대로 쓰기"라
+    교체 길을 보여 줄 때만 씀. 요약에 "정답을 일부러 옮긴 시연용" 표시)
 그다음 쌍 뽑기: DB_HOST=localhost uv run --env-file envs/.local.env python -m scripts.export_feedback
 """
 
 import asyncio
+import math
 import os
 import random
 import secrets
@@ -62,6 +65,9 @@ HEAVY_DRINKING_PENALTY: Final = 0.2  # 음주 빈도 코드 5 이상 (주 2~3번
 FAMILY_HISTORY_BONUS: Final = 0.1
 MIN_PROBABILITY: Final = 0.05
 MAX_PROBABILITY: Final = 0.95
+# 정답 확률 옮김 (COHORT_LABEL_SHIFT, 시연용): 확률 0, 1을 로짓으로 바꿀 때 무한대가 되지 않게 자르는 폭
+LOGIT_EPSILON: Final = 1e-6
+SHIFT_NOTE: Final = "정답을 일부러 옮긴 시연용"
 
 
 @dataclass(frozen=True)
@@ -72,6 +78,7 @@ class CohortSummary:
     hypertension_positive: int
     diabetes_positive: int
     diabetes_unlabeled: int
+    note: str = ""  # 정답을 옮긴 무리면 "정답을 일부러 옮긴 시연용" (실제처럼 읽히지 않게)
 
 
 def check_cohort_allowed(env: Env) -> None:
@@ -123,8 +130,24 @@ def random_answers(rng: random.Random, gender: Gender) -> dict[str, Any]:
     return answers
 
 
-def checkup_values(rng: random.Random, hypertension_risk: float, diabetes_risk: float) -> dict[str, Any]:
-    """설문 예측 확률대로 정답을 뽑아 그에 맞는 수치를 만듦 (정답 기준은 export_feedback과 같음: 130/80, 100·5.7)."""
+def shifted_probability(probability: float, shift: float) -> float:
+    """확률을 로짓으로 shift만큼 옮김 (시연용 정답 확률 옮김). shift가 0이면 그대로 돌려줌 (기본 무리는 바뀌지 않음)."""
+    if shift == 0:
+        return probability
+    clipped = min(max(probability, LOGIT_EPSILON), 1 - LOGIT_EPSILON)
+    return 1 / (1 + math.exp(-(math.log(clipped / (1 - clipped)) + shift)))
+
+
+def checkup_values(
+    rng: random.Random, hypertension_risk: float, diabetes_risk: float, label_shift: float = 0.0
+) -> dict[str, Any]:
+    """설문 예측 확률대로 정답을 뽑아 그에 맞는 수치를 만듦 (정답 기준은 export_feedback과 같음: 130/80, 100·5.7).
+
+    label_shift(기본 0)를 주면 확률을 로짓으로 옮겨서 뽑음: 정답을 일부러 v2 예측과 다르게 만든 시연용
+    (재학습이 "그대로 쓰기" 말고 다른 후보를 고르는 길을 보여 줄 때). 난수를 더 쓰지 않아서 0이면 지금과 같음.
+    """
+    hypertension_risk = shifted_probability(hypertension_risk, label_shift)
+    diabetes_risk = shifted_probability(diabetes_risk, label_shift)
     is_high_bp = rng.random() < hypertension_risk
     values: dict[str, Any] = (
         {"systolic_bp": rng.randint(130, 150), "diastolic_bp": rng.randint(82, 95)}
@@ -195,7 +218,7 @@ async def delete_cohort() -> int:
 
 
 async def create_member(
-    index: int, rng: random.Random, now: datetime, is_dropout_scenario: bool = False
+    index: int, rng: random.Random, now: datetime, is_dropout_scenario: bool = False, label_shift: float = 0.0
 ) -> tuple[bool, dict[str, Any] | None]:
     """가상 사용자 한 명 → (모델 개선 동의 여부, 넣은 검진 수치 또는 None)."""
     gender = rng.choice([Gender.MALE, Gender.FEMALE])
@@ -232,7 +255,7 @@ async def create_member(
         return is_consented, None  # 동의 안 했거나 떠나서 검진(정답)이 없음 → 쌍이 안 생김
 
     risks = model_risks(await RiskPrediction.filter(user_id=user.id, method=PredictionMethod.MODEL))
-    values = checkup_values(rng, risks[Disease.HYPERTENSION], risks[Disease.DIABETES])
+    values = checkup_values(rng, risks[Disease.HYPERTENSION], risks[Disease.DIABETES], label_shift)
     gap = rng.randint(0, MAX_CHECKUP_GAP_DAYS)
     last_row = await RiskPrediction.filter(user_id=user.id).order_by("-id").first()
     last_id = last_row.id if last_row else 0
@@ -246,11 +269,11 @@ async def create_member(
 
 
 async def seed_cohort(
-    now: datetime, size: int, seed: int = RANDOM_SEED, is_dropout_scenario: bool = False
+    now: datetime, size: int, seed: int = RANDOM_SEED, is_dropout_scenario: bool = False, label_shift: float = 0.0
 ) -> CohortSummary:
     rng = random.Random(seed)
     await delete_cohort()
-    members = [await create_member(index, rng, now, is_dropout_scenario) for index in range(size)]
+    members = [await create_member(index, rng, now, is_dropout_scenario, label_shift) for index in range(size)]
     checkups = [values for _, values in members if values is not None]
     return CohortSummary(
         users=size,
@@ -259,6 +282,7 @@ async def seed_cohort(
         hypertension_positive=sum(v["systolic_bp"] >= 130 for v in checkups),
         diabetes_positive=sum(v.get("fasting_glucose", 0) >= 100 for v in checkups),
         diabetes_unlabeled=sum("fasting_glucose" not in v for v in checkups),
+        note=f"{SHIFT_NOTE} (로짓 {label_shift:+g})" if label_shift else "",
     )
 
 
@@ -266,9 +290,12 @@ async def main() -> None:
     check_cohort_allowed(config.ENV)
     size = int(os.environ.get("COHORT_SIZE", DEFAULT_SIZE))
     is_dropout_scenario = os.environ.get("COHORT_DROPOUT") == "1"
+    label_shift = float(os.environ.get("COHORT_LABEL_SHIFT", "0"))
     await Tortoise.init(config=TORTOISE_ORM)
     try:
-        summary = await seed_cohort(datetime.now(KST), size, is_dropout_scenario=is_dropout_scenario)
+        summary = await seed_cohort(
+            datetime.now(KST), size, is_dropout_scenario=is_dropout_scenario, label_shift=label_shift
+        )
     finally:
         await Tortoise.close_connections()
     logger.info("가상 사용자 무리 준비 완료: %s (다음: scripts.export_feedback으로 쌍 뽑기)", summary)
