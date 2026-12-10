@@ -17,6 +17,7 @@
 | evaluate.py | AUROC·AUPRC·Brier·보정 기울기, 연령대별 AUROC, 위험 단계(30/60)별 비율·Recall·Precision, 계수 부호 확인 |
 | meal_data.py | 식단 분류: 사진 폴더 스캔, 노트북과 같은 분할, split.csv 비교, top-1/top-5·음식별 지표, MLflow 기록값 (torch 없음, CI 테스트) |
 | meal_train.py | 식단 분류: 서빙과 같은 특징 → 선형 헤드 학습 → 테스트 평가 → 체크포인트 + MLflow 기록 |
+| meal_precheck_thresholds.py | 식단 사진 사전 점검: 음식 사진 폴더로 밝기·흐림·얼굴 값 분포, 지금 기준으로 잘못 막는 비율, 일부러 망가뜨린 사진을 잡는 비율 (`uv run python -m ml.meal_precheck_thresholds <폴더>`, 사진별 CSV는 레포 밖에) |
 | serving_json.py | 원래 단위 계수 → 서버 모델 JSON, 같은 성별 평균(건강 나이·요인 7문항, 서버 `ITEM_FIELDS_BY_DISEASE`와 같은 목록) (표준 라이브러리만, CI 테스트) |
 
 - 입력 변환은 서빙과 같은 `app/services/prediction/features.py`를 씀 (학습·서빙 어긋남 방지)
