@@ -1320,6 +1320,54 @@ def test_curve_review_flag_needs_200_persons_each() -> None:
     )
 
 
+def test_run_records_check_intervals_behind_judgements() -> None:
+    # 판정 글자(pass, undecided)만으로는 왜 판단 불가인지 설명 못 함 → 안전 검사 구간 숫자도 결과와 MLflow에 남김
+    # (12/10 가상 1000명 시나리오에서 보정 기울기, 평균 차이가 undecided였는데 구간이 기록에 없었음)
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    rows = make_run_pairs(spec, RUN_PERSONS, shift=1.0, seed=72)
+
+    result, _ = run_update_selection(
+        rows, DISEASES["diabetes"], spec, knhanes_x, knhanes_y, no_bias_summary(RUN_PERSONS), "retrain-run", **FAST
+    )
+
+    intervals = result.check_intervals
+    for key in (
+        "slope_low",
+        "slope_high",
+        "mean_gap_low",
+        "mean_gap_high",
+        "caution_minus_low_low",
+        "caution_minus_low_high",
+        "high_minus_caution_low",
+        "high_minus_caution_high",
+        "empty_level_rounds",
+        "slope_uncomputable_rounds",
+    ):
+        assert key in intervals, key
+    assert intervals["slope_low"] <= intervals["slope_high"]
+    assert 0.8 <= intervals["slope_low"] and intervals["slope_high"] <= 1.2  # 교체로 끝난 경우라 기준 안
+    metrics = mlflow_record(result, disease="DIABETES", pairs_sha256="abc", exported_on="2026-12-10")["metrics"]
+    assert metrics["check_slope_low"] == pytest.approx(intervals["slope_low"])
+    assert metrics["check_empty_level_rounds"] == 0
+
+
+def test_mlflow_record_skips_check_values_that_are_not_numbers() -> None:
+    # 구간을 계산할 수 없던 값(NaN)은 MLflow 숫자 칸에 넣지 않음 (판정 칸이 판단 불가로 이미 말해 줌)
+    result = RetrainResult(
+        decision=Decision.KEEP_UNDECIDED,
+        defer_reasons=(),
+        chosen="intercept",
+        judgements={},
+        bias_smd={},
+        check_intervals={"slope_low": float("nan"), "mean_gap_low": -0.01},
+    )
+
+    metrics = mlflow_record(result, disease="DIABETES", pairs_sha256="abc", exported_on="2026-12-10")["metrics"]
+
+    assert "check_slope_low" not in metrics
+    assert metrics["check_mean_gap_low"] == pytest.approx(-0.01)
+
+
 def test_mlflow_record_has_counts_and_decision() -> None:
     # MLflow에 넣을 모양: 숫자(metrics), 짧은 값(params), 이름표(tags), 표(summary). 행 내용 없이 집계만
     result = RetrainResult(

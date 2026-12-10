@@ -263,6 +263,9 @@ class RetrainResult:
     # 판정과 별개로 늘 남김 (docs/feedback-loop.md 모니터링): 쌍 전부의 실제 위험 비율과 v2 예측 확률 평균
     actual_rate: float | None = None
     current_mean_prediction: float | None = None
+    # 안전 검사 판정 뒤의 숫자 (고친 후보가 뽑혀 검사까지 갔을 때): 보정 기울기, 평균 차이, 단계 간 차이 95% 구간 끝,
+    # 빈 단계 회차, 기울기 계산 불가 회차. 판정 글자만으로는 왜 판단 불가인지 설명할 수 없어서 같이 남김
+    check_intervals: Mapping[str, float] = field(default_factory=dict)
 
 
 RECORD_KIND: Final = "retrain_update_selection"  # MLflow 이름표 (학습, 모델 비교 기록과 구분)
@@ -282,6 +285,9 @@ def mlflow_record(result: RetrainResult, *, disease: str, pairs_sha256: str, exp
         metrics["empty_rounds"] = float(result.empty_rounds)
     metrics.update({f"brier_median_{name}": float(value) for name, value in result.brier_medians.items()})
     metrics.update({f"bias_smd_{name}": float(value) for name, value in result.bias_smd.items()})
+    metrics.update(
+        {f"check_{name}": float(value) for name, value in result.check_intervals.items() if np.isfinite(value)}
+    )
     if result.actual_rate is not None and result.current_mean_prediction is not None:
         metrics["actual_rate"] = float(result.actual_rate)
         metrics["current_mean_prediction"] = float(result.current_mean_prediction)
@@ -1282,13 +1288,24 @@ def run_update_selection(
     new_intercept, new_coefficients = fitted
 
     calibration = check_pair_calibration(oob, chosen, data.y, data.person, n_rounds=brier_rounds, seed=seed)
+    level = check_level_order(oob, chosen, data.y, data.person, n_rounds=brier_rounds, seed=seed)
     judgements: dict[str, Judgement] = {
         Criterion.SLOPE: Judgement.UNDECIDED if calibration.uncomputable_rounds > 0 else judge_slope(calibration.slope),
         Criterion.MEAN_GAP: judge_mean_gap(calibration.mean_gap),
-        Criterion.LEVEL_ORDER: check_level_order(
-            oob, chosen, data.y, data.person, n_rounds=brier_rounds, seed=seed
-        ).judgement,
+        Criterion.LEVEL_ORDER: level.judgement,
         Criterion.SELECTION_BIAS: bias.judgement,
+    }
+    record_counts["check_intervals"] = {
+        "slope_low": float(calibration.slope[0]),
+        "slope_high": float(calibration.slope[1]),
+        "mean_gap_low": float(calibration.mean_gap[0]),
+        "mean_gap_high": float(calibration.mean_gap[1]),
+        "caution_minus_low_low": float(level.caution_minus_low[0]),
+        "caution_minus_low_high": float(level.caution_minus_low[1]),
+        "high_minus_caution_low": float(level.high_minus_caution[0]),
+        "high_minus_caution_high": float(level.high_minus_caution[1]),
+        "empty_level_rounds": float(level.empty_level_rounds),
+        "slope_uncomputable_rounds": float(calibration.uncomputable_rounds),
     }
     if needs_refit_checks(chosen):
         judgements[Criterion.COEFFICIENT_SIGN] = check_refit_signs(new_coefficients, cfg).judgement
