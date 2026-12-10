@@ -41,7 +41,7 @@ check_env() {
 }
 
 # app/core/config.py is_r2_endpoint(#330)와 같은 모양만 통과: 소문자 https://, 호스트[:포트], 끝 / 까지만
-# shortcut: 999.1.1.1 같은 틀린 IPv4는 못 거름 (앱 시작 검사가 잡음), 어긋나는 일이 생기면 python으로 같은 함수 호출
+# shortcut: 숫자, 괄호 호스트(999.1.1.1, 1.2.3, 123, [abcd])는 모양만 보고 통과시킴 (앱 시작 검사가 잡음), R2 주소를 IP로 쓰게 되면 python ipaddress로 바꿈
 is_r2_endpoint() {
   local label='[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?'
   local re="^https://(\\[[0-9A-Fa-f:.]+\\]|${label}(\\.${label})*\\.?)(:([0-9]{1,5}))?/?$"
