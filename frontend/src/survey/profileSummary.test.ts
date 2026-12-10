@@ -24,33 +24,38 @@ const base: HealthProfile = {
 }
 
 describe('profileSummary (마이 내 건강 정보)', () => {
-  it('키, 몸무게에 BMI, 진단받은 병, 가족력은 "예"만, 건너뛴 8은 글로', () => {
-    expect(profileSummary(base)).toEqual([
-      { name: '키, 몸무게', value: '200cm, 300kg (BMI 75.0)' },
-      { name: '진단받은 병', value: '당뇨' },
-      { name: '가족력', value: '당뇨' },
-      { name: '흡연', value: '매일' },
-      { name: '음주', value: '마셔 본 적 없음' },
-    ])
+  it('키, 몸무게, BMI, 진단받은 병, 누가인지 붙은 가족력, 건너뛴 8은 글로', () => {
+    expect(profileSummary(base)).toEqual({
+      height: '200cm',
+      weight: '300kg',
+      bmi: '75.0',
+      diagnosed: ['당뇨'],
+      family: ['당뇨 (아버지)'],
+      smoking: '매일',
+      drinking: '마셔 본 적 없음',
+    })
   })
 
-  it('진단, 가족력이 없으면 "없음"', () => {
-    const rows = profileSummary({ ...base, is_diabetes_diagnosed: false, father_diabetes_history: 0 })
-    expect(rows.find((r) => r.name === '진단받은 병')?.value).toBe('없음')
-    expect(rows.find((r) => r.name === '가족력')?.value).toBe('없음')
+  it('진단, 가족력이 없으면 빈 목록, 가족력은 여러 명이면 같이', () => {
+    const none = profileSummary({ ...base, is_diabetes_diagnosed: false, father_diabetes_history: 0 })
+    expect([none.diagnosed, none.family]).toEqual([[], []])
+    const both = profileSummary({ ...base, mother_diabetes_history: 1, father_hypertension_history: 1 })
+    expect(both.family).toEqual(['당뇨 (아버지, 어머니)', '고혈압 (아버지)'])
   })
 })
 
 describe('profileAnswers (전체 답)', () => {
-  it('남성은 임신 문항을 빼고, 888은 "해당 없음", 없는 값은 "응답 없음"', () => {
-    const rows = profileAnswers(base, 'MALE')
-    expect(rows.some((r) => r.name.includes('임신'))).toBe(false)
-    expect(rows.find((r) => r.name.includes('몇 개비'))?.value).toBe('해당 없음')
-    expect(rows.find((r) => r.name.includes('허리둘레'))?.value).toBe('응답 없음')
+  const flat = (gender: 'MALE' | 'FEMALE') => profileAnswers(base, gender).flatMap((group) => group.rows)
+
+  it('다섯 묶음, 남성은 임신 문항 빼고 20개, 888은 "해당 없음", 없는 값은 "응답 없음"', () => {
+    expect(profileAnswers(base, 'MALE').map((group) => group.title)).toEqual(['몸', '가족력', '술', '담배', '진단'])
+    const rows = flat('MALE')
     expect(rows).toHaveLength(20)
+    expect(rows.find((r) => r.name === '하루 개비')?.value).toBe('해당 없음')
+    expect(rows.find((r) => r.name === '허리둘레')?.value).toBe('응답 없음')
   })
 
   it('여성은 임신 문항까지 21개', () => {
-    expect(profileAnswers(base, 'FEMALE')).toHaveLength(21)
+    expect(flat('FEMALE')).toHaveLength(21)
   })
 })

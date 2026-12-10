@@ -30,6 +30,8 @@ export default function MyPage() {
   const installable = useSyncExternalStore(subscribeInstall, canInstall) // 크롬이 설치 조건을 줬을 때만 true
   const [profile, setProfile] = useState<HealthProfile | null>(null)
   const [profileError, setProfileError] = useState<string | null>(null)
+  const [isAllOpen, setIsAllOpen] = useState(false)
+  const summary = profile ? profileSummary(profile) : null
 
   // 최근 설문(3-2) : 가입이나 고치기, 재설문 때 뭐라고 답했는지 보여 줌. 화면에만 두고 로그에 남기지 않음
   useEffect(() => {
@@ -107,33 +109,90 @@ export default function MyPage() {
             {profileError}
           </p>
         )}
-        {profile && (
+        {summary && (
           <>
-            <dl className="my-profile__rows">
-              {profileSummary(profile).map((row) => (
-                <div key={row.name}>
-                  <dt>{row.name}</dt>
-                  <dd>{row.value}</dd>
-                </div>
-              ))}
+            <ul className="my-profile__tiles" aria-label="키, 몸무게, BMI">
+              <li>
+                <small>키</small>
+                <strong>{summary.height}</strong>
+              </li>
+              <li>
+                <small>몸무게</small>
+                <strong>{summary.weight}</strong>
+              </li>
+              <li>
+                <small>BMI</small>
+                <strong>{summary.bmi ?? '없음'}</strong>
+              </li>
+            </ul>
+            <dl className="my-profile__facts">
+              <div>
+                <dt>진단</dt>
+                <dd className="my-profile__chips">
+                  {(summary.diagnosed.length ? summary.diagnosed : ['없음']).map((name) => (
+                    <span key={name} className={`my-profile__chip${summary.diagnosed.length ? ' is-on' : ''}`}>
+                      {name}
+                    </span>
+                  ))}
+                </dd>
+              </div>
+              <div>
+                <dt>가족력</dt>
+                <dd className="my-profile__chips">
+                  {(summary.family.length ? summary.family : ['없음']).map((name) => (
+                    <span key={name} className={`my-profile__chip${summary.family.length ? ' is-on' : ''}`}>
+                      {name}
+                    </span>
+                  ))}
+                </dd>
+              </div>
+              <div>
+                <dt>흡연</dt>
+                <dd>{summary.smoking}</dd>
+              </div>
+              <div>
+                <dt>음주</dt>
+                <dd>{summary.drinking}</dd>
+              </div>
             </dl>
-            <details className="my-profile__all">
-              <summary>전체 답 보기</summary>
-              <dl className="my-profile__rows">
-                {profileAnswers(profile, me?.gender ?? null).map((row) => (
-                  <div key={row.name}>
-                    <dt>{row.name}</dt>
-                    <dd>{row.value}</dd>
-                  </div>
+            <div className="my-profile__foot">
+              <button
+                type="button"
+                className="my-profile__toggle"
+                aria-expanded={isAllOpen}
+                aria-controls="my-profile-all"
+                onClick={() => setIsAllOpen((open) => !open)}
+              >
+                {isAllOpen ? '전체 답 접기' : '전체 답 보기'}
+              </button>
+              <Link className="my-profile__edit" to="/survey/edit">
+                설문 고치기 &gt;
+              </Link>
+            </div>
+            {isAllOpen && profile && (
+              <div id="my-profile-all" className="my-profile__all">
+                {profileAnswers(profile, me?.gender ?? null).map((group) => (
+                  <section key={group.title} aria-label={group.title}>
+                    <h3>{group.title}</h3>
+                    <dl>
+                      {group.rows.map((row) => (
+                        <div key={row.name}>
+                          <dt>{row.name}</dt>
+                          <dd>{row.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </section>
                 ))}
-              </dl>
-            </details>
+              </div>
+            )}
           </>
         )}
-        <p className="home-muted">키, 몸무게, 가족력이 바뀌었으면 설문을 고쳐 주세요. 위험도를 다시 계산해요.</p>
-        <Link className="ui-btn ui-btn--secondary" to="/survey/edit">
-          설문 고치기
-        </Link>
+        {profileError && (
+          <Link className="ui-btn ui-btn--secondary" to="/survey/edit">
+            설문 고치기
+          </Link>
+        )}
       </section>
       <section className="home-card" aria-labelledby="my-health-title">
         <h2 id="my-health-title" className="home-section-title">

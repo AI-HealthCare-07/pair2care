@@ -33,30 +33,98 @@ function text(profile: HealthProfile, field: string): string {
   return q ? answerText(q, profile[field]) : '응답 없음'
 }
 
-/** 한눈에 볼 다섯 줄 : 키와 몸무게(BMI), 진단받은 병, 가족력, 흡연, 음주 */
-export function profileSummary(profile: HealthProfile): ProfileRow[] {
-  const height = Number(profile.height_cm)
-  const weight = Number(profile.weight_kg)
-  const bmi = height > 0 && weight > 0 ? (weight / (height / 100) ** 2).toFixed(1) : null
-  const diagnosed = [
-    profile.is_hypertension_diagnosed === true && '고혈압',
-    profile.is_diabetes_diagnosed === true && '당뇨',
-  ].filter(Boolean)
-  const familyOf = (disease: 'diabetes' | 'hypertension') =>
-    ['father', 'mother', 'sibling'].some((who) => profile[`${who}_${disease}_history`] === YES)
-  const family = [familyOf('diabetes') && '당뇨', familyOf('hypertension') && '고혈압'].filter(Boolean)
-  return [
-    { name: '키, 몸무게', value: `${text(profile, 'height_cm')}, ${text(profile, 'weight_kg')}${bmi ? ` (BMI ${bmi})` : ''}` },
-    { name: '진단받은 병', value: diagnosed.length ? diagnosed.join(', ') : '없음' },
-    { name: '가족력', value: family.length ? family.join(', ') : '없음' },
-    { name: '흡연', value: text(profile, 'smoking_current') },
-    { name: '음주', value: text(profile, 'alcohol_frequency') },
-  ]
+export interface ProfileSummary {
+  height: string
+  weight: string
+  bmi: string | null
+  diagnosed: string[] // 진단받은 병 ("당뇨")
+  family: string[] // 가족력, 누가인지 같이 ("당뇨 (아버지, 어머니)")
+  smoking: string
+  drinking: string
 }
 
-/** 전체 답 (내 성별에 묻지 않는 문항은 뺌) */
-export function profileAnswers(profile: HealthProfile, gender: Gender | null): ProfileRow[] {
-  return SURVEY_DEFINITION_ONBOARDING.questions
-    .filter((q) => !q.only_for || q.only_for === gender)
-    .map((q) => ({ name: (gender && q.text_by_gender?.[gender]) || q.text, value: answerText(q, profile[q.field]) }))
+const WHO = [
+  ['father', '아버지'],
+  ['mother', '어머니'],
+  ['sibling', '형제자매'],
+] as const
+
+/** 한눈에 볼 요약 : 키, 몸무게, BMI는 숫자로, 진단과 가족력은 칩으로, 흡연과 음주는 한 줄 */
+export function profileSummary(profile: HealthProfile): ProfileSummary {
+  const height = Number(profile.height_cm)
+  const weight = Number(profile.weight_kg)
+  const family = (['diabetes', 'hypertension'] as const).flatMap((disease) => {
+    const who = WHO.filter(([key]) => profile[`${key}_${disease}_history`] === YES).map(([, name]) => name)
+    return who.length ? [`${disease === 'diabetes' ? '당뇨' : '고혈압'} (${who.join(', ')})`] : []
+  })
+  return {
+    height: text(profile, 'height_cm'),
+    weight: text(profile, 'weight_kg'),
+    bmi: height > 0 && weight > 0 ? (weight / (height / 100) ** 2).toFixed(1) : null,
+    diagnosed: [profile.is_hypertension_diagnosed === true && '고혈압', profile.is_diabetes_diagnosed === true && '당뇨'].filter(
+      (name): name is string => Boolean(name),
+    ),
+    family,
+    smoking: text(profile, 'smoking_current'),
+    drinking: text(profile, 'alcohol_frequency'),
+  }
+}
+
+export interface AnswerGroup {
+  title: string
+  rows: ProfileRow[]
+}
+
+// 전체 답은 질문 문장 대신 짧은 이름으로, 다섯 묶음 (문항 번호 순서 그대로)
+const GROUPS: { title: string; fields: [string, string][] }[] = [
+  { title: '몸', fields: [['height_cm', '키'], ['weight_kg', '몸무게'], ['waist_cm', '허리둘레']] },
+  {
+    title: '가족력',
+    fields: [
+      ['father_diabetes_history', '아버지 당뇨'],
+      ['mother_diabetes_history', '어머니 당뇨'],
+      ['sibling_diabetes_history', '형제자매 당뇨'],
+      ['father_hypertension_history', '아버지 고혈압'],
+      ['mother_hypertension_history', '어머니 고혈압'],
+      ['sibling_hypertension_history', '형제자매 고혈압'],
+    ],
+  },
+  {
+    title: '술',
+    fields: [
+      ['alcohol_ever', '마셔 본 적'],
+      ['alcohol_frequency', '마시는 횟수'],
+      ['alcohol_amount', '한 번에 마시는 양'],
+      ['binge_frequency', '많이 마시는 날'],
+    ],
+  },
+  {
+    title: '담배',
+    fields: [
+      ['smoking_lifetime', '지금까지 피운 양'],
+      ['smoking_current', '지금 흡연'],
+      ['cigarettes_per_day', '하루 개비'],
+      ['heated_tobacco', '궐련형 전자담배'],
+      ['liquid_ecig', '액상형 전자담배'],
+    ],
+  },
+  {
+    title: '진단',
+    fields: [
+      ['is_hypertension_diagnosed', '고혈압 진단'],
+      ['is_diabetes_diagnosed', '당뇨 진단'],
+      ['is_pregnant', '임신 중'],
+    ],
+  },
+]
+
+/** 전체 답, 묶음별 (내 성별에 묻지 않는 문항은 뺌) */
+export function profileAnswers(profile: HealthProfile, gender: Gender | null): AnswerGroup[] {
+  return GROUPS.map((group) => ({
+    title: group.title,
+    rows: group.fields
+      .map(([field, name]) => ({ q: question(field), name }))
+      .filter(({ q }) => q && (!q.only_for || q.only_for === gender))
+      .map(({ q, name }) => ({ name, value: answerText(q as Question, profile[(q as Question).field]) })),
+  }))
 }
