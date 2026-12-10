@@ -70,6 +70,7 @@ from ml.retrain import (  # noqa: E402
     record_health_age,
     record_overfitting,
     reference_values,
+    run_update_selection,
     select_pairs,
 )
 from ml.retrain_compare import Criterion, Decision, DeferReason, Judgement  # noqa: E402
@@ -1086,3 +1087,104 @@ def test_record_overfitting_only_for_refit_candidates() -> None:
         record_overfitting(
             "keep", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], single_round_oob(np.full(100, 0.5), "keep")
         )
+
+
+# ───── 한 질환 전체 실행 (가상 데이터만) ─────
+RUN_PERSONS = 3000  # 보정 기울기 구간이 0.8–1.2 안에 들어올 만큼 (각 400명으로도 판정이 보장되지 않음, #263)
+FAST = {"bootstrap_rounds": 10, "brier_rounds": 200, "check_rounds": 200}  # 테스트를 빨리 돌리려고 횟수만 줄임
+
+
+def make_run_spec() -> tuple[dict[str, Any], pd.DataFrame, pd.Series]:
+    """가상 국건영으로 학습한 지금 모델(서버 JSON 모양)과 그 국건영 x, y."""
+    knhanes_x, knhanes_y = make_fake_inputs(1500, seed=71)
+    intercept, coefficients = fit_coefficients(knhanes_x, knhanes_y, DISEASES["diabetes"])
+    means = {name: float(knhanes_x[name].mean()) for name in FEATURE_NAMES}
+    spec = {
+        "model_version": "diabetes_risk:v2",
+        "mlflow_run_id": "v2-run",
+        "disease": "DIABETES",
+        "features": list(FEATURE_NAMES),
+        "intercept": intercept,
+        "coefficients": coefficients,
+        "means": means,
+        "means_by_sex": {"MALE": means, "FEMALE": means},
+    }
+    return spec, knhanes_x, knhanes_y
+
+
+def make_run_pairs(spec: dict[str, Any], n_persons: int, shift: float, seed: int) -> pd.DataFrame:
+    """export_feedback.py CSV 모양의 가상 쌍 (사람마다 1개). 정답은 지금 모델 로짓 + shift로 만듦 (0이면 지금 모델이 맞음)."""
+    x, _ = make_fake_inputs(n_persons, seed)
+    p = server_probability(spec, x)
+    logit = np.log(p / (1 - p)) + shift
+    label = (np.random.default_rng([seed, 1]).random(n_persons) < 1 / (1 + np.exp(-logit))).astype(int)
+    rows = x.copy()
+    rows.insert(0, "disease", "DIABETES")
+    rows.insert(0, "person", np.arange(1, n_persons + 1))
+    rows.insert(0, "seq", np.arange(1, n_persons + 1))
+    rows["label"] = label
+    rows["gap_days"] = 3
+    return rows
+
+
+def no_bias_summary(n_paired: int) -> dict[str, Any]:
+    return make_bias_summary({"age": {"smd": 0.0, "is_used": True}}, n_paired=n_paired)
+
+
+def test_run_replaces_only_when_every_check_passes_and_returns_new_json() -> None:
+    # 사용자 쌍의 실제 위험이 지금 모델보다 확실히 높음(로짓 +1) → 평균만 맞추기가 뽑히고 기준 7개 통과 → 교체, 새 JSON(v3)
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    rows = make_run_pairs(spec, RUN_PERSONS, shift=1.0, seed=72)
+
+    result, new_json = run_update_selection(
+        rows, DISEASES["diabetes"], spec, knhanes_x, knhanes_y, no_bias_summary(RUN_PERSONS), "retrain-run", **FAST
+    )
+
+    assert result.chosen == "intercept"
+    assert result.decision is Decision.REPLACE, result.judgements
+    assert new_json is not None
+    assert new_json["model_version"] == "diabetes_risk:v3"
+    assert new_json["intercept"] == pytest.approx(spec["intercept"] + 1.0, abs=0.2)  # 모든 쌍으로 다시 맞춘 절편
+    assert new_json["coefficients"] == pytest.approx(spec["coefficients"])  # 평균만 맞추기는 계수 그대로
+    assert new_json["means_by_sex"] == spec["means_by_sex"]
+
+
+def test_run_keeps_without_json_when_current_model_is_best() -> None:
+    # 정답이 지금 모델대로 나오면 고칠 이유가 없음 → "그대로 쓰기"가 뽑혀 v2 유지, 새 JSON 없음
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    rows = make_run_pairs(spec, RUN_PERSONS, shift=0.0, seed=73)
+
+    result, new_json = run_update_selection(
+        rows, DISEASES["diabetes"], spec, knhanes_x, knhanes_y, no_bias_summary(RUN_PERSONS), "retrain-run", **FAST
+    )
+
+    assert result.decision is Decision.KEEP_CURRENT_BEST
+    assert new_json is None
+
+
+def test_run_defers_without_json_when_too_few_persons() -> None:
+    # 사람이 적으면 고르기 전에 판정 미룸 (이유 남김), 새 JSON 없음
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    rows = make_run_pairs(spec, 80, shift=1.0, seed=74)
+
+    result, new_json = run_update_selection(
+        rows, DISEASES["diabetes"], spec, knhanes_x, knhanes_y, no_bias_summary(80), "retrain-run", **FAST
+    )
+
+    assert result.decision is Decision.NOT_JUDGED
+    assert DeferReason.TOO_FEW_PERSONS in result.defer_reasons
+    assert new_json is None
+
+
+def test_run_does_not_replace_when_bias_is_unknown() -> None:
+    # 교체 조건이 다 맞아도 치우침 검사 결과가 없으면 판단 불가로 유지, 새 JSON 없음 (교체일 때만 저장)
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    rows = make_run_pairs(spec, RUN_PERSONS, shift=1.0, seed=72)
+
+    result, new_json = run_update_selection(
+        rows, DISEASES["diabetes"], spec, knhanes_x, knhanes_y, None, "retrain-run", **FAST
+    )
+
+    assert result.decision is Decision.KEEP_UNDECIDED
+    assert result.judgements[Criterion.SELECTION_BIAS] is Judgement.UNDECIDED
+    assert new_json is None

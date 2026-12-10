@@ -25,6 +25,7 @@ from ml.compare import MODELS, N_BOOTSTRAP, auroc_difference, bootstrap_indices,
 from ml.evaluate import count_wrong_sign, to_level, to_score
 from ml.retrain_compare import (
     MIN_PERSONS_EACH,
+    Criterion,
     Decision,
     DeferReason,
     Interval,
@@ -1054,4 +1055,98 @@ def record_overfitting(
         cv_auroc_mean=float(np.mean(fold_aurocs)),
         cv_auroc_std=float(np.std(fold_aurocs)),
         out_of_bag_auroc=out_of_bag_auroc,
+    )
+
+
+# ───── 한 질환 전체 실행 (미룸 확인 → 고르기 → 모든 쌍으로 다시 만들어 안전 검사 → 결과, 교체일 때만 새 JSON) ─────
+
+
+def fit_on_all_pairs(
+    name: str,
+    data: PairData,
+    current_spec: Mapping[str, Any],
+    cfg: DiseaseConfig,
+    knhanes_x: pd.DataFrame,
+    knhanes_y: pd.Series,
+) -> tuple[float, dict[str, float]] | None:
+    """고른 후보를 모든 쌍으로 다시 만든 서버 단위 (절편, 계수). ③ 기울기가 0 이하면 None."""
+    intercept = float(current_spec["intercept"])
+    coefficients = {name_: float(value) for name_, value in current_spec["coefficients"].items()}
+    logit = current_logit(current_spec, data.x)
+    if name == "intercept":
+        return recalibrated_coefficients(intercept, coefficients, fit_intercept_shift(logit, data.y.to_numpy()), 1.0)
+    if name == "recalibrate":
+        fit = fit_recalibration(logit, data.y.to_numpy())
+        return None if fit is None else recalibrated_coefficients(intercept, coefficients, *fit)
+    return refit_function(name, data, cfg)(knhanes_x, knhanes_y)
+
+
+def run_update_selection(
+    pair_rows: pd.DataFrame,
+    cfg: DiseaseConfig,
+    current_spec: Mapping[str, Any],
+    knhanes_x: pd.DataFrame,
+    knhanes_y: pd.Series,
+    bias_summary: Mapping[str, Any] | None,
+    run_id: str,
+    *,
+    bootstrap_rounds: int = BOOTSTRAP_ROUNDS,
+    brier_rounds: int = BRIER_ROUNDS,
+    check_rounds: int = N_BOOTSTRAP,
+    seed: int = SEED,
+) -> tuple[RetrainResult, dict[str, Any] | None]:
+    """한 질환 재학습 비교 전체. 결과와, 교체일 때만 새 서버 JSON (아니면 None).
+
+    1 행 정리, 사람 수, 빈 회차, 치우침 → 판정 미룸이면 끝 2 후보 고르기(Davis 2019) → "그대로 쓰기"면 끝
+    3 고른 후보를 모든 쌍으로 다시 만들어 안전 검사 7개. ②③은 국건영 나이+BMI 비교, 계수 부호, 건강 나이가
+    v2와 계산상 같아 자동 통과(b > 0), ④⑤만 계산 4 결과 이유(final_result), 교체면 새 JSON.
+    치우침 집계의 쌍 있는 사람 수는 정리 전 CSV의 이 질환 사람 수와 비교 (check_input_drift.py는 정리를 모름).
+    """
+    raw_persons = int(pair_rows.loc[pair_rows["disease"] == cfg.code, "person"].nunique())
+    rows, _ = drop_invalid_rows(pair_rows)
+    rows, _ = drop_duplicate_pairs(rows)
+    data = select_pairs(rows, cfg)
+    counts = count_persons(data.person, data.y)
+    bias = check_selection_bias(bias_summary, cfg, n_paired=raw_persons)
+    rounds = person_bootstrap_rounds(data.person, n_rounds=bootstrap_rounds, seed=seed)
+    reasons = defer_reasons(counts, count_empty_rounds(data.y, rounds), bias)
+    if reasons:
+        return final_result(reasons, None, {}, bias), None
+
+    oob = collect_out_of_bag(data, make_candidates(current_spec, cfg, knhanes_x, knhanes_y), rounds)
+    chosen = choose_update(brier_samples(oob, data.y, data.person, n_rounds=brier_rounds, seed=seed))
+    if chosen == "keep":
+        return final_result((), chosen, {}, bias), None
+
+    fitted = fit_on_all_pairs(chosen, data, current_spec, cfg, knhanes_x, knhanes_y)
+    if fitted is None:  # 모든 쌍으로는 ③ 기울기가 0 이하 → 쓸 수 없는 후보라 기준 탈락
+        return final_result((), chosen, {Criterion.SLOPE: Judgement.FAIL}, bias), None
+    new_intercept, new_coefficients = fitted
+
+    calibration = check_pair_calibration(oob, chosen, data.y, data.person, n_rounds=brier_rounds, seed=seed)
+    judgements: dict[str, Judgement] = {
+        Criterion.SLOPE: judge_slope(calibration.slope),
+        Criterion.MEAN_GAP: judge_mean_gap(calibration.mean_gap),
+        Criterion.LEVEL_ORDER: check_level_order(
+            oob, chosen, data.y, data.person, n_rounds=brier_rounds, seed=seed
+        ).judgement,
+        Criterion.SELECTION_BIAS: bias.judgement,
+    }
+    if needs_refit_checks(chosen):
+        judgements[Criterion.COEFFICIENT_SIGN] = check_refit_signs(new_coefficients, cfg).judgement
+        judgements[Criterion.KNHANES_VS_AGE_BMI] = check_beats_age_bmi(
+            chosen, knhanes_x, knhanes_y, data, cfg, n_bootstrap=check_rounds, seed=seed
+        ).judgement
+        judgements[Criterion.HEALTH_AGE_FACTORS] = check_health_age(
+            chosen, knhanes_x, knhanes_y, data, cfg, current_spec["means_by_sex"], n_bootstrap=check_rounds, seed=seed
+        ).judgement
+    else:
+        for criterion in (Criterion.COEFFICIENT_SIGN, Criterion.KNHANES_VS_AGE_BMI, Criterion.HEALTH_AGE_FACTORS):
+            judgements[criterion] = Judgement.PASS
+
+    result = final_result((), chosen, judgements, bias)
+    if result.decision is not Decision.REPLACE:
+        return result, None
+    return result, build_updated_json(
+        current_spec, intercept=new_intercept, coefficients=new_coefficients, run_id=run_id
     )
