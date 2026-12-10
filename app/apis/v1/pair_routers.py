@@ -5,6 +5,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query, status
 
 from app.dependencies.security import get_request_user
+from app.dtos.pairs import PairEndRequest
 from app.models.users import User
 from app.services.pairs import PairListStatus, PairService
 
@@ -54,6 +55,10 @@ async def end_pair(
     pair_id: int,
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[PairService, Depends(PairService)],
+    data: PairEndRequest | None = None,
 ) -> dict[str, Any]:
-    """8-6 보낸 초대 취소·짝꿍 끊기."""
-    return await service.end_pair(user, pair_id)
+    """8-6 보낸 초대 취소·짝꿍 끊기. 화면에서 본 상태(expected_status)를 보냈는데 지금 상태와 다르면 409.
+
+    본문이 없거나 expected_status가 없으면 옛 동작 (배포 전에 열어 둔 화면 호환, 12/10 팀장님).
+    """
+    return await service.end_pair(user, pair_id, data.expected_status if data is not None else None)

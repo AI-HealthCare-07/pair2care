@@ -67,6 +67,8 @@ NoDataReason = Literal[
     "AGE_OUT_OF_RANGE",   # 위험도 : 30~69세 밖
     "FOOD_NOT_SELECTED",  # 식단 : 사진은 올렸는데 음식을 아직 안 고른 끼니 (분석 실패 포함)
     "MEAL_ANALYZING",     # 식단 : 사진을 분석하고 있는 끼니
+    "NO_CHALLENGE",       # 챌린지 : 참여 중인 챌린지가 없음
+    "NO_CHALLENGE_IN_PERIOD",  # 챌린지 : 참여 중인 챌린지는 있지만 지난주 집계 대상이 없음
 ]  # Tool 담당이 필요한 이유를 12/10까지 더함. 공통 틀이 Tool의 fallback_text를 불러 이유별 문장으로 답함
 
 
@@ -117,7 +119,7 @@ description = (
 2. **반올림이 끝난 값**으로 넣음 (소수 첫째, `round1`). LLM이 다시 계산하지 않게
 3. **차이는 부호 없이**, 방향은 따로 코드로 (`"difference": 3.0, "direction": "DOWN"`). LLM이 "3 낮아졌어요"라고 써도 대조됨 (#314 현지 리뷰)
 4. **판정은 대문자 코드**로 (`SEVERE`, `UP`, `HIGH`). 코드 뜻은 `description`에 한 줄씩 적음. 문장은 LLM이 씀
-   - 예외 : 식단 `meal_record`는 판정을 `judgment`에 한국어 문장으로 넘김 ("하루 기준 안", "한 끼에 하루 기준의 3분의 1 이상", "하루 기준을 넘음"). 코드(`MEAL_HIGH`, `DAILY_OVER`)를 넘기면 LLM이 그대로 따라 쓰기 쉬워서. 코드는 식단 `forbidden_phrases`에 안전망으로 둠 (12/9 지연, 현지)
+   - 예외 : 식단 `meal_record`는 판정을 `judgment`에 한국어 문장으로 넘김 ("하루 기준 안", "한 끼에 하루 기준의 3분의 1 이상", "하루 기준을 넘음", 값이 없는 항목은 숫자 없이 "영양 정보 없음"). 코드(`MEAL_HIGH`, `DAILY_OVER`)를 넘기면 LLM이 그대로 따라 쓰기 쉬워서. 코드는 식단 `forbidden_phrases`에 안전망으로 둠 (12/9 지연, 현지)
 5. **자유 입력 금지** : 기록 메모, 이름, 연락처는 어느 Tool도 안 넣음 (IN-5, 메모 제외 합의)
 6. **다른 Tool 숫자 금지** : 위험도와 건강 나이는 위험도 Tool만, 챌린지 달성률은 챌린지 Tool만
 7. 데이터가 없으면 지어내지 말고 `status="no_data"`와 `reason`을 같이 넘김. 이유가 다르면 답도 달라야 함 (진단받은 질환, 임신 중, 기록 없음은 다른 문장). no_data여도 facts에 `fallback_text` 문장에 들어갈 값(날짜 등)은 넣어도 됨. LLM에는 안 넘어감 (현지 리뷰)
@@ -210,6 +212,6 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 - 정할 것 4 : 숫자 대조 범위 세부 (정수 반올림 허용, 문자열 속 숫자 모으는 방식)
 - 정할 것 5 : 코드 위치 최종 (지금은 워커로 가정), 요인 문장을 서버로 옮길 곳
 - 의도 분류 방식 : 규칙, 하이쿠, 가드레일 전용 모델 비교 (12/11)
-- `NoDataReason` 목록 : Tool 담당이 필요한 이유 추가 (식단 `FOOD_NOT_SELECTED`, `MEAL_ANALYZING` 12/9 추가)
+- `NoDataReason` 목록 : Tool 담당이 필요한 이유 추가 (식단 `FOOD_NOT_SELECTED`, `MEAL_ANALYZING` 12/9 추가, 챌린지 `NO_CHALLENGE`, `NO_CHALLENGE_IN_PERIOD` 12/10 지희 요청)
 - 정할 것 10 : 한 질문에 Tool 둘이 걸릴 때 (성은님 의견)
 - Tool 하나가 한 번에 돌려줄 facts 크기 상한 (2KB 정도 생각 중)
