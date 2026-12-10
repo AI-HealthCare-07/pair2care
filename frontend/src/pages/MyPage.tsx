@@ -44,8 +44,11 @@ export default function MyPage() {
       .then((latest) => {
         if (alive) setProfile(latest)
       })
-      .catch(() => {
-        if (alive) setProfileError('설문 답을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.')
+      .catch((err) => {
+        if (!alive) return
+        // 404는 설문이 아직 없는 것이라 다시 열어도 같음 (현지 리뷰)
+        const isEmpty = err instanceof ApiError && err.status === 404
+        setProfileError(isEmpty ? '아직 설문 답이 없어요.' : '설문 답을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.')
       })
     // 최근 검진(4-2) : 위험도에도 쓰이는 값이라 같이 보여 줌. 실패하면 줄만 빼고 조용히 넘어감 (아래 검진 카드에서 입력 가능)
     getLatestCheckup()

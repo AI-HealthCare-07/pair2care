@@ -55,6 +55,11 @@ describe('profileAnswers (전체 답)', () => {
     expect(rows.find((r) => r.name === '허리둘레')?.value).toBe('응답 없음')
   })
 
+  it('숫자 문항의 8은 진짜 답 (하루 8개비), 비해당은 888만', () => {
+    const rows = profileAnswers({ ...base, cigarettes_per_day: 8 }, 'MALE').flatMap((group) => group.rows)
+    expect(rows.find((r) => r.name === '하루 개비')?.value).toBe('8개비')
+  })
+
   it('여성은 임신 문항까지 21개', () => {
     expect(flat('FEMALE')).toHaveLength(21)
   })

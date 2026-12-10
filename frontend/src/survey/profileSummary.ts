@@ -23,8 +23,8 @@ export function answerText(q: Question, value: HealthProfile[string] | undefined
   if (value === null || value === undefined) return '응답 없음'
   const option = q.options?.find((o) => o.value === value)
   if (option) return option.label
-  if (value === NOT_APPLICABLE && NOT_APPLICABLE_LABEL[q.field]) return NOT_APPLICABLE_LABEL[q.field]
-  if (value === NOT_APPLICABLE || value === NOT_APPLICABLE_NUMBER) return '해당 없음'
+  // 비해당은 보기 문항이면 8, 숫자 문항이면 888 (숫자 문항의 8은 "8개비" 같은 진짜 답, CodeRabbit 리뷰)
+  if (q.options ? value === NOT_APPLICABLE : value === NOT_APPLICABLE_NUMBER) return NOT_APPLICABLE_LABEL[q.field] ?? '해당 없음'
   return `${value}${q.unit ?? ''}`
 }
 
