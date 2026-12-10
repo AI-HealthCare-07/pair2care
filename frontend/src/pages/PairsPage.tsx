@@ -138,6 +138,12 @@ function Pairs() {
         reload()
         return
       }
+      if (problem instanceof ApiError && problem.status === 404) {
+        // 그사이 상대가 먼저 해제했거나 이미 끝난 관계 → 끝난 줄이 남지 않게 목록만 새로 (#338 현지 리뷰)
+        setMessage({ text: '이미 끝난 짝꿍이에요. 목록을 다시 불러올게요.', isError: true })
+        reload()
+        return
+      }
       setMessage({ text: errorText(problem, '처리하지 못했어요. 잠시 후 다시 시도해 주세요.'), isError: true })
     }
   }
