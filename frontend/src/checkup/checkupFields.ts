@@ -78,3 +78,14 @@ export function checkCheckup(checkedOn: string, texts: Partial<Record<CheckupKey
   if (Object.keys(values).length === 0) return { ok: false, field: null, message: NO_VALUE_DETAIL }
   return { ok: true, checkedOn, values }
 }
+
+/** 마이 "최근 검진" 한 칸씩 : 혈압은 "134/86mmHg"로 한 칸, 안 넣은 수치는 뺌 */
+export function checkupValueTexts(values: Partial<Record<CheckupKey, number | null>>): string[] {
+  const { systolic_bp: high, diastolic_bp: low } = values
+  const pressure =
+    high != null && low != null ? `혈압 ${high}/${low}mmHg` : high != null ? `수축기 혈압 ${high}mmHg` : low != null ? `이완기 혈압 ${low}mmHg` : null
+  const rest = CHECKUP_FIELDS.filter((field) => field.key !== 'systolic_bp' && field.key !== 'diastolic_bp')
+    .filter((field) => values[field.key] != null)
+    .map((field) => `${field.label} ${values[field.key]}${field.unit}`)
+  return pressure ? [pressure, ...rest] : rest
+}

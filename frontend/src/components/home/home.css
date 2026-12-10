@@ -137,3 +137,36 @@
 .home-feedback--done { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
 .home-feedback__edit { flex: none; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--color-primary); font: inherit; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .home-feedback__edit:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 4px; }
+
+/* S-27 마이 내 건강 정보 (최근 설문 답, 12/10) : 날짜는 제목 아래, 숫자 타일, 구분선 있는 표 줄, 카드 폭 접기 줄, 맨 아래 수정 줄 */
+.my-profile__head { display: grid; gap: 2px; }
+.my-profile__head .home-muted { margin: 0; font-size: 14px; }
+.my-profile__tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.my-profile__tiles li { display: grid; gap: 2px; padding: 12px; border-radius: 12px; background: var(--color-bg); }
+.my-profile__tiles small { color: var(--color-muted); font-size: 13px; }
+.my-profile__tiles strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.my-profile__facts { margin: 0; }
+.my-profile__facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--color-line); }
+.my-profile__facts dt { color: var(--color-muted); font-size: 15px; }
+.my-profile__facts dd { margin: 0; font-size: 15px; font-weight: 700; text-align: right; }
+.my-profile__facts dd.is-on { color: var(--color-primary); } /* 진단받은 병이 있으면 파랑 */
+/* 최근 검진 : 날짜는 이름 아래, 수치는 오른쪽에 한 줄씩 */
+.my-profile__checkup dt { display: grid; align-content: start; gap: 2px; } /* 수치 줄 수만큼 늘어나 날짜가 떨어지지 않게 */
+.my-profile__checkup dt small { font-size: 13px; }
+.my-profile__checkup dd { display: grid; gap: 2px; }
+/* 카드 폭 전체를 누르는 접기, 펼치기 줄. 화살표는 테두리로 그림 (아이콘 파일 없이) */
+.my-profile__toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--color-text); font: inherit; font-size: 16px; font-weight: 700; text-align: left; cursor: pointer; }
+.my-profile__toggle::after,
+.my-profile__edit::after { content: ''; flex-shrink: 0; width: 8px; height: 8px; margin-right: 4px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; }
+.my-profile__toggle::after { transform: translateY(-3px) rotate(45deg); transition: transform 0.15s; }
+.my-profile__toggle[aria-expanded='true']::after { transform: translateY(2px) rotate(-135deg); }
+.my-profile__all { display: grid; gap: 14px; }
+.my-profile__all section + section { padding-top: 14px; border-top: 1px solid var(--color-line); } /* 묶음 사이 구분선 */
+.my-profile__all h3 { margin: 0 0 8px; font-size: 15px; font-weight: 700; color: var(--color-primary); } /* 묶음 제목은 로고 파랑으로 */
+.my-profile__all dl { display: grid; gap: 8px; margin: 0; padding-left: 8px; }
+.my-profile__all dl > div { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; }
+.my-profile__all dd { margin: 0; text-align: right; }
+/* 맨 아래 수정 줄 (마이의 다른 메뉴처럼 글자 + 오른쪽 화살표) */
+.my-profile__edit { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding-top: 12px; border-top: 1px solid var(--color-line); color: var(--color-primary); font-size: 16px; font-weight: 700; text-decoration: none; }
+.my-profile__edit::after { transform: rotate(-45deg); }
+.my-profile__toggle:focus-visible, .my-profile__edit:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }

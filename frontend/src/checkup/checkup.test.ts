@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BLOOD_PRESSURE_DETAIL, FUTURE_DATE_DETAIL, MISSING_DATE_DETAIL, NO_VALUE_DETAIL, checkCheckup } from './checkupFields'
+import { BLOOD_PRESSURE_DETAIL, FUTURE_DATE_DETAIL, MISSING_DATE_DETAIL, NO_VALUE_DETAIL, checkCheckup, checkupValueTexts } from './checkupFields'
 
 const TODAY = '2026-11-27'
 
@@ -52,5 +52,18 @@ describe('checkCheckup (S-07, api.md 4-1)', () => {
 
   it('날짜 → 혈압 → 최소 1개 순서로 첫 오류 하나만', () => {
     expect(checkCheckup('2026-12-01', {}, TODAY)).toMatchObject({ field: 'checked_on' })
+  })
+})
+
+describe('checkupValueTexts (마이 최근 검진)', () => {
+  it('혈압은 한 칸으로, 안 넣은 수치는 빼고 입력 칸 순서대로', () => {
+    expect(
+      checkupValueTexts({ systolic_bp: 134, diastolic_bp: 86, fasting_glucose: 108, waist_cm: null, triglyceride: null, hba1c: 5.8 }),
+    ).toEqual(['혈압 134/86mmHg', '공복혈당 108mg/dL', '당화혈색소 5.8%'])
+  })
+
+  it('혈압이 한쪽만 있으면 그 이름으로, 아무것도 없으면 빈 목록', () => {
+    expect(checkupValueTexts({ systolic_bp: 128 })).toEqual(['수축기 혈압 128mmHg'])
+    expect(checkupValueTexts({})).toEqual([])
   })
 })
