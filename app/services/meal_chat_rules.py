@@ -26,6 +26,7 @@ from app.services.meal_feedback_rules import (
     feedback_items,
     nutrient_snapshot,
     percent_of_daily,
+    round_one_decimal,
     running_totals,
     to_decimal,
 )
@@ -153,11 +154,12 @@ def meal_record_day(meals: Sequence[ChatMeal], food_names: Mapping[int, str], da
         return no_data(meals, day)
 
     totals = running_totals(counted, counted[-1].id)
+    valued = valued_keys(counted)
     facts = {
         "date": korean_date(day),
         "meals": [meal_entry(meal, food_names) for meal in counted],
         **count_facts(meals, counted),
-        "items": [day_item(key, totals[key]) for key in FEEDBACK_KEYS],
+        "items": [day_item(key, totals[key]) if key in valued else no_value_item(key) for key in FEEDBACK_KEYS],
     }
     return ChatFacts("ok", facts)
 
@@ -241,7 +243,7 @@ def last_meal_item(item: FeedbackItem) -> dict[str, Any]:
     """10-9 피드백 항목을 facts로. 이 끼니 값이 없으면 숫자 없이 "영양 정보 없음"."""
     level = item["level"]
     if level is None or item["meal_value"] is None:
-        return {"key": item["key"], "judgment": JUDGMENT_NO_VALUE}
+        return no_value_item(item["key"])
     return {
         "key": item["key"],
         "meal_value": float(item["meal_value"]),
@@ -273,6 +275,15 @@ def not_counted_texts(analyzing_count: int, not_selected_count: int) -> list[str
     if not_selected_count:
         texts.append(f"음식을 안 고른 {not_selected_count}끼는 합계에 안 들어갔어요.")
     return texts
+
+
+def valued_keys(meals: Sequence[ChatMeal]) -> set[str]:
+    """한 끼라도 값이 있는 영양소. 모두 null이면 합계 0을 "0g, 기준 안"으로 말하지 않으려고 씀 (#332 지희 님 리뷰)."""
+    return {key for meal in meals for key in FEEDBACK_KEYS if (meal.nutrients or {}).get(key) is not None}
+
+
+def no_value_item(key: str) -> dict[str, Any]:
+    return {"key": key, "judgment": JUDGMENT_NO_VALUE}
 
 
 def day_item(key: str, total: Decimal) -> dict[str, Any]:
@@ -366,9 +377,11 @@ def food_rank(nutrient: FeedbackKey, order: RankOrder, catalog: Sequence[Catalog
         ((value, name) for value, name in valued if value is not None),
         key=lambda pair: (pair[0] if order == "low" else -pair[0], pair[1]),
     )[:RANK_LIMIT]
+    # 넣는 값은 values(nutrient_snapshot)처럼 소수 첫째로 반올림하고 퍼센트도 그 값으로 (#318 4장 2번)
+    rounded = [(round_one_decimal(value), name) for value, name in ranked]
     foods = [
         {"rank": rank, "food": name, "value": float(value), "percent": float(percent_of_daily(nutrient, value))}
-        for rank, (value, name) in enumerate(ranked, start=1)
+        for rank, (value, name) in enumerate(rounded, start=1)
     ]
     # 순위는 늘 1인분 기준 (LLM이 넘긴 portion은 안 씀). 기준을 facts에 같이 넣어서 다른 양으로 말하지 않게
     return ChatFacts("ok", {"nutrient": nutrient, "order": ORDER_TEXTS[order], "portion": "1인분", "foods": foods})
@@ -397,7 +410,7 @@ def to_amount(value: NutrientValue) -> Decimal | None:
 
 def value_item(key: str, value: Decimal | None) -> dict[str, Any]:
     if value is None:
-        return {"key": key, "judgment": JUDGMENT_NO_VALUE}
+        return no_value_item(key)
     return {
         "key": key,
         "value": float(value),

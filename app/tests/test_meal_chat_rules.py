@@ -130,6 +130,20 @@ def test_day_null_nutrient_adds_zero() -> None:
     assert item_of(result, "carbs_g")["total"] == 6.3
 
 
+def test_day_nutrient_null_in_every_meal_has_no_numbers() -> None:
+    """센 끼니 모두 값이 없는 영양소는 0g, 기준 안으로 말하지 않고 정보 없음으로 준다 (#332 지희 님 리뷰)."""
+    meals = [
+        FakeMeal(1, at(8), YUKGAEJANG_ID, {"sodium_mg": 844.2, "sugar_g": 3.2, "carbs_g": None}),
+        FakeMeal(2, at(12), JJAMPPONG_ID, {"sodium_mg": 1950.0, "sugar_g": 9.6, "carbs_g": None}),
+    ]
+
+    result = meal_record_day(meals, FOOD_NAMES, DAY)
+
+    assert item_of(result, "carbs_g") == {"key": "carbs_g", "judgment": "영양 정보 없음"}
+    assert item_of(result, "sodium_mg")["total"] == 2794.2
+    assert meal_record_fallback(result).endswith("탄수화물 정보 없음이에요.")
+
+
 def test_day_counts_meal_with_food_while_reanalyzing() -> None:
     """음식을 고른 채 다시 분석 중인 끼니도 합계에 센다."""
     # 10-6 다시 분류로 food가 있는 채 PENDING이 될 수 있음. 10-3, 10-9는 상태를 안 보고 food만 봄
@@ -399,6 +413,17 @@ def test_food_rank_top_three_skipping_null_and_ties_by_name() -> None:
     assert low.facts["order"] == "적은 순"
     assert high.facts["foods"][0] == {"rank": 1, "food": "짬뽕", "value": 1950.0, "percent": 97.5}
     assert [food["food"] for food in high.facts["foods"]] == ["짬뽕", "닭개장", "칼국수"]
+
+
+def test_food_rank_rounds_value_like_values() -> None:
+    """순위 값도 1인분 조회(values)처럼 소수 첫째로 반올림하고, 퍼센트는 반올림한 값으로 낸다 (#332 CodeRabbit)."""
+    catalog = [catalog_food("짬뽕", 2274.99, 9.6, 149.2)]
+
+    ranked = food_rank("sodium_mg", "high", catalog).facts["foods"][0]
+    valued = food_values(["짬뽕"], Decimal("1.0"), "sodium_mg", catalog).facts["foods"][0]["items"][0]
+
+    assert (ranked["value"], ranked["percent"]) == (2275.0, 113.8)
+    assert (ranked["value"], ranked["percent"]) == (valued["value"], valued["percent"])
 
 
 def test_food_rank_says_one_serving_basis() -> None:
