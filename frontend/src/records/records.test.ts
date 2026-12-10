@@ -8,7 +8,7 @@ import {
   formatLogValue,
   isSevereBloodPressure,
   isUnusualValue,
-  isVeryHighGlucose,
+  glucoseAlert,
   parseFieldValue,
   RECORD_TYPES,
   recordTypeOf,
@@ -156,11 +156,12 @@ describe('unusualLogsByDay (하루 평균에 가려지는 원래 기록, #349 �
   })
 })
 
-describe('isVeryHighGlucose (저장 뒤 안내 카드, #349 성은 리뷰)', () => {
-  it('혈당 300 이상만', () => {
-    expect(isVeryHighGlucose('BLOOD_GLUCOSE', 300)).toBe(true)
-    expect(isVeryHighGlucose('BLOOD_GLUCOSE', 299)).toBe(false)
-    expect(isVeryHighGlucose('BLOOD_GLUCOSE', 50)).toBe(false)
-    expect(isVeryHighGlucose('BLOOD_PRESSURE', 400)).toBe(false)
+describe('glucoseAlert (저장 뒤 안내 카드, #349 성은 리뷰)', () => {
+  it('혈당 300 이상은 high, 70 미만은 low', () => {
+    expect(glucoseAlert('BLOOD_GLUCOSE', 300)).toBe('high')
+    expect(glucoseAlert('BLOOD_GLUCOSE', 299)).toBe(null)
+    expect(glucoseAlert('BLOOD_GLUCOSE', 70)).toBe(null)
+    expect(glucoseAlert('BLOOD_GLUCOSE', 69)).toBe('low')
+    expect(glucoseAlert('BLOOD_PRESSURE', 400)).toBe(null)
   })
 })

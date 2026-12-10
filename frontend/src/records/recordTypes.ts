@@ -121,10 +121,11 @@ export function isUnusualValue(logType: DailyLogType, key: RecordField['key'], v
   return unusualDistance(logType, key, value) > 0
 }
 
-// 혈당 300 이상은 저장 뒤 재측정, 진료 안내 카드 (#349 성은 리뷰: 오타가 아니면 이미 진료가 필요할 수 있는 값)
-// shortcut: 70 미만(저혈당) 안내는 아직 없음, 문구 정해지면 같은 자리에 추가
-export function isVeryHighGlucose(logType: DailyLogType, value: number): boolean {
-  return logType === 'BLOOD_GLUCOSE' && value >= 300
+// 혈당 300 이상, 70 미만은 저장 뒤 재측정, 진료 안내 카드 (#349 성은 리뷰: 오타가 아니면 이미 진료가 필요할 수 있는 값)
+export function glucoseAlert(logType: DailyLogType, value: number): 'high' | 'low' | null {
+  if (logType !== 'BLOOD_GLUCOSE') return null
+  if (value >= 300) return 'high'
+  return value < 70 ? 'low' : null
 }
 
 // 집에서 잰 혈압이 180 또는 120 이상이면 저장 뒤 응급 안내 카드 (검진 구간 SEVERE와 같은 기준, 서버 checkup_bands.py)
