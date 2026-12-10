@@ -58,18 +58,15 @@ class RecommendationService:
             recommendation_id=rec.id, is_helpful=row.is_helpful, reason=row.reason, updated_at=row.updated_at
         ).model_dump(mode="json")
 
-    async def get_daily(self, user_id: int, target_on: date | None = None) -> dict:
+    async def get_daily(self, user_id: int, target_on: date | None = None) -> dict | None:
+        # 저장본 없음은 매일 첫 조회의 정상 흐름이라 404 대신 200 null (404면 브라우저 콘솔에 매일 빨간 줄, 4주차 멘토링 8번)
         row = await self.repo.daily(user_id, target_on or datetime.now(KST).date())
-        if row is None:
-            raise HTTPException(404, "저장된 오늘의 추천이 없어요.")
-        return await self.to_read(row)
+        return None if row is None else await self.to_read(row)
 
-    async def get_meal(self, user_id: int, meal_id: int) -> dict:
-        await self._meal_for_user(user_id, meal_id)
+    async def get_meal(self, user_id: int, meal_id: int) -> dict | None:
+        await self._meal_for_user(user_id, meal_id)  # 없는 식단, 남의 식단은 그대로 404
         row = await self.repo.meal(user_id, meal_id)
-        if row is None:
-            raise HTTPException(404, "저장된 식단 추천이 없어요.")
-        return await self.to_read(row)
+        return None if row is None else await self.to_read(row)  # 추천만 없으면 200 null (11-2와 같은 이유)
 
     @staticmethod
     async def _meal_for_user(user_id: int, meal_id: int) -> dict:
