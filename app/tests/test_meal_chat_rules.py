@@ -234,6 +234,35 @@ def test_last_meal_matches_feedback_screen() -> None:
     assert item_of(result, "sugar_g")["judgment"] == "하루 기준 안"
 
 
+def test_last_meal_reports_not_counted_meals_in_running_total() -> None:
+    """가장 최근 끼니도 누적(total, percent)을 주니까, 누적에서 빠진 앞 끼니를 같이 알린다 (#332 지연 님 리뷰)."""
+    meals = [
+        FakeMeal(1, at(8), status=MealStatus.PROCESSING),
+        FakeMeal(2, at(10), status=MealStatus.FAILED),
+        FakeMeal(3, at(12, 30), JJAMPPONG_ID, JJAMPPONG),
+    ]
+
+    result = meal_record_last_meal(meals, FOOD_NAMES, DAY)
+
+    assert result.facts["not_counted"] == [
+        "분석 중인 1끼는 합계에 안 들어갔어요.",
+        "음식을 안 고른 1끼는 합계에 안 들어갔어요.",
+    ]
+    assert item_of(result, "sodium_mg")["total"] == 1950.0
+    # 하루 합계 문장으로 바뀌지 않게 counted_meals는 넣지 않음. not_counted는 공통 틀이 붙임 (#331)
+    assert "counted_meals" not in result.facts
+    assert meal_record_fallback(result).startswith("12월 9일 12:30 짬뽕 한 끼는")
+
+
+def test_last_meal_without_uncounted_meal_has_no_not_counted() -> None:
+    """빠진 끼니가 없으면 not_counted 키를 넣지 않는다."""
+    meals = [FakeMeal(1, at(8), YUKGAEJANG_ID, YUKGAEJANG), FakeMeal(2, at(12), JJAMPPONG_ID, JJAMPPONG)]
+
+    result = meal_record_last_meal(meals, FOOD_NAMES, DAY)
+
+    assert "not_counted" not in result.facts
+
+
 def test_last_meal_tie_breaks_by_id() -> None:
     """같은 시각이면 id가 큰 끼니가 가장 최근이다."""
     meals = [

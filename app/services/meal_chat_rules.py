@@ -176,9 +176,11 @@ def meal_record_last_meal(meals: Sequence[ChatMeal], food_names: Mapping[int, st
     last_meal = counted[-1]
     nutrients = last_meal.nutrients or {}
     items = feedback_items(nutrients, running_totals(counted, last_meal.id))
+    # total, percent는 그날 누적이라 빠진 앞 끼니를 같이 알림. counted_meals는 넣지 않음 (기본 문장이 하루 합계로 바뀜)
     facts = {
         "date": korean_date(day),
         "meals": [meal_entry(last_meal, food_names)],
+        **not_counted_facts(meals),
         "items": [last_meal_item(item) for item in items],
     }
     return ChatFacts("ok", facts)
@@ -210,13 +212,15 @@ def no_data(meals: Sequence[ChatMeal], day: date) -> ChatFacts:
 
 def count_facts(meals: Sequence[ChatMeal], counted: Sequence[ChatMeal]) -> dict[str, Any]:
     """센 끼니 수와, 있을 때만 빠진 끼니 문장."""
+    return {"counted_meals": f"{len(counted)}끼", **not_counted_facts(meals)}
+
+
+def not_counted_facts(meals: Sequence[ChatMeal]) -> dict[str, Any]:
+    """음식이 없어 합계에서 빠진 끼니가 있을 때만 {"not_counted": [문장, ...]}."""
     uncounted = [meal for meal in meals if meal.food_id is None]
     analyzing_count = sum(1 for meal in uncounted if meal.status in ANALYZING_STATUSES)
-    facts: dict[str, Any] = {"counted_meals": f"{len(counted)}끼"}
     not_counted = not_counted_texts(analyzing_count, len(uncounted) - analyzing_count)
-    if not_counted:
-        facts["not_counted"] = not_counted
-    return facts
+    return {"not_counted": not_counted} if not_counted else {}
 
 
 def korean_date(day: date) -> str:
