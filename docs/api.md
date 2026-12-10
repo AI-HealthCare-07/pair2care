@@ -1089,7 +1089,7 @@ POST /api/v1/challenges/{id}/leave
 
 - 대상 참여 상태 : `ACTIVE`는 지금처럼 INVITED, JOINED. `PAST`는 **JOINED로 끝까지 한 것만** (중간에 나간 LEFT는 1차에서 안 보임)
 - 목록 항목에 `starts_on`, `ends_on` 추가 (두 view 모두). `PAST` 항목의 `this_week`는 `null`, `checked_today`는 `false` (지난 챌린지엔 이번 주가 없음), `total_checked`, `streak_weeks`는 그대로
-- `view` 말고 그 밖의 값(소문자 포함)은 422. 기존 `status` 쿼리는 그대로 둠 (`status=ACTIVE`만 보내던 화면은 `view`를 안 보내도 같은 결과)
+- `view` 말고 그 밖의 값(소문자 포함)은 422. 기존 `status` 쿼리는 그대로 둠. 다만 `view`를 안 보내면 `ACTIVE`로 걸러서 **`status=ACTIVE`만 보내던 화면(목록, 홈)도 종료일 지난 챌린지를 더는 안 받음** (이게 목적, 화면 쪽 바꿀 것 없음)
 - 상세(아래)는 바뀌는 것 없음. 화면은 `ends_on`이 지났으면 끝난 챌린지로 보여 줌 (#353)
 - 8-8 `end`는 SOLO부터 먼저 (지금 8-7은 SOLO만 만듦). 끝내면 `ENDED`, 다음 조회부터 `PAST`로 감
 
