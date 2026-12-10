@@ -18,6 +18,11 @@ function fakeDocument(execResult: boolean, activeElement: unknown = null) {
 
 afterEach(() => vi.unstubAllGlobals())
 
+interface NodeEvents {
+  on(event: 'unhandledRejection', listener: (reason: unknown) => void): void
+  off(event: 'unhandledRejection', listener: (reason: unknown) => void): void
+}
+
 describe('copyText', () => {
   it('https면 navigator.clipboard로 복사', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
@@ -101,6 +106,25 @@ describe('copyWhenReady (초대 링크 만들면 바로 복사)', () => {
     const { area } = fakeDocument(true)
     expect(await copyWhenReady(Promise.resolve('http://x/invite/b'))).toBe(true)
     expect(area.value).toBe('http://x/invite/b')
+  })
+
+  it('https에서 write가 먼저 거부되고 링크 만들기도 실패하면 false, 처리 안 된 거부 없음 (#339 리뷰)', async () => {
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => unhandled.push(reason)
+    // 테스트는 node에서 돌지만 tsconfig에 node 타입이 없어서 필요한 두 함수만 적음
+    const proc = (globalThis as unknown as { process: NodeEvents }).process
+    proc.on('unhandledRejection', onUnhandled)
+    try {
+      vi.stubGlobal('window', { isSecureContext: true })
+      // write는 넘겨받은 약속을 기다리지 않고 바로 거부 (창에 포커스가 없을 때처럼)
+      vi.stubGlobal('navigator', { clipboard: { write: vi.fn().mockRejectedValue(new Error('denied')), writeText: vi.fn() } })
+      vi.stubGlobal('ClipboardItem', class {})
+      expect(await copyWhenReady(Promise.reject(new Error('500')))).toBe(false)
+      await new Promise((resolve) => setTimeout(resolve, 0)) // 처리 안 된 거부가 보고될 틈
+      expect(unhandled).toEqual([])
+    } finally {
+      proc.off('unhandledRejection', onUnhandled)
+    }
   })
 
   it('링크 만들기가 실패하면 false (에러는 화면이 따로 처리)', async () => {
