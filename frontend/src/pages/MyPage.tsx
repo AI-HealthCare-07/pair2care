@@ -127,7 +127,7 @@ export default function MyPage() {
             </ul>
             <dl className="my-profile__facts">
               <div>
-                <dt>진단</dt>
+                <dt>진단받은 병</dt>
                 <dd className={summary.diagnosed.length ? 'is-on' : undefined}>{summary.diagnosed.join(', ') || '없음'}</dd>
               </div>
               <div>

@@ -48,7 +48,7 @@ describe('profileAnswers (전체 답)', () => {
   const flat = (gender: 'MALE' | 'FEMALE') => profileAnswers(base, gender).flatMap((group) => group.rows)
 
   it('다섯 묶음, 남성은 임신 문항 빼고 20개, 888은 "해당 없음", 없는 값은 "응답 없음"', () => {
-    expect(profileAnswers(base, 'MALE').map((group) => group.title)).toEqual(['신체 정보', '가족력', '음주', '흡연', '진단'])
+    expect(profileAnswers(base, 'MALE').map((group) => group.title)).toEqual(['신체 정보', '가족력', '음주', '흡연', '진단받은 병'])
     const rows = flat('MALE')
     expect(rows).toHaveLength(20)
     expect(rows.find((r) => r.name === '하루 개비')?.value).toBe('해당 없음')

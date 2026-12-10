@@ -109,7 +109,7 @@ const GROUPS: { title: string; fields: [string, string][] }[] = [
     ],
   },
   {
-    title: '진단',
+    title: '진단받은 병',
     fields: [
       ['is_hypertension_diagnosed', '고혈압 진단'],
       ['is_diabetes_diagnosed', '당뇨 진단'],
