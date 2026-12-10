@@ -156,7 +156,8 @@
 .my-profile__toggle { padding: 0; border: 0; background: none; color: var(--color-primary); font: inherit; font-size: 15px; cursor: pointer; }
 .my-profile__edit { color: var(--color-text); font-size: 15px; font-weight: 600; text-decoration: none; }
 .my-profile__toggle:focus-visible, .my-profile__edit:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-.my-profile__all { display: grid; gap: 16px; }
+.my-profile__all { display: grid; gap: 14px; }
+.my-profile__all section + section { padding-top: 14px; border-top: 1px solid var(--color-line); } /* 묶음 사이 구분선 */
 .my-profile__all h3 { margin: 0 0 6px; font-size: 14px; color: var(--color-muted); }
 .my-profile__all dl { display: grid; gap: 6px; margin: 0; }
 .my-profile__all dl > div { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; }
