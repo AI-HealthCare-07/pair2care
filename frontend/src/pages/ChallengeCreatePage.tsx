@@ -4,11 +4,13 @@
 //  - "짝꿍과 함께"를 고르면 내 짝꿍(8-5) 중 한 명을 고름 (1:1 PAIR, 1:N은 아직). 짝꿍이 없으면 짝꿍 탭으로 안내 (12/4)
 //    짝꿍 챌린지 API가 서버에 생기기 전(PAIR_CHALLENGE_API_READY = false)엔 실서버에서 "준비 중"으로 막아 둠
 //  - 짝꿍 탭이나 초대 수락 화면에서 오면 ?partner=<user_id>로 그 짝꿍이 골라진 채로 시작
-//  - 습관 카드는 하나만 고르는 radio (방향키로 옮기면 바로 선택, #127과 같은 방식). 목록을 못 불러오면 다시 시도
-//  - S-13 목록에서 습관을 눌러 오면 ?template=<id>로 그 습관이 골라진 채로 시작 (12/4)
+//  - 두 화면으로 나눔 (12/10, 고른 습관인데 7개 타일부터 다시 보여 주고 아래로 내려야 해서 어색했음)
+//    ① ?template 없음 : 습관 고르기만. 누르면 ?template=<id>로 넘어감 (뒤로 가면 ①)
+//    ② ?template=<id> : 고른 습관 한 줄 + 이름, 횟수, 날짜, 누구와. S-13 목록에서 습관을 누르면 바로 ②
+//    ?partner는 ①에서 ②로 넘어갈 때도 그대로 넘김. 없는 습관 id면 ①로 돌려보냄. 목록을 못 불러오면 다시 시도
 //  - 보내기 전엔 습관 선택, 제목 길이, 날짜 순서만 막고 나머지는 서버 400 문구를 그대로 보여 줌
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { createChallenge, dateInSeoul, listChallengeTemplates, type ChallengeTemplate } from '../api/challenges'
 import { ApiError } from '../api/client'
 import { isPairChallengeEnabled, listPairs, type Pair } from '../api/pairs'
@@ -16,7 +18,6 @@ import Button from '../components/common/Button'
 import Chip from '../components/common/Chip'
 import Input from '../components/common/Input'
 import TopBar from '../components/common/TopBar'
-import { moveRadioFocus } from '../components/common/radioKeys'
 import HabitIcon from '../components/challenge/HabitIcon'
 import '../components/challenge/challenge.css'
 import {
@@ -31,6 +32,7 @@ import {
 
 export default function ChallengeCreatePage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [searchParams] = useSearchParams()
   const presetId = Number(searchParams.get('template')) || null
   const presetPartner = (isPairChallengeEnabled && Number(searchParams.get('partner'))) || null
@@ -55,14 +57,29 @@ export default function ChallengeCreatePage() {
   const [saving, setSaving] = useState(false)
   // 저장을 기다리는 동안 뒤로 가서 화면을 떠났으면, 끝난 뒤 상세로 다시 끌고 가지 않음 (#258 CodeRabbit)
   const mounted = useRef(true)
-  const detailsRef = useRef<HTMLDivElement>(null) // 습관을 고른 뒤 내려 줄 자리 (챌린지 이름 칸 위)
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
     }
   }, [])
-  const back = () => navigate('/challenges', { replace: true })
+  /** ①, ② 주소. ?partner는 늘 그대로 넘김 */
+  function createPath(templateId: number | null): string {
+    const params = new URLSearchParams()
+    if (templateId !== null) params.set('template', String(templateId))
+    const partner = searchParams.get('partner')
+    if (partner) params.set('partner', partner)
+    const query = params.toString()
+    return '/challenges/new' + (query ? '?' + query : '')
+  }
+  const preset = templates?.find((template) => template.id === presetId) ?? null
+  // ②로 오거나 다른 습관으로 바꾸면 그 습관과 기본 횟수로 (렌더 중에 맞춤, effect로 하면 한 번 더 그림)
+  if (preset && form.templateId !== preset.id)
+    setForm((prev) => ({ ...prev, templateId: preset.id, templateTitle: preset.title, timesPerWeek: preset.default_times_per_week }))
+  const isDetails = presetId !== null
+  // ②에서 뒤로 : 들어온 곳(① 또는 S-13)으로. 주소를 바로 연 경우(앞 기록 없음)엔 목록으로
+  const back = () =>
+    isDetails && location.key !== 'default' ? navigate(-1) : navigate('/challenges', { replace: true })
 
   useEffect(() => {
     const controller = new AbortController()
@@ -70,20 +87,14 @@ export default function ChallengeCreatePage() {
       .then((items) => {
         if (controller.signal.aborted) return
         setTemplates(items)
-        const preset = items.find((template) => template.id === presetId)
-        if (preset)
-          setForm((prev) =>
-            prev.templateId === null
-              ? { ...prev, templateId: preset.id, templateTitle: preset.title, timesPerWeek: preset.default_times_per_week }
-              : prev,
-          )
       })
       .catch((problem: unknown) => {
         if (controller.signal.aborted) return
         setLoadError(problem instanceof ApiError ? problem.message : '습관 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.')
       })
     return () => controller.abort()
-  }, [loadKey, presetId])
+  }, [loadKey])
+
 
   useEffect(() => {
     if (!isPairChallengeEnabled) return
@@ -121,28 +132,6 @@ export default function ChallengeCreatePage() {
     setLoadKey((key) => key + 1)
   }
 
-  function handleHabitKeys(event: KeyboardEvent<HTMLDivElement>) {
-    const next = moveRadioFocus(event)
-    if (next !== null && templates) pick(templates[next])
-  }
-
-  // 손가락으로 습관을 고르면 아래 이름, 횟수 칸이 보이게 내려 줌 (12/8, 고른 뒤 직접 스크롤해야 해서).
-  // 키보드로 고를 때(detail 0, 화살표)는 고르던 자리를 지키려고 안 내림
-  function scrollToDetails() {
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    detailsRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
-  }
-
-  function pick(template: ChallengeTemplate) {
-    setForm((prev) => ({
-      ...prev,
-      templateId: template.id,
-      templateTitle: template.title,
-      timesPerWeek: template.default_times_per_week,
-    }))
-    setErrors((prev) => ({ ...prev, template: undefined }))
-  }
-
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (saving) return
@@ -164,56 +153,63 @@ export default function ChallengeCreatePage() {
     }
   }
 
+  const loading = templates === null && !loadError && <p role="status">습관 목록을 불러오고 있어요.</p>
+  const retry = loadError && (
+    <div className="challenge-retry">
+      <p className="challenge-alert" role="alert">
+        {loadError}
+      </p>
+      <Button variant="secondary" onClick={retryLoad}>
+        다시 시도
+      </Button>
+    </div>
+  )
+
+  // 없는 습관 id로 ②에 오면 ①로 (목록을 받은 뒤에만 판단)
+  if (isDetails && templates && !preset) return <Navigate to={createPath(null)} replace />
+
+  if (!isDetails)
+    return (
+      <div className="challenge-form-screen">
+        <TopBar title="챌린지 만들기" onBack={back} />
+        <section className="challenge-form" aria-labelledby="habit-heading">
+          <h2 id="habit-heading" className="challenge-step-title">
+            어떤 습관을 만들까요?
+          </h2>
+          {loading}
+          {retry}
+          {templates && (
+            <ul className="habit-grid habit-grid--list">
+              {templates.map((template) => (
+                <li key={template.id}>
+                  <Link className="habit-tile" to={createPath(template.id)}>
+                    <HabitIcon category={template.category} selected={false} />
+                    {template.title}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    )
+
   return (
     <div className="challenge-form-screen">
       <TopBar title="챌린지 만들기" onBack={back} />
       <form className="challenge-form" onSubmit={(event) => void submit(event)} noValidate>
-        <fieldset>
-          <legend id="habit-legend">어떤 습관을 만들까요?</legend>
-          {templates === null && !loadError && <p role="status">습관 목록을 불러오고 있어요.</p>}
-          {loadError && (
-            <div className="challenge-retry">
-              <p className="challenge-alert" role="alert">
-                {loadError}
-              </p>
-              <Button variant="secondary" onClick={retryLoad}>
-                다시 시도
-              </Button>
-            </div>
-          )}
-          {templates && (
-            <div className="habit-grid" role="radiogroup" aria-labelledby="habit-legend" onKeyDown={handleHabitKeys}>
-              {templates.map((template, index) => {
-                const selected = form.templateId === template.id
-                const tabbable = form.templateId === null ? index === 0 : selected
-                return (
-                  <button
-                    key={template.id}
-                    type="button"
-                    className="habit-tile"
-                    role="radio"
-                    aria-checked={selected}
-                    tabIndex={tabbable ? 0 : -1}
-                    onClick={(event) => {
-                      pick(template)
-                      if (event.detail > 0) scrollToDetails()
-                    }}
-                  >
-                    <HabitIcon category={template.category} selected={selected} />
-                    {template.title}
-                  </button>
-                )
-              })}
-            </div>
-          )}
-          {errors.template && (
-            <p className="challenge-alert" role="alert">
-              {errors.template}
-            </p>
-          )}
-        </fieldset>
+        {loading}
+        {retry}
+        {preset && (
+          <div className="habit-picked">
+            <HabitIcon category={preset.category} selected />
+            <strong>{preset.title}</strong>
+            <Link className="habit-picked__change" to={createPath(null)}>
+              다른 습관
+            </Link>
+          </div>
+        )}
 
-        <div ref={detailsRef} className="challenge-create__details" aria-hidden="true" />
         <Input
           label="챌린지 이름"
           hint="비워 두면 고른 습관 이름으로 만들어요"
