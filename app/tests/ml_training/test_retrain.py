@@ -36,6 +36,7 @@ from ml.retrain import (  # noqa: E402
     OutOfBag,
     PairData,
     PersonCounts,
+    SelectionBiasCheck,
     brier_samples,
     build_updated_json,
     check_beats_age_bmi,
@@ -230,6 +231,14 @@ def test_selection_bias_undecided_when_paired_count_differs() -> None:
     check = check_selection_bias(summary, DISEASES["diabetes"], n_paired=121)
 
     assert check.status is BiasStatus.COUNT_MISMATCH
+
+
+def test_selection_bias_judgement_passes_only_without_bias() -> None:
+    # 기준 목록의 치우침 칸: 치우침 없음만 통과. 치우침 있음, 판단 불가는 모두 UNDECIDED라 교체되지 않음
+    # ("치우침 있음"을 판정 미룸 이유로 따로 남기는 건 결과 이유 단계에서)
+    for status in BiasStatus:
+        expected = Judgement.PASS if status is BiasStatus.OK else Judgement.UNDECIDED
+        assert SelectionBiasCheck(status).judgement == expected
 
 
 def test_read_selection_bias_reads_json_or_none(tmp_path: Path) -> None:

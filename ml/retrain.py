@@ -134,6 +134,11 @@ class SelectionBiasCheck:
     status: BiasStatus
     flagged: tuple[str, ...] = ()  # |SMD| 0.1 이상인 입력 이름 (집계 이름만)
 
+    @property
+    def judgement(self) -> Judgement:
+        """기준 목록의 치우침 칸. 치우침 없음만 통과, 나머지는 판단 불가라 교체되지 않음."""
+        return Judgement.PASS if self.status is BiasStatus.OK else Judgement.UNDECIDED
+
 
 def read_selection_bias(path: Path | None) -> dict[str, Any] | None:
     """check_input_drift.py --summary가 쓴 집계 JSON. 경로가 없거나 파일이 없으면 None."""
