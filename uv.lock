@@ -54,6 +54,7 @@ ai = [
     { name = "torch", version = "2.11.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
     { name = "torchaudio" },
     { name = "torchvision" },
+    { name = "transformers" },
 ]
 app = [
     { name = "aerich" },
@@ -114,6 +115,7 @@ ai = [
     { name = "torch", index = "https://download.pytorch.org/whl/cpu" },
     { name = "torchaudio" },
     { name = "torchvision" },
+    { name = "transformers", specifier = "==5.0.0" },
 ]
 app = [
     { name = "aerich", specifier = ">=0.9.2" },
