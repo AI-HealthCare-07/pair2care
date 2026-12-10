@@ -1803,7 +1803,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - 응답에 Tool facts, 숫자 대조 결과, 근거 글은 넣지 않음
 
 ### 13-3. 워커 처리 (API 아님)
-1. `chat:q:{task_id}`를 읽음 (지우지 않음: 워커 재시도 3번이나 XAUTOCLAIM으로 다른 워커가 다시 처리할 때 다시 읽어야 함, 지희 리뷰). 없으면(10분 지남) `FAILED`
+1. `chat:q:{task_id}`를 읽음 (지우지 않음: 워커 재시도 3번이나 XAUTOCLAIM으로 다른 워커가 다시 처리할 때 다시 읽어야 함, 지희 리뷰). 없으면(10분 지남) `chat:a`는 쓰지 않고 `ai:results`에 `FAILED`만 발행하고 끝 → 같은 `task_id` 조회는 13-2대로 404 (CodeRabbit 리뷰)
 2. 공통 틀 1절 1~9단계 (IN-1부터 출력 확인, `not_counted` 붙이기까지)
 3. 결과를 `chat:a:{task_id}`(TTL 10분, `user_id` 유지)에 쓰고 `ai:results`에 `COMPLETED` 또는 `FAILED` 발행. 이때 `chat:q:{task_id}`를 지움 (못 지워도 TTL 10분이 안전장치)
 4. 가드레일 한 줄(공통 틀 8절), LLM 호출별 `llm_usage_logs`. 질문 원문, 답 원문, 건강 값은 로그에 안 남김
