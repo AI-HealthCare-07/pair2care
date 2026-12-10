@@ -21,6 +21,25 @@ INVITE_TTL = timedelta(days=7)
 NOW = datetime(2026, 12, 7, 12, 0, tzinfo=KST)
 PAIR_NOT_FOUND = "짝꿍을 찾을 수 없어요."  # #283 mock 문구
 INVITE_USED = "이미 사용된 초대예요."
+# 8-6 내가 본 상태와 잠근 뒤 상태가 다르면 409 (#306)
+PAIR_STATUS_CHANGED = {
+    "detail": "그사이 짝꿍 상태가 바뀌었어요. 목록을 다시 불러와 주세요.",
+    "code": "PAIR_STATUS_CHANGED",
+}
+
+
+def end_body(expected_status: str) -> dict[str, str]:
+    return {"expected_status": expected_status}
+
+
+# 요청 모양: 새 화면(본 상태를 보냄)과 옛 화면 호환(본문 없음·빈 객체 → expected_status 없이 옛 8-6 동작, 12/10 팀장님)
+BODY_KINDS = ("본 상태", "본문 없음", "빈 객체")
+
+
+def body_of(kind: str, pair_status: str) -> dict[str, str] | None:
+    if kind == "본 상태":
+        return end_body(pair_status)
+    return None if kind == "본문 없음" else {}
 
 
 def new_client() -> AsyncClient:
@@ -59,11 +78,11 @@ async def row(pair_id: int) -> dict[str, Any]:
 
 
 class TestPairEndAPI(TestCase):
-    async def end_and_check(self, client: AsyncClient, pair: Pair) -> None:
+    async def end_and_check(self, client: AsyncClient, pair: Pair, kind: str) -> None:
         """끊으면 200 {pair_id, status}. 행은 남고 status·pair_key·updated_at만 바뀜 (보낸 사람·받은 사람·코드·시각 이력 유지)."""
         before = await row(pair.id)
         with patch("app.services.pairs.now_kst", return_value=NOW):
-            response = await client.post(f"{PAIRS_URL}/{pair.id}/end")
+            response = await client.post(f"{PAIRS_URL}/{pair.id}/end", json=body_of(kind, before["status"]))
 
         assert response.status_code == status.HTTP_200_OK
         assert response.json() == {"pair_id": pair.id, "status": "ENDED"}
@@ -78,9 +97,11 @@ class TestPairEndAPI(TestCase):
             me = await login(client, "pair-end-pending@example.com")
             cases = [("유효한 초대", NOW - timedelta(days=1)), ("만료된 초대", NOW - INVITE_TTL - timedelta(days=1))]
             for index, (label, created_at) in enumerate(cases):
-                with self.subTest(label):
-                    pair = await make_pair(me, f"pending-{index}", PairStatus.PENDING, created_at=created_at)
-                    await self.end_and_check(client, pair)
+                for kind in BODY_KINDS:
+                    with self.subTest(label, kind=kind):
+                        code = f"pending-{index}-{BODY_KINDS.index(kind)}"
+                        pair = await make_pair(me, code, PairStatus.PENDING, created_at=created_at)
+                        await self.end_and_check(client, pair, kind)
 
     async def test_either_side_ends_accepted_pair(self) -> None:
         """ACCEPTED는 보낸 사람·받은 사람 누구나 끊기 가능."""
@@ -88,9 +109,11 @@ class TestPairEndAPI(TestCase):
             requester = await login(requester_client, "pair-end-requester@example.com")
             partner = await login(partner_client, "pair-end-partner@example.com")
             for label, client in (("보낸 사람", requester_client), ("받은 사람", partner_client)):
-                with self.subTest(label):
-                    pair = await make_pair(requester, f"accepted-{label}", PairStatus.ACCEPTED, partner)
-                    await self.end_and_check(client, pair)
+                for kind in BODY_KINDS:
+                    with self.subTest(label, kind=kind):
+                        code = f"accepted-{label}-{BODY_KINDS.index(kind)}"
+                        pair = await make_pair(requester, code, PairStatus.ACCEPTED, partner)
+                        await self.end_and_check(client, pair, kind)
 
     async def test_end_not_found_keeps_db(self) -> None:
         """없는 id·남의 관계·이미 ENDED는 모두 같은 404 (남의 관계가 있는지 알 수 없게). DB 그대로."""
@@ -109,13 +132,15 @@ class TestPairEndAPI(TestCase):
                 ("이미 ENDED", my_ended.id),
             ]
             for label, pair_id in cases:
-                with self.subTest(label):
-                    before = await Pair.all().order_by("id").values()
-                    response = await me_client.post(f"{PAIRS_URL}/{pair_id}/end")
+                bodies: list[dict[str, str] | None] = [end_body("PENDING"), end_body("ACCEPTED"), None]
+                for body in bodies:  # 404가 상태 비교(409)보다 먼저, 본문 없는 옛 호출도 같은 404
+                    with self.subTest(label, body=body):
+                        before = await Pair.all().order_by("id").values()
+                        response = await me_client.post(f"{PAIRS_URL}/{pair_id}/end", json=body)
 
-                    assert response.status_code == status.HTTP_404_NOT_FOUND
-                    assert response.json() == {"detail": PAIR_NOT_FOUND}
-                    assert await Pair.all().order_by("id").values() == before
+                        assert response.status_code == status.HTTP_404_NOT_FOUND
+                        assert response.json() == {"detail": PAIR_NOT_FOUND}
+                        assert await Pair.all().order_by("id").values() == before
 
     async def test_pair_again_after_end(self) -> None:
         """API만으로 초대 → 수락 → 끊기 → 새 초대 → 다시 수락. 같은 방향·반대 방향 모두 다시 짝꿍 200.
@@ -132,7 +157,9 @@ class TestPairEndAPI(TestCase):
                     old_invite = (await first_client.post(INVITES_URL)).json()
                     await second_client.post(f"{INVITES_URL}/{old_invite['invite_code']}/accept")
                     old_before_end = await row(old_invite["pair_id"])
-                    ended = await second_client.post(f"{PAIRS_URL}/{old_invite['pair_id']}/end")
+                    ended = await second_client.post(
+                        f"{PAIRS_URL}/{old_invite['pair_id']}/end", json=end_body("ACCEPTED")
+                    )
 
                     sender, receiver = (second_client, first_client) if is_reversed else (first_client, second_client)
                     new_invite = (await sender.post(INVITES_URL)).json()
@@ -168,6 +195,53 @@ class TestPairEndAPI(TestCase):
                 assert [item["pair_id"] for item in second_list["items"]] == [new_invite["pair_id"]]
                 assert first_list["items"][0]["partner"]["user_id"] == second.id
                 assert second_list["items"][0]["partner"]["user_id"] == first.id
+
+    async def test_end_with_stale_status_is_409_and_keeps_db(self) -> None:
+        """#306: 보낸 초대를 "대기 중"으로 보고 취소했는데 그사이 수락됐으면 짝꿍을 끊지 않고 409. 반대 방향도 409.
+
+        행은 그대로 (status·pair_key·partner·accepted_at·updated_at 모두).
+        """
+        async with new_client() as requester_client, new_client() as partner_client:
+            requester = await login(requester_client, "pair-stale-requester@example.com")
+            partner = await login(partner_client, "pair-stale-partner@example.com")
+            accepted = await make_pair(requester, "stale-accepted", PairStatus.ACCEPTED, partner)
+            pending = await make_pair(requester, "stale-pending", PairStatus.PENDING)
+            cases = [
+                ("수락됐는데 보낸 사람이 대기 중으로 취소", requester_client, accepted.id, "PENDING"),
+                ("수락됐는데 받은 사람이 대기 중으로 보냄", partner_client, accepted.id, "PENDING"),
+                ("대기 중인데 짝꿍으로 해제", requester_client, pending.id, "ACCEPTED"),
+            ]
+            for label, client, pair_id, expected_status in cases:
+                with self.subTest(label):
+                    before = await Pair.all().order_by("id").values()
+                    response = await client.post(f"{PAIRS_URL}/{pair_id}/end", json=end_body(expected_status))
+
+                    assert response.status_code == status.HTTP_409_CONFLICT
+                    assert response.json() == PAIR_STATUS_CHANGED
+                    assert await Pair.all().order_by("id").values() == before
+
+    async def test_end_requires_valid_expected_status(self) -> None:
+        """expected_status를 보내면 PENDING·ACCEPTED만, 그 밖의 값과 명시적 null은 422, DB 그대로.
+
+        null은 "안 보냄"(옛 동작)으로 보지 않음: 새 화면이 값을 못 채운 실수를 경합 검사 없이 통과시키지 않게.
+        """
+        async with new_client() as client:
+            me = await login(client, "pair-end-invalid@example.com")
+            pair = await make_pair(me, "invalid-body", PairStatus.PENDING)
+            cases: list[tuple[str, dict[str, Any] | None]] = [
+                ("ENDED", end_body("ENDED")),
+                ("EXPIRED", end_body("EXPIRED")),
+                ("소문자", end_body("pending")),
+                ("빈 값", end_body("")),
+                ("null", {"expected_status": None}),
+            ]
+            for label, body in cases:
+                with self.subTest(label):
+                    before = await Pair.all().order_by("id").values()
+                    response = await client.post(f"{PAIRS_URL}/{pair.id}/end", json=body)
+
+                    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+                    assert await Pair.all().order_by("id").values() == before
 
     async def test_end_requires_login(self) -> None:
         async with new_client() as client:

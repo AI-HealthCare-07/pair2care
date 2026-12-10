@@ -8,6 +8,8 @@ from fastapi import HTTPException, status
 from tortoise.exceptions import IntegrityError
 from tortoise.transactions import in_transaction
 
+from app.core.exceptions import AppError, ErrorCode
+from app.dtos.pairs import PairEndExpectedStatus
 from app.models.pairs import PairStatus
 from app.models.users import User
 from app.repositories.pair_repository import PairRepository, is_pair_key_conflict
@@ -26,6 +28,7 @@ INVITE_EXPIRED_DETAIL: Final = "초대 링크가 만료됐어요. 새 링크를 
 OWN_INVITE_DETAIL: Final = "내가 보낸 초대는 수락할 수 없어요."
 ALREADY_PAIRED_DETAIL: Final = "이미 짝꿍이에요."
 PAIR_NOT_FOUND_DETAIL: Final = "짝꿍을 찾을 수 없어요."
+PAIR_STATUS_CHANGED_DETAIL: Final = "그사이 짝꿍 상태가 바뀌었어요. 목록을 다시 불러와 주세요."
 
 
 def now_kst() -> datetime:
@@ -139,16 +142,27 @@ class PairService:
         pairs = await self._pairs.list_accepted(user.id)
         return {"items": [accepted_item(pair, user.id) for pair in pairs]}
 
-    async def end_pair(self, user: User, pair_id: int) -> dict[str, Any]:
+    async def end_pair(
+        self, user: User, pair_id: int, expected_status: PairEndExpectedStatus | None = None
+    ) -> dict[str, Any]:
         """8-6 초대 취소·짝꿍 끊기. 한 트랜잭션에서 행을 잠근 뒤 권한을 보고 ENDED로 (행은 지우지 않음).
 
         없음·권한 없음·이미 ENDED는 모두 같은 404 (남의 관계가 있는지 알 수 없게).
+        그다음 화면에서 본 상태(expected_status)와 잠근 뒤 상태가 다르면 409, 바꾸지 않음 (#306: 대기 중 초대를
+        취소했는데 그사이 수락됐으면 짝꿍이 해제되던 문제). 404를 먼저 봐서 남의 관계 상태는 드러나지 않음.
+        expected_status가 없으면(옛 화면) 비교 없이 잠근 시점 상태대로 처리 → 이 경우엔 #306 경합을 막지 못함.
         진행 중인 챌린지 참여자 LEFT·남은 사람의 종료/혼자 계속 선택은 8-7 PAIR·8-8과 함께 후속 구현.
         """
         async with in_transaction() as conn:
             pair = await self._pairs.lock_pair(pair_id, conn)
             if pair is None or not can_end_pair(pair, user.id):
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=PAIR_NOT_FOUND_DETAIL)
+            if expected_status is not None and pair["status"] != expected_status:  # 바꾸기 전에 나가서 DB 그대로
+                raise AppError(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=PAIR_STATUS_CHANGED_DETAIL,
+                    code=ErrorCode.PAIR_STATUS_CHANGED,
+                )
             await self._pairs.end_pair(pair_id, now_kst(), conn)
         return {"pair_id": pair_id, "status": PairStatus.ENDED}
 

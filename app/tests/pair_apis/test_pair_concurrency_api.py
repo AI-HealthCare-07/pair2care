@@ -225,11 +225,13 @@ class TestPairConcurrency(TruncationTestCase):
         assert [item["pair_id"] for item in b_list["items"]] == [won_id]
 
     async def race_end_and_accept(self, is_end_first: bool) -> dict[str, Any]:
-        """A의 PENDING 초대에 A의 끊기(8-6)와 B의 수락(8-4)을 동시에. is_end_first로 행 잠금을 먼저 얻는 쪽을 정함.
+        """A의 PENDING 초대에 A의 취소(8-6, 화면에서 본 상태 PENDING)와 B의 수락(8-4)을 동시에.
 
-        뒤 요청은 앞 요청이 잠근 뒤에야 잠금을 시도하고, 앞 요청은 뒤 요청이 잠금 시도 직전까지 온 걸 본 뒤
-        잠깐 버팀 → 뒤 요청은 DB 행 잠금에서 막혔다가 앞 요청 커밋 뒤의 상태를 읽음.
-        지금 시각은 잠금을 먼저 얻은 쪽이 first_at, 뒤 쪽이 second_at을 받음 (now_kst는 잠금 뒤에 한 번씩 불림).
+        is_end_first로 행 잠금을 먼저 얻는 쪽을 정함. 뒤 요청은 앞 요청이 잠근 뒤에야 잠금을 시도하고, 앞 요청은
+        뒤 요청이 잠금 시도 직전까지 온 걸 본 뒤 잠깐 버팀 → 뒤 요청은 DB 행 잠금에서 막혔다가 앞 요청 커밋 뒤의 상태를 읽음.
+        now_kst는 잠금 뒤 처리할 때만 불림: 먼저 처리한 쪽이 first_at, 뒤 쪽이 처리하면 second_at
+        (수락이 먼저면 취소는 상태가 달라 409라 now_kst를 부르지 않음, #306).
+        결과 비교는 잠금 순서마다 달라서 각 테스트에서 함.
         """
         timeline: list[tuple[str, str, Any]] = []
         first_locked = asyncio.Event()
@@ -282,7 +284,8 @@ class TestPairConcurrency(TruncationTestCase):
                 patch("app.services.pairs.now_kst", side_effect=[first_at, second_at]),
             ):
                 end_response, accept_response = await asyncio.gather(
-                    a_client.post(f"{PAIRS_URL}/{created['pair_id']}/end"), b_client.post(accept_url)
+                    a_client.post(f"{PAIRS_URL}/{created['pair_id']}/end", json={"expected_status": "PENDING"}),
+                    b_client.post(accept_url),
                 )
 
             rows = await Pair.all().values()
@@ -290,23 +293,23 @@ class TestPairConcurrency(TruncationTestCase):
             after_reaccept = await Pair.all().values()
             lists = [(await client.get(PAIRS_URL)).json() for client in (a_client, b_client)]
 
-        assert len(rows) == 1  # 행 추가·삭제 없음
+        # 어느 쪽이 먼저든: 행 추가·삭제 없음, 이력 칸 그대로, 다시 수락은 409 "이미 사용된 초대예요."이고 DB 그대로
+        assert len(rows) == 1
         saved = rows[0]
         for field in ("id", "requester_id", "invite_code", "created_at"):
             assert saved[field] == before[field], field
         assert saved["requester_id"] == a_user.id
-        assert saved["status"] == PairStatus.ENDED
-        assert saved["pair_key"] is None
-        assert end_response.status_code == status.HTTP_200_OK
-        assert end_response.json() == {"pair_id": created["pair_id"], "status": "ENDED"}
         assert reaccept.status_code == status.HTTP_409_CONFLICT
         assert reaccept.json() == {"detail": INVITE_USED}
         assert after_reaccept == rows
-        assert lists == [{"items": []}, {"items": []}]
         return {
             "timeline": timeline,
             "saved": saved,
+            "end_response": end_response,
             "accept_response": accept_response,
+            "lists": lists,
+            "pair_id": created["pair_id"],
+            "a_user_id": a_user.id,
             "b_user_id": b_user.id,
             "first_at": first_at,
             "second_at": second_at,
@@ -315,6 +318,10 @@ class TestPairConcurrency(TruncationTestCase):
     async def test_end_locks_first_then_accept_is_409(self) -> None:
         """끊기가 먼저 잠금 → 끊기 200·수락 409 "이미 사용된 초대예요.", partner·accepted_at은 null 그대로."""
         result = await self.race_end_and_accept(is_end_first=True)
+
+        assert result["end_response"].status_code == status.HTTP_200_OK
+        assert result["end_response"].json() == {"pair_id": result["pair_id"], "status": "ENDED"}
+        assert result["lists"] == [{"items": []}, {"items": []}]
 
         assert result["timeline"] == [
             ("locked", "end", PairStatus.PENDING),
@@ -325,25 +332,41 @@ class TestPairConcurrency(TruncationTestCase):
         assert result["accept_response"].status_code == status.HTTP_409_CONFLICT
         assert result["accept_response"].json() == {"detail": INVITE_USED}
         saved = result["saved"]
+        assert saved["status"] == PairStatus.ENDED
+        assert saved["pair_key"] is None
         assert saved["partner_id"] is None
         assert saved["accepted_at"] is None
         assert as_kst(saved["updated_at"]) == result["first_at"]  # 끊은 시각
 
-    async def test_accept_locks_first_then_end_ends_it(self) -> None:
-        """수락이 먼저 잠금 → 수락 200·끊기 200. 끊기는 잠금 뒤 ACCEPTED를 보고 끊음, partner·accepted_at은 수락 값 그대로."""
+    async def test_accept_locks_first_then_stale_cancel_is_409(self) -> None:
+        """수락이 먼저 잠금 → 수락 200·취소 409 (#306). 취소는 잠금 뒤 ACCEPTED를 보고 바꾸지 않음.
+
+        관계는 수락한 그대로: ACCEPTED, partner·pair_key·accepted_at·updated_at 모두 수락 값, 두 사람 목록에 보임.
+        """
         result = await self.race_end_and_accept(is_end_first=False)
 
         assert result["timeline"] == [
             ("locked", "accept", PairStatus.PENDING),
             ("enter", "end", None),
             ("updated", "accept", None),
-            ("locked", "end", PairStatus.ACCEPTED),  # 수락 커밋 뒤에야 잠금 → ACCEPTED를 보고 끊음
-            ("updated", "end", None),
+            ("locked", "end", PairStatus.ACCEPTED),  # 수락 커밋 뒤에야 잠금 → ACCEPTED를 보고 409, 끊지 않음
         ]
         accept_response = result["accept_response"]
         assert accept_response.status_code == status.HTTP_200_OK
         assert accept_response.json()["accepted_at"] == result["first_at"].isoformat()
+        assert result["end_response"].status_code == status.HTTP_409_CONFLICT
+        assert result["end_response"].json() == {
+            "detail": "그사이 짝꿍 상태가 바뀌었어요. 목록을 다시 불러와 주세요.",
+            "code": "PAIR_STATUS_CHANGED",
+        }
         saved = result["saved"]
+        small, large = sorted((result["a_user_id"], result["b_user_id"]))
+        assert saved["status"] == PairStatus.ACCEPTED
         assert saved["partner_id"] == result["b_user_id"]
+        assert saved["pair_key"] == f"{small}:{large}"
         assert as_kst(saved["accepted_at"]) == result["first_at"]
-        assert as_kst(saved["updated_at"]) == result["second_at"]  # 끊은 시각 (수락 뒤)
+        assert as_kst(saved["updated_at"]) == result["first_at"]  # 수락한 시각 그대로 (취소가 안 바꿈)
+        assert [[item["pair_id"] for item in listed["items"]] for listed in result["lists"]] == [
+            [result["pair_id"]],
+            [result["pair_id"]],
+        ]
