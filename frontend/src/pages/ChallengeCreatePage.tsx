@@ -57,6 +57,12 @@ export default function ChallengeCreatePage() {
   const [saving, setSaving] = useState(false)
   // 저장을 기다리는 동안 뒤로 가서 화면을 떠났으면, 끝난 뒤 상세로 다시 끌고 가지 않음 (#258 CodeRabbit)
   const mounted = useRef(true)
+  // 저장을 기다리는 사이 다른 습관이나 ①로 옮겼으면 앞 요청 결과(상세로 이동, 오류)는 버림 (#340 CodeRabbit).
+  // 같은 주소의 화면이라 컴포넌트가 그대로 남아서 mounted만으로는 못 막음
+  const currentSearch = useRef(location.search)
+  useEffect(() => {
+    currentSearch.current = location.search
+  }, [location.search])
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -77,9 +83,13 @@ export default function ChallengeCreatePage() {
   if (preset && form.templateId !== preset.id)
     setForm((prev) => ({ ...prev, templateId: preset.id, templateTitle: preset.title, timesPerWeek: preset.default_times_per_week }))
   const isDetails = presetId !== null
-  // ②에서 뒤로 : 들어온 곳(① 또는 S-13)으로. 주소를 바로 연 경우(앞 기록 없음)엔 목록으로
-  const back = () =>
-    isDetails && location.key !== 'default' ? navigate(-1) : navigate('/challenges', { replace: true })
+  // ②에서 뒤로 : 들어온 곳(① 또는 S-13)으로. 주소를 바로 열었으면(앞 기록 없음) ①로, partner는 그대로 (#340 CodeRabbit)
+  // ①에서 뒤로 : 목록
+  function back() {
+    if (!isDetails) navigate('/challenges', { replace: true })
+    else if (location.key !== 'default') navigate(-1)
+    else navigate(createPath(null), { replace: true })
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -142,12 +152,17 @@ export default function ChallengeCreatePage() {
     if (Object.keys(found).length > 0) return
     setServerError(null)
     setSaving(true)
+    const requestSearch = location.search
+    const isStale = () => currentSearch.current !== requestSearch
     try {
       const { id, crisisNotice } = await createChallenge(toCreateRequest(form))
       // 109 안내는 상세 화면 위에 띄움 (만들자마자 넘어가서 여기선 보일 틈이 없음, REQ-NFR-015)
-      if (mounted.current) navigate(`/challenges/${id}`, { replace: true, state: { crisis_notice: crisisNotice } })
+      if (!mounted.current) return
+      if (isStale()) return setSaving(false)
+      navigate(`/challenges/${id}`, { replace: true, state: { crisis_notice: crisisNotice } })
     } catch (problem) {
       if (!mounted.current) return
+      if (isStale()) return setSaving(false)
       setServerError(problem instanceof ApiError ? problem.message : '챌린지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.')
       setSaving(false)
     }
