@@ -1657,9 +1657,14 @@ def test_mlflow_record_hides_person_level_numbers_when_fewer_than_30_persons() -
         "persons_negative",
         "persons_mixed",
         "bias_smd_age",
+        "n_pairs",  # 쌍 수, 뺀 쌍 수, 빈 회차도 적은 사람의 정답 모양을 짐작하게 함 (#355 리뷰 후속)
+        "empty_rounds",
+        "dropped_missing_value",
+        "dropped_bad_label",
+        "dropped_duplicate",
     ):
         assert hidden not in metrics, hidden
-    assert metrics["persons_total"] == 29
+    assert metrics == {"persons_total": 29}  # 실제 사람 수만 (미룸 이유는 params)
 
 
 def test_mlflow_record_keeps_numbers_from_30_persons() -> None:
@@ -1678,6 +1683,29 @@ def test_summary_text_hides_label_counts_when_fewer_than_30_persons() -> None:
 
     assert "위험" not in text and "정상" not in text
     assert "20명" in text
+    assert "쌍" not in text  # 쌍 수도 안 보임
+
+
+def test_run_under_30_persons_leaves_no_trace_of_labels_two_persons_three_pairs() -> None:
+    # CodeRabbit 예 (#355): 두 사람, 쌍 세 개. 한 사람이 쌍 두 개인 걸 아는 사람이 빈 회차 수(100 미만)를 보면
+    # 그 사람의 정답에 0과 1이 다 있다는 걸 알 수 있음 → 30명 미만이면 다시 뽑기를 하지 않고 빈 회차도 세지 않음.
+    # 판정은 어차피 사람 부족으로 미룸이라 미룸 이유는 사람 부족 하나만
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    rows = make_run_pairs(spec, 3, shift=0.0, seed=84)
+    rows["person"] = [1, 1, 2]
+    rows["label"] = [1, 0, 0]
+    rows["is_latest"] = [0, 1, 1]
+
+    result, new_json = run_update_selection(
+        rows, DISEASES["diabetes"], spec, knhanes_x, knhanes_y, None, "retrain-run", **FAST
+    )
+    record = mlflow_record(result, disease="DIABETES", pairs_sha256="abc", exported_on="2026-12-11")
+
+    assert new_json is None
+    assert result.defer_reasons == (DeferReason.TOO_FEW_PERSONS,)
+    assert result.empty_rounds is None
+    assert record["metrics"] == {"persons_total": 2}
+    assert record["params"]["defer_reasons"] == "too_few_persons"
 
 
 def test_mlflow_record_has_counts_and_decision() -> None:

@@ -299,13 +299,25 @@ def mlflow_record(result: RetrainResult, *, disease: str, pairs_sha256: str, exp
     집계 값만 담음 (쌍 행, 사람 번호, 입력 값 없음). 파일 지문과 뽑은 날짜는 쌍 CSV를 읽는 쪽이 넘김.
     사람이 MIN_RECORD_PERSONS명 미만이면 실제 사람 수와 미룸 이유만 남김 (개인 값이 드러나는 숫자는 뺌).
     """
+    params = {
+        "disease": disease,
+        "decision": str(result.decision),
+        "chosen": result.chosen or "none",
+        "defer_reasons": ",".join(str(reason) for reason in result.defer_reasons),
+    }
+    base_tags = {"kind": RECORD_KIND, "pairs_sha256": pairs_sha256, "exported_on": exported_on}
+    if result.persons is not None and not has_enough_to_record(result):
+        # 쌍 수, 뺀 행 수, 빈 회차도 적은 사람의 정답 모양(같은 정답을 두 번 냈는지, 섞였는지)을 짐작하게 해서
+        # 실제 사람 수와 미룸 이유만 남김 (#355 리뷰). 고르기 뒤 숫자는 각 100명 이상일 때만 생겨서 여기엔 없음
+        summary = {"decision": str(result.decision), "defer_reasons": [str(reason) for reason in result.defer_reasons]}
+        metrics_few = {"persons_total": float(result.persons.total)}
+        return {"params": params, "metrics": metrics_few, "tags": base_tags, "summary": summary}
     enough = has_enough_to_record(result)
     metrics: dict[str, float] = {"n_pairs": float(result.n_pairs)}
     if result.persons is not None:
         metrics["persons_total"] = float(result.persons.total)
-        if enough:
-            for key in ("positive", "negative", "mixed"):
-                metrics[f"persons_{key}"] = float(getattr(result.persons, key))
+        for key in ("positive", "negative", "mixed"):
+            metrics[f"persons_{key}"] = float(getattr(result.persons, key))
     metrics.update({f"dropped_{reason}": float(count) for reason, count in result.dropped.items()})
     if result.empty_rounds is not None:
         metrics["empty_rounds"] = float(result.empty_rounds)
@@ -327,9 +339,7 @@ def mlflow_record(result: RetrainResult, *, disease: str, pairs_sha256: str, exp
         if changes is not None:
             metrics[f"level_changed_rate_{group}"] = float(changes.changed_rate)
     tags = {
-        "kind": RECORD_KIND,
-        "pairs_sha256": pairs_sha256,
-        "exported_on": exported_on,
+        **base_tags,
         "curve_calibration_review": str(needs_curve_review(result.persons)).lower(),
         **{f"judgement_{criterion}": str(judgement) for criterion, judgement in result.judgements.items()},
     }
@@ -346,12 +356,6 @@ def mlflow_record(result: RetrainResult, *, disease: str, pairs_sha256: str, exp
             for group, changes in level_tables.items()
             if changes is not None
         },
-    }
-    params = {
-        "disease": disease,
-        "decision": str(result.decision),
-        "chosen": result.chosen or "none",
-        "defer_reasons": ",".join(str(reason) for reason in result.defer_reasons),
     }
     return {"params": params, "metrics": metrics, "tags": tags, "summary": summary}
 
@@ -1344,8 +1348,11 @@ def run_update_selection(
     data = select_pairs(rows, cfg)
     counts = count_persons(data.person, data.y)
     bias = check_selection_bias(bias_summary, cfg, n_paired=raw_persons)
-    # 사람이 한 명도 없으면 다시 뽑을 수 없음 (빈 배열 에러) → 빈 회차는 세지 않고 아래에서 사람 부족으로 미룸
-    rounds = person_bootstrap_rounds(data.person, n_rounds=bootstrap_rounds, seed=seed) if counts.total > 0 else []
+    # 사람이 MIN_RECORD_PERSONS(30)명 미만이면 다시 뽑지 않고 빈 회차도 세지 않음 → 아래에서 사람 부족으로만 미룸.
+    # 0명이면 다시 뽑을 수 없고(빈 배열 에러), 적으면 빈 회차 수가 한 사람의 정답 모양(0과 1이 섞였는지)을 드러냄 (#355 리뷰).
+    # 30명 미만이면 위험, 정상 각 100명도 안 되니 판정은 같음
+    can_resample = counts.total >= MIN_RECORD_PERSONS
+    rounds = person_bootstrap_rounds(data.person, n_rounds=bootstrap_rounds, seed=seed) if can_resample else []
     empty_rounds = count_empty_rounds(data.y, rounds) if rounds else None
     record_counts: dict[str, Any] = {
         "n_pairs": len(data.y),
@@ -1564,11 +1571,11 @@ def summary_text(result: RetrainResult, cfg: DiseaseConfig) -> str:
     elif has_enough_to_record(result):
         people = f"위험 {persons.positive} / 정상 {persons.negative} / 섞인 {persons.mixed}명"
     else:
-        people = f"사람 {persons.total}명 (30명 미만이라 정답별 인원은 안 보임)"
+        people = f"사람 {persons.total}명 (30명 미만이라 세부 숫자는 안 보임)"
     reasons = ",".join(str(reason) for reason in result.defer_reasons) or "-"
+    pairs = f"쌍 {result.n_pairs}개, " if persons is None or has_enough_to_record(result) else ""
     return (
-        f"{cfg.code}: 판정 {result.decision} | 고른 후보 {result.chosen or '-'} | 미룸 이유 {reasons} "
-        f"| 쌍 {result.n_pairs}개, {people}"
+        f"{cfg.code}: 판정 {result.decision} | 고른 후보 {result.chosen or '-'} | 미룸 이유 {reasons} | {pairs}{people}"
     )
 
 
