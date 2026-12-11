@@ -1,6 +1,6 @@
-"""재학습 비교: 사용자 쌍으로 v2를 그대로 둘지, 어떻게 고칠지 고름 (업데이트 고르기 절차, Davis 2019).
+"""재학습 비교: 사용자 쌍으로 지금 모델(처음은 v2, 아래 주석의 v2는 지금 모델을 뜻함)을 그대로 둘지, 어떻게 고칠지 고름 (업데이트 고르기 절차, Davis 2019).
 
-쌍 CSV는 scripts/export_feedback.py가 만든 파일 (seq, person, disease, 입력 12개, label, gap_days).
+쌍 CSV는 scripts/export_feedback.py가 만든 파일 (seq, person, disease, 입력 12개, label, is_latest, gap_days).
 쌍 내용(행)은 로그, MLflow, 출력에 남기지 않음. 개수와 지표만.
 """
 
