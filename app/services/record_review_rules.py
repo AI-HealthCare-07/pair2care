@@ -237,7 +237,10 @@ def review_facts(
     facts["vs_last_week_range"] = f"{day_text(previous_start)} ~ {day_text(until)}"
     compared_rows = [row for row in last_rows if row.log_type in records and kst_date(row.measured_at) <= until]
     last_summary = summarize_week_logs(compared_rows)
-    this_summary = {kind: item for kind, item in summary.items() if kind != "CONDITION"}
+    # 비교할 이번 주도 오늘까지만 (기록은 5분 뒤까지 저장돼서 자정 직전엔 "내일" 기록이 있을 수 있음, #357 CodeRabbit)
+    this_until = week_start + (until - previous_start)
+    compared_this = summarize_week_logs([row for row in rows if kst_date(row.measured_at) <= this_until])
+    this_summary = {kind: item for kind, item in compared_this.items() if kind != "CONDITION"}
     facts["vs_last_week"] = compare_weeks(this_summary, last_summary)
     return RecordReviewFacts("ok", facts)
 

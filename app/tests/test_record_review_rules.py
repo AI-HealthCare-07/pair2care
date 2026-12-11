@@ -261,3 +261,15 @@ def test_glucose_guide_matches_record_screen_only_when_counted() -> None:
         "혈당이 70 미만이었던 적이 1번 있어요. 주스를 반 컵 정도 마시고 15분쯤 쉰 뒤 다시 재 보세요. "
         "다시 재도 낮거나 어지럼, 식은땀, 손 떨림 같은 증상이 있으면 진료를 받아 보세요."
     )
+
+
+def test_this_week_comparison_ignores_records_after_today() -> None:
+    # 기록은 5분 뒤까지 저장됨 → 자정 직전에 저장한 "내일" 기록이 이번 주 비교에만 섞이지 않게 (#357 CodeRabbit)
+    this_week = [log(HealthLogType.ALCOHOL, 30, "1", hour=10), log(HealthLogType.ALCOHOL, 30, "2", hour=11)]
+    this_week[0].measured_at = datetime(2026, 12, 2, 9, tzinfo=KST)  # 수요일 (오늘)
+    this_week[1].measured_at = datetime(2026, 12, 3, 0, 1, tzinfo=KST)  # 목요일 00:01 (5분 안 미래)
+    last_week = [log(HealthLogType.ALCOHOL, 25, "1"), log(HealthLogType.ALCOHOL, 26, "2")]  # 11/25 수, 11/26 목
+
+    facts = review_facts(this_week, last_week, THIS_MONDAY, TODAY, "this_week", "ALCOHOL").facts
+
+    assert facts["vs_last_week"] == {"ALCOHOL": {"total": {"direction": "SAME", "difference": 0.0}}}
