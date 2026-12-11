@@ -30,6 +30,7 @@ import csv
 import io
 import os
 import random
+import stat
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -52,6 +53,7 @@ FEEDBACK_AGREEMENT: Final = Agreement.MODEL_IMPROVEMENT  # 선택 동의 (#163, 
 MAX_GAP_DAYS: Final = 30
 TEST_EMAIL_DOMAIN: Final = "@example.com"
 DEFAULT_EXPORT_PATH: Final = "/tmp/feedback_pairs.csv"
+PRIVATE_FILE_MODE: Final = 0o600  # 새로 만드는 쌍 CSV, 요약 JSON은 실행한 계정만 읽고 씀
 DEFAULT_SELECTION_BIAS_PATH: Final = (
     "/tmp/selection_bias.json"  # 같은 실행의 치우침 요약 (집계만, retrain.py --selection-bias)
 )
@@ -279,11 +281,26 @@ def paired_users_by_disease(pairs_by_user: Mapping[int, Sequence[FeedbackPair]])
     return by_disease
 
 
-def write_text_atomically(path: Path, text: str) -> None:
-    """같은 폴더 임시 파일에 다 쓴 뒤 한 번에 바꿈. 쓰다 실패하면 임시 파일만 지우고 원래 파일은 그대로 (#355 리뷰)."""
+def existing_mode(path: Path) -> int | None:
+    """파일이 있으면 그 권한 비트, 없으면 None."""
+    return stat.S_IMODE(path.stat().st_mode) if path.exists() else None
+
+
+def write_text_atomically(path: Path, text: str, mode: int | None = None) -> None:
+    """같은 폴더 임시 파일에 다 쓴 뒤 한 번에 바꿈. 쓰다 실패하면 임시 파일만 지우고 원래 파일은 그대로 (#355 리뷰).
+
+    권한: 바꾸면 대상 파일 권한이 이어지지 않아서(umask 022면 다른 계정도 읽음) 최종 권한을 따로 정함.
+    mode를 주면 그 권한, 아니면 이미 있는 파일의 권한, 새 파일이면 본인만(0600). 쌍 CSV는 설문 입력과 검진 정답이 든 파일.
+    내용은 본인만 쓸 수 있는 0600 임시 파일에 먼저 쓰고, 최종 권한은 다 쓴 뒤에 붙임 → 기존 파일이 읽기 전용(0440)이어도
+    바꿀 수 있음 (#355 후속 리뷰)
+    """
     temporary = path.with_name(f".{path.name}.tmp")
+    final_mode = mode if mode is not None else existing_mode(path)
     try:
+        os.close(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, PRIVATE_FILE_MODE))
+        os.chmod(temporary, PRIVATE_FILE_MODE)  # umask와 상관없이, 남아 있던 임시 파일이어도 본인만 쓰기
         temporary.write_text(text, encoding="utf-8", newline="")
+        os.chmod(temporary, PRIVATE_FILE_MODE if final_mode is None else final_mode)
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -302,8 +319,11 @@ async def write_outputs(
 
     옛 요약을 CSV보다 먼저 지우고, 새 요약은 집계가 끝난 뒤에 씀 → 집계가 실패하면 새 CSV 옆에 지난번 요약이 남지 않고
     요약이 없어서 재학습은 치우침 판단 불가 (#355 리뷰). 두 파일 모두 임시 파일에 다 쓴 뒤 한 번에 바꿈.
+    옛 요약의 권한은 지우기 전에 보관했다가 새 요약에 그대로 씀 (재학습 계정이 읽던 권한, #355 후속 리뷰).
     """
+    summary_mode = None
     if summary_path is not None:
+        summary_mode = existing_mode(summary_path)
         summary_path.unlink(missing_ok=True)
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS)
@@ -316,7 +336,7 @@ async def write_outputs(
     from scripts.check_input_drift import selection_bias_summaries, write_summary
 
     summaries = await (summarize or selection_bias_summaries)(paired_users_by_disease(pairs_by_user))
-    write_summary(summary_path, summaries, datetime.now(KST).date())
+    write_summary(summary_path, summaries, datetime.now(KST).date(), mode=summary_mode)
 
 
 async def export(path: Path, summary_path: Path | None = None) -> dict[str, int]:
