@@ -58,8 +58,8 @@ class TestUserMeApis(TestCase):
             headers = {"Authorization": f"Bearer {login_response.json()['access_token']}"}
             gender_response = await client.patch("/api/v1/users/me", json={"gender": "FEMALE"}, headers=headers)
             birthday_response = await client.patch("/api/v1/users/me", json={"birthday": "1980-01-01"}, headers=headers)
-        assert gender_response.status_code == status.HTTP_400_BAD_REQUEST
-        assert birthday_response.status_code == status.HTTP_400_BAD_REQUEST
+        assert gender_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert birthday_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     async def test_get_user_me_unauthorized(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

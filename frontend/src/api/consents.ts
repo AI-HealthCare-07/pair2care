@@ -22,7 +22,7 @@ export async function getConsents(): Promise<ConsentStatus[]> {
   return ((await res.json()) as { items: ConsentStatus[] }).items
 }
 
-/** 2-6 POST: 새 행을 쌓음. 필수 동의 철회는 400 (탈퇴로 안내) */
+/** 2-6 POST: 새 행을 쌓음. 필수 동의 철회는 422 (탈퇴로 안내), 약관 버전이 다르면 409 */
 export async function saveConsent(agreement: Agreement, isAgreed: boolean): Promise<ConsentStatus> {
   const body = { agreement, version: TERMS_VERSION, is_agreed: isAgreed }
   if (useMock) return { ...body, agreed_at: null, current_version: TERMS_VERSION }
