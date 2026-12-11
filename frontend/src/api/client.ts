@@ -120,8 +120,16 @@ export class ApiError extends Error {
   }
 }
 
+/** detail이 문자열이 아닐 때(FastAPI 422 배열 등) 쓰는 기본 문구. 화면이 서버 문구가 있는지 가를 때 비교함 */
+export const DEFAULT_ERROR_DETAIL = '요청을 처리하지 못했어요.'
+
+/** 서버가 보낸 한국어 문구를 그대로 보여도 되는 에러인지 (규칙 위반 422·409, 12/10 전의 400) */
+export function hasServerDetail(err: unknown): err is ApiError {
+  return err instanceof ApiError && [400, 409, 422].includes(err.status) && err.message !== DEFAULT_ERROR_DETAIL
+}
+
 export async function toApiError(res: Response): Promise<ApiError> {
-  let detail = '요청을 처리하지 못했어요.'
+  let detail = DEFAULT_ERROR_DETAIL
   let code: string | null = null
   let field: string | null = null
   try {

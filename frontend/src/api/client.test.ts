@@ -2,7 +2,16 @@
 // apiFetch 시간 제한: 서버가 멈추면 ApiError(0, TIMEOUT), 화면이 취소한 건 그대로 AbortError
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { anySignal, ApiError, apiFetch, onSessionExpired, setAccessToken, TIMEOUT_DETAIL } from './client'
+import {
+  anySignal,
+  ApiError,
+  apiFetch,
+  DEFAULT_ERROR_DETAIL,
+  hasServerDetail,
+  onSessionExpired,
+  setAccessToken,
+  TIMEOUT_DETAIL,
+} from './client'
 
 // 응답 없이 멈춘 서버: signal이 끊길 때만 reject
 function hangingFetch(_url: string, init: RequestInit): Promise<Response> {
@@ -187,5 +196,18 @@ describe('anySignal (AbortSignal.any 없는 브라우저)', () => {
       a.abort('gone')
       expect(anySignal([a.signal, new AbortController().signal]).reason).toBe('gone')
     })
+  })
+})
+
+describe('hasServerDetail (400 대신 422, api.md 1장)', () => {
+  it.each([
+    [new ApiError(422, '체중은 25~300 사이로 입력해 주세요.'), true], // 규칙 위반 422 문구는 그대로 보여 줌
+    [new ApiError(409, '그 날짜에는 이미 기록이 있어요.'), true],
+    [new ApiError(400, '검진 수치를 하나 이상 입력해 주세요.'), true], // 서버를 바꾸기 전 400도 같이 받음
+    [new ApiError(422, DEFAULT_ERROR_DETAIL), false], // FastAPI 형식 검사(detail 배열)는 화면 문구로
+    [new ApiError(500, '서버 오류'), false],
+    [new Error('연결 끊김'), false],
+  ])('%#: %s → %s', (err, expected) => {
+    expect(hasServerDetail(err)).toBe(expected)
   })
 })
