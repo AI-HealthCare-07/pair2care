@@ -268,6 +268,54 @@ def record_sentence(log_type: str, item: Mapping[str, Any]) -> str:
     return f"{subject} {item['count']}번 기록했고 모두 {number_text(item['total'])}{unit}이에요."
 
 
+# 지난주 대비 문장 (기본 문장용): 종류 → (주어, 비교한 값 이름, 단위). 혈압은 따로 (수축기·이완기)
+COMPARE_WORDS: Final[dict[str, tuple[str, str, str]]] = {
+    "STEPS": ("걸음 수는", "하루 평균", "보"),
+    "WEIGHT": ("체중은", "평균", "kg"),
+    "BLOOD_GLUCOSE": ("혈당은", "평균", "mg/dL"),
+    "ALCOHOL": ("음주는", "합계", "잔"),
+    "EXERCISE": ("운동은", "합계", "분"),
+}
+COMPARE_BASE: Final[dict[str, str]] = {"this_week": "지난주 같은 요일까지보다", "last_week": "그 전 주보다"}
+
+
+def subject_particle(word: str) -> str:
+    """받침 있으면 "이", 없으면 "가" ("평균이", "합계가")."""
+    return "이" if (ord(word[-1]) - 0xAC00) % 28 else "가"
+
+
+def change_text(item: Mapping[str, Any], unit: str, *, is_last: bool) -> str:
+    """{"direction", "difference"} → "3.5 줄었어요" / "3.5 줄었고". 늘었다·줄었다만 말하고 좋고 나쁨은 안 붙임."""
+    if item["direction"] == "SAME":
+        return "같아요" if is_last else "같았고"
+    verb = "늘었" if item["direction"] == "UP" else "줄었"
+    return f"{number_text(item['difference'])}{unit} {verb}{'어요' if is_last else '고'}"
+
+
+def comparison_sentence(log_type: str, measures: Mapping[str, Mapping[str, Any]], base: str) -> str | None:
+    if log_type == "BLOOD_PRESSURE":
+        systolic, diastolic = measures["systolic"], measures["diastolic"]
+        first = (
+            "수축기는 같았고"
+            if systolic["direction"] == "SAME"
+            else f"수축기 {change_text(systolic, '', is_last=False)}"
+        )
+        last = (
+            "이완기는 같아요"
+            if diastolic["direction"] == "SAME"
+            else f"이완기 {change_text(diastolic, '', is_last=True)}"
+        )
+        return f"{base} 혈압은 {first}, {last}."
+    words = COMPARE_WORDS.get(log_type)
+    if words is None:
+        return None
+    subject, measure_name, unit = words
+    item = next(iter(measures.values()))
+    if item["direction"] == "SAME":
+        return f"{base} {subject} {measure_name}{subject_particle(measure_name)} 같아요."
+    return f"{base} {subject} {measure_name} {change_text(item, unit, is_last=True)}."
+
+
 class FactsResult(Protocol):
     """기본 문장이 읽는 결과 모양. RecordReviewFacts와 공통 틀 ToolResult가 둘 다 맞음 (읽기만)."""
 
@@ -279,7 +327,10 @@ class FactsResult(Protocol):
 
 
 def record_review_fallback(result: FactsResult) -> str:
-    """LLM 없이 쓰는 기본 문장 (공통 틀 7절). facts만 보고 만듦. 좋아졌다, 나빠졌다는 말하지 않음."""
+    """LLM 없이 쓰는 기본 문장 (공통 틀 7절). facts만 보고 만듦. 좋아졌다, 나빠졌다는 말하지 않음.
+
+    지난주 대비(vs_last_week)도 늘었다·줄었다로 한 줄씩 (LLM이 실패해도 비교가 나가게, 12/11 실제 DB 확인 뒤)
+    """
     facts = result.facts
     head = f"{PERIOD_LABELS[facts['period']]}({facts['week']})"
     if result.status == "no_data":
@@ -289,6 +340,12 @@ def record_review_fallback(result: FactsResult) -> str:
 
     sentences = [f"{head} 기록이에요."]
     sentences += [record_sentence(kind, item) for kind, item in facts["records"].items()]
+    base = COMPARE_BASE[facts["period"]]
+    sentences += [
+        sentence
+        for kind, measures in facts.get("vs_last_week", {}).items()
+        if (sentence := comparison_sentence(kind, measures, base)) is not None
+    ]
     if facts.get("severe_bp_count"):
         sentences.append(f"{SEVERE_BP_TEXT}으로 잰 적이 {facts['severe_bp_count']}번 있어요. {SEVERE_BP_GUIDE}")
     if facts.get("glucose_high_count"):
