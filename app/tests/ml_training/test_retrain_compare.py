@@ -10,6 +10,7 @@ pytest.importorskip("sklearn")
 
 import numpy as np  # noqa: E402
 
+from ml import retrain_compare  # noqa: E402
 from ml.retrain_compare import (  # noqa: E402
     REQUIRED_CRITERIA,
     Criterion,
@@ -17,14 +18,10 @@ from ml.retrain_compare import (  # noqa: E402
     Judgement,
     combine,
     decide,
-    has_enough_pairs,
     judge_auroc_gain,
     judge_inside,
-    judge_level_order,
     judge_mean_gap,
-    judge_not_worse,
     judge_slope,
-    judge_upper,
 )
 
 PASS, FAIL, UNDECIDED = Judgement.PASS, Judgement.FAIL, Judgement.UNDECIDED
@@ -40,16 +37,6 @@ def test_judge_inside() -> None:
     assert judge_inside((np.nan, 1.1), 0.8, 1.2) == UNDECIDED  # 한쪽만 nan이어도 통과로 보지 않음
     assert judge_inside((0.9, np.nan), 0.8, 1.2) == UNDECIDED
     assert judge_inside((1.1, 0.9), 0.8, 1.2) == UNDECIDED  # 위아래가 뒤집힌 구간
-
-
-def test_judge_upper() -> None:
-    assert judge_upper((-0.02, 0.05), 0.05) == PASS
-    assert judge_upper((0.06, 0.1), 0.05) == FAIL
-    assert judge_upper((0.0, 0.08), 0.05) == UNDECIDED
-    assert judge_upper((np.nan, np.nan), 0.05) == UNDECIDED
-    assert judge_upper((np.nan, 0.03), 0.05) == UNDECIDED
-    assert judge_upper((0.06, np.nan), 0.05) == UNDECIDED
-    assert judge_upper((0.04, 0.02), 0.05) == UNDECIDED
 
 
 def test_combine() -> None:
@@ -76,43 +63,40 @@ def test_calibration_thresholds_follow_feedback_loop() -> None:
     assert judge_mean_gap((-0.02, 0.029)) == PASS
     assert judge_mean_gap((-0.02, 0.04)) == UNDECIDED
     assert judge_mean_gap((0.031, 0.06)) == FAIL
-    assert judge_not_worse((-0.01, 0.04), (-0.005, 0.009)) == PASS
-    assert judge_not_worse((-0.01, 0.04), (0.011, 0.02)) == FAIL  # 평균 오차가 1%p 넘게 확실히 나빠짐
-    assert judge_not_worse((-0.01, 0.06), (-0.005, 0.009)) == UNDECIDED
-
-
-def level_data(rates: tuple[float, float, float], n_each: int = 40) -> tuple[np.ndarray, np.ndarray]:
-    """낮음(점수 10)·주의(45)·높음(80) 단계에 n_each쌍씩, 단계별 실제 위험 비율이 rates인 가상 쌍."""
-    y, probability = [], []
-    for rate, p in zip(rates, (0.10, 0.45, 0.80), strict=True):
-        positives = round(rate * n_each)
-        y += [1] * positives + [0] * (n_each - positives)
-        probability += [p] * n_each
-    return np.array(y), np.array(probability)
-
-
-def test_judge_level_order() -> None:
-    assert judge_level_order(*level_data((0.15, 0.45, 0.70))) == PASS
-    assert judge_level_order(*level_data((0.15, 0.50, 0.45))) == FAIL  # 주의 > 높음
-    assert judge_level_order(*level_data((0.20, 0.20, 0.70))) == FAIL  # 같으면 순서가 아님
-    assert judge_level_order(*level_data((0.15, 0.45, 0.70), n_each=19)) == UNDECIDED  # 단계마다 20쌍 미만
-    y, probability = level_data((0.15, 0.45, 0.70))
-    probability[0] = np.nan
-    assert judge_level_order(y, probability) == UNDECIDED  # 예측 확률에 nan
-
-
-def test_has_enough_pairs_needs_100_each() -> None:
-    assert has_enough_pairs(np.array([1] * 100 + [0] * 100))
-    assert not has_enough_pairs(np.array([1] * 99 + [0] * 500))
-    assert not has_enough_pairs(np.array([1] * 500 + [0] * 99))
-    assert not has_enough_pairs(np.array([1] * 100 + [0] * 99 + [2]))  # 0·1이 아닌 값은 정상으로 세지 않음
 
 
 ALL_PASS = dict.fromkeys(Criterion, PASS)
 
 
-def test_required_criteria_cover_feedback_loop() -> None:
-    assert len(REQUIRED_CRITERIA) == 9  # ④ 사용자 쌍 5 + 국건영 2 + 계수 2
+def test_required_criteria_follow_update_selection() -> None:
+    # 12/8 업데이트 고르기로 바꾼 기준: 사용자 쌍 3 + 국건영 1 + 계수 2 + 치우침 1. 고르기(Brier)가 이미 비교를 하므로
+    # AUROC 유의 상승, 지금 모델보다 안 나빠짐은 뺌. 국건영 보정 v2 수준은 치우침 검사로 바꿈 (Van Calster 2019, Austin 2009)
+    assert REQUIRED_CRITERIA == {
+        Criterion.SLOPE,
+        Criterion.MEAN_GAP,
+        Criterion.LEVEL_ORDER,
+        Criterion.KNHANES_VS_AGE_BMI,
+        Criterion.COEFFICIENT_SIGN,
+        Criterion.HEALTH_AGE_FACTORS,
+        Criterion.SELECTION_BIAS,
+    }
+
+
+def test_old_rules_are_removed() -> None:
+    # 옛 기준과 규칙이 남아 있으면 새 절차 결과를 옛 기준으로 다시 막음. 단계 순서는 구간 방식(retrain.check_level_order),
+    # 최소 인원은 사람 수(retrain.has_enough_persons)로 바뀜. 단계마다 20쌍은 근거 없는 숫자라 폐지 (12/8)
+    for name in ("AUROC_GAIN", "NOT_WORSE", "KNHANES_CALIBRATION"):
+        assert name not in Criterion.__members__
+    for name in (
+        "MIN_PAIRS_PER_LEVEL",
+        "judge_level_order",
+        "has_enough_pairs",
+        "judge_not_worse",
+        "judge_upper",
+        "SLOPE_WORSE_MARGIN",
+        "MEAN_GAP_WORSE_MARGIN",
+    ):
+        assert not hasattr(retrain_compare, name)
 
 
 def test_decide() -> None:
@@ -120,9 +104,11 @@ def test_decide() -> None:
     assert decide({**ALL_PASS, Criterion.COEFFICIENT_SIGN: FAIL}, enough_pairs=True) == Decision.KEEP
     assert decide({**ALL_PASS, Criterion.SLOPE: UNDECIDED}, enough_pairs=True) == Decision.KEEP_UNDECIDED
     assert (
-        decide({**ALL_PASS, Criterion.SLOPE: UNDECIDED, Criterion.AUROC_GAIN: FAIL}, enough_pairs=True) == Decision.KEEP
+        decide({**ALL_PASS, Criterion.SLOPE: UNDECIDED, Criterion.LEVEL_ORDER: FAIL}, enough_pairs=True)
+        == Decision.KEEP
     )
-    assert decide(ALL_PASS, enough_pairs=False) == Decision.NOT_JUDGED  # 다 통과여도 쌍이 부족하면 판정 안 함
+    assert decide({**ALL_PASS, Criterion.SELECTION_BIAS: UNDECIDED}, enough_pairs=True) == Decision.KEEP_UNDECIDED
+    assert decide(ALL_PASS, enough_pairs=False) == Decision.NOT_JUDGED  # 다 통과여도 사람이 부족하면 판정 안 함
 
 
 def test_decide_missing_criteria_never_replace() -> None:
@@ -130,10 +116,8 @@ def test_decide_missing_criteria_never_replace() -> None:
     user_pairs_only = {
         criterion: PASS
         for criterion in (
-            Criterion.AUROC_GAIN,
             Criterion.SLOPE,
             Criterion.MEAN_GAP,
-            Criterion.NOT_WORSE,
             Criterion.LEVEL_ORDER,
         )
     }

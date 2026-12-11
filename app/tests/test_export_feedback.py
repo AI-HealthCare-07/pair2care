@@ -1,11 +1,17 @@
 """scripts/export_feedback.py: 재학습 쌍 규칙 (#148) — 순수 규칙은 DB 없이, 뽑기는 데모 시드(가상 데이터)로."""
 
+import asyncio
 import csv
+import json
 import random
+from collections import Counter
+from collections.abc import Coroutine
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
+import pytest
 from httpx import AsyncClient
 from tortoise.contrib.test import TestCase
 
@@ -17,6 +23,7 @@ from app.services.health_log_rules import KST
 from app.services.prediction.features import FEATURE_NAMES
 from app.tests.factories import DEFAULT_PASSWORD, make_consents, make_signup_data
 from app.tests.prediction_apis.test_risk_prediction_api import SURVEY_URL, new_client, onboarding_body
+from scripts.check_input_drift import build_group_sections
 from scripts.export_feedback import (
     CSV_COLUMNS,
     CheckupValues,
@@ -28,9 +35,12 @@ from scripts.export_feedback import (
     export,
     hypertension_label,
     is_test_account,
+    latest_flags,
     nearest_survey,
+    paired_users_by_disease,
     pairs_for_user,
     to_csv_rows,
+    write_outputs,
 )
 from scripts.seed_demo import seed
 
@@ -129,9 +139,123 @@ def test_build_pairs_one_pair_per_checkup_and_disease() -> None:
     assert list(pairs[0].model_inputs) == list(FEATURE_NAMES)  # 학습과 같은 12개 입력
 
 
+def test_latest_flags_mark_the_latest_checkup_once_per_disease() -> None:
+    # 재학습 비교는 사람마다 지금 답에 가장 가까운 쌍 하나를 씀 (#355). 행을 섞어서 줄 순서로는 알 수 없으므로 칸으로 알려 줌
+    # 현영님 조건: 사람 x 질환마다 1이 딱 하나, 검진일이 가장 늦은 쌍, 같은 날이면 검진 행이 나중에 생긴 쌍
+    later = DAY + timedelta(days=5)
+    checkups = [
+        CheckupValues(DAY, 136, 86, 95, Decimal("5.4"), record_id=1),  # 고혈압, 당뇨 둘 다
+        CheckupValues(later, 120, 75, record_id=3),  # 혈압만 → 고혈압만 (당뇨 마지막은 위 검진)
+        CheckupValues(later, 140, 90, record_id=2),  # 같은 날, 먼저 생긴 행
+    ]
+    pairs = build_pairs(checkups, [survey(DAY)])
+
+    flags = latest_flags(pairs)
+
+    latest = [(p.disease, p.checked_on, p.record_id) for p, flag in zip(pairs, flags, strict=True) if flag == 1]
+    assert sorted(latest) == sorted([(Disease.DIABETES, DAY, 1), (Disease.HYPERTENSION, later, 3)])
+    assert set(flags) <= {0, 1}
+
+
+def test_csv_rows_have_is_latest_once_per_person_and_disease() -> None:
+    later = DAY + timedelta(days=3)
+    people = [
+        build_pairs(
+            [
+                CheckupValues(DAY, 136, 86, 95, Decimal("5.4"), record_id=10 * i + 1),
+                CheckupValues(later, 120, 75, record_id=10 * i + 2),
+            ],
+            [survey(DAY)],
+        )
+        for i in range(10)
+    ]
+
+    rows = to_csv_rows(people, random.Random(0))
+
+    ones = Counter((row["person"], row["disease"]) for row in rows if row["is_latest"] == 1)
+    keys = {(row["person"], row["disease"]) for row in rows}
+    assert set(ones) == keys and set(ones.values()) == {1}  # 사람 x 질환마다 딱 하나
+    assert all(row["is_latest"] in (0, 1) for row in rows)
+    for row in rows:  # 고혈압은 나중 검진(3일 뒤), 당뇨는 첫 검진만 있음
+        if row["is_latest"] == 1 and row["disease"] == Disease.HYPERTENSION.value:
+            assert row["gap_days"] == 3
+
+
 def pair_of(person: int, disease: Disease = Disease.DIABETES) -> FeedbackPair:
     """gap_days에 원래 사람(목록 순서)을 넣어 두고, 번호를 매긴 뒤에도 같은 사람끼리 묶이는지 봄."""
     return FeedbackPair(disease, dict.fromkeys(FEATURE_NAMES, 0), 1, person)
+
+
+def fake_model_inputs(rng: random.Random) -> dict[str, float]:
+    """가상 사용자 한 명의 모델 입력 (값 범위만 그럴듯하게)."""
+    values = {name: float(rng.randint(0, 1)) for name in FEATURE_NAMES}
+    values.update(
+        sex=float(rng.choice([1, 2])),
+        age=float(rng.randint(30, 69)),
+        bmi=rng.uniform(18, 32),
+        alcohol_frequency=float(rng.randint(1, 6)),
+        alcohol_amount=float(rng.randint(1, 5)),
+    )
+    return values
+
+
+def test_selection_bias_summary_counts_the_same_persons_as_the_csv() -> None:
+    # 현영님 조건 (#355 C안): 요약의 쌍 있는 사람 수 == CSV 안 서로 다른 person 수.
+    # 고혈압 40명, 당뇨는 그중 20명(30명 미만이라 숫자 안 남김), 쌍 없는 사람 1명, 전체 사용자 100명
+    rng = random.Random(3)
+    pairs_by_user = {
+        user_id: [pair_of(user_id, Disease.HYPERTENSION)]
+        + ([pair_of(user_id, Disease.DIABETES), pair_of(user_id, Disease.DIABETES)] if user_id <= 20 else [])
+        for user_id in range(1, 41)
+    }
+    pairs_by_user[41] = []
+    inputs = {user_id: fake_model_inputs(rng) for user_id in range(1, 101)}
+    rows = to_csv_rows(list(pairs_by_user.values()), random.Random(0))
+
+    paired = paired_users_by_disease(pairs_by_user)
+    _, summaries = build_group_sections({Disease.DIABETES: inputs, Disease.HYPERTENSION: inputs}, paired)
+
+    assert 41 not in paired[Disease.DIABETES] | paired[Disease.HYPERTENSION]
+    by_disease = {summary["disease"]: summary for summary in summaries}
+    for disease in ("DIABETES", "HYPERTENSION"):
+        persons_in_csv = len({row["person"] for row in rows if row["disease"] == disease})
+        assert by_disease[disease]["n_paired"] == persons_in_csv
+        assert by_disease[disease]["n_all"] == 100
+    assert by_disease["HYPERTENSION"]["inputs"] is not None
+    assert by_disease["DIABETES"]["inputs"] is None  # MIN_USERS 30명 미만 규칙 그대로
+
+
+def run_without_touching_current_loop(coroutine: Coroutine[Any, Any, Any]) -> Any:
+    """코루틴을 새 루프에서 돌림. asyncio.run은 끝날 때 "지금 루프"를 None으로 바꿔서 뒤에 도는 DB 테스트가
+    "There is no current event loop"로 깨짐 (#355 CI, test_seed_demo.py 71줄과 같은 이유) → 지금 루프는 건드리지 않음."""
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coroutine)
+    finally:
+        loop.close()
+
+
+def test_failed_summary_leaves_no_old_summary_next_to_new_csv(tmp_path: Path) -> None:
+    # 같은 경로로 다시 뽑다 요약 집계가 실패하면, 새 CSV 옆에 지난번 요약이 남아 재학습이 옛 SMD를 씀 (#355 리뷰)
+    # → CSV를 쓰기 전에 옛 요약을 지우고, 새 요약은 집계가 끝난 뒤에 씀. 실패하면 요약 없음(재학습은 판단 불가)
+    path, summary_path = tmp_path / "pairs.csv", tmp_path / "selection_bias.json"
+    summary_path.write_text('{"run_date": "2026-12-01", "diseases": []}', encoding="utf-8")
+    pairs_by_user = {1: [pair_of(1, Disease.HYPERTENSION)]}
+
+    async def failing_summary(_: Any) -> list[dict[str, Any]]:
+        raise RuntimeError("집계 실패")
+
+    with pytest.raises(RuntimeError):
+        run_without_touching_current_loop(write_outputs(path, pairs_by_user, summary_path, failing_summary))
+    assert not summary_path.exists()
+    assert path.exists()
+
+    async def good_summary(_: Any) -> list[dict[str, Any]]:
+        return [{"disease": "HYPERTENSION", "n_paired": 1, "inputs": None}]
+
+    run_without_touching_current_loop(write_outputs(path, pairs_by_user, summary_path, good_summary))
+    assert json.loads(summary_path.read_text(encoding="utf-8"))["diseases"][0]["n_paired"] == 1
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["pairs.csv", "selection_bias.json"]  # 임시 파일 없음
 
 
 def test_csv_rows_have_no_user_id() -> None:
@@ -252,6 +376,27 @@ class TestExportFeedbackWithConsent(TestCase):
             assert (await client.post("/api/v1/users/me/consents", json=off)).status_code == 201
         summary, rows = await self.export_rows()
         assert summary["consented_users"] == 0 and rows == []
+
+    async def test_export_writes_selection_bias_summary_for_the_same_persons(self) -> None:
+        # #355 C안: 쌍 CSV를 만든 그 사람 목록으로 치우침 요약 JSON도 같이 씀 (따로 실행하면 그사이 사람이 바뀔 수 있음)
+        async with new_client() as client:
+            await self.signup_with_consent(client, "feedback-bias@pair-test.kr")
+        path, summary_path = Path(f"{self._testMethodName}.csv"), Path(f"{self._testMethodName}.json")
+        try:
+            await export(path, summary_path)
+            with path.open(encoding="utf-8") as file:
+                rows = list(csv.DictReader(file))
+            written = json.loads(summary_path.read_text(encoding="utf-8"))
+        finally:
+            path.unlink(missing_ok=True)
+            summary_path.unlink(missing_ok=True)
+
+        by_disease = {item["disease"]: item for item in written["diseases"]}
+        for disease in ("DIABETES", "HYPERTENSION"):
+            persons_in_csv = len({row["person"] for row in rows if row["disease"] == disease})
+            assert by_disease[disease]["n_paired"] == persons_in_csv
+        assert by_disease["HYPERTENSION"]["n_paired"] == 1
+        assert by_disease["HYPERTENSION"]["inputs"] is None  # 30명 미만이라 숫자 안 남김
 
     async def test_test_account_is_skipped_even_with_consent(self) -> None:
         async with new_client() as client:
