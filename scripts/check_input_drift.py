@@ -233,10 +233,12 @@ def group_summary(
     }
 
 
-def write_summary(path: Path, summaries: Sequence[Mapping[str, Any]], run_date: date) -> None:
-    """질환별 집계를 실행 날짜와 함께 JSON 파일로 (user_id·이메일·개별 값 없음)."""
+def write_summary(path: Path, summaries: Sequence[Mapping[str, Any]], run_date: date, mode: int | None = None) -> None:
+    """질환별 집계를 실행 날짜와 함께 JSON 파일로 (user_id·이메일·개별 값 없음).
+
+    쓰다 실패해도 옛 파일 그대로. mode를 주면 그 권한으로 (export가 지우기 전에 보관한 옛 요약 권한)."""
     payload = {"run_date": run_date.isoformat(), "diseases": list(summaries)}
-    write_text_atomically(path, json.dumps(payload, ensure_ascii=False, indent=2))  # 쓰다 실패해도 옛 파일 그대로
+    write_text_atomically(path, json.dumps(payload, ensure_ascii=False, indent=2), mode=mode)
 
 
 # ───── DB 읽기 ─────

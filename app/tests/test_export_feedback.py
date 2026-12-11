@@ -267,8 +267,32 @@ def test_atomic_write_keeps_files_owner_only(tmp_path: Path) -> None:
         write_text_atomically(existing, "new")
         assert stat.S_IMODE(existing.stat().st_mode) == 0o640
         assert existing.read_text(encoding="utf-8") == "new"
+
+        # 읽기 전용(0440) 기존 파일도 바꿀 수 있어야 함: 내용은 0600 임시 파일에 쓰고, 최종 권한은 쓴 뒤에 (#355 후속 리뷰)
+        read_only = tmp_path / "read_only.csv"
+        read_only.write_text("old", encoding="utf-8")
+        read_only.chmod(0o440)
+        write_text_atomically(read_only, "new")
+        assert read_only.read_text(encoding="utf-8") == "new"
+        assert stat.S_IMODE(read_only.stat().st_mode) == 0o440
     finally:
         os.umask(old_umask)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows는 파일 권한 비트가 없음 → CI(Linux)에서 확인")
+async def test_write_outputs_keeps_old_summary_permission(tmp_path: Path) -> None:
+    # 옛 요약은 CSV 쓰기 전에 지우지만, 그 권한은 보관했다가 새 요약에 그대로 씀 (재학습 계정이 읽던 권한, #355 후속 리뷰)
+    path, summary_path = tmp_path / "pairs.csv", tmp_path / "selection_bias.json"
+    summary_path.write_text('{"run_date": "2026-12-01", "diseases": []}', encoding="utf-8")
+    summary_path.chmod(0o640)
+
+    async def good_summary(_: Any) -> list[dict[str, Any]]:
+        return [{"disease": "HYPERTENSION", "n_paired": 1, "inputs": None}]
+
+    await write_outputs(path, {1: [pair_of(1, Disease.HYPERTENSION)]}, summary_path, good_summary)
+
+    assert stat.S_IMODE(summary_path.stat().st_mode) == 0o640
+    assert json.loads(summary_path.read_text(encoding="utf-8"))["diseases"][0]["n_paired"] == 1
 
 
 def test_csv_rows_have_no_user_id() -> None:

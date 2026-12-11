@@ -6,6 +6,8 @@ CI test 작업은 app 그룹만 설치해서 sklearn, mlflow, pyreadstat이 없�
 import hashlib
 import json
 import re
+import stat
+import sys
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -1889,6 +1891,20 @@ def test_record_then_save_keeps_old_json_when_writing_fails(tmp_path: Path, monk
 
     assert old.read_text(encoding="utf-8") == '{"model_version": "diabetes_risk:v3"}'
     assert list(tmp_path.iterdir()) == [old]  # 임시 파일도 안 남음
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows는 파일 권한 비트가 없음 → CI(Linux)에서 확인")
+def test_record_then_save_replaces_read_only_json_and_keeps_its_mode(tmp_path: Path) -> None:
+    # 기존 JSON이 읽기 전용(0440)이어도 새 JSON으로 바꿀 수 있어야 함: 0600 임시 파일에 쓰고, 최종 권한은 쓴 뒤에 (#355 후속 리뷰)
+    cfg = DISEASES["diabetes"]
+    old = tmp_path / cfg.file_name
+    old.write_text('{"model_version": "diabetes_risk:v3"}', encoding="utf-8")
+    old.chmod(0o440)
+
+    record_then_save({}, {"model_version": "diabetes_risk:v4"}, cfg, tmp_path, lambda _: None)
+
+    assert json.loads(old.read_text(encoding="utf-8")) == {"model_version": "diabetes_risk:v4"}
+    assert stat.S_IMODE(old.stat().st_mode) == 0o440
 
 
 def test_log_to_mlflow_waits_for_each_record(monkeypatch: pytest.MonkeyPatch) -> None:
