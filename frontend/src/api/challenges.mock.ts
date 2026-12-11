@@ -3,13 +3,14 @@ import type { CrisisNotice } from './crisisNotice'
 import { ApiError } from './client'
 import { partnerNickname } from './pairs.mock'
 import { WEEKDAYS, weekStartOf, weekdayOf } from '../challenges/progress'
+import { recordWeeks } from '../challenges/record'
 
 const demoChallenges: Challenge[] = [
   { id: 1, title: '점심 후 10분 걷기', challenge_template_id: 1, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 2, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 9, streak_weeks: 2 },
   { id: 2, title: '물 6잔 마시기', challenge_template_id: 2, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 3, target: 7 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 15, streak_weeks: 0 },
   { id: 3, title: '단 음료 대신 아메리카노', challenge_template_id: null, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 4, streak_weeks: 1 },
   { id: 4, title: '저녁 먹고 같이 걷기', challenge_template_id: 3, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false, mode: 'PAIR', total_checked: 6, streak_weeks: 1 },
-  // 5번은 3주 전에 일찍 끝낸 챌린지 (8-8 end, #354). 3번은 지난주에 기간이 다 됨 → 둘 다 지난 챌린지
+  // 5번은 3주 전에 직접 끝낸 챌린지 (8-8 end, #354). 3번은 지난주에 기간이 다 됨 → 둘 다 지난 챌린지
   { id: 5, title: '5분 스트레칭', challenge_template_id: 4, status: 'ENDED', my_status: 'JOINED', this_week: { checked: 0, target: 5 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 7, streak_weeks: 0 },
 ]
 
@@ -31,6 +32,9 @@ export function listPastChallenges(): PastChallenge[] {
     .map((challenge): PastChallenge => {
       const { startsOn, endsOn } = createdPeriods[challenge.id] ?? demoPeriod(challenge.id)
       const early = challenge.status === 'ENDED'
+      const detail = readChallenge(challenge.id)
+      // 상세 기록과 같은 계산으로 (누적, 목표 채운 주가 목록과 상세에서 같게)
+      const weeks = recordWeeks(detail.startsOn, detail.endsOn, detail.myChecks, detail.timesPerWeek, dateInSeoul())
       return {
         id: challenge.id,
         title: challenge.title,
@@ -40,8 +44,10 @@ export function listPastChallenges(): PastChallenge[] {
         ends_on: endsOn,
         ended_at: early ? `${demoEndedOn()}T20:30:00+09:00` : null,
         end_type: early ? 'EARLY' : 'PERIOD_OVER',
-        total_checked: readChallenge(challenge.id).myChecks.length, // 상세 기록과 같은 수
+        total_checked: detail.myChecks.length,
         streak_weeks: challenge.streak_weeks ?? 0,
+        total_weeks: weeks.length,
+        achieved_weeks: weeks.filter((week) => week.isMet).length,
       }
     })
     .sort((first, second) => endDay(second).localeCompare(endDay(first)))
@@ -66,12 +72,12 @@ function demoPeriod(id: number): { startsOn: string; endsOn: string | null } {
   const monday = weekStartOf(dateInSeoul())
   const shift = (date: string, days: number) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10)
   if (id === 3) return { startsOn: shift(monday, -28), endsOn: shift(monday, -1) }
-  if (id === 5) return { startsOn: shift(monday, -35), endsOn: shift(monday, 20) } // 일찍 끝냄 : 종료 예정일은 그대로 (#354)
+  if (id === 5) return { startsOn: shift(monday, -35), endsOn: shift(monday, 20) } // 직접 끝냄 : 종료 예정일은 그대로 (#354)
   if (id === 2) return { startsOn: shift(monday, -14), endsOn: null }
   return { startsOn: shift(monday, -21), endsOn: shift(monday, 6) }
 }
 
-/** 5번(일찍 끝낸 것)을 끝낸 날 : 3주 전 수요일 */
+/** 5번(직접 끝낸 것)을 끝낸 날 : 3주 전 수요일 */
 function demoEndedOn(): string {
   return new Date(Date.parse(weekStartOf(dateInSeoul()) + 'T00:00:00Z') - 19 * 86_400_000).toISOString().slice(0, 10)
 }
@@ -95,7 +101,7 @@ export function readChallenge(id: number) {
   const created = createdPeriods[id]
   const period = created ?? demoPeriod(id)
   const startsOn = period.startsOn
-  const endsOn = challenge.status === 'ENDED' ? demoEndedOn() : period.endsOn // 일찍 끝낸 것은 끝낸 날까지 (서버 ended_at과 같게)
+  const endsOn = challenge.status === 'ENDED' ? demoEndedOn() : period.endsOn // 직접 끝낸 것은 끝낸 날까지 (서버 ended_at과 같게)
   const isOver = challenge.status === 'ENDED' || (endsOn !== null && dateInSeoul() > endsOn)
   return {
     id,

@@ -63,10 +63,12 @@ export interface PastChallenge {
   mode?: 'SOLO' | 'PAIR' | 'GROUP'
   starts_on: string
   ends_on: string | null
-  ended_at: string | null // 8-8 end로 일찍 끝낸 시각만, 기간이 다 된 건 null
+  ended_at: string | null // 8-8 end로 직접 끝낸 시각만, 기간이 다 된 건 null
   end_type: 'EARLY' | 'PERIOD_OVER'
   total_checked: number
   streak_weeks: number
+  total_weeks: number // 참여 기간이 걸친 주(월~일) 수
+  achieved_weeks: number // 그중 목표를 채운 주 수 (상세 "목표 채운 주"와 같은 기준)
 }
 
 /** 8-9 지난 챌린지 (실제로 끝난 날 늦은 것 먼저, 서버가 정렬). JOINED로 끝까지 한 것만 */
@@ -104,7 +106,7 @@ export async function readChallenge(id: number, signal: AbortSignal) {
   const challenge: {
     id: number; title: string; status: string; times_per_week: number; mode: string;
     starts_on: string; ends_on: string | null;
-    ended_at?: string | null; // 8-8 end로 일찍 끝낸 시각 (#354, 서버 전엔 없음)
+    ended_at?: string | null; // 8-8 end로 직접 끝낸 시각 (#354, 서버 전엔 없음)
     participants: { is_me: boolean; status: string; times_per_week: number; nickname: string }[];
     my_checks: string[];
   } = await response.json()
@@ -119,7 +121,7 @@ export async function readChallenge(id: number, signal: AbortSignal) {
     canCheck: !isOver && me?.status === 'JOINED',
     checkedToday: challenge.my_checks.includes(today),
     startsOn: challenge.starts_on,
-    // 일찍 끝냈으면 끝낸 날(KST)을 마지막 날로 → 기간, 몇 일째, 주별 기록이 실제 참여 기간까지만 (#354 "실제 참여 기간")
+    // 직접 끝냈으면 끝낸 날(KST)을 마지막 날로 → 기간, 몇 일째, 주별 기록이 실제 참여 기간까지만 (#354 "실제 참여 기간")
     endsOn: challenge.ended_at ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(challenge.ended_at)) : challenge.ends_on,
     isOver,
     partners: challenge.participants.filter((member) => !member.is_me && member.status === 'JOINED').map((member) => member.nickname),
