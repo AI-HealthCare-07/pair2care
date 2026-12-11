@@ -43,7 +43,7 @@ const MOCK_DAILY: DailyRecommendation = {
       number: 1,
       title: '질병관리청 신체활동 지침(예시)',
       url: 'https://example.com/activity-guide',
-      reasons: ['최근 걷기 기록이 0일이라 골랐어요.'],
+      reasons: ['최근 한 주 걸은 날이 0일이라 골랐어요.'],
     },
   ],
   retry_count: 0,

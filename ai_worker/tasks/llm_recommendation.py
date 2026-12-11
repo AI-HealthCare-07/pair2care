@@ -168,9 +168,9 @@ def _signal_matches(kind: str, facts: dict[str, Any], signal: str) -> bool:
 # 오늘의 한 가지 "이걸 고른 이유" 문구 (멘토링 8번: 근거 링크만으로는 왜 골랐는지 안 보임)
 # 신호가 맞은 것만, 가이드의 신호 순서대로. 화면은 첫 줄만 보임. 예측은 "진단" 대신 "위험도 참고값"
 _REASON_TEXT = {
-    "is_hypertension_diagnosed": "설문에서 고혈압이 있다고 답해서 골랐어요.",
-    "is_diabetes_diagnosed": "설문에서 당뇨병이 있다고 답해서 골랐어요.",
-    "has_zero_walk_days": "최근 걷기 기록이 0일이라 골랐어요.",
+    "is_hypertension_diagnosed": "설문에서 고혈압을 진단받았다고 답해서 골랐어요.",
+    "is_diabetes_diagnosed": "설문에서 당뇨병을 진단받았다고 답해서 골랐어요.",
+    "has_zero_walk_days": "최근 한 주 걸은 날이 0일이라 골랐어요.",
     "has_walk_days": "요즘 걷기를 잘 이어 가고 있어서 골랐어요.",
     "is_current_smoker": "설문에서 담배를 피운다고 답해서 골랐어요.",
     "has_fewer_strength_days": "근력 운동이 주 2일보다 적어서 골랐어요.",

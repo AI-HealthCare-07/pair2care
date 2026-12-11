@@ -1494,7 +1494,7 @@ S-23 · REQ-LLM-002
   "status": "COMPLETED",
   "content": "점심을 먹고 가능한 날에 가볍게 걸어보는 건 어때요? [1]",
   "sources": [
-    { "number": 1, "guide_id": "prevention_walk", "title": "신체활동 가이드(예시)", "url": "https://example.com/activity-guide", "reasons": ["최근 걷기 기록이 0일이라 골랐어요."] }
+    { "number": 1, "guide_id": "prevention_walk", "title": "신체활동 가이드(예시)", "url": "https://example.com/activity-guide", "reasons": ["최근 한 주 걸은 날이 0일이라 골랐어요."] }
   ],
   "retry_count": 0,
   "my_feedback": null,
