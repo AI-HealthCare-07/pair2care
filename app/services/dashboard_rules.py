@@ -214,7 +214,7 @@ def rate_two_decimals(achieved: int, total: int) -> float:
     return percent / 100
 
 
-# 당류는 기록 탭 맞춤 카드의 당뇨 식단 줄용 (#359 후속). 고혈압은 나트륨, 당뇨는 당류 (10-9 focus와 같은 대응)
+# 당류는 기록 탭 맞춤 카드의 당뇨 식단 줄용 (#359 후속). 고혈압은 나트륨, 당뇨는 당류만 (10-9 focus의 탄수화물은 7-3에 없음)
 MEAL_SUMMARY_KEYS: Final = (("kcal", "kcal_avg"), ("sodium_mg", "sodium_avg_mg"), ("sugar_g", "sugar_avg_g"))
 
 
