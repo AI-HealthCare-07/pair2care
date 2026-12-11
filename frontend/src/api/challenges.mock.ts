@@ -12,6 +12,9 @@ const demoChallenges: Challenge[] = [
   { id: 4, title: '저녁 먹고 같이 걷기', challenge_template_id: 3, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false, mode: 'PAIR', total_checked: 6, streak_weeks: 1 },
   // 5번은 3주 전에 직접 끝낸 챌린지 (8-8 end, #354). 3번은 지난주에 기간이 다 됨 → 둘 다 지난 챌린지
   { id: 5, title: '5분 스트레칭', challenge_template_id: 4, status: 'ENDED', my_status: 'JOINED', this_week: { checked: 0, target: 5 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 7, streak_weeks: 0 },
+  // 6번은 기간이 다 됨(6주 전), 7번은 종료일 없이 직접 끝냄 → 지난 챌린지가 3개 넘어 "모두 보기"가 보임
+  { id: 6, title: '30분 운동하기', challenge_template_id: 3, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 0, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 0, streak_weeks: 0 },
+  { id: 7, title: '술 없는 날', challenge_template_id: 5, status: 'ENDED', my_status: 'JOINED', this_week: { checked: 0, target: 4 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 0, streak_weeks: 0 },
 ]
 
 // 짝꿍 챌린지의 상대 (8-9 participants 중 내가 아닌 사람). 짝꿍에게는 닉네임과 체크한 요일만 보임 (REQ-PAIR-003)
@@ -80,6 +83,8 @@ function demoPeriod(id: number): { startsOn: string; endsOn: string | null } {
   const monday = weekStartOf(dateInSeoul())
   const shift = (date: string, days: number) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10)
   if (id === 3) return { startsOn: shift(monday, -28), endsOn: shift(monday, -1) }
+  if (id === 6) return { startsOn: shift(monday, -70), endsOn: shift(monday, -43) }
+  if (id === 7) return { startsOn: shift(monday, -49), endsOn: null }
   if (id === 5) return { startsOn: shift(monday, -35), endsOn: shift(monday, 20) } // 직접 끝냄 : 종료 예정일은 그대로 (#354)
   if (id === 2) return { startsOn: shift(monday, -14), endsOn: null }
   return { startsOn: shift(monday, -21), endsOn: shift(monday, 6) }

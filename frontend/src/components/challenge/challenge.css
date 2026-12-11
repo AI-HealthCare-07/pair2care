@@ -77,3 +77,4 @@
 .week-meter__cell--now:not(.is-met) { border-color: var(--color-primary); background: var(--color-primary); animation: week-meter-blink 1.2s ease-in-out infinite; }
 @keyframes week-meter-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
 @media (prefers-reduced-motion: reduce) { .week-meter__cell--now:not(.is-met) { animation: none; opacity: 0.5; } }
+.challenge-more { justify-self: end; padding: 8px 4px; color: var(--color-primary); font-size: 15px; font-weight: 600; text-decoration: none; }

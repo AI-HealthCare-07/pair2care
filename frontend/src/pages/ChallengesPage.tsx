@@ -4,7 +4,8 @@
 //  - 없을 때 "만들기" 버튼을 한 번 더 누르지 않게, 기본 습관을 바로 보여 주고 누르면 만들기(S-14)에 그 습관이 골라진 채로 감
 //  - 줄을 누르면 상세(S-15)로. 오늘 체크는 홈과 상세에서 함
 //  - 진행 중 줄 오른쪽 : 지난 주들 칸(목표 채운 주만 오른쪽부터 칠함) + 채운 칸 바로 왼쪽에 이번 주 칸(깜빡임, 목표 채우면 칠함) (12/11 지연)
-//  - 맨 아래 지난 챌린지 (8-9 view=PAST, #354): 기간이 다 됐거나 직접 끝낸 것. 오른쪽은 "4주 중 3주 달성"(끝난 방식이 아니라 얼마나 했는지), 종료일 전에 끝낸 것만 "기간 전 마침". 누르면 끝난 챌린지 상세
+//  - 맨 아래 지난 챌린지는 최근 3개만, 더 있으면 "지난 챌린지 모두 보기"(/challenges/past) (12/11 지연)
+//    (8-9 view=PAST, #354): 기간이 다 됐거나 직접 끝낸 것. 오른쪽은 "4주 중 3주 달성"(끝난 방식이 아니라 얼마나 했는지), 종료일 전에 끝낸 것만 "기간 전 마침". 누르면 끝난 챌린지 상세
 //    못 불러오면 칸만 숨김 (보조 목록). 서버가 view를 모르면 빈 목록이라 칸이 안 보임
 //  - 짝꿍 API(8-2~8-6) 전이라 짝꿍 이름, 계속할지 고르기(decision_required)는 아직 안 보여 줌
 import { useEffect, useState } from 'react'
@@ -14,9 +15,10 @@ import { ApiError } from '../api/client'
 import ChallengeRow from '../components/common/ChallengeRow'
 import { ChallengeIcon } from '../components/common/NavIcons'
 import HabitIcon from '../components/challenge/HabitIcon'
+import PastChallengeRow from '../components/challenge/PastChallengeRow'
 import WeekMeter from '../components/challenge/WeekMeter'
 import '../components/challenge/challenge.css'
-import { availableTemplates, challengeSubText, pastChallengeText } from '../challenges/challengeForm'
+import { availableTemplates, challengeSubText } from '../challenges/challengeForm'
 
 type View = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; items: Challenge[] }
 type Templates = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; items: ChallengeTemplate[] }
@@ -150,25 +152,23 @@ export default function ChallengesPage() {
 
       {past.length > 0 && (
         <div className="challenge-section">
-          <h2 className="challenge-section__title">지난 챌린지 {past.length}개</h2>
+          <h2 className="challenge-section__title">지난 챌린지</h2>
           <ul className="challenge-list">
-            {past.map((item) => {
-              const text = pastChallengeText(item)
-              return (
-                <li key={item.id}>
-                  <ChallengeRow
-                    title={item.title}
-                    sub={text.sub}
-                    meta={<WeekMeter total={item.total_weeks} achieved={item.achieved_weeks} label={text.meta} />}
-                    showCircle={false}
-                    onOpen={() => navigate(`/challenges/${item.id}`)}
-                  />
-                </li>
-              )
-            })}
+            {past.slice(0, RECENT_PAST).map((item) => (
+              <li key={item.id}>
+                <PastChallengeRow item={item} />
+              </li>
+            ))}
           </ul>
+          {past.length > RECENT_PAST && (
+            <Link className="challenge-more" to="/challenges/past">
+              지난 챌린지 모두 보기 ({past.length}) →
+            </Link>
+          )}
         </div>
       )}
     </section>
   )
 }
+
+const RECENT_PAST = 3 // 목록 아래엔 최근 것만, 나머지는 지난 챌린지 모두 보기 (12/11 지연, 화면이 길어지지 않게)
