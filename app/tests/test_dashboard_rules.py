@@ -255,12 +255,17 @@ def test_risk_trend_point_has_health_age_from_given_function() -> None:
 def test_week_meals_average_of_logged_days() -> None:
     # 7-3 meal (REQ-DASH-004): 기록한 날마다 하루 합계(10-3 daily_total) → 그 평균, null 값은 0으로 더함
     rows = [
-        (kst(17), {"kcal": 500.0, "sodium_mg": 1200.0}),
-        (kst(17).replace(hour=19), {"kcal": 700.0, "sodium_mg": None}),  # 같은 날 저녁, 나트륨 정보 없음
-        (kst(19), {"kcal": 450.0, "sodium_mg": 1000.05}),
+        (kst(17), {"kcal": 500.0, "sodium_mg": 1200.0, "sugar_g": 12.0}),
+        (kst(17).replace(hour=19), {"kcal": 700.0, "sodium_mg": None}),  # 같은 날 저녁, 나트륨·당류 정보 없음
+        (kst(19), {"kcal": 450.0, "sodium_mg": 1000.05, "sugar_g": 7.3}),
     ]
-    # 17일 1200kcal·1200mg, 19일 450kcal·1000.05mg → 2일 평균 825.0, 1100.025 → 1100.0 (0.05 미만이라 내림)
-    assert summarize_week_meals(rows) == {"days_logged": 2, "kcal_avg": 825.0, "sodium_avg_mg": 1100.0}
+    # 17일 1200kcal·1200mg·12g, 19일 450kcal·1000.05mg·7.3g → 2일 평균 825.0, 1100.025 → 1100.0 (0.05 미만이라 내림), 9.65 → 9.7
+    assert summarize_week_meals(rows) == {
+        "days_logged": 2,
+        "kcal_avg": 825.0,
+        "sodium_avg_mg": 1100.0,
+        "sugar_avg_g": 9.7,  # 당뇨 식단 줄용 (#359 후속)
+    }
     assert summarize_week_meals([]) is None
     # 날짜는 KST 기준 (UTC로 전날 밤 15시 = KST 당일 0시)
     utc_midnight = datetime(2026, 11, 16, 15, tzinfo=UTC)
