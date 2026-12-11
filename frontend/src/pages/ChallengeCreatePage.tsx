@@ -38,6 +38,7 @@ export default function ChallengeCreatePage() {
   const presetPartner = (isPairChallengeEnabled && Number(searchParams.get('partner'))) || null
   const [partners, setPartners] = useState<Pair[] | null>(null)
   const [partnersError, setPartnersError] = useState<string | null>(null)
+  const [pendingCount, setPendingCount] = useState(0) // 보내고 아직 수락 전인 초대 수 (현지 의견, 12/11)
   const [today] = useState(() => dateInSeoul())
   const [templates, setTemplates] = useState<ChallengeTemplate[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -104,9 +105,11 @@ export default function ChallengeCreatePage() {
   useEffect(() => {
     if (!isPairChallengeEnabled) return
     const controller = new AbortController()
-    listPairs('ACCEPTED', controller.signal)
-      .then((items) => {
+    // 보낸 초대는 안내 문구에만 써서, 못 불러와도 짝꿍 칸은 그대로 보이게 빈 목록으로
+    Promise.all([listPairs('ACCEPTED', controller.signal), listPairs('PENDING', controller.signal).catch(() => [])])
+      .then(([items, pending]) => {
         if (controller.signal.aborted) return
+        setPendingCount(pending.length)
         setPartners(items)
         // 주소로 넘어온 짝꿍이 내 짝꿍 목록에 없으면 고른 걸 풀어 둠 (초대는 수락된 짝꿍에게만, #283 CodeRabbit)
         setForm((prev) =>
@@ -121,13 +124,11 @@ export default function ChallengeCreatePage() {
     return () => controller.abort()
   }, [])
 
-  function pickMode(mode: 'SOLO' | 'PAIR') {
-    setForm((prev) => ({ ...prev, mode, partnerUserId: mode === 'SOLO' ? null : prev.partnerUserId }))
-    setErrors((prev) => ({ ...prev, partner: undefined }))
-  }
-
+  // 짝꿍은 골라도 되고 안 골라도 됨. 고른 짝꿍을 다시 누르면 풀림 (지희 의견, 12/11)
   function pickPartner(userId: number) {
-    setForm((prev) => ({ ...prev, partnerUserId: userId }))
+    setForm((prev) =>
+      prev.partnerUserId === userId ? { ...prev, mode: 'SOLO', partnerUserId: null } : { ...prev, mode: 'PAIR', partnerUserId: userId },
+    )
     setErrors((prev) => ({ ...prev, partner: undefined }))
   }
 
@@ -153,7 +154,9 @@ export default function ChallengeCreatePage() {
       const { id, crisisNotice } = await createChallenge(toCreateRequest(form))
       // 109 안내는 상세 화면 위에 띄움 (만들자마자 넘어가서 여기선 보일 틈이 없음, REQ-NFR-015)
       if (!mounted.current) return
-      navigate(`/challenges/${id}`, { replace: true, state: { crisis_notice: crisisNotice } })
+      // 짝꿍도 보낸 초대도 없으면 상세에서 짝꿍 초대를 한 번 안내 (만드는 도중엔 화면을 떠나지 않게, 지희 의견)
+      const pairHint = isPairChallengeEnabled && partners?.length === 0 && pendingCount === 0
+      navigate(`/challenges/${id}`, { replace: true, state: { crisis_notice: crisisNotice, pair_hint: pairHint } })
     } catch (problem) {
       if (!mounted.current) return
       setServerError(problem instanceof ApiError ? problem.message : '챌린지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.')
@@ -275,54 +278,60 @@ export default function ChallengeCreatePage() {
               error={errors.endsOn}
             />
 
-            <fieldset>
-              <legend>누구와 할까요?</legend>
-              <div className="mode-choices" role="radiogroup" aria-label="함께하는 사람">
-                <Chip mode="radio" selected={form.mode !== 'PAIR'} onClick={() => pickMode('SOLO')}>
-                  혼자 하기
-                </Chip>
-                <Chip mode="radio" selected={form.mode === 'PAIR'} disabled={!isPairChallengeEnabled} onClick={() => pickMode('PAIR')}>
-                  {isPairChallengeEnabled ? '짝꿍과 함께' : '짝꿍과 함께 (준비 중)'}
-                </Chip>
-              </div>
-              {form.mode === 'PAIR' && (
-                <>
-                  {partners === null && !partnersError && <p role="status">짝꿍 목록을 불러오고 있어요.</p>}
-                  {partnersError && (
-                    <p className="challenge-alert" role="alert">
-                      {partnersError}
-                    </p>
+            {/* 짝꿍 칸 (12/11 팀 의견) : "혼자"를 고르는 칩 없이, 짝꿍이 있을 때만 고르기 (안 고르면 그대로 시작)
+                불러오는 중엔 아무것도 안 보이고, 실패하면 실패 문구만 (짝꿍 없음 안내가 잘못 뜨지 않게, 현지 의견) */}
+            {isPairChallengeEnabled && partnersError && (
+              <p className="challenge-alert" role="alert">
+                {partnersError}
+              </p>
+            )}
+            {isPairChallengeEnabled && !partnersError && partners && partners.length > 0 && (
+              <fieldset>
+                <legend>
+                  짝꿍과 함께할까요? <span className="challenge-muted">(선택)</span>
+                </legend>
+                <div className="mode-choices" role="group" aria-label="함께할 짝꿍">
+                  {partners.map((pair) =>
+                    pair.partner ? (
+                      <Chip
+                        key={pair.pair_id}
+                        selected={form.partnerUserId === pair.partner.user_id}
+                        onClick={() => pair.partner && pickPartner(pair.partner.user_id)}
+                      >
+                        {pair.partner.nickname}
+                      </Chip>
+                    ) : null,
                   )}
-                  {partners?.length === 0 && (
-                    <p className="challenge-muted">
-                      아직 짝꿍이 없어요. <Link to="/pairs">짝꿍 탭</Link>에서 초대 링크를 보내 보세요.
-                    </p>
-                  )}
-                  {partners && partners.length > 0 && (
-                    <div className="mode-choices" role="radiogroup" aria-label="함께할 짝꿍">
-                      {partners.map((pair) =>
-                        pair.partner ? (
-                          <Chip
-                            key={pair.pair_id}
-                            mode="radio"
-                            selected={form.partnerUserId === pair.partner.user_id}
-                            onClick={() => pair.partner && pickPartner(pair.partner.user_id)}
-                          >
-                            {pair.partner.nickname}
-                          </Chip>
-                        ) : null,
-                      )}
-                    </div>
-                  )}
-                  <p className="challenge-muted">짝꿍에게는 닉네임과 날짜별 완료 여부만 보여요.</p>
-                  {errors.partner && (
-                    <p className="challenge-alert" role="alert">
-                      {errors.partner}
-                    </p>
-                  )}
-                </>
-              )}
-            </fieldset>
+                </div>
+                <p className="challenge-muted">
+                  고르지 않아도 바로 시작할 수 있어요.
+                  <br />
+                  짝꿍에게는 닉네임과 날짜별 완료 여부만 보여요.
+                </p>
+                {errors.partner && (
+                  <p className="challenge-alert" role="alert">
+                    {errors.partner}
+                  </p>
+                )}
+              </fieldset>
+            )}
+            {isPairChallengeEnabled && !partnersError && partners?.length === 0 && (
+              <p className="challenge-muted">
+                {pendingCount > 0 ? (
+                  <>
+                    보낸 초대를 기다리고 있어요.
+                    <br />
+                    짝꿍이 수락하면 함께하는 챌린지도 만들 수 있어요.
+                  </>
+                ) : (
+                  <>
+                    짝꿍이 생기면 함께하는 챌린지도 만들 수 있어요.
+                    <br />
+                    서로 완료한 날을 볼 수 있어요.
+                  </>
+                )}
+              </p>
+            )}
 
             {serverError && (
               <p className="challenge-alert" role="alert">
