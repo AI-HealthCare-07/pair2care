@@ -127,7 +127,7 @@ class TestCheckupRecordsAPI(TestCase):
         assert body["previous"]["id"] == first.json()["predictions"][0]["id"]
         assert body["changed_inputs"] == [{"feature": "weight_kg", "before": 78.2, "after": 76.0, "direction": "NONE"}]
 
-    async def test_rule_violations_are_400(self) -> None:
+    async def test_rule_violations_are_422(self) -> None:
         async with new_client() as client:
             await self.login(client, "ck-400@example.com")
             # 서버는 한국 날짜로 미래를 판단, CI(UTC)의 date.today()면 한국 0~9시에 "내일"이 오늘이 됨
@@ -135,9 +135,10 @@ class TestCheckupRecordsAPI(TestCase):
             pressure = await client.post(URL, json=checkup_body(systolic_bp=80, diastolic_bp=90))
             empty = await client.post(URL, json={"checked_on": date.today().isoformat()})
 
+        assert future.status_code == pressure.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert future.json() == {"detail": "검진 날짜는 오늘 이후로 입력할 수 없어요."}
         assert pressure.json() == {"detail": "수축기 혈압(높은 값)이 이완기 혈압(낮은 값)보다 커야 해요."}
-        assert empty.status_code == status.HTTP_400_BAD_REQUEST
+        assert empty.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert empty.json() == {"detail": "검진 수치를 하나 이상 입력해 주세요."}
         assert not await CheckupRecord.all().exists()
 
@@ -216,7 +217,7 @@ class TestCheckupRecordsAPI(TestCase):
             created = await client.post(URL, json={"checked_on": date.today().isoformat(), "hba1c": 5.5})
             response = await client.patch(f"{URL}/{created.json()['checkup_record']['id']}", json={"hba1c": None})
 
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert response.json() == {"detail": "검진 수치를 하나 이상 입력해 주세요."}
 
     async def test_delete_keeps_prediction_history(self) -> None:

@@ -91,7 +91,7 @@ class TestHealthLogsAPI(TestCase):
         assert response.json()["value"] == 70.4
         assert response.json()["unit"] == "kg"
 
-    async def test_rule_violations_are_400(self) -> None:
+    async def test_rule_violations_are_422(self) -> None:
         async with new_client() as client:
             await self.login(client, "hl-400@example.com")
             weekly = await self.post(client, log_type="WALK_DAYS", value=3)
@@ -101,6 +101,9 @@ class TestHealthLogsAPI(TestCase):
             pressure = await self.post(client, log_type="BLOOD_PRESSURE", value=80, value2=90)
             decimals = await self.post(client, log_type="WEIGHT", value=70.25)
 
+        assert {weekly.status_code, future.status_code, pressure.status_code, decimals.status_code} == {
+            status.HTTP_422_UNPROCESSABLE_CONTENT
+        }
         assert weekly.json() == {"detail": "주간 기록은 주간 기록 API로 저장해 주세요."}
         assert future.json() == {"detail": "아직 오지 않은 시각으로는 기록할 수 없어요."}
         assert pressure.json() == {"detail": "수축기 혈압(높은 값)이 이완기 혈압(낮은 값)보다 커야 해요."}
@@ -178,6 +181,9 @@ class TestHealthLogsAPI(TestCase):
             )
             missing = await client.get(URL, params={"log_type": "WEIGHT"})
 
+        assert {unknown.status_code, reversed_.status_code, too_long.status_code} == {
+            status.HTTP_422_UNPROCESSABLE_CONTENT
+        }
         assert unknown.json() == {"detail": "알 수 없는 기록 종류예요."}
         assert reversed_.json() == {"detail": "시작 날짜가 끝 날짜보다 늦어요."}
         assert too_long.json() == {"detail": "한 번에 366일까지 조회할 수 있어요."}
@@ -197,19 +203,20 @@ class TestHealthLogsAPI(TestCase):
 
         assert updated.status_code == status.HTTP_200_OK
         assert (updated.json()["value"], updated.json()["value2"], updated.json()["memo"]) == (135, 90, None)
+        assert bad.status_code == type_change.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert bad.json() == {"detail": "수축기 혈압(높은 값)이 이완기 혈압(낮은 값)보다 커야 해요."}
         assert type_change.json() == {"detail": "기록 종류는 바꿀 수 없어요. 지우고 새로 저장해 주세요."}
         assert deleted.status_code == status.HTTP_204_NO_CONTENT
         assert not await HealthLog.filter(id=log_id).exists()
 
-    async def test_update_measured_at_null_is_400(self) -> None:
-        # 수정에서 measured_at null은 "지금"으로 바꾸지 않고 400 (조용히 오늘로 옮겨지는 것 방지, #105 리뷰)
+    async def test_update_measured_at_null_is_422(self) -> None:
+        # 수정에서 measured_at null은 "지금"으로 바꾸지 않고 422 (조용히 오늘로 옮겨지는 것 방지, #105 리뷰)
         async with new_client() as client:
             await self.login(client, "hl-null-time@example.com")
             created = await self.post(client, log_type="WEIGHT", value=70, measured_at=at(2, 8))
             response = await client.patch(f"{URL}/{created.json()['id']}", json={"measured_at": None})
 
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert response.json() == {"detail": "측정 시각을 입력해 주세요."}
         row = await HealthLog.get(id=created.json()["id"])
         assert row.measured_at.astimezone(KST).isoformat() == at(2, 8)
@@ -221,6 +228,7 @@ class TestHealthLogsAPI(TestCase):
             yesterday = await self.post(client, log_type="STEPS", value=3000, measured_at=at(2, 9))
             response = await client.patch(f"{URL}/{yesterday.json()['id']}", json={"measured_at": at(1, 20)})
 
+        assert response.status_code == status.HTTP_409_CONFLICT  # 저장된 다른 날 기록과 비교해야 앎
         assert response.json() == {"detail": "그 날짜에는 이미 기록이 있어요. 그 기록을 고쳐 주세요."}
 
     async def test_weekly_row_cannot_be_patched(self) -> None:
@@ -230,6 +238,7 @@ class TestHealthLogsAPI(TestCase):
             row = await HealthLog.get(log_type="WALK_DAYS")
             response = await client.patch(f"{URL}/{row.id}", json={"value": 4})
 
+        assert response.status_code == status.HTTP_409_CONFLICT  # 저장된 행이 주간 기록이라서
         assert response.json() == {"detail": "주간 기록은 주간 기록 API로 고쳐 주세요."}
 
     async def test_others_log_is_404(self) -> None:
@@ -290,6 +299,9 @@ class TestHealthLogsAPI(TestCase):
             out_of_range = await client.put(f"{URL}/weekly/{monday}", json={"walk_days": 8})
             old_get = await client.get(f"{URL}/weekly/{monday - timedelta(days=14)}")
 
+        assert {one_side.status_code, not_monday.status_code, too_old.status_code} == {
+            status.HTTP_422_UNPROCESSABLE_CONTENT
+        }
         assert one_side.json() == mixed.json() == {"detail": "수면 시간은 주중과 주말을 함께 입력해 주세요."}
         assert not_monday.json() == {"detail": "주간 기록은 그 주 월요일 날짜로 보내 주세요."}
         assert too_old.json() == {"detail": "주간 기록은 이번 주와 지난주만 저장할 수 있어요."}

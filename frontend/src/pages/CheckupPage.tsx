@@ -10,7 +10,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { dateInSeoul } from '../api/challenges'
 import { createCheckup } from '../api/checkups'
-import { ApiError } from '../api/client'
+import { hasServerDetail } from '../api/client'
 import Button from '../components/common/Button'
 import Input from '../components/common/Input'
 import TopBar from '../components/common/TopBar'
@@ -73,7 +73,7 @@ export default function CheckupPage() {
       }
       navigate('/prediction', { replace: true })
     } catch (error) {
-      setFormError(error instanceof ApiError && error.status === 400 ? error.message : SAVE_FAILED)
+      setFormError(hasServerDetail(error) ? error.message : SAVE_FAILED)
       setSaving(false)
     }
   }
