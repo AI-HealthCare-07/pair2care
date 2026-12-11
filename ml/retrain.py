@@ -5,12 +5,12 @@
 """
 
 import argparse
-import contextlib
-import glob
 import hashlib
 import io
 import json
+import logging
 import os
+import re
 import stat
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
@@ -63,6 +63,9 @@ from ml.train import (
     setup_mlflow,
     split_holdout,
 )
+
+logger = logging.getLogger(__name__)  # 파일 경로 같은 운영 경고만 (쌍 내용은 안 남김)
+TEMP_MARK: Final = "p2c-tmp-"  # 우리 임시 파일 표시 (scripts/export_feedback.py와 같음). 정리는 이 꼴만 지움
 
 # 후보 = 학습용 쌍(x, y)으로 만들어 시험 입력에 확률을 냄. 만들 수 없으면 None
 Candidate = Callable[[pd.DataFrame, pd.Series, pd.DataFrame], np.ndarray | None]
@@ -1579,14 +1582,20 @@ def write_text_atomically(path: Path, text: str) -> None:
     내용은 0600 임시 파일에 먼저 쓰고 최종 권한은 다 쓴 뒤에 붙임 → 기존 파일이 읽기 전용(0440)이어도 바꿀 수 있음
     (scripts/export_feedback.py와 같은 규칙, #355 후속 리뷰).
     임시 파일은 매번 새 이름(mkstemp, 처음부터 0600), 권한은 열린 파일에 직접(fchmod) 붙임 (#370 리뷰).
-    시작할 때 지난 실행이 강제 종료로 남긴 임시 사본(.이름.*.tmp)을 지움. 재학습은 사람이 한 번에 하나만 돌려서(동시 실행
-    없음) 남은 사본은 모두 끝난 실행의 것. 쓰는 순서: 내용 → flush, fsync → 최종 권한 → 바꾸기 (#376 리뷰)
+    시작할 때 지난 실행이 강제 종료로 남긴 우리 임시 사본만 지움(.이름.p2c-tmp-무작위.tmp와 예전 고정 이름 .이름.tmp,
+    다른 파일은 안 건드림). 재학습은 사람이 한 번에 하나만 돌려서(동시 실행 없음) 남은 사본은 모두 끝난 실행의 것.
+    지우지 못하면 경고(경로만). 쓰는 순서: 내용 → flush, fsync → 최종 권한 → 바꾸기 (#376 리뷰)
     """
     final_mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
-    for leftover in path.parent.glob(f".{glob.escape(path.name)}.*tmp"):
-        with contextlib.suppress(OSError):  # 지울 수 없는 사본은 건너뛰고 이번 쓰기는 새 이름으로
+    ours = re.compile(rf"\.{re.escape(path.name)}\.{re.escape(TEMP_MARK)}[A-Za-z0-9_]+\.tmp")
+    for leftover in path.parent.iterdir():
+        if leftover.name != f".{path.name}.tmp" and not ours.fullmatch(leftover.name):
+            continue
+        try:
             leftover.unlink()
-    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+        except OSError:
+            logger.warning("지난 실행의 임시 사본을 지우지 못함, 직접 지워야 함: %s", leftover)
+    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.{TEMP_MARK}", suffix=".tmp")
     temporary = Path(name)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as file:

@@ -26,12 +26,11 @@
 """
 
 import asyncio
-import contextlib
 import csv
-import glob
 import io
 import os
 import random
+import re
 import stat
 import tempfile
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
@@ -57,6 +56,7 @@ MAX_GAP_DAYS: Final = 30
 TEST_EMAIL_DOMAIN: Final = "@example.com"
 DEFAULT_EXPORT_PATH: Final = "/tmp/feedback_pairs.csv"
 PRIVATE_FILE_MODE: Final = 0o600  # 새로 만드는 쌍 CSV, 요약 JSON은 실행한 계정만 읽고 씀
+TEMP_MARK: Final = "p2c-tmp-"  # 우리 임시 파일 표시 (.이름.p2c-tmp-무작위.tmp). 정리는 이 꼴만 지움
 DEFAULT_SELECTION_BIAS_PATH: Final = (
     "/tmp/selection_bias.json"  # 같은 실행의 치우침 요약 (집계만, retrain.py --selection-bias)
 )
@@ -304,7 +304,7 @@ def write_text_atomically(path: Path, text: str, mode: int | None = None) -> Non
     """
     final_mode = mode if mode is not None else existing_mode(path)
     remove_stale_temporaries(path)
-    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.{TEMP_MARK}", suffix=".tmp")
     temporary = Path(name)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as file:
@@ -318,17 +318,33 @@ def write_text_atomically(path: Path, text: str, mode: int | None = None) -> Non
         raise
 
 
+def is_our_temporary(candidate: str, target_name: str) -> bool:
+    """이 파일을 쓰다 남은 우리 임시 사본인가: .이름.p2c-tmp-(mkstemp 무작위).tmp, 또는 예전 고정 이름 .이름.tmp.
+
+    이름 앞뒤만 보면 .pairs.csv.backup.tmp 같은 다른 파일이나, 출력 이름이 겹치는 파일까지 지울 수 있어서
+    우리 표시(TEMP_MARK)와 mkstemp 무작위 문자 꼴로만 고름 (#376 리뷰).
+    """
+    if candidate == f".{target_name}.tmp":
+        return True
+    pattern = rf"\.{re.escape(target_name)}\.{re.escape(TEMP_MARK)}[A-Za-z0-9_]+\.tmp"
+    return re.fullmatch(pattern, candidate) is not None
+
+
 def remove_stale_temporaries(path: Path) -> None:
-    """같은 폴더에서 이 파일의 지난 임시 사본(.이름.*.tmp, 예전 고정 이름 .이름.tmp 포함)을 지움.
+    """같은 폴더에서 이 파일의 지난 임시 사본(is_our_temporary)만 지움.
 
     쓰다가 강제 종료되면 임시 사본(쌍 CSV면 설문 입력과 검진 정답)이 남는데, 학습 끝나면 바로 지운다는 보관 규칙
     (docs/feedback-loop.md ⑤)을 지키려면 다음 실행이 회수해야 함 (#376 리뷰). 이 스크립트는 서버에서 사람이 한 번에 하나만
     돌리는 운영 절차라(동시 실행 없음), 시작할 때 남아 있는 사본은 모두 끝난 실행의 것.
-    지울 수 없는 사본(권한)은 건너뛰고 이번 쓰기는 새 이름으로 계속함.
+    지울 수 없으면 경고 로그(경로만, 내용은 안 남김)를 남겨 운영자가 회수하게 하고, 이번 쓰기는 새 이름으로 계속함.
     """
-    for leftover in path.parent.glob(f".{glob.escape(path.name)}.*tmp"):
-        with contextlib.suppress(OSError):
+    for leftover in path.parent.iterdir():
+        if not is_our_temporary(leftover.name, path.name):
+            continue
+        try:
             leftover.unlink()
+        except OSError:
+            logger.warning("지난 실행의 임시 사본을 지우지 못함, 직접 지워야 함: %s", leftover)
 
 
 def set_file_mode(descriptor: int, path: Path, mode: int) -> None:
