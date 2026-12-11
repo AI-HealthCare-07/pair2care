@@ -3,7 +3,8 @@
 숫자와 판정은 app/services/record_review_rules.py가 7-3 대시보드와 같은 요약 함수(summarize_week_logs)로 만들고,
 여기서는 기간을 정해 조회하고 감싸기만 함.
 넘기는 것 = 기간, 주 날짜 문장, 종류별 횟수(날 수)와 평균·합계, 혈압 180/120 이상 횟수(혈압일 때만),
-            혈당 300 이상·70 미만 횟수(혈당일 때만), 그 기준값 문장(alert_rules, 숫자 대조용), 기록 빠진 날("12월 3일"), 그 전 주 대비 차이와 방향
+            혈당 300 이상·70 미만 횟수(혈당일 때만), 그 기준값 문장(alert_rules, 숫자 대조용), 기록 빠진 날("12월 3일"), 그 전 주 대비 차이와 방향(이번 주면 같은 요일까지),
+            혈당 안내 문장(기록 화면 #349와 같음)
 안 넘기는 것 = 메모(자유 입력, IN-5), 하나하나의 기록 값과 시각, 주간 기록 6종, 위험도, 챌린지
 """
 
@@ -14,10 +15,12 @@ from ai_worker.chatbot.tool_base import TOOLS, ToolArgs, ToolContext, ToolResult
 from app.models.health_logs import HealthLog, HealthLogType
 from app.repositories.health_log_repository import HealthLogRepository
 from app.services.challenge_chat_rules import week_start_of
+from app.services.dashboard import MAX_BUCKET_ROWS
 from app.services.health_log_rules import KST
 from app.services.record_review_rules import DAILY_LOG_TYPES, DailyLogType, record_review_fallback, review_facts
 
-WEEK_ROW_LIMIT: Final = 2000  # 한 주 하루 기록 상한 (하루 여러 번 재는 혈압·혈당도 넉넉히)
+# 7-3 요약 카드와 같은 상한 → 대시보드와 챗봇 숫자가 언제나 같음 (#357 CodeRabbit). 한 주 2만 개(하루 2,800개)는 손으로 넣을 수 없는 양
+WEEK_ROW_LIMIT: Final = MAX_BUCKET_ROWS
 
 
 class RecordReviewArgs(ToolArgs):
@@ -44,9 +47,11 @@ class RecordReviewTool:
         "records : 종류별 횟수(count)나 기록한 날 수(days_logged)와 평균(avg), 음주·운동은 합계(total), "
         "컨디션은 좋음·보통·나쁨 날 수. "
         "vs_last_week : 그 전 주 대비, direction UP 늘어남, DOWN 줄어듦, SAME 같음, difference는 차이(부호 없음). "
+        "이번 주는 그 전 주도 같은 요일까지만 비교해요(vs_last_week_range). "
         "좋아졌다, 나빠졌다는 말하지 않아요. "
         "severe_bp_count : 180/120 이상으로 잰 횟수, glucose_high_count : 혈당 300 이상 횟수, "
-        "glucose_low_count : 혈당 70 미만 횟수. 1번 이상이면 다시 재 보고 계속 그러면 진료를 권해요. "
+        "glucose_low_count : 혈당 70 미만 횟수. "
+        "혈압은 1번 이상이면 다시 재 보고 비슷하면 진료를 권하고, 혈당은 glucose_guide 문장을 그대로 안내해요. "
         "기준값을 말할 땐 alert_rules 문장을 그대로 써요. "
         "missing_dates : 그 주 오늘까지 기록이 없는 날"
     )

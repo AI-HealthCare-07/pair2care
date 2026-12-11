@@ -28,6 +28,14 @@ SEVERE_BP_TEXT: Final = "180/120 이상"
 GLUCOSE_HIGH_TEXT: Final = f"{GLUCOSE_HIGH} 이상"
 GLUCOSE_LOW_TEXT: Final = f"{GLUCOSE_LOW} 미만"
 
+# 기록 화면 안내 카드와 같은 문구 (frontend GlucoseAlertCard.tsx, #349). 고칠 때 두 곳을 같은 PR에서
+GLUCOSE_HIGH_GUIDE: Final = "공복이나 식후 2시간에 한 번 더 재 보시고, 다시 재도 높으면 진료를 받아 보세요."
+GLUCOSE_LOW_GUIDE: Final = (
+    "주스를 반 컵 정도 마시고 15분쯤 쉰 뒤 다시 재 보세요. "
+    "다시 재도 낮거나 어지럼, 식은땀, 손 떨림 같은 증상이 있으면 진료를 받아 보세요."
+)
+SEVERE_BP_GUIDE: Final = "다시 재 봐도 비슷하면 진료를 받아 보세요."
+
 PeriodArg = Literal["this_week", "last_week"]
 DailyLogType = Literal["BLOOD_PRESSURE", "BLOOD_GLUCOSE", "STEPS", "WEIGHT", "ALCOHOL", "EXERCISE", "CONDITION"]
 # 하루 기록 7종 (주간 기록 6종은 이 Tool에서 다루지 않음)
@@ -134,6 +142,18 @@ def week_text(week_start: date) -> str:
     return f"{day_text(week_start)} ~ {day_text(week_start + timedelta(days=DAYS_IN_WEEK - 1))}"
 
 
+def compare_end(week_start: date, today: date, period: str) -> date:
+    """그 전 주를 어디까지 비교할지 (마지막 날 포함).
+
+    이번 주는 아직 안 끝나서 그 전 주도 같은 요일까지만 (수요일에 물으면 월~수끼리, 지연 #357 리뷰).
+    지난주는 다 끝난 주라 그 전 주 7일 전체와 비교.
+    """
+    previous_start = week_start - timedelta(days=DAYS_IN_WEEK)
+    if period == "this_week":
+        return previous_start + timedelta(days=min((today - week_start).days, DAYS_IN_WEEK - 1))
+    return week_start - timedelta(days=1)
+
+
 def condition_days(rows: Sequence[HealthLog]) -> dict[str, int]:
     values = [row.value for row in rows if row.log_type == HealthLogType.CONDITION]
     return {
@@ -200,13 +220,23 @@ def review_facts(
         **({"severe_bp": SEVERE_BP_TEXT} if "BLOOD_PRESSURE" in records else {}),
         **({"glucose_high": GLUCOSE_HIGH_TEXT, "glucose_low": GLUCOSE_LOW_TEXT} if "BLOOD_GLUCOSE" in records else {}),
     }
+    guide = {
+        **({"high": GLUCOSE_HIGH_GUIDE} if facts.get("glucose_high_count") else {}),
+        **({"low": GLUCOSE_LOW_GUIDE} if facts.get("glucose_low_count") else {}),
+    }
+    if guide:
+        facts["glucose_guide"] = guide  # 안내 문장 속 15분, 2시간도 숫자 대조에 걸리지 않게
     if alert_rules:
         # 숫자 대조(공통 틀 4절)는 facts 안 숫자만 허용해서, LLM이 "180/120 이상"이라고 말하려면 기준값도 facts에 있어야 함
         facts["alert_rules"] = alert_rules
     facts["missing_dates"] = {
         kind: [day_text(day) for day in missing_days(rows, HealthLogType(kind), week_start, today)] for kind in records
     }
-    last_summary = summarize_week_logs([row for row in last_rows if row.log_type in records])
+    previous_start = week_start - timedelta(days=DAYS_IN_WEEK)
+    until = compare_end(week_start, today, period)
+    facts["vs_last_week_range"] = f"{day_text(previous_start)} ~ {day_text(until)}"
+    compared_rows = [row for row in last_rows if row.log_type in records and kst_date(row.measured_at) <= until]
+    last_summary = summarize_week_logs(compared_rows)
     this_summary = {kind: item for kind, item in summary.items() if kind != "CONDITION"}
     facts["vs_last_week"] = compare_weeks(this_summary, last_summary)
     return RecordReviewFacts("ok", facts)
@@ -257,11 +287,13 @@ def record_review_fallback(result: FactsResult) -> str:
     sentences = [f"{head} 기록이에요."]
     sentences += [record_sentence(kind, item) for kind, item in facts["records"].items()]
     if facts.get("severe_bp_count"):
-        sentences.append(f"{SEVERE_BP_TEXT}으로 잰 적이 {facts['severe_bp_count']}번 있어요.")
+        sentences.append(f"{SEVERE_BP_TEXT}으로 잰 적이 {facts['severe_bp_count']}번 있어요. {SEVERE_BP_GUIDE}")
     if facts.get("glucose_high_count"):
-        sentences.append(f"혈당이 {GLUCOSE_HIGH_TEXT}이었던 적이 {facts['glucose_high_count']}번 있어요.")
+        sentences.append(
+            f"혈당이 {GLUCOSE_HIGH_TEXT}이었던 적이 {facts['glucose_high_count']}번 있어요. {GLUCOSE_HIGH_GUIDE}"
+        )
     if facts.get("glucose_low_count"):
-        sentences.append(f"혈당이 {GLUCOSE_LOW_TEXT}이었던 적이 {facts['glucose_low_count']}번 있어요.")
-    if facts.get("severe_bp_count") or facts.get("glucose_high_count") or facts.get("glucose_low_count"):
-        sentences.append("다시 재 봐도 비슷하면 진료를 받아 보세요.")
+        sentences.append(
+            f"혈당이 {GLUCOSE_LOW_TEXT}이었던 적이 {facts['glucose_low_count']}번 있어요. {GLUCOSE_LOW_GUIDE}"
+        )
     return " ".join(sentences)

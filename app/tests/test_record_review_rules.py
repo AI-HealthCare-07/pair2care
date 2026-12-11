@@ -212,7 +212,9 @@ def test_fallback_sums_alcohol_and_exercise_and_glucose_alert() -> None:
     assert text.startswith("지난주(11월 30일 ~ 12월 6일) 기록이에요.")
     assert "음주는 2번 기록했고 모두 3.5잔이에요." in text
     assert "운동은 1번 기록했고 모두 30분이에요." in text
-    assert text.endswith("혈당이 300 이상이었던 적이 1번 있어요. 다시 재 봐도 비슷하면 진료를 받아 보세요.")
+    assert text.endswith(
+        "혈당이 300 이상이었던 적이 1번 있어요. 공복이나 식후 2시간에 한 번 더 재 보시고, 다시 재도 높으면 진료를 받아 보세요."
+    )
 
 
 def test_alert_rules_put_thresholds_into_facts_for_number_check() -> None:
@@ -225,3 +227,37 @@ def test_alert_rules_put_thresholds_into_facts_for_number_check() -> None:
     assert bp["alert_rules"] == {"severe_bp": "180/120 이상"}
     assert "alert_rules" not in steps
     assert glucose["alert_rules"] == {"glucose_high": "300 이상", "glucose_low": "70 미만"}
+
+
+def test_this_week_compares_with_last_week_until_same_weekday() -> None:
+    # 수요일에 물으면 지난주도 수요일까지만 (지연 #357 리뷰 : 3일치 합계 vs 7일치 합계면 거의 항상 DOWN)
+    this_week = [log(HealthLogType.ALCOHOL, 30, "2")]
+    last_week = [log(HealthLogType.ALCOHOL, 25, "3"), log(HealthLogType.ALCOHOL, 27, "7")]  # 수요일, 금요일
+
+    facts = review_facts(this_week, last_week, THIS_MONDAY, TODAY, "this_week", "ALCOHOL").facts
+
+    assert facts["vs_last_week_range"] == "11월 23일 ~ 11월 25일"
+    assert facts["vs_last_week"] == {"ALCOHOL": {"total": {"direction": "DOWN", "difference": 1.0}}}
+
+
+def test_last_week_compares_whole_weeks() -> None:
+    last = [log(HealthLogType.ALCOHOL, 23, "2")]
+    before = [log(HealthLogType.ALCOHOL, 16, "3"), log(HealthLogType.ALCOHOL, 22, "7")]  # 그 전 주 월요일, 일요일
+
+    facts = review_facts(last, before, date(2026, 11, 23), TODAY, "last_week", "ALCOHOL").facts
+
+    assert facts["vs_last_week_range"] == "11월 16일 ~ 11월 22일"
+    assert facts["vs_last_week"] == {"ALCOHOL": {"total": {"direction": "DOWN", "difference": 8.0}}}
+
+
+def test_glucose_guide_matches_record_screen_only_when_counted() -> None:
+    # 기록 화면 GlucoseAlertCard(#349)와 같은 안내. 15분, 2시간도 숫자 대조에 걸리지 않게 facts에 넣음
+    low = review_facts([log(HealthLogType.BLOOD_GLUCOSE, 30, "65")], [], THIS_MONDAY, TODAY, "this_week", None)
+    normal = review_facts([log(HealthLogType.BLOOD_GLUCOSE, 30, "110")], [], THIS_MONDAY, TODAY, "this_week", None)
+
+    assert set(low.facts["glucose_guide"]) == {"low"}
+    assert "glucose_guide" not in normal.facts
+    assert record_review_fallback(low).endswith(
+        "혈당이 70 미만이었던 적이 1번 있어요. 주스를 반 컵 정도 마시고 15분쯤 쉰 뒤 다시 재 보세요. "
+        "다시 재도 낮거나 어지럼, 식은땀, 손 떨림 같은 증상이 있으면 진료를 받아 보세요."
+    )

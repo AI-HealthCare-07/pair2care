@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from ai_worker.chatbot.tool_base import ToolContext, ToolResult
 from ai_worker.chatbot.tools.record_review import RecordReviewArgs, RecordReviewTool
 from app.models.health_logs import HealthLog, HealthLogType
+from app.services.dashboard import MAX_BUCKET_ROWS
 from app.services.health_log_rules import KST
 from app.services.record_review_rules import DAILY_LOG_TYPES
 
@@ -55,7 +56,8 @@ class RecordReviewToolTests(IsolatedAsyncioTestCase):
         result = await RecordReviewTool().run(CTX, RecordReviewArgs())
 
         this_call, last_call = list_in_range.await_args_list
-        user_id, kinds, start, end, _ = this_call.args
+        user_id, kinds, start, end, limit = this_call.args
+        assert limit == MAX_BUCKET_ROWS  # 7-3 요약 카드와 같은 상한 → 대시보드와 숫자가 같음
         assert (user_id, start, end) == (
             7,
             datetime(2026, 12, 7, tzinfo=KST),
