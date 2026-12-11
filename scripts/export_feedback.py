@@ -337,6 +337,10 @@ def remove_stale_temporaries(path: Path) -> None:
     (docs/feedback-loop.md ⑤)을 지키려면 다음 실행이 회수해야 함 (#376 리뷰). 이 스크립트는 서버에서 사람이 한 번에 하나만
     돌리는 운영 절차라(동시 실행 없음), 시작할 때 남아 있는 사본은 모두 끝난 실행의 것.
     지울 수 없으면 경고 로그(경로만, 내용은 안 남김)를 남겨 운영자가 회수하게 하고, 이번 쓰기는 새 이름으로 계속함.
+
+    운영 전제 (이 정리가 남의 파일을 지우지 않으려면): 운영 계정 하나가 실행하고, 그 계정이 출력 폴더의 목록을 읽고 쓸 수
+    있음 / 출력 이름은 짧은 고정 이름(pairs.csv, selection_bias.json, 모델 JSON 파일 이름) / 실행은 순차(동시 실행 없음).
+    그래서 우리 표시가 붙은 .이름.p2c-tmp-무작위.tmp는 지난 실행이 남긴 것뿐임.
     """
     for leftover in path.parent.iterdir():
         if not is_our_temporary(leftover.name, path.name):

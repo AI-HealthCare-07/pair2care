@@ -318,6 +318,18 @@ def test_atomic_write_removes_copies_left_by_an_interrupted_run(tmp_path: Path) 
     assert sorted(item.name for item in tmp_path.iterdir()) == sorted([*kept, "pairs.csv"])
 
 
+def test_summary_write_keeps_output_whose_name_overlaps_its_temp_area(tmp_path: Path) -> None:
+    # 리뷰 예: 같은 폴더에서 쌍 CSV 이름을 .selection_bias.json.pairs.tmp로 두고 요약을 selection_bias.json으로 쓰면,
+    # 요약 저장 직전 정리가 방금 만든 CSV를 지우면 안 됨 (#376 리뷰) → 우리 표시가 붙은 이름만 지움
+    csv_output = tmp_path / ".selection_bias.json.pairs.tmp"
+    csv_output.write_text("seq,person\n1,1\n", encoding="utf-8")
+
+    write_text_atomically(tmp_path / "selection_bias.json", '{"diseases": []}')
+
+    assert csv_output.read_text(encoding="utf-8") == "seq,person\n1,1\n"
+    assert sorted(item.name for item in tmp_path.iterdir()) == [".selection_bias.json.pairs.tmp", "selection_bias.json"]
+
+
 def test_leftover_copy_that_cannot_be_removed_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # 지울 수 없는 임시 사본은 조용히 넘기지 않고 경고(경로만)를 남겨 운영자가 회수하게 함. 이번 쓰기는 계속 (#376 리뷰)
     target = tmp_path / "pairs.csv"

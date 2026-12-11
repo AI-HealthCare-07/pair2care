@@ -1584,7 +1584,9 @@ def write_text_atomically(path: Path, text: str) -> None:
     임시 파일은 매번 새 이름(mkstemp, 처음부터 0600), 권한은 열린 파일에 직접(fchmod) 붙임 (#370 리뷰).
     시작할 때 지난 실행이 강제 종료로 남긴 우리 임시 사본만 지움(.이름.p2c-tmp-무작위.tmp와 예전 고정 이름 .이름.tmp,
     다른 파일은 안 건드림). 재학습은 사람이 한 번에 하나만 돌려서(동시 실행 없음) 남은 사본은 모두 끝난 실행의 것.
-    지우지 못하면 경고(경로만). 쓰는 순서: 내용 → flush, fsync → 최종 권한 → 바꾸기 (#376 리뷰)
+    지우지 못하면 경고(경로만). 쓰는 순서: 내용 → flush, fsync → 최종 권한 → 바꾸기 (#376 리뷰).
+    운영 전제: 운영 계정 하나가 실행, 그 계정이 --out-dir 목록을 읽고 쓸 수 있음, 출력 이름은 고정(모델 JSON 파일 이름),
+    순차 실행. 그래서 우리 표시가 붙은 임시 사본은 지난 실행이 남긴 것뿐임 (scripts/export_feedback.py와 같은 전제)
     """
     final_mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
     ours = re.compile(rf"\.{re.escape(path.name)}\.{re.escape(TEMP_MARK)}[A-Za-z0-9_]+\.tmp")

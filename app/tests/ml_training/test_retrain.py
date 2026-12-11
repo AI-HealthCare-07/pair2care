@@ -1892,6 +1892,20 @@ def test_record_then_save_keeps_old_json_when_writing_fails(tmp_path: Path, monk
     assert list(tmp_path.iterdir()) == [old]  # 임시 파일도 안 남음
 
 
+def test_record_then_save_removes_only_our_leftover_copies(tmp_path: Path) -> None:
+    # 강제 종료로 남은 우리 임시 사본(.이름.p2c-tmp-무작위.tmp, 예전 .이름.tmp)만 다음 저장이 지움.
+    # 백업이나 이름이 겹치는 다른 출력은 남김 (#376 리뷰, export와 같은 규칙)
+    cfg = DISEASES["diabetes"]
+    ours = [f".{cfg.file_name}.p2c-tmp-a1b2_c3.tmp", f".{cfg.file_name}.tmp"]
+    kept = [f".{cfg.file_name}.backup.tmp", f".{cfg.file_name}.p2c-tmp-.tmp", ".hypertension.json.p2c-tmp-k3.tmp"]
+    for name in [*ours, *kept]:
+        (tmp_path / name).write_text("{}", encoding="utf-8")
+
+    record_then_save({}, {"model_version": "diabetes_risk:v3"}, cfg, tmp_path, lambda _: None)
+
+    assert sorted(item.name for item in tmp_path.iterdir()) == sorted([*kept, cfg.file_name])
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows는 파일 권한 비트가 없음 → CI(Linux)에서 확인")
 def test_record_then_save_replaces_read_only_json_and_keeps_its_mode(tmp_path: Path) -> None:
     # 기존 JSON이 읽기 전용(0440)이어도 새 JSON으로 바꿀 수 있어야 함: 0600 임시 파일에 쓰고, 최종 권한은 쓴 뒤에 (#355 후속 리뷰)
