@@ -18,6 +18,7 @@ from app.services.dashboard_rules import (
     summarize_challenges,
     summarize_week_logs,
     summarize_week_meals,
+    was_running_in_week,
 )
 from app.services.health_log_rules import KST
 
@@ -267,3 +268,11 @@ def test_week_meals_average_of_logged_days() -> None:
     same_day = summarize_week_meals([(utc_midnight, {"kcal": 100}), (kst(17), {"kcal": 300})])
     assert same_day is not None
     assert same_day["days_logged"] == 1
+
+
+def test_was_running_in_week_keeps_challenges_ended_on_or_after_monday() -> None:
+    # api.md 7-3 · 8-9 : 그 주 월요일 이후에 끝났으면 그 주까지는 넣음 (월~끝난 날 체크는 진짜 기록, #354)
+    assert was_running_in_week(None, MONDAY)  # 끝나는 날 없음
+    assert was_running_in_week(MONDAY, MONDAY)  # 그 주 월요일에 끝남
+    assert was_running_in_week(MONDAY + timedelta(days=2), MONDAY)  # 그 주 수요일에 끝남
+    assert not was_running_in_week(MONDAY - timedelta(days=1), MONDAY)  # 지난주 일요일에 끝남

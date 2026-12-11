@@ -22,6 +22,7 @@ from app.services.dashboard_rules import (
     summarize_challenges,
     summarize_week_logs,
     summarize_week_meals,
+    was_running_in_week,
 )
 from app.services.health_log_rules import KST, RULES, kst_day_range, unprocessable
 from app.services.prediction.service import explain_of
@@ -123,8 +124,15 @@ class DashboardService:
         }
 
     async def week_challenge(self, user_id: int, week_start: date) -> dict[str, Any] | None:
-        """내 ACTIVE 챌린지들의 그 주 달성 (개인 목표가 있으면 그걸, 없으면 챌린지 목표)."""
-        joined = await self.challenge_repo.list_active_joined(user_id)
+        """그 주에 진행 중이던 내 JOINED 챌린지들의 그 주 달성 (개인 목표가 있으면 그걸, 없으면 챌린지 목표).
+
+        종료일이 그 주 월요일보다 앞인 챌린지는 뺌 (api.md 7-3 · 8-9, #354). 8-8 end의 ended_at이 생기면 그 날짜를 먼저 봄
+        """
+        joined = [
+            (challenge, membership)
+            for challenge, membership in await self.challenge_repo.list_active_joined(user_id)
+            if was_running_in_week(challenge.ends_on, week_start)
+        ]
         if not joined:
             return None
         dates = await self.challenge_repo.checked_dates_by_challenge(

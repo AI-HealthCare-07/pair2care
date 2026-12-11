@@ -9,6 +9,8 @@ from starlette import status
 from tortoise.contrib.test import TestCase
 
 from app.main import app
+from app.models.challenge_checks import ChallengeCheck
+from app.models.challenges import Challenge
 from app.models.health_profiles import HealthProfile
 from app.models.users import User
 from app.services.health_log_rules import KST
@@ -234,6 +236,25 @@ class TestDashboardAPI(TestCase):
         # 이번 주 걷기 1번 / 목표 3 + 2 → 1 ÷ 5 (api.md 7-3, 8-11과 같은 계산)
         assert response.json()["challenge"] == {"achieved_checks": 1, "target_checks": 5, "achievement_rate": 0.2}
         assert last_week.json()["challenge"]["achieved_checks"] == 0
+
+    async def test_summary_challenge_skips_challenges_ended_before_that_week(self) -> None:
+        # api.md 7-3 · 8-9 (#354) : 종료일이 그 주 월요일보다 앞이면 빼고, 그 주 안에 끝났으면 그 주까지는 넣음
+        monday = this_monday()
+        async with new_client() as client:
+            await self.login(client, "db-summary-ended@example.com")
+            user = await User.get(email="db-summary-ended@example.com")
+            walk = await client.post(CHALLENGE_URL, json={"title": "10분 걷기", "times_per_week": 3, "mode": "SOLO"})
+            water = await client.post(CHALLENGE_URL, json={"title": "물 6잔", "times_per_week": 2, "mode": "SOLO"})
+            walk_id, water_id = walk.json()["id"], water.json()["id"]
+            await Challenge.filter(id=walk_id).update(ends_on=monday - timedelta(days=1))  # 지난주 일요일에 끝남
+            await Challenge.filter(id=water_id).update(ends_on=monday)  # 이번 주 월요일에 끝남
+            await ChallengeCheck.create(challenge_id=water_id, user_id=user.id, checked_on=monday)
+            response = await client.get(f"{URL}/summary")
+            last_week = await client.get(f"{URL}/summary", params={"week_start": str(monday - timedelta(days=7))})
+
+        # 이번 주 : 걷기는 빠지고 물만 1 ÷ 2. 지난주 : 둘 다 그 주에 진행 중이라 목표 3 + 2
+        assert response.json()["challenge"] == {"achieved_checks": 1, "target_checks": 2, "achievement_rate": 0.5}
+        assert last_week.json()["challenge"]["target_checks"] == 5
 
     async def test_summary_before_survey_and_managed(self) -> None:
         async with new_client() as client:
