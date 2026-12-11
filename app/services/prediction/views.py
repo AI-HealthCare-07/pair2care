@@ -61,21 +61,18 @@ def pick_latest_rows(rows: Iterable[RiskPrediction]) -> list[RiskPrediction]:
     return [latest[key] for key in keys if key in latest]
 
 
-def drop_stale_criteria_without_model(
-    rows: list[RiskPrediction], current_checkup_id: int | None
-) -> list[RiskPrediction]:
-    """MODEL 행이 없는 질환(관리 중·나이 범위 밖, 12/1)의 기준표 행은 지금 유효한 최근 검진으로 만든 것만 남김.
+def drop_stale_criteria(rows: list[RiskPrediction], current_checkup_id: int | None) -> list[RiskPrediction]:
+    """기준표 행은 지금 유효한 최근 검진(오늘 기준 1년 안)으로 만든 것만 남김. MODEL 행은 그대로.
 
-    MODEL 행이 있는 질환은 pick_latest_rows가 "최신 MODEL보다 오래됐으면 숨김"으로 지난 판정을 거르는데,
-    MODEL 행이 없으면 그 기준점이 없음 → 판정에 쓴 검진이 지금 가장 최근이고 1년 이내인지로 거름.
+    - MODEL 행이 없는 질환(관리 중·나이 범위 밖, 12/1): 비교할 MODEL 행이 없어서 검진 id로 거름
+    - MODEL 행이 있는 질환도 같은 기준 (#371 리뷰): 검진이 1년 지나면 구간·대사증후군은 숨는데 판정만 남으면
+      "검진 기준 판정은 있는데 검진 줄은 없는" 카드가 됨. 다음 설문 때 다시 예측하면 기준표 없이 새로 만들어지는 것과 같은 결과
     (가장 최근 검진을 지우면 checkup_record_id가 null이 되고, 새 검진을 넣으면 다시 예측해서 새 행이 생김)
     """
-    model_diseases = {row.disease for row in rows if row.method == PredictionMethod.MODEL}
     return [
         row
         for row in rows
         if row.method == PredictionMethod.MODEL
-        or row.disease in model_diseases
         or (current_checkup_id is not None and row.checkup_record_id == current_checkup_id)
     ]
 

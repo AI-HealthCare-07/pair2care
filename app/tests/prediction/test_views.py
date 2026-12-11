@@ -12,7 +12,7 @@ from app.services.prediction.features import build_input_snapshot
 from app.services.prediction.model import load_model, to_level, to_score
 from app.services.prediction.views import (
     build_detail,
-    drop_stale_criteria_without_model,
+    drop_stale_criteria,
     find_changed_inputs,
     metabolic_to_response,
     pick_latest_rows,
@@ -88,18 +88,21 @@ def criteria_row(row_id: int, disease: Disease, checkup_record_id: int | None) -
 def test_criteria_without_model_row_needs_current_checkup() -> None:
     # 관리 중·나이 범위 밖(MODEL 없음, 12/1): 지금 가장 최근이고 유효한 검진으로 만든 판정만
     managed_current = criteria_row(1, Disease.HYPERTENSION, 7)
-    assert drop_stale_criteria_without_model([managed_current], current_checkup_id=7) == [managed_current]
-    assert drop_stale_criteria_without_model([managed_current], current_checkup_id=8) == []  # 더 최근 검진이 생김
-    assert drop_stale_criteria_without_model([managed_current], current_checkup_id=None) == []  # 검진 없음·1년 지남
+    assert drop_stale_criteria([managed_current], current_checkup_id=7) == [managed_current]
+    assert drop_stale_criteria([managed_current], current_checkup_id=8) == []  # 더 최근 검진이 생김
+    assert drop_stale_criteria([managed_current], current_checkup_id=None) == []  # 검진 없음·1년 지남
     deleted = criteria_row(2, Disease.HYPERTENSION, None)  # 판정에 쓴 검진을 지움 → SET NULL
-    assert drop_stale_criteria_without_model([deleted], current_checkup_id=None) == []
+    assert drop_stale_criteria([deleted], current_checkup_id=None) == []
 
 
-def test_criteria_with_model_row_keeps_pick_latest_rule() -> None:
-    # MODEL 행이 있는 질환은 기존 규칙(pick_latest_rows) 그대로라 여기서 안 거름
+def test_criteria_with_model_row_also_needs_current_checkup() -> None:
+    # MODEL 행이 있는 질환도 같은 기준 (#371 리뷰): 검진이 1년 지나 구간·대사증후군이 숨는데
+    # 판정만 남으면 "검진 기준 판정은 있는데 검진 줄은 없는" 카드가 됨 → 판정도 같이 숨김. MODEL 행은 그대로
     model = fake_row(1, Disease.DIABETES, PredictionMethod.MODEL, 0)
     criteria = criteria_row(2, Disease.DIABETES, 5)
-    assert drop_stale_criteria_without_model([model, criteria], current_checkup_id=None) == [model, criteria]
+    assert drop_stale_criteria([model, criteria], current_checkup_id=5) == [model, criteria]
+    assert drop_stale_criteria([model, criteria], current_checkup_id=None) == [model]  # 1년 지남·검진 없음
+    assert drop_stale_criteria([model, criteria], current_checkup_id=6) == [model]  # 더 최근 검진
 
 
 def test_changed_inputs_only_fields_the_disease_model_uses() -> None:
