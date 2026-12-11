@@ -65,20 +65,21 @@ export default function ChallengeDetailPage() {
 
   async function toggleCheck() {
     if (!result?.canCheck || saving) return
-    const checkedToday = result.checkedToday
     setSaving(true)
     setSaveError('')
     // 요청에 쓴 날짜로 달력도 고침 (자정 넘어 응답이 와도 같은 날, CodeRabbit #353)
     const day = dateInSeoul()
+    // 체크할지 취소할지도 그 날짜에 기록이 있는지로 (자정이 지난 화면에서 어제 값으로 뒤집지 않게, 지희 #353)
+    const wasChecked = result.myChecks.includes(day)
     try {
-      if (checkedToday) await undoChallengeCheck(challengeId, day)
+      if (wasChecked) await undoChallengeCheck(challengeId, day)
       else await checkChallenge(challengeId, day)
-      // 달력과 누적도 같이 (CodeRabbit #353)
-      setResult((current) =>
-        current?.id === challengeId
-          ? { ...current, checkedToday: !checkedToday, myChecks: checkedToday ? current.myChecks.filter((date) => date !== day) : [...current.myChecks, day] }
-          : current,
-      )
+      // 달력과 누적도 같이 (CodeRabbit #353). checkedToday는 바뀐 기록과 지금 날짜로 다시 계산
+      setResult((current) => {
+        if (current?.id !== challengeId) return current
+        const myChecks = wasChecked ? current.myChecks.filter((date) => date !== day) : [...current.myChecks, day]
+        return { ...current, myChecks, checkedToday: myChecks.includes(dateInSeoul()) }
+      })
       setProgressKey((key) => key + 1)
     } catch (problem) {
       setSaveError(problem instanceof Error ? problem.message : '완료 체크를 저장하지 못했어요.')
@@ -88,6 +89,8 @@ export default function ChallengeDetailPage() {
   }
 
   const validId = Number.isSafeInteger(challengeId) && challengeId > 0
+  // 버튼과 완료 안내는 기록과 지금 한국 날짜로 판단 (달력과 같은 기준, 지희 #353)
+  const checkedToday = result ? result.myChecks.includes(today) : false
   return (
     <div className="challenge-detail">
       <TopBar title="챌린지" onBack={back} />
@@ -102,17 +105,17 @@ export default function ChallengeDetailPage() {
             <>
               <h1 className="challenge-detail__title">{result.title}</h1>
               <p className="challenge-muted">{periodText(result.startsOn, result.endsOn, today).where}</p>
-              {result.checkedToday && <p role="status">오늘 완료했어요.</p>}
+              {checkedToday && <p role="status">오늘 완료했어요.</p>}
               {result.canCheck && (
                 <Button
-                  variant={result.checkedToday ? 'secondary' : 'primary'}
+                  variant={checkedToday ? 'secondary' : 'primary'}
                   fullWidth
                   loading={saving}
                   onClick={() => {
                     void toggleCheck()
                   }}
                 >
-                  {result.checkedToday ? '완료 체크 취소' : '오늘 완료 체크'}
+                  {checkedToday ? '완료 체크 취소' : '오늘 완료 체크'}
                 </Button>
               )}
               {saveError && (
