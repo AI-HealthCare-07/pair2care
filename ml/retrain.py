@@ -695,7 +695,8 @@ def choose_update(samples: Mapping[str, np.ndarray]) -> str:
 
     samples에 없는 후보(한 회차라도 만들 수 없던 후보, brier_samples가 뺌)는 건너뜀.
 
-    마지막에 원래 모델 대비 확인을 하나 더 함 (Vergouwe 2017 closed testing: 원래 모델과 먼저 비교, 유의하지 않으면 유지):
+    마지막에 원래 모델 대비 확인을 하나 더 함 (closed testing의 "most conservative approach that yields a significant
+    improvement", Vergouwe 2017을 설명한 Binuya 2022 BMC Med Res Methodol Updating 절):
     고른 후보가 그대로 쓰기보다도 확실히 낫지 않으면(짝지은 차이 95% 구간 아래 끝 ≤ 0) 유지.
     Davis 고르기만으로는 그대로 쓰기를 넘긴 뒤 흔들림이 큰 단순 후보가 가장 좋은 후보와 겹쳐서, 그대로 쓰기보다
     나쁜 후보가 골라질 수 있음 (#355 리뷰, 합성 실험에서 그런 상황 2000번 중 2000번)

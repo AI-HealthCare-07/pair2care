@@ -82,36 +82,41 @@ flowchart TD
 flowchart LR
     subgraph T["학습 (성은 · ml/)"]
         K["국민건강영양조사<br/>2022~2024"] --> TR["train.py<br/>로지스틱 회귀"]
-        TR --> CK{"계수 방향이<br/>진료지침과 맞나"}
-        CK -- "아니오" --> STOP["멈춤<br/>파일 안 만듦"]
-        CK -- "예" --> MF[("MLflow 기록<br/>지표 · 계수 · 원본 해시")]
+        TR --> MF[("MLflow 기록<br/>지표, 계수, 원본 해시")]
+        MF --> CK{"계수 방향이<br/>진료지침과 맞나"}
+        CK -- "아니오" --> STOP["멈춤<br/>모델 JSON 안 만듦"]
+        CK -- "예" --> OUT1["모델 JSON 만듦"]
     end
 
-    MF -- "결과 확인 뒤 PR" --> J["모델 JSON<br/>model_files/ (v2)"]
+    OUT1 -- "결과 확인 뒤 PR" --> J["모델 JSON<br/>model_files/ (v2)"]
 
     subgraph S["서빙 (현영 · app/)"]
         J --> API["FastAPI가 JSON으로 바로 계산<br/>설문 저장 · 검진 수정 때"]
         API --> RP[("risk_predictions<br/>input_snapshot · model_version")]
     end
 
-    subgraph R["재학습 (REQ-NFR-018)"]
+    subgraph R["재학습 (성은, ml/retrain.py, REQ-NFR-018)"]
         RP --> AG{"모델 개선에<br/>동의했나 (최근 동의 행)"}
         CR[("checkup_records<br/>설문 앞뒤 30일 검진")] --> EX
         AG -- "아니오" --> OUT["뽑을 때 제외"]
-        AG -- "예" --> EX["export_feedback.py<br/>(입력, 정답) 쌍"]
-        EX --> N{"쌍이 충분한가<br/>위험 100명 + 정상 100명 이상"}
-        N -- "아니오" --> KEEP
-        N -- "예" --> RT["국건영 + 사용자 쌍으로<br/>다시 학습"]
-        RT --> G{"기준을 모두 통과하나<br/>사용자 쌍 AUROC · 단계별 보정<br/>국건영 성적 · 계수 방향"}
-        G -- "아니오" --> KEEP["지금 모델 유지"]
-        G -- "예" --> NEW["새 model_version (v3…)<br/>MLflow 기록"]
+        AG -- "예" --> EX["export_feedback.py<br/>(입력, 정답) 쌍 CSV<br/>+ 같은 사람 목록의 치우침 요약"]
+        EX --> D0{"판정해도 되나<br/>위험, 정상 각 100명 이상<br/>빈 회차 없음<br/>입력 치우침 SMD 0.1 미만"}
+        D0 -- "아니오" --> DEF["판정 미룸<br/>지금 모델 유지, 이유 기록"]
+        D0 -- "예" --> SEL["후보 5개 비교 (Davis 2019)<br/>그대로 / 평균만 / 평균과 퍼짐 /<br/>다시 학습 2개, 사람 단위 Brier"]
+        SEL --> VK{"고른 후보가 지금 모델보다<br/>확실히 나은가 (closed testing)"}
+        VK -- "아니오" --> KEEP["지금 모델 유지<br/>(지금 모델이 가장 좋음)"]
+        VK -- "예" --> G{"안전 검사 7개<br/>보정 기울기 0.8~1.2, 평균 차이 ±3%p,<br/>단계 순서, 국건영 나이+BMI,<br/>계수 방향, 건강 나이, 치우침"}
+        G -- "하나라도 탈락" --> FAIL["지금 모델 유지, 기록<br/>담당자가 원인 확인"]
+        G -- "구간이 넓음" --> UND["판단 불가, 지금 모델 유지<br/>쌍을 더 모음"]
+        G -- "모두 통과" --> NEW["새 model_version (v3…)<br/>JSON은 레포 밖, MLflow 기록"]
     end
 
-    NEW -- "JSON 교체 PR" --> J
-    RP -. "입력 분포 감시<br/>check_input_drift" .-> RT
+    NEW -- "결과 보고 JSON 교체 PR" --> J
 ```
 
-- 쌍이 모자라면 판정하지 않고 지금 모델 유지. 지금은 실제 사용자가 없어서 항상 유지 (feedback-loop.md ④)
+- 결과는 다섯 가지: 교체 / 지금 모델이 가장 좋아서 유지 / 기준 탈락으로 유지 / 판단 불가로 유지 / 판정 미룸(이유). 교체 말고는 모두 지금 모델을 그대로 씀. 기준과 근거는 feedback-loop.md ④
+- 가상 사용자 시연(12/11, 로컬, 성능 근거 아님): 정답이 지금 모델대로인 1000명은 유지, 흡연자가 덜 남는 이탈 가정 1000명은 치우침으로 판정 미룸, 정답을 일부러 옮긴 1000명은 평균만 맞추기가 골라졌지만 구간이 넓어 판단 불가, 같은 조건 3000명은 교체. 지금은 실제 사용자가 없어서 항상 유지
+- 입력 분포 감시(`check_input_drift.py` 혼자 실행)는 사람이 보는 표. 재학습 판정의 치우침 검사는 export가 같은 실행에서 만든 요약을 씀
 - 서버는 학습 코드를 돌리지 않음. 바뀌는 건 `model_files/`의 JSON뿐이라, 새 버전도 PR 하나로 올리고 되돌릴 수 있음
 - 예전 버전으로 계산한 행은 `model_version`과 보관한 그 버전 JSON으로 다시 보여 줌 (요인 · 건강 나이가 갑자기 바뀌지 않게, #160)
 
