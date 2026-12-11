@@ -65,6 +65,7 @@ export interface PastChallenge {
   challenge_template_id?: number | null
   mode?: 'SOLO' | 'PAIR' | 'GROUP'
   starts_on: string
+  my_started_on?: string | null // 내 실제 참여 시작일 (시작일과 수락일 중 늦은 날, #354). 서버 전엔 없음
   ends_on: string | null
   ended_at: string | null // 8-8 end로 직접 끝낸 시각만, 기간이 다 된 건 null
   end_type: 'EARLY' | 'PERIOD_OVER'
@@ -109,6 +110,7 @@ export async function readChallenge(id: number, signal: AbortSignal) {
   const challenge: {
     id: number; title: string; status: string; times_per_week: number; mode: string;
     starts_on: string; ends_on: string | null;
+    my_started_on?: string | null; // 내 실제 참여 시작일 (#354, 서버 전엔 없음)
     ended_at?: string | null; // 8-8 end로 직접 끝낸 시각 (#354, 서버 전엔 없음)
     participants: { is_me: boolean; status: string; times_per_week: number; nickname: string }[];
     my_checks: string[];
@@ -123,7 +125,8 @@ export async function readChallenge(id: number, signal: AbortSignal) {
     // 종료일이 지나도 서버 상태는 ACTIVE로 남아 있어서(12/10 기준) 날짜로도 막음, 서버도 기간 밖 체크는 409
     canCheck: !isOver && me?.status === 'JOINED',
     checkedToday: challenge.my_checks.includes(today),
-    startsOn: challenge.starts_on,
+    // 늦게 참여했으면 내 참여 시작일부터 (기간, 몇 일째, 주별 기록이 같은 기준, 지희 #362)
+    startsOn: challenge.my_started_on ?? challenge.starts_on,
     // 직접 끝냈으면 끝낸 날(KST)을 마지막 날로 → 기간, 몇 일째, 주별 기록이 실제 참여 기간까지만 (#354 "실제 참여 기간")
     endsOn: challenge.ended_at ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(challenge.ended_at)) : challenge.ends_on,
     isOver,

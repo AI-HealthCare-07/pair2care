@@ -14,7 +14,7 @@ export default function PastChallengeRow({ item }: { item: PastChallenge }) {
     <ChallengeRow
       title={item.title}
       sub={text.sub}
-      meta={<WeekMeter total={item.total_weeks} achieved={item.achieved_weeks} label={text.meta} />}
+      meta={text.meta ? <WeekMeter total={item.total_weeks} achieved={item.achieved_weeks} label={text.meta} /> : undefined}
       showCircle={false}
       onOpen={() => navigate(`/challenges/${item.id}`)}
     />

@@ -117,7 +117,7 @@ export default function ChallengeDetailPage() {
           ) : result?.id === challengeId ? (
             <>
               <h1 className="challenge-detail__title">{result.title}</h1>
-              <p className="challenge-muted">{periodText(result.startsOn, result.endsOn, today).where}</p>
+              <p className="challenge-muted">{detail && periodText(detail.startsOn, detail.endsOn, today, detail.isOver).where}</p>
               {checkedToday && <p role="status">오늘 완료했어요.</p>}
               {detail?.canCheck && (
                 <Button
@@ -178,7 +178,7 @@ type Detail = Awaited<ReturnType<typeof readChallenge>>
 
 /** 기간과 설정 (12/10 "상세에 체크 버튼만 있음" 의견) */
 function ChallengeSettings({ challenge, today }: { challenge: Detail; today: string }) {
-  const period = periodText(challenge.startsOn, challenge.endsOn, today)
+  const period = periodText(challenge.startsOn, challenge.endsOn, today, challenge.isOver)
   return (
     <section className="challenge-detail__card" aria-labelledby="settings-title">
       <h2 id="settings-title" className="challenge-section__title">

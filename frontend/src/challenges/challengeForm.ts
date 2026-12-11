@@ -74,7 +74,10 @@ const monthDay = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice
  * 끝난 방식은 종료일을 정했는데 그 전에 내가 끝냈을 때만 "기간 전 마침". 기간이 다 됐거나 종료일 없이 끝낸 건 표시 안 함 (12/11 지연, #354)
  */
 export function pastChallengeText(item: PastChallenge): { sub: string; meta: string } {
-  const sub = `${monthDay(item.starts_on)} ~ ${monthDay(pastEndDay(item))}, 누적 ${item.total_checked}회`
+  const start = item.my_started_on ?? item.starts_on // 늦게 참여했으면 내 참여 시작일부터 (달성 주와 같은 기준, 지희 #362)
+  const end = pastEndDay(item)
+  if (end < start) return { sub: '시작하기 전에 끝낸 챌린지예요.', meta: '' } // 기간을 거꾸로 쓰지 않음 (현지 #362, #354)
+  const sub = `${monthDay(start)} ~ ${monthDay(end)}, 누적 ${item.total_checked}회`
   const beforeEnd = item.end_type === 'EARLY' && item.ends_on !== null
   const allMet = item.total_weeks > 0 && item.achieved_weeks === item.total_weeks
   return {

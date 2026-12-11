@@ -125,6 +125,13 @@ describe('pastChallengeText (S-13 지난 챌린지, 12/11 확정, #354)', () => 
     const early = { ...base, ends_on: '2026-12-31', ended_at: '2026-12-10T16:30:00Z', end_type: 'EARLY' as const }
     expect(pastChallengeText(early).sub).toBe('11/17 ~ 12/11, 누적 9회, 기간\u00a0전\u00a0마침')
   })
+  it('시작하기 전에 끝냈으면 기간 대신 한 줄, 칸 없음 (현지 #362)', () => {
+    const before = { ...base, starts_on: '2026-12-20', ends_on: '2026-12-31', ended_at: '2026-12-11T10:00:00+09:00', end_type: 'EARLY' as const }
+    expect(pastChallengeText(before)).toEqual({ sub: '시작하기 전에 끝낸 챌린지예요.', meta: '' })
+  })
+  it('늦게 참여했으면 내 참여 시작일부터 (지희 #362)', () => {
+    expect(pastChallengeText({ ...base, my_started_on: '2026-11-24' }).sub).toBe('11/24 ~ 12/7, 누적 9회')
+  })
   it('종료일 없이 끝내면 표시 안 함', () => {
     const open = { ...base, ends_on: null, ended_at: '2026-12-10T12:00:00+09:00', end_type: 'EARLY' as const }
     expect(pastChallengeText(open).sub).toBe('11/17 ~ 12/10, 누적 9회')

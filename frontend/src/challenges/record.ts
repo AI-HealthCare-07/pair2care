@@ -13,11 +13,15 @@ export function monthDay(date: string): string {
   return `${month}월 ${day}일`
 }
 
-/** 기간 한 줄 : "11월 23일 ~ 12월 20일" + 지금 어디쯤인지 */
-export function periodText(startsOn: string, endsOn: string | null, today: string): { range: string; where: string } {
+/**
+ * 기간 한 줄 : "11월 23일 ~ 12월 20일" + 지금 어디쯤인지
+ * isOver(직접 끝냄 포함)면 오늘 끝냈어도 끝난 챌린지로 (현지 #362). 시작하기 전에 끝냈으면 기간을 거꾸로 쓰지 않음 (#354)
+ */
+export function periodText(startsOn: string, endsOn: string | null, today: string, isOver = false): { range: string; where: string } {
+  if (endsOn && endsOn < startsOn) return { range: '시작 전에 끝남', where: '시작하기 전에 끝낸 챌린지예요.' }
   const range = `${monthDay(startsOn)} ~ ${endsOn ? monthDay(endsOn) : '끝나는 날 없음'}`
+  if (isOver || (endsOn && today > endsOn)) return { range, where: endsOn ? `${monthDay(endsOn)}에 끝난 챌린지예요.` : '끝난 챌린지예요.' }
   if (today < startsOn) return { range, where: `${monthDay(startsOn)}에 시작해요.` }
-  if (endsOn && today > endsOn) return { range, where: `${monthDay(endsOn)}에 끝난 챌린지예요.` }
   const nth = (toTime(today) - toTime(startsOn)) / DAY_MS + 1
   if (!endsOn) return { range, where: `시작한 지 ${nth}일째예요.` }
   const total = (toTime(endsOn) - toTime(startsOn)) / DAY_MS + 1

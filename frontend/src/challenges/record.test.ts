@@ -13,6 +13,15 @@ describe('periodText', () => {
     expect(periodText('2026-11-23', '2026-12-06', '2026-12-10').where).toBe('12월 6일에 끝난 챌린지예요.')
     expect(periodText('2026-12-14', null, '2026-12-10').where).toBe('12월 14일에 시작해요.')
   })
+
+  it('오늘 직접 끝냈으면 진행 중이 아니라 끝난 챌린지 (현지 #362)', () => {
+    expect(periodText('2026-11-23', '2026-12-11', '2026-12-11', true).where).toBe('12월 11일에 끝난 챌린지예요.')
+    expect(periodText('2026-11-23', '2026-12-11', '2026-12-11').where).toBe('19일 중 19일째예요.')
+  })
+
+  it('시작하기 전에 끝냈으면 기간을 거꾸로 쓰지 않음 (#354)', () => {
+    expect(periodText('2026-12-20', '2026-12-11', '2026-12-11', true)).toEqual({ range: '시작 전에 끝남', where: '시작하기 전에 끝낸 챌린지예요.' })
+  })
 })
 
 describe('recordWeeks', () => {
