@@ -123,7 +123,7 @@ describe('pastChallengeText (S-13 지난 챌린지, 12/11 확정, #354)', () => 
   })
   it('종료일 전에 끝내면 끝낸 한국 날짜까지 (UTC로는 전날이어도), 기간 전 마침', () => {
     const early = { ...base, ends_on: '2026-12-31', ended_at: '2026-12-10T16:30:00Z', end_type: 'EARLY' as const }
-    expect(pastChallengeText(early).sub).toBe('11/17 ~ 12/11, 누적 9회, 기간 전 마침')
+    expect(pastChallengeText(early).sub).toBe('11/17 ~ 12/11, 누적 9회, 기간\u00a0전\u00a0마침')
   })
   it('종료일 없이 끝내면 표시 안 함', () => {
     const open = { ...base, ends_on: null, ended_at: '2026-12-10T12:00:00+09:00', end_type: 'EARLY' as const }

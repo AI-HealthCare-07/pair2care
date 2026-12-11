@@ -78,7 +78,8 @@ export function pastChallengeText(item: PastChallenge): { sub: string; meta: str
   const beforeEnd = item.end_type === 'EARLY' && item.ends_on !== null
   const allMet = item.total_weeks > 0 && item.achieved_weeks === item.total_weeks
   return {
-    sub: beforeEnd ? `${sub}, 기간 전 마침` : sub,
+    // 줄이 넘치면 "기간 전 마침"이 단어 중간에서 끊기지 않고 통째로 내려가게 붙는 공백(\u00a0)
+    sub: beforeEnd ? `${sub}, 기간\u00a0전\u00a0마침` : sub,
     meta: allMet ? `${item.total_weeks}주 모두 달성` : `${item.total_weeks}주 중 ${item.achieved_weeks}주 달성`,
   }
 }
