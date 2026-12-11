@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setAccessToken } from './client'
 import { canGiveFeedback, saveFeedback } from './recommendationFeedback'
 
 const source = { number: 1, title: '가이드', url: 'https://example.com' }
@@ -13,7 +14,11 @@ describe('canGiveFeedback', () => {
 })
 
 describe('saveFeedback', () => {
-  afterEach(() => vi.unstubAllGlobals())
+  beforeEach(() => setAccessToken('t')) // 로그인한 뒤 (토큰이 비면 갱신부터 감)
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    setAccessToken(null)
+  })
 
   it('도움 돼요면 reason을 안 보내고, 별로예요면 reason을 보냄', async () => {
     const bodies: unknown[] = []
