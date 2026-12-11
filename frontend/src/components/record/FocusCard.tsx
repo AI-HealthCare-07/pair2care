@@ -32,6 +32,7 @@ export default function FocusCard({ summary }: { summary: DashboardSummary | nul
       <Link className="focus-card__link" to={link.to}>
         {link.label} →
       </Link>
+      {card.notice && <p className="record-muted focus-card__notice">{card.notice}</p>}
     </section>
   )
 }

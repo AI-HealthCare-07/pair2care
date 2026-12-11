@@ -2,6 +2,7 @@
 // 의료 안내 문구 (C-01). 식단(S-21·S-22·S-23)과 예측 결과(S-09)가 같이 씀.
 // (components/meal/MedicalNotice.tsx에서 옮김) 12/1 문구 바꿈: "의사·보건소" → "의사", 두 문장 줄 나눔
 
+import { MEDICAL_NOTICE_LINES } from './medicalNoticeText'
 import './common.css'
 
 interface Props {
@@ -14,9 +15,9 @@ export default function MedicalNotice({ extra }: Props) {
     <div className="ui-notice" role="note">
       <span className="ui-notice__icon" aria-hidden="true">!</span>
       <p className="ui-notice__text">
-        의료 진단이 아닌 참고값이에요.
+        {MEDICAL_NOTICE_LINES[0]}
         <br />
-        정확한 판단은 의사와 상담해 주세요.
+        {MEDICAL_NOTICE_LINES[1]}
         {extra ? <> {extra}</> : null}
       </p>
     </div>
