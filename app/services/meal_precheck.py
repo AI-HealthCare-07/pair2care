@@ -2,7 +2,7 @@
 
 10-1이 형식·크기 검사 뒤, 사진과 meals를 저장하기 전에 부르는 순수 함수 (DB, FastAPI 의존 없음).
 - 통과: 저장할 바이트와 확장자(PrecheckedImage)를 돌려줌. 10-1은 그대로 meal_storage.put에 넘김
-- 걸림: MealPrecheckError(detail). 10-1은 400 {"detail": detail}로 그대로 내보냄
+- 걸림: MealPrecheckError(detail). 10-1은 422 {"detail": detail}로 그대로 내보냄 (api.md 1장 #347: 보낸 값이 잘못됨은 422)
 - CPU 작업이라 10-1은 run_in_threadpool로 부름
 """
 
@@ -24,10 +24,20 @@ TOO_SMALL_DETAIL: Final = "사진이 너무 작아요. 다시 찍거나 더 큰 
 SELFIE_DETAIL: Final = "음식이 잘 보이게 다시 찍거나 다른 사진을 골라 주세요."
 BLUR_DETAIL: Final = "사진이 흐려요. 초점을 맞춰 다시 찍거나 다른 사진을 골라 주세요."
 BRIGHTNESS_DETAIL: Final = "사진이 너무 어둡거나 밝아요. 다시 찍거나 다른 사진을 골라 주세요."
+TOO_LARGE_DETAIL: Final = "사진이 너무 커요. 더 작은 사진을 골라 주세요."
 
 # 10MB는 파일 크기라, 잘 압축된 PNG는 풀면 수억 픽셀이 될 수 있음 (#262와 같은 값).
 # 4,800만, 5,000만 화소 폰 사진은 통과
 MAX_IMAGE_PIXELS: Final = 60_000_000
+
+# 형식별 픽셀 상한 [후보값, 운영 메모리 확인 전] (12/10, api.md 10-1 "형식별 픽셀 상한")
+# 일반 JPEG는 저장 크기로 작게 풀어서(draft) 6,000만 화소도 점검 중 메모리가 약 70MiB → 위 공통 상한만.
+# 프로그레시브 JPEG, PNG, WebP는 작게 풀 수 없어서 메모리가 픽셀 수에 비례함 (로컬 측정, 12/10):
+#   프로그레시브 JPEG 4:4:4 약 7바이트/픽셀, PNG·WebP 최악(16비트 회색+투명색, WebP 투명) 약 30~45바이트/픽셀
+# 상한 = 사진 한 장 예산 ÷ 바이트/픽셀. 예산 = (available − 안전 여유분 − 대기·저장 대기 바이트) ÷ Uvicorn 프로세스 3개.
+# 아래는 available 700MiB, 안전 여유분 300MiB로 가정한 후보값 (예산 약 118MiB). 운영 값을 잰 뒤 확정값으로 바꿈
+PROGRESSIVE_JPEG_MAX_PIXELS: Final = 17_000_000
+PNG_WEBP_MAX_PIXELS: Final = 2_700_000
 
 # 모델 입력 크기 (분류는 224×224로 봄)
 MIN_SHORT_SIDE: Final = 224
@@ -106,6 +116,8 @@ def precheck_meal_image(image_bytes: bytes, *, face_detector: FaceDetector | Non
     image = open_header(image_bytes)
     check_size(*image.size)
     image_format = "JPEG" if image.format in JPEG_ALIASES else image.format or ""
+    # Pillow는 프로그레시브 JPEG(MPO 포함) 헤더에 progressive를 남김. 픽셀을 풀기 전에 형식별 상한
+    check_format_pixels(*image.size, image_format, is_progressive=bool(image.info.get("progressive")))
     # JPEG는 저장 크기 이상으로만 작게 풂 (2의 거듭제곱 배율, 큰 폰 사진의 메모리와 시간을 줄임). 다른 형식은 그대로
     image.draft(None, storage_size(*image.size))
     load_pixels(image)
@@ -123,7 +135,7 @@ def precheck_meal_image(image_bytes: bytes, *, face_detector: FaceDetector | Non
 
 
 def open_header(image_bytes: bytes) -> Image.Image:
-    """헤더만 읽음 (Image.open은 픽셀을 아직 풀지 않음). 이미지가 아니거나 픽셀이 너무 많으면 형식 400."""
+    """헤더만 읽음 (Image.open은 픽셀을 아직 풀지 않음). 이미지가 아니거나 픽셀이 너무 많으면 형식 오류."""
     try:
         image = Image.open(io.BytesIO(image_bytes), formats=list(EXTENSIONS))
     except READ_ERRORS as error:
@@ -134,6 +146,19 @@ def open_header(image_bytes: bytes) -> Image.Image:
     return image
 
 
+def check_format_pixels(width: int, height: int, image_format: str, *, is_progressive: bool) -> None:
+    """작게 풀 수 없는 형식(프로그레시브 JPEG, PNG, WebP)만 형식별 상한. 같으면 통과, 넘으면 큰 사진 오류.
+
+    헤더 값만으로 봐서 픽셀을 풀기 전에 거절함 (메모리를 아끼는 게 목적). 일반 JPEG는 공통 6,000만 상한만
+    """
+    if image_format == "JPEG":
+        limit = PROGRESSIVE_JPEG_MAX_PIXELS if is_progressive else MAX_IMAGE_PIXELS
+    else:
+        limit = PNG_WEBP_MAX_PIXELS
+    if width * height > limit:
+        raise MealPrecheckError(TOO_LARGE_DETAIL)
+
+
 def check_size(width: int, height: int) -> None:
     """짧은 변 224px 미만이면 너무 작음. 헤더(원본) 크기로 봄: JPEG를 작게 풀면(draft) 풀린 크기는 원본보다 작아서"""
     if min(width, height) < MIN_SHORT_SIDE:
@@ -141,7 +166,7 @@ def check_size(width: int, height: int) -> None:
 
 
 def load_pixels(image: Image.Image) -> None:
-    """픽셀을 풂. 헤더는 멀쩡한데 중간에 끊긴 파일도 여기서 형식 400 (500이 나지 않게)"""
+    """픽셀을 풂. 헤더는 멀쩡한데 중간에 끊긴 파일도 여기서 형식 오류 (500이 나지 않게)"""
     try:
         image.load()
     except READ_ERRORS as error:

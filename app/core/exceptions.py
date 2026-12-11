@@ -31,6 +31,8 @@ class ErrorCode(StrEnum):
         "CRISIS_TITLE_SHARED"  # 8-7 함께하는 챌린지 제목에 위기 표현, crisis_notice 같이 (REQ-NFR-015)
     )
     PAIR_STATUS_CHANGED = "PAIR_STATUS_CHANGED"  # 8-6 화면에서 본 상태와 지금 상태가 다름 → 목록 다시 불러오기 (#306)
+    # 10-1·10-6 큐 등록 실패 503, meal_id 같이 → 10-4로 FAILED인지 보고 10-6 (이름은 팀 리뷰 후 확정)
+    MEAL_QUEUE_FAILED = "MEAL_QUEUE_FAILED"
 
 
 class AppError(Exception):
