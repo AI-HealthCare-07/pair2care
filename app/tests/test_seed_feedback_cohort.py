@@ -23,6 +23,7 @@ from scripts.seed_feedback_cohort import (
     checkup_values,
     consent_probability,
     model_risks,
+    parse_label_shift,
     random_answers,
     seed_cohort,
     shifted_probability,
@@ -59,6 +60,22 @@ def test_label_shift_moves_label_probability() -> None:
     assert shifted_probability(0.3, -1.0) < 0.3
     assert 0.0 < shifted_probability(1.0, -1.0) < 1.0  # 점수 100(확률 1)도 옮길 수 있게
     assert shifted_probability(1.0, 0.0) == 1.0
+
+
+def test_shifted_probability_does_not_overflow_on_large_shift() -> None:
+    # 로짓 + 옮김이 아주 작으면 math.exp(−z)가 넘쳐 OverflowError (#355 리뷰) → 넘치지 않는 식으로 0, 1에 붙음
+    assert shifted_probability(0.3, -1000.0) == pytest.approx(0.0, abs=1e-12)
+    assert shifted_probability(0.3, 1000.0) == pytest.approx(1.0)
+
+
+def test_label_shift_must_be_a_finite_number() -> None:
+    # COHORT_LABEL_SHIFT가 nan, inf면 확률이 NaN이 되어 정답이 전부 0으로 조용히 뽑힘 (#355 리뷰)
+    # → DB를 건드리기 전(기존 무리 지우기 전)에 멈춤
+    assert parse_label_shift("1.5") == 1.5
+    assert parse_label_shift("0") == 0.0
+    for text in ("nan", "inf", "-inf", "abc"):
+        with pytest.raises(SystemExit):
+            parse_label_shift(text)
 
 
 def test_checkup_values_without_shift_are_unchanged_and_shift_raises_labels() -> None:

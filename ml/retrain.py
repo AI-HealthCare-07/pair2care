@@ -19,7 +19,7 @@ from typing import Any, Final
 import mlflow
 import numpy as np
 import pandas as pd
-from sklearn.metrics import roc_auc_score
+from sklearn.metrics import average_precision_score, roc_auc_score
 from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
 
 from app.models.risk_predictions import Disease
@@ -28,7 +28,7 @@ from app.services.prediction.features import FEATURE_NAMES, MAX_AGE, MIN_AGE, SE
 from app.services.prediction.health_age import factors_with_years, item_years
 from app.services.prediction.model import LogisticModel, read_model_file
 from ml.compare import MODELS, N_BOOTSTRAP, auroc_difference, bootstrap_indices, percentile_interval
-from ml.evaluate import count_wrong_sign, to_level, to_score
+from ml.evaluate import count_wrong_sign, level_metrics, to_level, to_score
 from ml.retrain_compare import (
     MIN_PERSONS_EACH,
     Criterion,
@@ -271,6 +271,8 @@ class RetrainResult:
     # 건강 나이(요인 최대, 체중 −0.5, −3kg 화면 바뀜. 지금 모델 값과 나란히)
     overfitting: Mapping[str, float] = field(default_factory=dict)
     health_age_record: Mapping[str, float] = field(default_factory=dict)
+    # 고르기까지 갔을 때 늘 (기록만, 판정 없음, REQ-NFR-014): 지금 모델과 고른 후보의 AUROC, AUPRC, 주의 이상 Recall
+    discrimination: Mapping[str, float] = field(default_factory=dict)
 
 
 RECORD_KIND: Final = "retrain_update_selection"  # MLflow 이름표 (학습, 모델 비교 기록과 구분)
@@ -306,6 +308,7 @@ def mlflow_record(result: RetrainResult, *, disease: str, pairs_sha256: str, exp
         ("check", result.check_intervals),
         ("overfit", result.overfitting),
         ("health_age", result.health_age_record),
+        ("oob", result.discrimination),
     ):
         metrics.update({f"{prefix}_{name}": float(value) for name, value in values.items() if np.isfinite(value)})
     if enough and result.actual_rate is not None and result.current_mean_prediction is not None:
@@ -684,6 +687,23 @@ def choose_update(samples: Mapping[str, np.ndarray]) -> str:
         return picked
     lower, _ = percentile_interval(samples["keep"] - samples[picked])
     return picked if lower > 0 else "keep"
+
+
+def discrimination_record(oob: OutOfBag, label: pd.Series, chosen: str) -> dict[str, float]:
+    """지금 모델(keep)과 고른 후보의 AUROC(주 지표), AUPRC, 주의 이상 Recall (REQ-NFR-014, #355 리뷰). 기록만, 판정 없음.
+
+    3단계에서 쌓은 안 뽑힌 예측의 모든 줄로 잼: 두 모델이 같은 줄, 같은 정답이라 나란히 비교할 수 있음.
+    Recall 기준은 학습 평가(ml/evaluate.py level_metrics)와 같은 서버 점수 30 이상. 고른 후보가 keep이면 keep만.
+    고른 후보는 한 회차도 실패하지 않은 후보라(brier_samples) 예측에 NaN이 없음.
+    """
+    labels = np.asarray(label)[oob.pair_ids]
+    record: dict[str, float] = {}
+    for name in dict.fromkeys(("keep", chosen)):
+        p = oob.predictions[name]
+        record[f"auroc_{name}"] = float(roc_auc_score(labels, p))
+        record[f"auprc_{name}"] = float(average_precision_score(labels, p))
+        record[f"recall_caution_or_high_{name}"] = level_metrics(labels, p)["recall_caution_or_high"]
+    return record
 
 
 @dataclass(frozen=True)
@@ -1336,6 +1356,7 @@ def run_update_selection(
     samples = brier_samples(oob, data.y, data.person, n_rounds=brier_rounds, seed=seed)
     record_counts["brier_medians"] = {name: float(np.median(values)) for name, values in samples.items()}
     chosen = choose_update(samples)
+    record_counts["discrimination"] = discrimination_record(oob, data.y, chosen)
     if chosen == "keep":
         return replace(final_result((), chosen, {}, bias), **record_counts), None
 

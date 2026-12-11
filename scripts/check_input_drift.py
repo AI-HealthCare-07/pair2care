@@ -25,8 +25,9 @@
   - 운영 서버 (#249 지연 리뷰): 운영 이미지에는 scripts/가 없어서 데모 시드(seed_demo_on_server.sh)처럼 잠깐 넣고 돌린 뒤 지움.
     맥에서 `scp scripts/__init__.py scripts/check_input_drift.py scripts/export_feedback.py ubuntu@<EC2>:~/project/drift/scripts/`
     뒤 EC2에서 (쌍 계산에 export_feedback.py가 같이 필요)
-    `cd ~/project && docker compose cp drift/scripts fastapi:/app/scripts && docker compose exec -T fastapi uv run --no-sync python -m scripts.check_input_drift --summary /tmp/selection_bias.json; docker compose exec -T fastapi rm -rf /app/scripts; rm -rf drift`
-    집계 JSON은 컨테이너 안에 생기므로 꺼냄: `docker compose cp fastapi:/tmp/selection_bias.json ./selection_bias.json`
+    `cd ~/project && STAMP=$(date +%Y%m%d%H%M%S) && docker compose cp drift/scripts fastapi:/app/scripts && docker compose exec -T fastapi uv run --no-sync python -m scripts.check_input_drift --summary /tmp/selection_bias_$STAMP.json && docker compose cp fastapi:/tmp/selection_bias_$STAMP.json ./selection_bias_$STAMP.json; docker compose exec -T fastapi rm -rf /app/scripts /tmp/selection_bias_$STAMP.json; rm -rf drift`
+    집계 JSON은 실행마다 새 이름(STAMP)으로 만들고, 실행이 성공했을 때만 컨테이너 밖으로 꺼냄 (실패하면 지난번 파일을
+    이번 결과로 잘못 쓰지 않게, #355 리뷰). 지우기는 성공, 실패와 상관없이 늘 함
 """
 
 import argparse

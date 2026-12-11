@@ -21,7 +21,7 @@ pytest.importorskip("pyreadstat")
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
-from sklearn.metrics import roc_auc_score  # noqa: E402
+from sklearn.metrics import average_precision_score, roc_auc_score  # noqa: E402
 
 from app.models.risk_predictions import Disease  # noqa: E402
 from app.services.prediction.features import (  # noqa: E402
@@ -58,6 +58,7 @@ from ml.retrain import (  # noqa: E402
     count_monotonic_violations,
     count_persons,
     defer_reasons,
+    discrimination_record,
     drop_duplicate_pairs,
     drop_invalid_rows,
     factor_screens,
@@ -1415,6 +1416,78 @@ def test_run_records_check_intervals_behind_judgements() -> None:
     metrics = mlflow_record(result, disease="DIABETES", pairs_sha256="abc", exported_on="2026-12-10")["metrics"]
     assert metrics["check_slope_low"] == pytest.approx(intervals["slope_low"])
     assert metrics["check_empty_level_rounds"] == 0
+
+
+def test_discrimination_record_scores_keep_and_chosen_on_the_same_rows() -> None:
+    # REQ-NFR-014: AUROC 주 지표, AUPRC, 주의 이상 Recall도 같이 기록 (#355 리뷰). 판정에는 안 씀
+    # 지금 모델(keep)과 고른 후보를 3단계에서 쌓은 같은 줄, 같은 정답으로 잼 (줄이 다르면 비교가 안 됨)
+    rng = np.random.default_rng(81)
+    label = pd.Series(rng.integers(0, 2, 40))
+    oob = OutOfBag(
+        round_ids=np.repeat([0, 1], 30),
+        pair_ids=np.concatenate([np.arange(30), np.arange(10, 40)]),
+        predictions={"keep": rng.uniform(0, 1, 60), "intercept": rng.uniform(0, 1, 60)},
+        failed_rounds={"keep": 0, "intercept": 0},
+    )
+    labels = label.to_numpy()[oob.pair_ids]
+
+    record = discrimination_record(oob, label, "intercept")
+
+    for name in ("keep", "intercept"):
+        p = oob.predictions[name]
+        caught = (p * 100 + 0.5 >= 30) & (labels == 1)  # 서버 점수 30 이상(주의 이상) 중 실제 위험
+        assert record[f"auroc_{name}"] == pytest.approx(roc_auc_score(labels, p))
+        assert record[f"auprc_{name}"] == pytest.approx(average_precision_score(labels, p))
+        assert record[f"recall_caution_or_high_{name}"] == pytest.approx(caught.sum() / labels.sum())
+    assert set(record) == {
+        f"{metric}_{name}" for metric in ("auroc", "auprc", "recall_caution_or_high") for name in ("keep", "intercept")
+    }
+
+
+def test_discrimination_record_has_only_keep_when_keep_is_chosen() -> None:
+    rng = np.random.default_rng(82)
+    label = pd.Series(rng.integers(0, 2, 20))
+    oob = OutOfBag(
+        round_ids=np.zeros(20, dtype=int),
+        pair_ids=np.arange(20),
+        predictions={"keep": rng.uniform(0, 1, 20), "intercept": rng.uniform(0, 1, 20)},
+        failed_rounds={"keep": 0, "intercept": 0},
+    )
+
+    record = discrimination_record(oob, label, "keep")
+
+    assert set(record) == {"auroc_keep", "auprc_keep", "recall_caution_or_high_keep"}
+
+
+def test_run_records_discrimination_whenever_a_candidate_is_chosen() -> None:
+    # 고르기까지 가면 결과가 교체든 유지든 늘 남김 → MLflow metrics에 oob_ 이름으로
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    common = (DISEASES["diabetes"], spec, knhanes_x, knhanes_y, no_bias_summary(RUN_PERSONS), "retrain-run")
+
+    replaced, _ = run_update_selection(make_run_pairs(spec, RUN_PERSONS, shift=1.0, seed=72), *common, **FAST)
+    kept, _ = run_update_selection(make_run_pairs(spec, RUN_PERSONS, shift=0.0, seed=73), *common, **FAST)
+
+    assert replaced.chosen == "intercept"
+    assert {"auroc_keep", "auroc_intercept", "auprc_intercept", "recall_caution_or_high_intercept"} <= set(
+        replaced.discrimination
+    )
+    assert 0.5 < replaced.discrimination["auroc_keep"] < 1
+    assert set(kept.discrimination) == {"auroc_keep", "auprc_keep", "recall_caution_or_high_keep"}
+    metrics = mlflow_record(replaced, disease="DIABETES", pairs_sha256="abc", exported_on="2026-12-10")["metrics"]
+    assert metrics["oob_auroc_intercept"] == pytest.approx(replaced.discrimination["auroc_intercept"])
+
+
+def test_run_has_no_discrimination_when_deferred() -> None:
+    # 판정을 미루면(사람 부족) 고르기 전이라 남길 값이 없음
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    rows = make_run_pairs(spec, 50, shift=0.0, seed=83)
+
+    result, _ = run_update_selection(
+        rows, DISEASES["diabetes"], spec, knhanes_x, knhanes_y, no_bias_summary(50), "retrain-run", **FAST
+    )
+
+    assert result.decision is Decision.NOT_JUDGED
+    assert result.discrimination == {}
 
 
 def pairs_to_rows(pairs: PairData) -> pd.DataFrame:

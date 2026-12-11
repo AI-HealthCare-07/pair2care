@@ -135,7 +135,22 @@ def shifted_probability(probability: float, shift: float) -> float:
     if shift == 0:
         return probability
     clipped = min(max(probability, LOGIT_EPSILON), 1 - LOGIT_EPSILON)
-    return 1 / (1 + math.exp(-(math.log(clipped / (1 - clipped)) + shift)))
+    z = math.log(clipped / (1 - clipped)) + shift
+    return 0.5 * (1 + math.tanh(z / 2))  # 1 / (1 + exp(−z))와 같은 값, z가 아주 작아도 exp가 넘치지 않음 (#355 리뷰)
+
+
+def parse_label_shift(text: str) -> float:
+    """COHORT_LABEL_SHIFT 값. 숫자가 아니거나 nan, inf면 DB를 건드리기 전에 멈춤.
+
+    nan이면 확률이 NaN이 되어 정답이 전부 0으로 조용히 뽑힘 (#355 리뷰).
+    """
+    try:
+        shift = float(text)
+    except ValueError:
+        raise SystemExit(f"COHORT_LABEL_SHIFT는 숫자여야 함: {text!r}") from None
+    if not math.isfinite(shift):
+        raise SystemExit(f"COHORT_LABEL_SHIFT는 유한한 숫자여야 함: {text!r}")
+    return shift
 
 
 def checkup_values(
@@ -290,7 +305,7 @@ async def main() -> None:
     check_cohort_allowed(config.ENV)
     size = int(os.environ.get("COHORT_SIZE", DEFAULT_SIZE))
     is_dropout_scenario = os.environ.get("COHORT_DROPOUT") == "1"
-    label_shift = float(os.environ.get("COHORT_LABEL_SHIFT", "0"))
+    label_shift = parse_label_shift(os.environ.get("COHORT_LABEL_SHIFT", "0"))  # DB 연결 전에 확인
     await Tortoise.init(config=TORTOISE_ORM)
     try:
         summary = await seed_cohort(
