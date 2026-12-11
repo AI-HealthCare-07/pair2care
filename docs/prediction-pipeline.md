@@ -94,7 +94,9 @@ flowchart LR
         CR[("checkup_records<br/>설문 앞뒤 30일 검진")] --> EX
         AG -- "아니오" --> OUT["뽑을 때 제외"]
         AG -- "예" --> EX["export_feedback.py<br/>(입력, 정답) 쌍"]
-        EX --> RT["국건영 + 사용자 쌍으로<br/>다시 학습"]
+        EX --> N{"쌍이 충분한가<br/>위험 100명 + 정상 100명 이상"}
+        N -- "아니오" --> KEEP
+        N -- "예" --> RT["국건영 + 사용자 쌍으로<br/>다시 학습"]
         RT --> G{"기준을 모두 통과하나<br/>사용자 쌍 AUROC · 단계별 보정<br/>국건영 성적 · 계수 방향"}
         G -- "아니오" --> KEEP["지금 모델 유지"]
         G -- "예" --> NEW["새 model_version (v3…)<br/>MLflow 기록"]
@@ -104,6 +106,7 @@ flowchart LR
     RP -. "입력 분포 감시<br/>check_input_drift" .-> RT
 ```
 
+- 쌍이 모자라면 판정하지 않고 지금 모델 유지. 지금은 실제 사용자가 없어서 항상 유지 (feedback-loop.md ④)
 - 서버는 학습 코드를 돌리지 않음. 바뀌는 건 `model_files/`의 JSON뿐이라, 새 버전도 PR 하나로 올리고 되돌릴 수 있음
 - 예전 버전으로 계산한 행은 `model_version`과 보관한 그 버전 JSON으로 다시 보여 줌 (요인 · 건강 나이가 갑자기 바뀌지 않게, #160)
 
