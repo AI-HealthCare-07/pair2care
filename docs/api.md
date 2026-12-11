@@ -875,7 +875,7 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
 - `weekly_record_done`: 그 주 주간 기록(6-4)을 **하나라도** 저장했으면 true
 - `weekly_survey_done`: 그 주(월~일, KST)에 가입 설문(`ONBOARDING`)이나 주간 재설문(`WEEKLY`)을 했으면 true. `EDIT`(정보 수정)는 안 셈 (12-3 재설문 알림 기준과 같게). S-11 진입 카드가 "이번 주 설문 완료"로 바뀌는 기준 (12/1). 같은 주에 두 번 해도 막지 않음
 - `week_start`가 월요일이 아니면 422 `"week_start는 그 주 월요일 날짜로 보내 주세요."`. 설문 전이어도 200 (`priority_disease: null`, `latest_risk: []`)
-- `challenge`: 내가 JOINED인 **ACTIVE** 챌린지들의 그 주 `Σ filled ÷ Σ target` (8-11과 같은 계산: 챌린지마다 `filled = min(그 주 체크 수, 개인 목표)`, 개인 목표가 없으면 챌린지 목표). `achievement_rate`는 % 정수를 0.5 올림으로 반올림한 뒤 ÷100 (`achieved_checks × 100 ÷ target_checks`, 23/40 = 57.5% → 0.58). 화면에 %로 보여 줄 땐 `achievement_rate × 100`이 아니라 **`achieved_checks × 100 ÷ target_checks`를 반올림**(기록 탭 #172와 같은 식, 부동소수점 오차 없음). ACTIVE 챌린지가 없으면 **null** (카드 숨김)
+- `challenge`: 내가 JOINED인 챌린지 중 **그 주에 진행 중이던 것**(8-9 "진행 중 / 지난 챌린지 나누기" 기준: 끝난 날이 그 주 월요일 이후면 넣음, 끝난 날은 `ended_at` 날짜, 없으면 `ends_on`)들의 그 주 `Σ filled ÷ Σ target` (8-11과 같은 계산: 챌린지마다 `filled = min(그 주 체크 수, 개인 목표)`, 개인 목표가 없으면 챌린지 목표). `achievement_rate`는 % 정수를 0.5 올림으로 반올림한 뒤 ÷100 (`achieved_checks × 100 ÷ target_checks`, 23/40 = 57.5% → 0.58). 화면에 %로 보여 줄 땐 `achievement_rate × 100`이 아니라 **`achieved_checks × 100 ÷ target_checks`를 반올림**(기록 탭 #172와 같은 식, 부동소수점 오차 없음). 넣을 챌린지가 없으면 **null** (카드 숨김)
 - `meal`: 그 주 식단 영양 요약 (REQ-DASH-004, 12/2). 식단을 기록한 날마다 하루 합계(10-3 `daily_total`과 같은 계산: 음식을 고른 식단 `nutrients` 합, null은 0으로 더함)를 내고 그 평균. 기록한 날이 없으면 null
   - `days_logged`: 음식을 고른 식단이 하나라도 있는 날 수 (KST 날짜). 안 찍은 날을 0으로 넣지 않음 (넣으면 평균이 실제보다 낮아짐)
   - `kcal_avg`·`sodium_avg_mg`: 하루 평균, 소수 첫째 자리 (0.05는 올림). 나트륨 기준 2,000mg(10-9 표)과 비교는 화면에서
@@ -1027,7 +1027,7 @@ S-14, S-10 "이걸로 챌린지 만들기"
 | `PATCH /api/v1/challenges/{id}/me` | 참여자 | 개인 목표 변경 | 1~7, 다음 주 월요일부터 적용 (이번 주 칸 수가 바뀌지 않게) |
 | `PATCH /api/v1/challenges/{id}` | **호스트만** | 제목·기간·기본 횟수 수정 | 그 외 403 `"호스트만 바꿀 수 있어요."` |
 | `POST /api/v1/challenges/{id}/invites` | **호스트만** | 짝꿍 추가 초대 (INVITED) | 1:N만, 8-7과 같은 검사 (짝꿍만, 총 4명까지) |
-| `POST /api/v1/challenges/{id}/end` | **호스트만** | ACTIVE → ENDED | **JOINED가 나 혼자일 때만**. 같이 하는 사람이 있으면 409 `"함께하는 분이 있어서 끝낼 수 없어요."` 삭제가 아니라 ENDED (기록 보존) |
+| `POST /api/v1/challenges/{id}/end` | **호스트만** | ACTIVE → ENDED, `ended_at = 지금` | **`ended_at`과 아래 규칙은 12/10 초안 (정할 것 35번)**. `ends_on`(종료 예정일)은 그대로 둠 (지희 #354 리뷰). **JOINED가 나 혼자일 때만**. `ends_on`이 이미 지났으면(KST 오늘보다 앞) 409 `"이미 끝난 챌린지예요."` → `ended_at`은 늘 일찍 끝낸 시각만 뜻함 (#354 CodeRabbit). 같이 하는 사람이 있으면 409 `"함께하는 분이 있어서 끝낼 수 없어요."` 삭제가 아니라 ENDED (기록 보존) |
 
 **호스트가 나갈 때 — 1:N만 (호스트 넘기기)**
 ```json
@@ -1078,6 +1078,23 @@ POST /api/v1/challenges/{id}/leave
 - `challenge_template_id`: 어느 기본 습관(8-1)으로 만들었는지, 직접 만들었으면 null. S-13 "해 볼 수 있는 챌린지"에서 진행 중인 습관을 뺄 때 씀 (12/4)
 - 연속 = **목표를 채운 주가 몇 주 연속인지**(`streak_weeks`, 11/19 확정). 이번 주는 진행 중이라 지난주까지로 셈
 
+**진행 중 / 지난 챌린지 나누기** (12/10 초안, 정할 것 35번)
+- 지금은 종료일이 지나도 `status`가 `ACTIVE`로 남아서(바꾸는 코드 없음) 목록, 홈에 계속 보이고 체크만 409가 남
+- 목록 쿼리 `view`로 나눔. **DB `status`는 그대로 두고 조회할 때 날짜로 판단** (매일 바꾸는 배치는 두지 않음, KST 오늘 기준)
+
+| `view` | 들어가는 것 | 순서 |
+|---|---|---|
+| `ACTIVE` (생략하면 이것) | `status = ACTIVE` 이고 `ends_on`이 null이거나 오늘 이후 | 지금처럼 |
+| `PAST` | `status = ENDED`(8-8 end) 이거나, `ends_on`이 오늘보다 앞 | **실제로 끝난 날** 늦은 것 먼저 : `ended_at`(KST 날짜)이 있으면 그것, 없으면 `ends_on` |
+
+- 대상 참여 상태 : `ACTIVE`는 지금처럼 INVITED, JOINED. `PAST`는 **JOINED로 끝까지 한 것만** (중간에 나간 LEFT는 1차에서 안 보임)
+- 목록 항목에 `starts_on`, `ends_on`, `my_started_on` 추가 (두 view 모두). `my_started_on`은 상세와 같은 계산(시작일과 내 수락일 중 늦은 날, 수락 전이면 null). 화면 기간과 달성 주가 같은 기준이 되게 목록 기간은 `my_started_on`부터 보여 줌 (지희 #362 리뷰). `ACTIVE` 항목에도 `total_weeks`, `achieved_weeks` 추가 : **이번 주는 빼고** 지난주까지 참여한 주 수와 그중 목표를 채운 주 수 (아래 PAST와 같은 계산). 화면은 지난 주들 칸 + 이번 주 칸 하나(깜빡임, 목표를 채우면 칠함)로 보여 줌 (12/11 지연). `PAST` 항목엔 `ended_at`(중도 종료만, 아니면 null)과 `end_type` 추가 : `EARLY`(8-8 end로 내가 직접 끝냄. 혼자, 짝꿍이 빠진 뒤 종료 선택, 1:N에서 나만 남아 끝냄 모두) / `PERIOD_OVER`(기간이 다 됨). 중도 종료도 "실패"가 아니라 그동안 한 기록을 보여 주는 화면으로 (지희 #354 리뷰). `PAST` 항목의 `this_week`는 `null`, `checked_today`는 `false` (지난 챌린지엔 이번 주가 없음), `total_checked`, `streak_weeks`는 그대로. `PAST` 항목엔 **`total_weeks`, `achieved_weeks`** 도 추가 : 참여 기간(시작은 `my_started_on`, 끝은 실제로 끝난 날)이 걸친 주(월~일) 수와 그중 목표를 채운 주 수 (그 주 기간 안 체크 수 ≥ 내 주 목표, 개인 목표가 없으면 챌린지 목표. 상세 "목표 채운 주 N주 중 M주"와 같은 기준). 화면 표시 (12/11 지연 확정, "일찍 끝냄, 기간 끝남"은 잘했는지와 섞여 헷갈려서) : 성과는 모든 경우 "4주 중 3주 달성", 다 채우면 "4주 모두 달성". 끝난 방식은 `end_type = EARLY`이고 `ends_on`이 있을 때만(종료일 전에 내가 끝냄) "기간 전 마침", 기간이 다 됐거나 종료일 없이 끝낸 건 표시 안 함. 짝꿍이 빠진 뒤 "종료"를 고른 것도 내가 직접 끝낸 것(`EARLY`)과 같음
+- `view` 말고 그 밖의 값(소문자 포함)은 422. 기존 `status` 쿼리는 그대로 둠. 다만 `view`를 안 보내면 `ACTIVE`로 걸러서 **`status=ACTIVE`만 보내던 화면(목록, 홈)도 종료일 지난 챌린지를 더는 안 받음** (이게 목적, 화면 쪽 바꿀 것 없음)
+- 상세(아래)는 `ended_at`과 `my_started_on` 추가. `my_started_on` = 내 실제 참여 시작일, 서버가 `starts_on`과 내 `joined_at` KST 날짜 중 늦은 날로 계산해 줌 (화면이 `joined_at`을 따로 받지 않게, #354 CodeRabbit). 아직 수락 전(INVITED)이면 `joined_at`이 없어서 `null` (참여 기간을 보여 주지 않음). 화면은 `ends_on`이 지났거나 `ended_at`이 있으면 끝난 챌린지로 보여 줌 (#353). 끝난 챌린지 상세에서 보여 줄 것 (1차) : 실제 참여 기간(시작은 `my_started_on`, 끝은 `ended_at` 날짜, 없으면 `ends_on`. #354 CodeRabbit). 시작하기 전에 끝낸 챌린지(끝난 날이 `my_started_on`보다 앞)는 기간을 거꾸로 보여 주지 않고 "시작하기 전에 끝낸 챌린지예요." 한 줄과 "다시 도전하기"만, 누적 실천 횟수, 주별 기록과 목표 채운 주(#353에 있음), **"다시 도전하기"**(S-14 만들기를 같은 습관, 같은 주 목표로 채워서 엶). 시작 전과 참여 기간의 건강 기록 변화는 비교 기준을 정해야 해서 기능 동결(12/20) 뒤 검토
+- **7-3 요약 카드 `challenge`도 같은 기준** (현영 #354 리뷰) : 지금은 `status = ACTIVE`만 보고 목표를 더해서 종료일 지난 챌린지가 분모에 남음. 종료일 지난 것은 빼되, **그 주 월요일 이후에 끝난 챌린지는 그 주까지는 넣음** (월~끝난 날 체크는 진짜 기록이라, 끝난 날은 `ended_at` 날짜, 없으면 `ends_on`). 서버 7-3은 현영
+- 8-8 `end`는 SOLO부터 먼저 (지금 8-7은 SOLO만 만듦). 끝내면 `ENDED`와 `ended_at`, 다음 조회부터 `PAST`로 감
+- ERD : `challenges.ended_at` DATETIME null 추가 (8-8 end에서만 채움, 기간 만료는 채우지 않음)
+
 ### 8-10. 완료 체크 (S-12, S-15)
 `POST /api/v1/challenges/{id}/checks`
 ```json
@@ -1116,7 +1133,7 @@ S-17 · 11/19 결정 "함께 채운 칸 ÷ 전체 칸"
 - `GET /api/v1/cheers?received=true` → 받은 응원 목록
 
 ### 8-13. 대시보드 연결
-- 7-3 요약 카드의 `challenge.achievement_rate` = 내 ACTIVE 챌린지들의 `Σ filled ÷ Σ target` (8-11과 같은 계산) → 정할 것 8번 해결안
+- 7-3 요약 카드의 `challenge.achievement_rate` = 내가 JOINED인 챌린지 중 그 주에 진행 중이던 것들(7-3 `challenge`와 같은 대상, 8-9 기준)의 `Σ filled ÷ Σ target` (8-11과 같은 계산) → 정할 것 8번 해결안
 
 
 ## 10. 식단 — `meals`, `foods` (여현지)
@@ -1858,3 +1875,4 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | 32 | 가이드·평가 세트 버전 기록 (11-9, REQ-NFR-019) | ✅ 11/27 확정: `prompt_version`과 `guide_version`은 따로 관리. 운영 추천(`recommendations`)엔 `model`·`prompt_version`·`guide_version`, 오프라인 평가 결과엔 `eval_dataset_version`까지 기록 | 김민준 |
 | 33 | 식단 사진 사전 점검 (10-1) | ✅ 12/4 확정 (현지 제안, 지희 동의): 10-1에서 형식·크기 검사 뒤, 사진·`meals` 저장 전에 흐림·밝기·크기·얼굴(셀카) 검사 → 422 `detail`만(`code` 없음). 공통 함수 `app/services/meal_precheck.py`(OpenCV, DB 없음). 기준값은 음식 사진 5,383장을 잘못 막는 비율 1% 아래로 정함. 음식이 아닌 사진은 범위 밖 | 여현지(검사 함수)·이지희(10-1 연동) |
 | 34 | 식단 사진 저장소 (10-1) | ✅ 12/4 확정: S3 제공 안 됨 → 운영은 Cloudflare R2 `pair2care-meals`(비공개, 김지연 계정, 무료 범위), 로컬은 디스크. `meals.image_url`엔 저장 키, 응답엔 10분 서명 URL. 공통 함수 `app/services/meal_storage.py` | 이지희(10-1 연동)·김지연(R2 계정) |
+| 35 | 종료일 지난 챌린지 (8-9) | 12/10 초안 (지연 제안): DB `status`는 그대로, 목록 `view=ACTIVE/PAST`로 조회 때 날짜로 나눔. 목록에 `starts_on`, `ends_on` 추가. PAST는 JOINED만. 8-8 `end`는 SOLO 먼저. 7-3 요약 카드도 같은 기준(그 주에 끝난 것은 그 주까지). 중도 종료는 `ended_at` 따로 두고 `ends_on` 유지, PAST에 `end_type`, 끝난 챌린지 상세에 다시 도전하기와 `my_started_on`(내 참여 시작일) | 이지희(8장), 7-3 최현영 |
