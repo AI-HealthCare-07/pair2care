@@ -1,0 +1,32 @@
+/* 챗봇 버튼과 화면 (12/11) */
+.chat-fab {
+  position: fixed;
+  /* 폰 폭(375) 열의 오른쪽 안쪽 16px, 하단 탭(76px) 위 16px */
+  right: max(16px, calc(50% - 187.5px + 16px));
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: #fff;
+  box-shadow: 0 8px 20px -6px rgba(20, 26, 64, 0.45);
+}
+.chat-fab:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 3px; }
+
+.chat-page { max-width: 375px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; background: var(--color-bg); }
+.chat-page__body { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.chat-intro { margin: 0; color: var(--color-muted); line-height: 1.6; word-break: keep-all; }
+.chat-examples { display: flex; flex-wrap: wrap; gap: 8px; }
+.chat-bubble { max-width: 80%; margin: 0; padding: 10px 14px; border-radius: 16px; line-height: 1.55; white-space: pre-line; word-break: keep-all; }
+.chat-bubble--me { align-self: flex-end; background: var(--color-primary); color: #fff; border-bottom-right-radius: 4px; }
+.chat-bubble--bot { align-self: flex-start; background: var(--color-surface); border: 1px solid var(--color-line); border-bottom-left-radius: 4px; }
+.chat-form { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--color-surface); border-top: 1px solid var(--color-line); }
+.chat-form__input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--color-line); border-radius: 12px; font: inherit; }
+.chat-note { margin: 0; color: var(--color-muted); font-size: 13px; text-align: center; word-break: keep-all; }
+.chat-alert { margin: 0; font-size: 15px; line-height: 1.5; color: var(--color-warn); }
+.chat-turn { display: flex; flex-direction: column; gap: 8px; }
+/* 의료 안내 한 줄 : 본문 맨 위, 스크롤해도 상단 바(56px) 아래에 붙어 있음 (12/11 지연) */
+.chat-notice { display: flex; align-items: flex-start; gap: 8px; position: sticky; top: 56px; z-index: 1; margin: -16px -16px 0; padding: 10px 16px; background: var(--color-bg); color: var(--color-muted); font-size: 13px; line-height: 1.5; word-break: keep-all; }
