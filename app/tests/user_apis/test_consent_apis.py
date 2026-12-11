@@ -56,14 +56,14 @@ class TestConsentApis(TestCase):
             )
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-    async def test_signup_optional_old_version_400(self):
+    async def test_signup_optional_old_version_409(self):
         consents = make_consents() + [model_improvement(True, version="v0.9")]
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             response = await client.post(
                 "/api/v1/auth/signup", json=make_signup_data("oldopt@example.com", consents=consents)
             )
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert response.json()["code"] == "SIGNUP_TERMS_REQUIRED"
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert response.json()["code"] == "TERMS_VERSION_MISMATCH"
 
     async def test_toggle_model_improvement_stacks_rows(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -78,19 +78,20 @@ class TestConsentApis(TestCase):
         # 철회도 새 행으로 쌓임 (재학습은 뽑을 때 최신 행을 봄, docs/feedback-loop.md ①)
         assert await UserConsent.filter(agreement="MODEL_IMPROVEMENT").count() == 2
 
-    async def test_required_withdraw_400(self):
+    async def test_required_withdraw_422(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             headers = await signup(client, "withdraw@example.com")
             body = {"agreement": "PRIVACY", "version": config.TERMS_VERSION, "is_agreed": False}
             response = await client.post(URL, json=body, headers=headers)
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert response.json()["detail"] == "필수 동의는 철회할 수 없어요. 탈퇴로 진행해 주세요."
 
-    async def test_old_version_400(self):
+    async def test_old_version_409(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             headers = await signup(client, "oldver@example.com")
             response = await client.post(URL, json=model_improvement(True, version="v0.9"), headers=headers)
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert response.json()["code"] == "TERMS_VERSION_MISMATCH"
 
     async def test_needs_reconsent_when_required_is_old(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

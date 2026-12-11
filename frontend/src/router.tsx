@@ -12,6 +12,7 @@ import HomePage from './pages/HomePage'
 import ChallengesPage from './pages/ChallengesPage'
 import ChallengeCreatePage from './pages/ChallengeCreatePage'
 import ChallengeDetailPage from './pages/ChallengeDetailPage'
+import PastChallengesPage from './pages/PastChallengesPage'
 import PairsPage from './pages/PairsPage'
 import InvitePage from './pages/InvitePage'
 import RecordsPage from './pages/RecordsPage'
@@ -60,6 +61,7 @@ export const router = createBrowserRouter([
             children: [
               { path: '/home', element: <HomePage /> },
               { path: '/challenges', element: <ChallengesPage /> },
+              { path: '/challenges/past', element: <PastChallengesPage /> },   // 지난 챌린지 모두 보기 (S-13에서, 12/11)
               { path: '/challenges/:id', element: <ChallengeDetailPage /> },
               { path: '/pairs', element: <PairsPage /> },
               { path: '/records', element: <RecordsPage /> },

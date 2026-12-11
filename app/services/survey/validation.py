@@ -1,7 +1,7 @@
 """3-1 설문 저장 규칙 검사·채우기 (api.md 3-1, 3-1 에러 목록 11/23).
 
 형식(타입·범위·보기 값) 422는 요청 DTO가, 버전·순서 409는 서비스가 먼저 막는다.
-여기서는 그다음 단계만 본다: ③ 성별 조건 400 → ④ 문항 번호 순 400 (필수 누락·건너뛰기 위반), 첫 에러 하나만.
+여기서는 그다음 단계만 본다: ③ 성별 조건 422 → ④ 문항 번호 순 422 (필수 누락·건너뛰기 위반), 첫 에러 하나만.
 
 통과하면 저장할 21개 값을 돌려준다.
 - 건너뛴 비해당 문항은 서버가 8 / 888로 채움 (프론트는 null로 보냄)
@@ -71,11 +71,11 @@ SKIP_VIOLATION_DETAIL: Final[dict[tuple[str, str], str]] = {
 
 
 class SurveyFieldError(AppError):
-    """문항 규칙 위반 400. 프론트는 field 문항으로 이동."""
+    """문항 규칙 위반 422. 프론트는 field 문항으로 이동."""
 
     def __init__(self, detail: str, field: str) -> None:
         super().__init__(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=detail,
             code=ErrorCode.SURVEY_FIELD_INVALID,
             field=field,
@@ -151,7 +151,7 @@ def resolve_field(
     if kind == SurveyKind.WEEKLY and field in WEEKLY_COPIED_FIELDS:
         return previous[field]
 
-    # 이번 답으로 비해당 → 값이 오면 400, 안 오면 8 / 888
+    # 이번 답으로 비해당 → 값이 오면 422, 안 오면 8 / 888
     skipping_field = find_skipping_field(field, answers)
     if skipping_field is not None:
         if value is not None:

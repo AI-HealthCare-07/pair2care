@@ -113,13 +113,13 @@ class TestCreateHealthProfileAPI(TestCase):
 
         assert response.json()["code"] == "SURVEY_VERSION_MISMATCH"
 
-    async def test_skip_violation_400_with_field(self) -> None:
+    async def test_skip_violation_422_with_field(self) -> None:
         body = onboarding_body(alcohol_ever=1, alcohol_frequency=4, alcohol_amount=None, binge_frequency=None)
         async with new_client() as client:
             await self.login(client, "hp-skip@example.com")
             response = await client.post(URL, json=body)
 
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert response.json() == {
             "detail": "술을 1잔 이상 마셔 본 적이 없으면 음주 횟수는 보낼 수 없어요.",
             "code": "SURVEY_FIELD_INVALID",
@@ -173,7 +173,7 @@ class TestCreateHealthProfileAPI(TestCase):
         assert response.json()["skipped_reason"] == "PREGNANT"
         assert response.json()["predictions"] == []
 
-    async def test_male_with_pregnancy_400(self) -> None:
+    async def test_male_with_pregnancy_422(self) -> None:
         async with new_client() as client:
             await self.login(client, "hp-male-preg@example.com")
             response = await client.post(URL, json=onboarding_body(is_pregnant=False))

@@ -19,7 +19,7 @@ export function canGiveFeedback(rec: Pick<DailyRecommendation, 'status' | 'sourc
   return rec.status === 'COMPLETED' && (rec.sources?.length ?? 0) > 0
 }
 
-/** 11-9 PUT. 도움 돼요면 reason을 안 보냄(서버가 지움). 400·404·409는 ApiError(서버 문구) */
+/** 11-9 PUT. 도움 돼요면 reason을 안 보냄(서버가 지움). 404·409·422는 ApiError(서버 문구) */
 export async function saveFeedback(recommendationId: number, feedback: MyFeedback): Promise<MyFeedback> {
   const body = feedback.is_helpful ? { is_helpful: true } : { is_helpful: false, reason: feedback.reason }
   if (useMock) return { is_helpful: feedback.is_helpful, reason: feedback.is_helpful ? null : feedback.reason }

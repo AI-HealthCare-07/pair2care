@@ -26,7 +26,8 @@ class ErrorCode(StrEnum):
     ONBOARDING_ALREADY_DONE = "ONBOARDING_ALREADY_DONE"  # 3-1 가입 설문 두 번 → 홈
     SURVEY_FIELD_INVALID = "SURVEY_FIELD_INVALID"  # 3-1 문항 규칙 위반, field 문항으로 이동
     SIGNUP_UNDER_14 = "SIGNUP_UNDER_14"  # 2-1 만 14세 미만, field=birthday
-    SIGNUP_TERMS_REQUIRED = "SIGNUP_TERMS_REQUIRED"  # 2-1 필수 약관 미동의·옛 버전, field=consents
+    SIGNUP_TERMS_REQUIRED = "SIGNUP_TERMS_REQUIRED"  # 2-1 필수 약관 미동의 422, field=consents
+    TERMS_VERSION_MISMATCH = "TERMS_VERSION_MISMATCH"  # 2-1·2-6 약관 버전이 서버와 다름 409 → 새로고침
     CRISIS_TITLE_SHARED = (
         "CRISIS_TITLE_SHARED"  # 8-7 함께하는 챌린지 제목에 위기 표현, crisis_notice 같이 (REQ-NFR-015)
     )

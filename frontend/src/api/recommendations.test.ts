@@ -1,11 +1,14 @@
 // frontend/src/api/recommendations.test.ts
 // 11-2 저장본 없음 : 서버가 200 null을 주면 null (12/10부터 404 대신), 바뀌기 전 서버의 404도 null
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setAccessToken } from './client'
 import { getDailyRecommendation } from './recommendations'
 
+beforeEach(() => setAccessToken('t')) // 로그인한 뒤 (토큰이 비면 갱신부터 감)
 afterEach(() => {
   vi.unstubAllGlobals()
+  setAccessToken(null)
 })
 
 describe('getDailyRecommendation', () => {

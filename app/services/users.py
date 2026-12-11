@@ -17,7 +17,7 @@ class UserManageService:
         # 성별·생년월일은 예측 입력이라 직접 수정 불가 (api.md 2-5, 정할 것 24번)
         if data.gender is not None or data.birthday is not None:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="성별과 생년월일은 바꿀 수 없어요. 고치려면 관리자에게 요청해 주세요.",
             )
         async with in_transaction():

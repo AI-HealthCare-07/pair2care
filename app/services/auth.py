@@ -18,6 +18,7 @@ from app.models.user_consents import REQUIRED_AGREEMENTS
 from app.models.users import User
 from app.repositories.user_consent_repository import UserConsentRepository
 from app.repositories.user_repository import UserRepository
+from app.services.consents import VERSION_MISMATCH_DETAIL
 from app.services.jwt import JwtService
 
 LOGIN_FAIL_KEY_PREFIX = "login_fail:"
@@ -106,11 +107,18 @@ class AuthService:
 
     @staticmethod
     def check_required_consents(consents: list[ConsentItem]) -> None:
+        # 동의 빠짐은 보낸 값만 봐도 앎 422, 버전은 서버 현재 버전과 비교해야 앎 409 (api.md 1장, 2-1)
         agreed = {c.agreement for c in consents if c.is_agreed}
-        has_old_version = any(c.version != config.TERMS_VERSION for c in consents)
-        if has_old_version or not REQUIRED_AGREEMENTS <= agreed:
+        if not REQUIRED_AGREEMENTS <= agreed:
             raise AppError(
-                status.HTTP_400_BAD_REQUEST, TERMS_REQUIRED_DETAIL, ErrorCode.SIGNUP_TERMS_REQUIRED, field="consents"
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                TERMS_REQUIRED_DETAIL,
+                ErrorCode.SIGNUP_TERMS_REQUIRED,
+                field="consents",
+            )
+        if any(c.version != config.TERMS_VERSION for c in consents):
+            raise AppError(
+                status.HTTP_409_CONFLICT, VERSION_MISMATCH_DETAIL, ErrorCode.TERMS_VERSION_MISMATCH, field="consents"
             )
 
     @staticmethod
@@ -119,5 +127,5 @@ class AuthService:
             validate_birthday(birthday)
         except ValueError:
             raise AppError(
-                status.HTTP_400_BAD_REQUEST, UNDER_14_DETAIL, ErrorCode.SIGNUP_UNDER_14, field="birthday"
+                status.HTTP_422_UNPROCESSABLE_CONTENT, UNDER_14_DETAIL, ErrorCode.SIGNUP_UNDER_14, field="birthday"
             ) from None

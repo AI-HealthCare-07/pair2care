@@ -2,9 +2,9 @@
 // 위험도 추이 카드 규칙: 낮아졌을 때만 문구, 달라진 응답 문구, 주 이름
 
 import { describe, expect, it } from 'vitest'
-import type { TrendPoint } from '../api/dashboard'
+import type { TrendPoint, TrendSeries } from '../api/dashboard'
 import type { ModelPredictionDetail } from '../api/predictions'
-import { barPercent, changedInputRows, dropNote, droppedPrediction, healthAgeTrendText, weekLabel } from './riskTrend'
+import { barPercent, changedInputRows, dropNote, droppedPrediction, healthAgeTrendText, MANAGED_TREND_NOTE, trendCardKind, weekLabel } from './riskTrend'
 
 const point = (score: number, id: number): TrendPoint => ({
   week_start: '2026-11-16',
@@ -120,5 +120,20 @@ describe('healthAgeTrendText (7-1 health_age, #214)', () => {
     expect(healthAgeTrendText([aged(1, 60), point(50, 2)])).toBeNull() // 마지막 점 null
     expect(healthAgeTrendText([point(50, 1), aged(2, 50)])).toBeNull() // 한 점뿐
     expect(healthAgeTrendText([point(50, 1), point(50, 2)])).toBeNull() // #214 전 서버
+  })
+})
+
+describe('trendCardKind (진단받은 질환은 추이 대신 관리 중 카드, 12/11 지연 님)', () => {
+  const series = (managed: boolean, points: TrendPoint[]): TrendSeries => ({ disease: 'DIABETES', managed, points })
+  it('관리 중이면 점이 없어도 MANAGED, 예측이 있으면 TREND, 둘 다 아니면 숨김', () => {
+    expect(trendCardKind(series(true, []))).toBe('MANAGED')
+    expect(trendCardKind(series(true, [point(40, 1)]))).toBe('MANAGED') // 예전 점이 남아 있어도 관리 중이 먼저
+    expect(trendCardKind(series(false, [point(40, 1)]))).toBe('TREND')
+    expect(trendCardKind(series(false, []))).toBeNull()
+    expect(trendCardKind(undefined)).toBeNull()
+  })
+  it('관리 중 카드는 맨 위 맞춤 카드와 같은 말을 되풀이하지 않고 추이 자리의 역할을 말함 (#359 지연 님)', () => {
+    expect(MANAGED_TREND_NOTE).toBe('관리 중인 질환이라 위험도 추이를 따로 계산하지 않아요.')
+    expect(MANAGED_TREND_NOTE).not.toMatch(/진단|확정/) // 예측 화면 문구 규칙
   })
 })

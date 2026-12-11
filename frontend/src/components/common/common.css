@@ -197,7 +197,7 @@ button.ui-row__body { cursor: pointer; }
 
 .ui-row__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ui-row__title { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
-.ui-row__sub { font-size: 14px; color: var(--color-muted); }
+.ui-row__sub { font-size: 14px; color: var(--color-muted); word-break: keep-all; }
 .ui-row__meta { flex-shrink: 0; font-size: 15px; font-weight: 700; color: var(--color-muted); }
 .ui-row__meta.is-checked { color: var(--color-primary); }
 

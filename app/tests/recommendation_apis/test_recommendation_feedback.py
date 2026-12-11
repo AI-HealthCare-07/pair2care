@@ -96,7 +96,7 @@ class TestRecommendationFeedback(TestCase):
             empty = await client.put(feedback_url(no_evidence.id), json=body, headers=headers)
         assert missing.status_code == not_mine.status_code == status.HTTP_404_NOT_FOUND
         assert not_mine.json()["detail"] == "추천을 찾을 수 없어요."
-        assert wrong_type.status_code == status.HTTP_400_BAD_REQUEST
+        assert wrong_type.status_code == status.HTTP_409_CONFLICT
         assert not_ready.status_code == status.HTTP_409_CONFLICT
         assert not_ready.json()["detail"] == "추천이 준비된 뒤에 남길 수 있어요."
         assert empty.status_code == status.HTTP_409_CONFLICT

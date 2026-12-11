@@ -1,4 +1,4 @@
-"""4-1·4-4 검진 수치 규칙 (DB 없이 쓰는 순수 함수). 위반이면 400."""
+"""4-1·4-4 검진 수치 규칙 (DB 없이 쓰는 순수 함수). 위반이면 422."""
 
 from collections.abc import Mapping
 from datetime import date
@@ -26,17 +26,18 @@ def check_checkup_values(values: Mapping[str, Any], today: date) -> None:
     """저장될 값 전체(수정이면 기존 값과 합친 뒤)를 검사. 날짜 → 혈압 → 최소 1개 순서, 첫 위반 하나만."""
     checked_on = values.get("checked_on")
     if checked_on is None:
-        raise bad_request(MISSING_DATE_DETAIL)
+        raise unprocessable(MISSING_DATE_DETAIL)
     if checked_on > today:
-        raise bad_request(FUTURE_DATE_DETAIL)
+        raise unprocessable(FUTURE_DATE_DETAIL)
 
     systolic, diastolic = values.get("systolic_bp"), values.get("diastolic_bp")
     if systolic is not None and diastolic is not None and systolic <= diastolic:
-        raise bad_request(BLOOD_PRESSURE_DETAIL)
+        raise unprocessable(BLOOD_PRESSURE_DETAIL)
 
     if all(values.get(field) is None for field in CHECKUP_VALUE_FIELDS):
-        raise bad_request(NO_VALUE_DETAIL)
+        raise unprocessable(NO_VALUE_DETAIL)
 
 
-def bad_request(detail: str) -> HTTPException:
-    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
+def unprocessable(detail: str) -> HTTPException:
+    """보낸 값만 봐도 틀린 요청 422 (api.md 1장 "400 대신 422")."""
+    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)

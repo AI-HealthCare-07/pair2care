@@ -30,3 +30,9 @@ export function memberSummary(member: { nickname: string; is_me: boolean; filled
   const days = member.checked_days.map((day) => WEEKDAY_LABEL[day]).join(', ')
   return `${who} ${member.target}칸 중 ${Math.min(member.filled, member.target)}칸` + (days ? `, ${days}요일` : '')
 }
+
+/** 화면 기준 날짜로 종료 여부, 체크 가능을 다시 계산 (#353). 불러올 때 이미 막힌 것(끝남, 참여 안 함)은 그대로 막음 */
+export function withToday<T extends { isOver: boolean; canCheck: boolean; startsOn: string; endsOn: string | null }>(challenge: T, today: string): T {
+  const isOver = challenge.isOver || (challenge.endsOn !== null && today > challenge.endsOn)
+  return { ...challenge, isOver, canCheck: challenge.canCheck && !isOver && today >= challenge.startsOn }
+}

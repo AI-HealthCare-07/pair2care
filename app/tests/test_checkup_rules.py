@@ -34,11 +34,11 @@ def test_valid_values_pass() -> None:
         ({"checked_on": TODAY, "systolic_bp": None, "hba1c": None}, "검진 수치를 하나 이상 입력해 주세요."),
     ],
 )
-def test_rule_violations_are_400(data: dict[str, Any], detail: str) -> None:
+def test_rule_violations_are_422(data: dict[str, Any], detail: str) -> None:
     with pytest.raises(HTTPException) as exc:
         check_checkup_values(data, TODAY)
 
-    assert exc.value.status_code == 400
+    assert exc.value.status_code == 422
     assert exc.value.detail == detail
 
 

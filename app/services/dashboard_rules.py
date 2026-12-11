@@ -182,6 +182,15 @@ def survey_kind_of(row: RiskPrediction, kind_by_profile_id: Mapping[int, SurveyK
     return kind.value if kind else None
 
 
+def was_running_in_week(ended_on: date | None, week_start: date) -> bool:
+    """7-3 challenge 대상: 그 주에 진행 중이던 챌린지인지 (api.md 7-3 · 8-9 "진행 중 / 지난 챌린지 나누기", #354).
+
+    끝난 날이 그 주 월요일 이후면 넣음 → 주 중간에 끝난 챌린지도 그 주까지는 들어감 (월~끝난 날 체크는 진짜 기록).
+    끝난 날은 8-8 end의 ended_at 날짜, 없으면 ends_on. 끝나는 날이 없으면 계속 진행 중.
+    """
+    return ended_on is None or ended_on >= week_start
+
+
 def summarize_challenges(goals: Sequence[tuple[int, Sequence[date]]], week_start: date) -> dict[str, Any] | None:
     """7-3 challenge: (개인 목표, 그 주 체크 날짜) 목록 → Σ filled ÷ Σ target (8-11과 같은 계산, api.md 7-3).
 
@@ -205,7 +214,8 @@ def rate_two_decimals(achieved: int, total: int) -> float:
     return percent / 100
 
 
-MEAL_SUMMARY_KEYS: Final = (("kcal", "kcal_avg"), ("sodium_mg", "sodium_avg_mg"))
+# 당류는 기록 탭 맞춤 카드의 당뇨 식단 줄용 (#359 후속). 고혈압은 나트륨, 당뇨는 당류 (10-9 focus와 같은 대응)
+MEAL_SUMMARY_KEYS: Final = (("kcal", "kcal_avg"), ("sodium_mg", "sodium_avg_mg"), ("sugar_g", "sugar_avg_g"))
 
 
 def summarize_week_meals(rows: list[tuple[datetime, Any]]) -> dict[str, Any] | None:

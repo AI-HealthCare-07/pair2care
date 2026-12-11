@@ -135,7 +135,7 @@ def precheck_meal_image(image_bytes: bytes, *, face_detector: FaceDetector | Non
 
 
 def open_header(image_bytes: bytes) -> Image.Image:
-    """헤더만 읽음 (Image.open은 픽셀을 아직 풀지 않음). 이미지가 아니거나 픽셀이 너무 많으면 형식 오류."""
+    """헤더만 읽음 (Image.open은 픽셀을 아직 풀지 않음). 이미지가 아니거나 픽셀이 너무 많으면 형식 422."""
     try:
         image = Image.open(io.BytesIO(image_bytes), formats=list(EXTENSIONS))
     except READ_ERRORS as error:
@@ -166,7 +166,7 @@ def check_size(width: int, height: int) -> None:
 
 
 def load_pixels(image: Image.Image) -> None:
-    """픽셀을 풂. 헤더는 멀쩡한데 중간에 끊긴 파일도 여기서 형식 오류 (500이 나지 않게)"""
+    """픽셀을 풂. 헤더는 멀쩡한데 중간에 끊긴 파일도 여기서 형식 422 (500이 나지 않게)"""
     try:
         image.load()
     except READ_ERRORS as error:

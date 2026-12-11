@@ -44,18 +44,19 @@ export type SurveyErrorAction =
   | 'RELOAD_DEFINITION' // 409 SURVEY_VERSION_MISMATCH: 3-6을 다시 받아 화면을 새로 그림 (같은 field의 입력값은 유지)
   | 'GO_ONBOARDING' // 409 ONBOARDING_REQUIRED: S-06으로
   | 'GO_HOME' // 409 ONBOARDING_ALREADY_DONE: 홈으로
-  | 'FOCUS_FIELD' // 400 SURVEY_FIELD_INVALID: detail을 띄우고 field 문항으로 이동 (field가 정의에 없으면 detail만 위에)
-  | 'RECHECK_INPUT' // 422: "입력값을 확인해 주세요"
+  | 'FOCUS_FIELD' // 422 SURVEY_FIELD_INVALID (12/10 전에는 400): detail을 띄우고 field 문항으로 이동 (field가 정의에 없으면 detail만 위에)
+  | 'RECHECK_INPUT' // code 없는 422 (FastAPI 형식 검사, detail이 배열): "입력값을 확인해 주세요"
   | 'SHOW_MESSAGE' // 그 외: detail만 보여 줌. 401(세션 만료)은 가드가 보던 화면(from)을 담아 /login으로 보냄 (#134)
 
 export function surveyErrorAction(err: ApiError): SurveyErrorAction {
+  // 문항 오류는 상태 코드보다 code로 먼저 가름 (api.md 1장 "400 대신 422", 배포 전후 400과 422가 섞여도 같게)
+  if (err.code === 'SURVEY_FIELD_INVALID') return 'FOCUS_FIELD'
   if (err.status === 422) return 'RECHECK_INPUT'
   if (err.status === 409) {
     if (err.code === 'SURVEY_VERSION_MISMATCH') return 'RELOAD_DEFINITION'
     if (err.code === 'ONBOARDING_REQUIRED') return 'GO_ONBOARDING'
     if (err.code === 'ONBOARDING_ALREADY_DONE') return 'GO_HOME'
   }
-  if (err.status === 400 && err.code === 'SURVEY_FIELD_INVALID') return 'FOCUS_FIELD'
   return 'SHOW_MESSAGE'
 }
 

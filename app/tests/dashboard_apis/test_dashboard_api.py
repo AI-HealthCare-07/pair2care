@@ -9,6 +9,8 @@ from starlette import status
 from tortoise.contrib.test import TestCase
 
 from app.main import app
+from app.models.challenge_checks import ChallengeCheck
+from app.models.challenges import Challenge
 from app.models.health_profiles import HealthProfile
 from app.models.users import User
 from app.services.health_log_rules import KST
@@ -141,6 +143,7 @@ class TestDashboardAPI(TestCase):
                 f"{URL}/logs", params={"log_type": "WEIGHT", "from": today, "to": today, "bucket": "month"}
             )
 
+        assert weekly.status_code == unknown.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert weekly.json() == {"detail": "주간 기록은 주간 기록 API로 조회해 주세요."}
         assert unknown.json() == {"detail": "알 수 없는 기록 종류예요."}
         assert bad_bucket.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
@@ -206,16 +209,27 @@ class TestDashboardAPI(TestCase):
             empty = await client.get(f"{URL}/summary")
             food = await make_food()  # 1인분 126kcal·나트륨 844.2mg
             at = lambda day, hour: datetime.combine(monday + timedelta(days=day), time(hour), tzinfo=KST)  # noqa: E731
-            await make_meal(user, food, eaten_at=at(0, 8), nutrients={"kcal": 126.0, "sodium_mg": 844.2})
-            await make_meal(user, food, eaten_at=at(0, 19), nutrients={"kcal": 189.0, "sodium_mg": 1266.3})
-            await make_meal(user, food, eaten_at=at(1, 12), nutrients={"kcal": 63.0, "sodium_mg": 422.1})
+            await make_meal(
+                user, food, eaten_at=at(0, 8), nutrients={"kcal": 126.0, "sodium_mg": 844.2, "sugar_g": 3.2}
+            )
+            await make_meal(
+                user, food, eaten_at=at(0, 19), nutrients={"kcal": 189.0, "sodium_mg": 1266.3, "sugar_g": 4.8}
+            )
+            await make_meal(
+                user, food, eaten_at=at(1, 12), nutrients={"kcal": 63.0, "sodium_mg": 422.1, "sugar_g": 1.6}
+            )
             await make_meal(user, None, eaten_at=at(1, 18))  # 음식을 안 고른 식단(분류 중·실패)은 안 셈
             await make_meal(user, food, eaten_at=at(-1, 12), nutrients={"kcal": 999.0, "sodium_mg": 999.0})  # 지난주
             summary = await client.get(f"{URL}/summary")
 
         assert empty.json()["meal"] is None
-        # 월 315kcal·2110.5mg, 화 63kcal·422.1mg → 2일 평균 189.0kcal·1266.3mg
-        assert summary.json()["meal"] == {"days_logged": 2, "kcal_avg": 189.0, "sodium_avg_mg": 1266.3}
+        # 월 315kcal·2110.5mg·8.0g, 화 63kcal·422.1mg·1.6g → 2일 평균 189.0kcal·1266.3mg·4.8g
+        assert summary.json()["meal"] == {
+            "days_logged": 2,
+            "kcal_avg": 189.0,
+            "sodium_avg_mg": 1266.3,
+            "sugar_avg_g": 4.8,
+        }
 
     async def test_summary_challenge_counts_my_active_challenges(self) -> None:
         today = today_kst()
@@ -233,6 +247,25 @@ class TestDashboardAPI(TestCase):
         # 이번 주 걷기 1번 / 목표 3 + 2 → 1 ÷ 5 (api.md 7-3, 8-11과 같은 계산)
         assert response.json()["challenge"] == {"achieved_checks": 1, "target_checks": 5, "achievement_rate": 0.2}
         assert last_week.json()["challenge"]["achieved_checks"] == 0
+
+    async def test_summary_challenge_skips_challenges_ended_before_that_week(self) -> None:
+        # api.md 7-3 · 8-9 (#354) : 종료일이 그 주 월요일보다 앞이면 빼고, 그 주 안에 끝났으면 그 주까지는 넣음
+        monday = this_monday()
+        async with new_client() as client:
+            await self.login(client, "db-summary-ended@example.com")
+            user = await User.get(email="db-summary-ended@example.com")
+            walk = await client.post(CHALLENGE_URL, json={"title": "10분 걷기", "times_per_week": 3, "mode": "SOLO"})
+            water = await client.post(CHALLENGE_URL, json={"title": "물 6잔", "times_per_week": 2, "mode": "SOLO"})
+            walk_id, water_id = walk.json()["id"], water.json()["id"]
+            await Challenge.filter(id=walk_id).update(ends_on=monday - timedelta(days=1))  # 지난주 일요일에 끝남
+            await Challenge.filter(id=water_id).update(ends_on=monday)  # 이번 주 월요일에 끝남
+            await ChallengeCheck.create(challenge_id=water_id, user_id=user.id, checked_on=monday)
+            response = await client.get(f"{URL}/summary")
+            last_week = await client.get(f"{URL}/summary", params={"week_start": str(monday - timedelta(days=7))})
+
+        # 이번 주 : 걷기는 빠지고 물만 1 ÷ 2. 지난주 : 둘 다 그 주에 진행 중이라 목표 3 + 2
+        assert response.json()["challenge"] == {"achieved_checks": 1, "target_checks": 2, "achievement_rate": 0.5}
+        assert last_week.json()["challenge"]["target_checks"] == 5
 
     async def test_summary_before_survey_and_managed(self) -> None:
         async with new_client() as client:

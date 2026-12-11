@@ -3,6 +3,7 @@
 //  - 문구는 담담하게 "하루 기준치의 ○%예요" (NFR-007). "많아요"·"위험해요"는 쓰지 않음
 //  - 강조 카드는 level이 MEAL_HIGH·DAILY_OVER인 항목만, focus(진단 "예") 항목 먼저, 그다음 DAILY_OVER
 //  - 부족은 안내하지 않음
+//  - watch(진단 없이 예측 주의·높음)는 영양 목록에 회색 "참고"만. 강조 색·이유 문구·강조 카드 없음 (정할 것 29, 예측을 진단처럼 쓰지 않음)
 
 import type { FeedbackItem, FeedbackKey, FeedbackLevel, MealFeedback } from '../../api/meals'
 
@@ -14,6 +15,14 @@ const DIAGNOSIS: Record<FeedbackKey, string> = { sodium_mg: '고혈압', carbs_g
 
 /** 영양소 카드 순서 (Figma M11: 나트륨 → 탄수화물 → 당류) */
 export const DISPLAY_ORDER: FeedbackKey[] = ['sodium_mg', 'carbs_g', 'sugar_g']
+
+export type NutrientTone = 'FOCUS' | 'WATCH'
+
+/** 영양 목록 한 줄의 표시: focus(진단) 강조 > watch 약한 표시 > 없음 */
+export function nutrientTone(feedback: MealFeedback, key: FeedbackKey): NutrientTone | null {
+  if (feedback.focus.includes(key)) return 'FOCUS'
+  return feedback.watch.includes(key) ? 'WATCH' : null
+}
 
 /** 33.3 → "33.3", 47.0 → "47" (서버가 소수 첫째 자리로 보냄) */
 export function formatPercent(n: number): string {

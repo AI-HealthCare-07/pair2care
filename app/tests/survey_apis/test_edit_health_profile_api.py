@@ -56,13 +56,13 @@ class TestEditHealthProfileAPI(TestCase):
         assert await RiskPrediction.filter(health_profile_id=profile["id"]).count() == 2  # 다시 예측
 
     async def test_edit_uses_onboarding_skip_rules(self) -> None:
-        # 숨겨지는 문항(비흡연인데 하루 개비 수)에 값이 오면 가입 설문과 같은 400
+        # 숨겨지는 문항(비흡연인데 하루 개비 수)에 값이 오면 가입 설문과 같은 422
         async with new_client() as client:
             await self.login(client, "edit-skip@example.com")
             await client.post(URL, json=onboarding_body())
             response = await client.post(URL, json=edit_body(cigarettes_per_day=10))
 
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert response.json()["field"] == "cigarettes_per_day"
 
     async def test_weekly_after_edit_copies_edited_values(self) -> None:

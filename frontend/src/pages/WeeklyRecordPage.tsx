@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ApiError } from '../api/client'
+import { ApiError, hasServerDetail } from '../api/client'
 import { getWeeklyLog, saveWeeklyLog, type WeeklyLogField } from '../api/healthLogs'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
@@ -105,7 +105,7 @@ function WeeklyRecordForm({ weekStart, initial, loadFailed }: FormProps) {
       finish()
     } catch (err) {
       const message =
-        err instanceof ApiError && err.status === 400 ? err.message : err instanceof ApiError && err.status === 422 ? '입력값을 확인해 주세요.' : '기록을 저장하지 못했어요.'
+        hasServerDetail(err) ? err.message : err instanceof ApiError && err.status === 422 ? '입력값을 확인해 주세요.' : '기록을 저장하지 못했어요.'
       setSaveError(`${message} 설문은 저장됐어요. 다시 저장하거나 건너뛸 수 있어요.`)
     } finally {
       setSaving(false)

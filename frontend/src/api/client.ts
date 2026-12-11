@@ -33,9 +33,17 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
 
 // access 토큰은 메모리에만 둠 (localStorage는 XSS에 털릴 수 있어서 X)
 let accessToken: string | null = null
+// 인증 세대 : 로그인, 가입, 로그아웃(setAccessToken)마다 1 올림. 갱신은 시작한 세대가 그대로일 때만 결과를 반영 (#345)
+let authGeneration = 0
 
+/** AuthProvider가 인증 상태를 불러온 사이 세션이 바뀌었는지 볼 때 씀 */
+export const getAuthGeneration = () => authGeneration
+
+/** 로그인, 가입, 로그아웃이 부름 (갱신 결과는 여기로 오지 않음). 다른 탭에도 계정이 바뀐 걸 알림 */
 export function setAccessToken(token: string | null) {
   accessToken = token
+  authGeneration += 1
+  authChannel?.postMessage({ account: accountOf(token) }) // 로그아웃이면 null
 }
 
 // 쓰다가 refresh까지 실패(세션 만료)하면 AuthProvider가 guest로 바뀌도록 알림.
@@ -46,19 +54,51 @@ export function onSessionExpired(listener: (() => void) | null) {
   sessionExpiredListener = listener
 }
 
-// 동시에 401이 여러 개 와도 refresh는 한 번만 나가도록, 진행 중인 요청을 같이 기다림
-let refreshing: Promise<boolean> | null = null
-
-function refreshAccessToken(): Promise<boolean> {
-  if (!refreshing) {
-    refreshing = requestRefresh().finally(() => {
-      refreshing = null
-    })
+/** JWT payload의 user_id(회원 id, 서버 tokens.py for_user). 형식이 아니면 null (서명 검증은 서버 몫, 계정이 같은지만 봄) */
+export function accountOf(token: string | null): string | null {
+  try {
+    const payload = JSON.parse(atob((token ?? '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+    return payload.user_id == null ? null : String(payload.user_id)
+  } catch {
+    return null
   }
-  return refreshing
 }
 
-async function requestRefresh(): Promise<boolean> {
+// 다른 탭에서 로그인, 로그아웃하면 refresh 쿠키(공유)의 계정이 바뀜 (#345)
+// → 이 탭이 다른 계정이거나(다른 탭 로그아웃이면 null) 내 계정을 알 수 없으면 토큰을 버리고 로그인 화면. 같은 계정이면 그대로
+const authChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pair2care-auth') : null
+authChannel?.addEventListener('message', (event: MessageEvent<{ account: string | null }>) => handleOtherTabAuth(event.data.account))
+
+// 다른 탭이 마지막으로 알린 계정. 토큰이 없어 계정을 모르는 탭은 진행 중인 갱신 결과를 이걸로 비교 (CodeRabbit #365)
+let otherTabNotice = { seq: 0, account: null as string | null }
+
+/** 테스트에서 부르려고 내보냄 */
+export function handleOtherTabAuth(otherAccount: string | null) {
+  otherTabNotice = { seq: otherTabNotice.seq + 1, account: otherAccount }
+  if (!accessToken) return // 손님이거나 첫 갱신 중 : 갱신 결과에서 비교함
+  const mine = accountOf(accessToken)
+  if (mine !== null && mine === otherAccount) return
+  accessToken = null
+  authGeneration += 1 // 이 탭에서 돌던 갱신과 401 처리가 새 계정의 결과를 건드리지 않게
+  sessionExpiredListener?.()
+}
+
+// 동시에 401이 여러 개 와도 refresh는 한 번만 나가도록, 진행 중인 요청을 같이 기다림 (같은 세대끼리만)
+let refreshing: { generation: number; promise: Promise<boolean> } | null = null
+
+function refreshAccessToken(): Promise<boolean> {
+  const generation = authGeneration
+  if (refreshing?.generation !== generation) {
+    const promise = requestRefresh(generation).finally(() => {
+      if (refreshing?.promise === promise) refreshing = null
+    })
+    refreshing = { generation, promise }
+  }
+  return refreshing.promise
+}
+
+async function requestRefresh(generation: number): Promise<boolean> {
+  const noticeSeq = otherTabNotice.seq
   const res = await fetchWithTimeout(
     `${API_BASE}/auth/token/refresh`,
     {
@@ -67,13 +107,29 @@ async function requestRefresh(): Promise<boolean> {
     },
     TIMEOUT_MS,
   )
-  if (!res.ok) return false
+  // 갱신하는 사이 로그인, 로그아웃했으면 옛 결과는 버림 (새 세션 토큰을 덮어쓰지 않게, #345)
+  if (generation !== authGeneration || !res.ok) return false
   const data = await res.json()
-  setAccessToken(data.access_token)      // 응답에서 새 access 토큰이 들어 있는 키 이름
+  if (generation !== authGeneration) return false
+  // 갱신하는 사이 다른 탭이 로그인, 로그아웃했으면 받은 토큰이 그 계정일 때만 씀 (옛 쿠키로 받은 남의 토큰은 버림)
+  if (otherTabNotice.seq !== noticeSeq && accountOf(data.access_token) !== otherTabNotice.account) return false
+  accessToken = data.access_token      // 응답에서 새 access 토큰이 들어 있는 키 이름
   return true
 }
 
 export async function apiFetch(path: string, options: RequestInit = {}, isRetry = false): Promise<Response> {
+  // 새로고침, 새 탭이면 메모리 토큰이 비어 있음 → 토큰 없이 보내 401(콘솔 빨간 줄)을 받는 대신 갱신부터 (4주차 멘토링 8번)
+  // 로그인, 가입, 로그아웃은 isRetry = true로 불러서 여기 안 옴. 쿠키가 없는 손님은 갱신 401 한 줄은 남음
+  const generation = authGeneration // 이 요청이 시작된 세션
+  const isRefreshedFirst = !accessToken && !isRetry
+  // 갱신이 네트워크 오류면 그대로 던짐 → 오프라인으로 켜도 로그인 화면이 아니라 오류 화면 (develop과 같음, #348 현지 리뷰)
+  // 갱신이 도는 사이 로그인으로 토큰이 생겼으면 그 토큰으로 계속 감 (옛 갱신 실패가 새 세션을 지우지 않게, #348 CodeRabbit)
+  if (isRefreshedFirst && !(await refreshAccessToken()) && !accessToken) {
+    // 갱신도 안 되면(로그인 안 함) 보내 봐야 401이라 안 보내고 같은 401로 끝냄 → 빨간 줄 하나 덜 남
+    // shortcut: 로그인 없이 부르는 API가 생기면 그 요청은 isRetry = true로 불러야 함 (지금 apiFetch를 쓰는 건 전부 로그인 필요)
+    sessionExpiredListener?.()
+    return new Response(JSON.stringify({ detail: '로그인이 필요해요.' }), { status: 401 })
+  }
   const headers = new Headers(options.headers)
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)   // 토큰 앞에 붙는 인증 방식 이름
   // FormData(사진 업로드)는 브라우저가 boundary까지 넣어 주므로 Content-Type을 직접 넣지 않음
@@ -86,9 +142,15 @@ export async function apiFetch(path: string, options: RequestInit = {}, isRetry 
 
   // 토큰이 만료됐으면 한 번만 새로 받아서 다시 시도
   if (res.status === 401 && !isRetry) {     // "인증 안 됨" 상태 코드
-    const ok = await refreshAccessToken()
-    if (ok) return apiFetch(path, options, true)
-    setAccessToken(null)
+    // 방금 갱신해서 받은 토큰도 안 통하면 다시 갱신하지 않음
+    // 보낸 뒤 401이 오기 전에 로그인, 로그아웃, 다른 탭 계정 변경이 있었으면 갱신도 재전송도 안 함
+    // (옛 계정 요청이 새 계정 토큰으로 다시 나가 남의 기록에 저장되지 않게, 현지 #365) 새 세션도 안 지움
+    if (generation !== authGeneration) return res
+    const ok = !isRefreshedFirst && (await refreshAccessToken())
+    if (ok && generation === authGeneration) return apiFetch(path, options, true)
+    if (generation !== authGeneration) return res
+    accessToken = null
+    authGeneration += 1
     sessionExpiredListener?.()
   }
   return res
@@ -108,8 +170,16 @@ export class ApiError extends Error {
   }
 }
 
+/** detail이 문자열이 아닐 때(FastAPI 422 배열 등) 쓰는 기본 문구. 화면이 서버 문구가 있는지 가를 때 비교함 */
+export const DEFAULT_ERROR_DETAIL = '요청을 처리하지 못했어요.'
+
+/** 서버가 보낸 한국어 문구를 그대로 보여도 되는 에러인지 (규칙 위반 422·409, 12/10 전의 400) */
+export function hasServerDetail(err: unknown): err is ApiError {
+  return err instanceof ApiError && [400, 409, 422].includes(err.status) && err.message !== DEFAULT_ERROR_DETAIL
+}
+
 export async function toApiError(res: Response): Promise<ApiError> {
-  let detail = '요청을 처리하지 못했어요.'
+  let detail = DEFAULT_ERROR_DETAIL
   let code: string | null = null
   let field: string | null = null
   try {

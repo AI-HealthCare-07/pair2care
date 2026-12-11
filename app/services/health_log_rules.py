@@ -1,6 +1,6 @@
-"""6장 건강 기록 종류별 규칙 (api.md 6-0, 11/23 확정). DB 없이 쓰는 순수 함수, 위반이면 400.
+"""6장 건강 기록 종류별 규칙 (api.md 6-0, 11/23 확정). DB 없이 쓰는 순수 함수, 위반이면 422.
 
-종류마다 범위·소수점이 달라서 요청 형식(422)으로는 못 막고 여기서 400 + 종류별 문구로 막는다.
+종류마다 범위·소수점이 달라서 요청 형식(422)으로는 못 막고 여기서 422 + 종류별 문구로 막는다.
 """
 
 from dataclasses import dataclass
@@ -79,46 +79,52 @@ def josa(word: str, with_final: str, without_final: str) -> str:
     return word + without_final
 
 
-def bad_request(detail: str) -> HTTPException:
-    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
+def unprocessable(detail: str) -> HTTPException:
+    """보낸 값만 봐도 틀린 요청 422 (api.md 1장 "400 대신 422", 4주차 멘토링 7번)."""
+    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+
+
+def conflict(detail: str) -> HTTPException:
+    """저장된 내 기록과 비교해야 알 수 있는 요청 409 (같은 날 기록, 주간 기록 행)."""
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 
 def check_value(value_rule: ValueRule, value: Decimal) -> None:
     if not value_rule.minimum <= value <= value_rule.maximum:
-        raise bad_request(
+        raise unprocessable(
             f"{josa(value_rule.label, '은', '는')} {value_rule.minimum}~{value_rule.maximum} 사이로 입력해 주세요."
         )
     # 허용 자릿수로 반올림했을 때 값이 바뀌면 자릿수 초과 (132.0은 정수로 통과, 70.25는 체중에서 걸림)
     if value != value.quantize(Decimal(1).scaleb(-value_rule.decimal_places)):
         places = "정수로" if value_rule.decimal_places == 0 else "소수 첫째 자리까지"
-        raise bad_request(f"{josa(value_rule.label, '은', '는')} {places} 입력해 주세요.")
+        raise unprocessable(f"{josa(value_rule.label, '은', '는')} {places} 입력해 주세요.")
 
 
 def check_daily_values(log_type: HealthLogType, value: Decimal, value2: Decimal | None) -> None:
-    """일일 기록 값 (6-1·6-3). 주간 종류는 400, 범위·소수점·두 번째 값·혈압 순서."""
+    """일일 기록 값 (6-1·6-3). 주간 종류는 422, 범위·소수점·두 번째 값·혈압 순서."""
     type_rule = RULES[log_type]
     if type_rule.is_weekly:
-        raise bad_request(WEEKLY_ONLY_DETAIL)
+        raise unprocessable(WEEKLY_ONLY_DETAIL)
     check_value(type_rule.value, value)
     if type_rule.value2 is None:
         if value2 is not None:
-            raise bad_request(NO_VALUE2_DETAIL)
+            raise unprocessable(NO_VALUE2_DETAIL)
         return
     if value2 is None:
-        raise bad_request(f"{type_rule.value2.label}도 같이 입력해 주세요.")
+        raise unprocessable(f"{type_rule.value2.label}도 같이 입력해 주세요.")
     check_value(type_rule.value2, value2)
     if log_type == HealthLogType.BLOOD_PRESSURE and value <= value2:
-        raise bad_request(BLOOD_PRESSURE_DETAIL)
+        raise unprocessable(BLOOD_PRESSURE_DETAIL)
 
 
 def resolve_measured_at(measured_at: datetime | None, now: datetime) -> datetime:
-    """생략하면 지금. 시간대가 없으면 KST로 봄. 5분 넘게 미래면 400."""
+    """생략하면 지금. 시간대가 없으면 KST로 봄. 5분 넘게 미래면 422."""
     if measured_at is None:
         return now
     if measured_at.tzinfo is None:
         measured_at = measured_at.replace(tzinfo=KST)
     if measured_at > now + FUTURE_GRACE:
-        raise bad_request(FUTURE_TIME_DETAIL)
+        raise unprocessable(FUTURE_TIME_DETAIL)
     return measured_at
 
 
@@ -131,9 +137,9 @@ def kst_day_range(day: date) -> tuple[datetime, datetime]:
 def week_start_at(week_start: date, today: date, *, is_saving: bool) -> datetime:
     """주간 기록 measured_at = 그 주 월요일 00:00 KST. 저장은 이번 주·지난주만."""
     if week_start.weekday() != 0:
-        raise bad_request(NOT_MONDAY_DETAIL)
+        raise unprocessable(NOT_MONDAY_DETAIL)
     if is_saving:
         this_monday = today - timedelta(days=today.weekday())
         if week_start not in (this_monday, this_monday - timedelta(days=7)):
-            raise bad_request(WEEK_NOT_EDITABLE_DETAIL)
+            raise unprocessable(WEEK_NOT_EDITABLE_DETAIL)
     return datetime.combine(week_start, time.min, tzinfo=KST)

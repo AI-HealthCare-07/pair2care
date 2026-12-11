@@ -34,25 +34,25 @@ class SimulationRequest(BaseModel):
 
 
 def check_simulatable_keys(changes: Mapping[str, Any]) -> None:
-    """체중·음주·흡연 외의 필드가 오면 400 (형식 검사 422보다 먼저, api.md 5-4)."""
+    """체중·음주·흡연 외의 필드가 오면 422 (형식 검사 422보다 먼저, api.md 5-4)."""
     if not changes or any(key not in SIMULATABLE_FIELDS for key in changes):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=NOT_SIMULATABLE_DETAIL)
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=NOT_SIMULATABLE_DETAIL)
 
 
 def apply_changes(survey: Mapping[str, Any], changes: SimulationChanges) -> dict[str, Any]:
     """최근 설문 값(21개) 위에 바꾼 값을 덮은 새 값. 건너뛰기 규칙은 3-1과 같음.
 
-    - 최근 설문에서 비해당인 습관(술을 마셔 본 적 없음·담배를 피운 적 없음)은 바꿀 수 없음 → 400
-    - 음주 빈도를 1(최근 1년 안 마심)로 바꾸면 한 번 음주량은 서버가 8로 채움 (같이 보내면 400)
-    - 음주 빈도를 1에서 2 이상으로 바꾸면 한 번 음주량도 같이 보내야 함 (없으면 400)
+    - 최근 설문에서 비해당인 습관(술을 마셔 본 적 없음·담배를 피운 적 없음)은 바꿀 수 없음 → 409
+    - 음주 빈도를 1(최근 1년 안 마심)로 바꾸면 한 번 음주량은 서버가 8로 채움 (같이 보내면 409)
+    - 음주 빈도를 1에서 2 이상으로 바꾸면 한 번 음주량도 같이 보내야 함 (없으면 409)
     """
     sent = changes.model_dump(exclude_none=True)
     merged = dict(survey)
 
     if survey["alcohol_ever"] == 1 and ("alcohol_frequency" in sent or "alcohol_amount" in sent):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=NOT_APPLICABLE_DETAIL)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_APPLICABLE_DETAIL)
     if survey["smoking_lifetime"] == 3 and "smoking_current" in sent:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=NOT_APPLICABLE_DETAIL)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_APPLICABLE_DETAIL)
 
     merged.update(sent)
 
@@ -60,12 +60,10 @@ def apply_changes(survey: Mapping[str, Any], changes: SimulationChanges) -> dict
         if merged["alcohol_frequency"] == 1:
             if "alcohol_amount" in sent:
                 raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
+                    status_code=status.HTTP_409_CONFLICT,
                     detail=SKIP_VIOLATION_DETAIL[("alcohol_frequency", "alcohol_amount")],
                 )
             merged["alcohol_amount"] = 8
         elif merged["alcohol_amount"] == 8:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail=MISSING_DETAIL_BY_FIELD["alcohol_amount"]
-            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MISSING_DETAIL_BY_FIELD["alcohol_amount"])
     return merged

@@ -54,7 +54,7 @@ def make_previous(**overrides: Any) -> dict[str, Any]:
 
 
 def assert_field_error(exc: pytest.ExceptionInfo[SurveyFieldError], field: str, detail: str) -> None:
-    assert exc.value.status_code == 400
+    assert exc.value.status_code == 422
     assert exc.value.code == "SURVEY_FIELD_INVALID"
     assert exc.value.field == field
     assert exc.value.detail == detail
@@ -104,8 +104,8 @@ def test_waist_is_optional() -> None:
     assert resolved["waist_cm"] is None
 
 
-def test_skip_violation_is_400_not_overwritten() -> None:
-    # 마셔 본 적 없는데 음주 횟수가 옴 → 조용히 8로 바꾸지 않고 400 (프론트 버그를 드러냄)
+def test_skip_violation_is_422_not_overwritten() -> None:
+    # 마셔 본 적 없는데 음주 횟수가 옴 → 조용히 8로 바꾸지 않고 422 (프론트 버그를 드러냄)
     answers = make_answers(alcohol_ever=1, alcohol_frequency=4, alcohol_amount=None, binge_frequency=None)
 
     with pytest.raises(SurveyFieldError) as exc:
@@ -120,7 +120,7 @@ def test_no_siblings_skips_sibling_hypertension() -> None:
     assert resolved["sibling_hypertension_history"] == 8
 
 
-def test_no_siblings_with_sibling_hypertension_is_400() -> None:
+def test_no_siblings_with_sibling_hypertension_is_422() -> None:
     answers = make_answers(sibling_hypertension_history=0)
 
     with pytest.raises(SurveyFieldError) as exc:
@@ -153,7 +153,7 @@ def test_skip_violation_by_current_smoking() -> None:
     assert_field_error(exc, "cigarettes_per_day", "지금 담배를 피우지 않으면 하루 흡연량은 보낼 수 없어요.")
 
 
-def test_missing_applicable_answer_is_400() -> None:
+def test_missing_applicable_answer_is_422() -> None:
     answers = make_answers(alcohol_amount=None)
 
     with pytest.raises(SurveyFieldError) as exc:
@@ -175,14 +175,14 @@ def test_first_error_by_question_number() -> None:
 # ---------- 성별 조건 (21번) ----------
 
 
-def test_male_with_pregnancy_is_400() -> None:
+def test_male_with_pregnancy_is_422() -> None:
     with pytest.raises(SurveyFieldError) as exc:
         resolve_answers(SurveyKind.ONBOARDING, Gender.MALE, make_answers(is_pregnant=False))
 
     assert_field_error(exc, "is_pregnant", "임신 여부는 여성만 답할 수 있어요.")
 
 
-def test_female_without_pregnancy_is_400() -> None:
+def test_female_without_pregnancy_is_422() -> None:
     with pytest.raises(SurveyFieldError) as exc:
         resolve_answers(SurveyKind.ONBOARDING, Gender.FEMALE, make_answers(is_pregnant=None))
 
@@ -190,7 +190,7 @@ def test_female_without_pregnancy_is_400() -> None:
 
 
 def test_gender_checked_before_question_order() -> None:
-    # 성별 400이 문항 번호 순 400보다 먼저 (에러 목록 검사 순서 ③ → ④)
+    # 성별 422가 문항 번호 순 422보다 먼저 (에러 목록 검사 순서 ③ → ④)
     answers = make_answers(height_cm=None, is_pregnant=True)
 
     with pytest.raises(SurveyFieldError) as exc:
@@ -229,7 +229,7 @@ def make_weekly_answers(**overrides: Any) -> dict[str, Any]:
 
 
 def test_weekly_copies_not_asked_fields_and_ignores_sent_values() -> None:
-    # 키·가족력·전자담배는 안 묻는 문항 → 값이 와도 400이 아니라 무시하고 직전 값 복사
+    # 키·가족력·전자담배는 안 묻는 문항 → 값이 와도 422가 아니라 무시하고 직전 값 복사
     answers = make_weekly_answers(height_cm=180.0, heated_tobacco=1)
 
     resolved = resolve_answers(SurveyKind.WEEKLY, Gender.MALE, answers, make_previous())
@@ -276,8 +276,8 @@ def test_weekly_newly_not_applicable_fills_888() -> None:
     assert resolved["cigarettes_per_day"] == 888
 
 
-def test_weekly_not_applicable_with_value_is_400() -> None:
-    # ask_when_applicable이 false여도, 이번 답으로 비해당인데 값이 오면 건너뛰기 위반 400
+def test_weekly_not_applicable_with_value_is_422() -> None:
+    # ask_when_applicable이 false여도, 이번 답으로 비해당인데 값이 오면 건너뛰기 위반 422
     answers = make_weekly_answers(smoking_current=3, cigarettes_per_day=5)
 
     with pytest.raises(SurveyFieldError) as exc:

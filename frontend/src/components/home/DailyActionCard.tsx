@@ -141,23 +141,20 @@ function DailyContent({ recommendation }: { recommendation: DailyRecommendation 
   return (
     <>
       <p className="home-daily__content">{content}</p>
-      {sources.length > 0 && (
-        <ul className="home-daily__sources" aria-label="근거">
-          {sources.map((source) => (
-            <li key={source.number}>
-              근거:{' '}
-              {/^https:\/\//.test(source.url) ? (
-                <a href={source.url} target="_blank" rel="noreferrer">
-                  {source.title}
-                </a>
-              ) : (
-                source.title
-              )}{' '}
-              [{source.number}]
-            </li>
-          ))}
-        </ul>
-      )}
+      {sources.map((source) => (
+        // 멘토링 8번: 링크 한 줄로는 왜 골랐는지 안 보여서, 고른 이유 첫 줄을 늘 보이게 (펼치기 없이)
+        <p key={source.number} className="home-daily__why">
+          {source.reasons?.[0] && <span>{source.reasons[0]} </span>}
+          {/^https:\/\//.test(source.url) ? (
+            <a href={source.url} target="_blank" rel="noreferrer" title={source.title}>
+              출처 [{source.number}] 보기
+              <span className="ui-visually-hidden"> ({source.title}, 새 창)</span> ↗
+            </a>
+          ) : (
+            <span>출처: {source.title}</span>
+          )}
+        </p>
+      ))}
       {canGiveFeedback(recommendation) && (
         <DailyFeedback recommendationId={recommendation.id} initial={recommendation.my_feedback ?? null} />
       )}

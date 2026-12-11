@@ -12,15 +12,25 @@
   - 해시·고정 시드가 아니라 person만으로는 다른 날 뽑은 파일의 같은 사람을 맞출 수 없음. 입력값·정답 같은 내용을 비교하면 맞출 수도 있어서
     파일은 서버 안에서만 쓰고 학습이 끝나면 바로 지움 (docs/feedback-loop.md ⑤)
   - 행도 섞은 뒤 seq를 매겨서 seq 순서로 같은 사람·가입 순서가 보이지 않음
+  - 칸: seq, person, disease, 입력 12개, label(정답 1/0), is_latest(그 사람, 그 질환의 최신 쌍이면 1, 아니면 0), gap_days
+    is_latest는 검진일이 가장 늦은 쌍(같은 날이면 검진 행이 나중에 생긴 쌍)이고 사람 x 질환마다 1이 하나.
+    같은 사람 안 순서 한 칸만 알려 주고 검진일이나 전체 순서는 남기지 않음 (재학습 비교의 단계 바뀜 기록용, #355)
 
-실행 (서버, 데모 시드와 같은 방식): EXPORT_PATH=/tmp/feedback.csv uv run python -m scripts.export_feedback
+치우침 요약: 쌍을 만든 그 사람 목록으로 같은 실행 안에서 별도 JSON(SELECTION_BIAS_PATH, 기본 /tmp/selection_bias.json)도 씀.
+  쌍 있는 사람 vs 전체 사용자 입력 SMD, 쌍 있는 사람 30명 미만이면 숫자 없음 (check_input_drift와 같은 계산, retrain.py --selection-bias가 읽음).
+  따로 실행하면 그사이 참여자가 바뀌어도 사람 수가 같으면 못 잡아서 한 번에 만듦 (#355). 사람 번호, user_id는 요약에 안 들어감
+
+실행 (서버, 데모 시드와 같은 방식):
+  EXPORT_PATH=/tmp/feedback.csv SELECTION_BIAS_PATH=/tmp/selection_bias.json uv run python -m scripts.export_feedback
+  서버 이미지에 scripts/가 없으면 check_input_drift.py도 같이 넣어야 함 (요약 계산을 가져다 씀)
 """
 
 import asyncio
 import csv
+import io
 import os
 import random
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -42,7 +52,10 @@ FEEDBACK_AGREEMENT: Final = Agreement.MODEL_IMPROVEMENT  # 선택 동의 (#163, 
 MAX_GAP_DAYS: Final = 30
 TEST_EMAIL_DOMAIN: Final = "@example.com"
 DEFAULT_EXPORT_PATH: Final = "/tmp/feedback_pairs.csv"
-CSV_COLUMNS: Final = ("seq", "person", "disease", *FEATURE_NAMES, "label", "gap_days")
+DEFAULT_SELECTION_BIAS_PATH: Final = (
+    "/tmp/selection_bias.json"  # 같은 실행의 치우침 요약 (집계만, retrain.py --selection-bias)
+)
+CSV_COLUMNS: Final = ("seq", "person", "disease", *FEATURE_NAMES, "label", "is_latest", "gap_days")
 
 SYSTOLIC_MIN: Final = 130
 DIASTOLIC_MIN: Final = 80
@@ -59,6 +72,7 @@ class CheckupValues:
     diastolic_bp: int | None = None
     fasting_glucose: int | None = None
     hba1c: Decimal | None = None
+    record_id: int = 0  # 검진 행 id. 검진일이 같으면 나중에 생긴 행(id가 큰 행)이 최신 (is_latest)
 
 
 @dataclass(frozen=True)
@@ -75,6 +89,8 @@ class FeedbackPair:
     model_inputs: Mapping[str, int | float]
     label: int
     gap_days: int
+    checked_on: date = date.min  # 쌍을 만든 검진의 검진일과 행 id (최신 쌍 고르기에만 씀, CSV에는 안 씀)
+    record_id: int = 0
 
 
 # ───── 규칙 (순수 함수) ─────
@@ -152,8 +168,32 @@ def build_pairs(checkups: Iterable[CheckupValues], candidates: Sequence[SurveyCa
             if label is None:
                 continue
             model_inputs = to_model_inputs(inputs["sex"], int(inputs["age"]), inputs)  # 학습과 같은 변환 (#68)
-            pairs.append(FeedbackPair(disease=disease, model_inputs=model_inputs, label=label, gap_days=gap))
+            pairs.append(
+                FeedbackPair(
+                    disease=disease,
+                    model_inputs=model_inputs,
+                    label=label,
+                    gap_days=gap,
+                    checked_on=checkup.checked_on,
+                    record_id=checkup.record_id,
+                )
+            )
     return pairs
+
+
+def latest_flags(pairs: Sequence[FeedbackPair]) -> list[int]:
+    """한 사람의 쌍마다 그 질환의 최신 쌍이면 1, 아니면 0. 질환마다 1은 정확히 하나.
+
+    최신: 검진일이 가장 늦은 쌍, 같은 날이면 검진 행이 나중에 생긴 쌍(id가 큰 쪽) (#355 현영 조건).
+    질환마다 따로 고름: 혈압만 넣은 검진은 고혈압 쌍만 만들어서, 당뇨의 최신은 그 전 검진일 수 있음.
+    """
+    latest_index: dict[Disease, int] = {}
+    for index, pair in enumerate(pairs):
+        best = latest_index.get(pair.disease)
+        if best is None or (pair.checked_on, pair.record_id) > (pairs[best].checked_on, pairs[best].record_id):
+            latest_index[pair.disease] = index
+    chosen = set(latest_index.values())
+    return [1 if index in chosen else 0 for index in range(len(pairs))]
 
 
 def candidates_from_rows(rows: Iterable[RiskPrediction], since: datetime) -> list[SurveyCandidate]:
@@ -180,11 +220,17 @@ def to_csv_rows(
       user_id 해시가 아니라서 번호만으로는 다른 날 뽑은 파일의 같은 사람을 맞출 수 없음 (내용 비교로는 가능해서 파일은 바로 지움, 12/4 현영)
     - seq: 행 순서도 섞은 뒤 1부터. seq 순서로 같은 사람의 쌍이나 가입 순서가 보이지 않음
     - 쌍이 없는 사람은 번호를 받지 않음
+    - is_latest: 그 사람, 그 질환의 최신 쌍이면 1 (latest_flags). 행을 섞어서 줄 순서로는 최신을 알 수 없어서 칸으로 알려 줌.
+      같은 사람 안 순서 한 칸만 알려 주고, 사람끼리 순서나 날짜는 남기지 않음 (#355)
     """
     rng = rng or random.SystemRandom()
     people = [list(pairs) for pairs in pairs_by_person if pairs]
     rng.shuffle(people)
-    rows = [(person, pair) for person, pairs in enumerate(people, start=1) for pair in pairs]
+    rows = [
+        (person, pair, flag)
+        for person, pairs in enumerate(people, start=1)
+        for pair, flag in zip(pairs, latest_flags(pairs), strict=True)
+    ]
     rng.shuffle(rows)
     return [
         {
@@ -193,9 +239,10 @@ def to_csv_rows(
             "disease": pair.disease.value,
             **pair.model_inputs,
             "label": pair.label,
+            "is_latest": flag,
             "gap_days": pair.gap_days,
         }
-        for seq, (person, pair) in enumerate(rows, start=1)
+        for seq, (person, pair, flag) in enumerate(rows, start=1)
     ]
 
 
@@ -215,27 +262,80 @@ async def consent_times_by_user() -> dict[int, datetime]:
 async def pairs_for_user(user_id: int, since: datetime) -> list[FeedbackPair]:
     rows = await RiskPrediction.filter(user_id=user_id, method=PredictionMethod.MODEL)
     # 검진도 동의한 뒤에 입력한 것만 (검진일이 아니라 입력 시각 기준, #162 성은 리뷰)
-    records = await CheckupRecord.filter(user_id=user_id, created_at__gte=since).order_by("checked_on")
-    checkups = [CheckupValues(r.checked_on, r.systolic_bp, r.diastolic_bp, r.fasting_glucose, r.hba1c) for r in records]
+    records = await CheckupRecord.filter(user_id=user_id, created_at__gte=since).order_by("checked_on", "id")
+    checkups = [
+        CheckupValues(r.checked_on, r.systolic_bp, r.diastolic_bp, r.fasting_glucose, r.hba1c, record_id=r.id)
+        for r in records
+    ]
     return build_pairs(checkups, candidates_from_rows(rows, since))
 
 
-async def export(path: Path) -> dict[str, int]:
+def paired_users_by_disease(pairs_by_user: Mapping[int, Sequence[FeedbackPair]]) -> dict[Disease, set[int]]:
+    """질환마다 이번에 쌍이 1개 이상 생긴 사용자. 치우침 요약이 CSV와 같은 사람을 쓰게 함 (서버 안에서만, 파일엔 안 씀)."""
+    by_disease: dict[Disease, set[int]] = {Disease.DIABETES: set(), Disease.HYPERTENSION: set()}
+    for user_id, pairs in pairs_by_user.items():
+        for pair in pairs:
+            by_disease[pair.disease].add(user_id)
+    return by_disease
+
+
+def write_text_atomically(path: Path, text: str) -> None:
+    """같은 폴더 임시 파일에 다 쓴 뒤 한 번에 바꿈. 쓰다 실패하면 임시 파일만 지우고 원래 파일은 그대로 (#355 리뷰)."""
+    temporary = path.with_name(f".{path.name}.tmp")
+    try:
+        temporary.write_text(text, encoding="utf-8", newline="")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+Summarize = Callable[[Mapping[Disease, set[int]]], Awaitable[list[dict[str, Any]]]]
+
+
+async def write_outputs(
+    path: Path,
+    pairs_by_user: Mapping[int, Sequence[FeedbackPair]],
+    summary_path: Path | None = None,
+    summarize: Summarize | None = None,
+) -> None:
+    """쌍 CSV와 (summary_path가 있으면) 같은 사람 목록의 치우침 요약 JSON을 씀.
+
+    옛 요약을 CSV보다 먼저 지우고, 새 요약은 집계가 끝난 뒤에 씀 → 집계가 실패하면 새 CSV 옆에 지난번 요약이 남지 않고
+    요약이 없어서 재학습은 치우침 판단 불가 (#355 리뷰). 두 파일 모두 임시 파일에 다 쓴 뒤 한 번에 바꿈.
+    """
+    if summary_path is not None:
+        summary_path.unlink(missing_ok=True)
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS)
+    writer.writeheader()
+    writer.writerows(to_csv_rows(list(pairs_by_user.values())))
+    write_text_atomically(path, buffer.getvalue())
+    if summary_path is None:
+        return
+    # check_input_drift가 이 파일을 가져다 쓰므로(쌍 규칙) 위에서 가져오면 서로 물림 → 여기서 가져옴
+    from scripts.check_input_drift import selection_bias_summaries, write_summary
+
+    summaries = await (summarize or selection_bias_summaries)(paired_users_by_disease(pairs_by_user))
+    write_summary(summary_path, summaries, datetime.now(KST).date())
+
+
+async def export(path: Path, summary_path: Path | None = None) -> dict[str, int]:
+    """쌍 CSV를 path에 씀. summary_path를 주면 같은 사람 목록으로 치우침 요약 JSON도 씀 (retrain.py --selection-bias).
+
+    요약을 따로 실행(check_input_drift --summary)하면 그사이 참여자가 바뀌어도 사람 수가 같으면 못 잡음 (#355) →
+    이번에 쌍을 만든 그 사람들로 같은 실행 안에서 만듦. 요약은 CSV 칸이 아니라 별도 JSON(집계만, 보관 규칙이 다름).
+    """
     consents = await consent_times_by_user()
     users = await User.filter(id__in=list(consents), is_active=True).values_list("id", "email")
-    pairs_by_user: list[list[FeedbackPair]] = []
+    pairs_by_user: dict[int, list[FeedbackPair]] = {}
     skipped_test = 0
     for user_id, email in users:
         if is_test_account(email):
             skipped_test += 1
             continue
-        pairs_by_user.append(await pairs_for_user(user_id, consents[user_id]))
-    pairs = [pair for user_pairs in pairs_by_user for pair in user_pairs]
-
-    with path.open("w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=CSV_COLUMNS)
-        writer.writeheader()
-        writer.writerows(to_csv_rows(pairs_by_user))
+        pairs_by_user[user_id] = await pairs_for_user(user_id, consents[user_id])
+    pairs = [pair for user_pairs in pairs_by_user.values() for pair in user_pairs]
+    await write_outputs(path, pairs_by_user, summary_path)
     return {
         "consented_users": len(consents),
         "skipped_test_accounts": skipped_test,
@@ -246,12 +346,13 @@ async def export(path: Path) -> dict[str, int]:
 
 async def main() -> None:
     path = Path(os.environ.get("EXPORT_PATH", DEFAULT_EXPORT_PATH))
+    summary_path = Path(os.environ.get("SELECTION_BIAS_PATH", DEFAULT_SELECTION_BIAS_PATH))
     await Tortoise.init(config=TORTOISE_ORM)
     try:
-        summary = await export(path)
+        summary = await export(path, summary_path)
     finally:
         await Tortoise.close_connections()
-    logger.info("재학습 쌍 뽑기 완료 (%s): %s", path, summary)  # 개수만, 건강정보는 로그에 안 남김
+    logger.info("재학습 쌍 뽑기 완료 (%s, 치우침 요약 %s): %s", path, summary_path, summary)  # 개수만
 
 
 if __name__ == "__main__":

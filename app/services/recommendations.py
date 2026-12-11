@@ -48,7 +48,7 @@ class RecommendationService:
         if rec is None:
             raise HTTPException(404, "추천을 찾을 수 없어요.")
         if rec.rec_type != RecommendationType.DAILY_ACTION:
-            raise HTTPException(400, "지금은 오늘의 한 가지에만 남길 수 있어요.")
+            raise HTTPException(409, "지금은 오늘의 한 가지에만 남길 수 있어요.")
         if rec.status != GenerationStatus.COMPLETED:
             raise HTTPException(409, "추천이 준비된 뒤에 남길 수 있어요.")
         if not rec.sources:

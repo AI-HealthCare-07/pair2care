@@ -78,24 +78,24 @@ class TestSimulateAPI(TestCase):
             "after": {"score": 34, "level": "CAUTION"},
         }
 
-    async def test_other_field_400_before_format_422(self) -> None:
+    async def test_other_field_checked_before_format(self) -> None:
         async with new_client() as client:
-            await self.login(client, "sim-400@example.com")
+            await self.login(client, "sim-422@example.com")
             await client.post(SURVEY_URL, json=onboarding_body())
             other = await client.post(SIMULATE_URL, json={"changes": {"height_cm": "abc"}})
             bad_value = await client.post(SIMULATE_URL, json={"changes": {"alcohol_frequency": 8}})
 
-        assert other.status_code == status.HTTP_400_BAD_REQUEST
+        assert other.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert other.json() == {"detail": "체중, 음주, 흡연만 바꿔 볼 수 있어요."}
         assert bad_value.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-    async def test_not_applicable_habit_400(self) -> None:
+    async def test_not_applicable_habit_409(self) -> None:
         async with new_client() as client:
             await self.login(client, "sim-na@example.com")
             await client.post(SURVEY_URL, json=onboarding_body())  # 담배 피운 적 없음
             response = await client.post(SIMULATE_URL, json={"changes": {"smoking_current": 3}})
 
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.status_code == status.HTTP_409_CONFLICT
         assert response.json() == {"detail": "지금 해당하지 않는 습관은 바꿔 볼 수 없어요."}
 
     async def test_diagnosed_disease_excluded(self) -> None:

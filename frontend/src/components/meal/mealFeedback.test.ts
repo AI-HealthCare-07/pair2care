@@ -1,7 +1,7 @@
 // frontend/src/components/meal/mealFeedback.test.ts
 import { describe, expect, it } from 'vitest'
 import type { FeedbackItem, MealFeedback } from '../../api/meals'
-import { formatAmount, formatPercent, highlights, portionLabel, sortedItems } from './mealFeedback'
+import { formatAmount, formatPercent, highlights, nutrientTone, portionLabel, sortedItems } from './mealFeedback'
 
 const item = (over: Partial<FeedbackItem> & Pick<FeedbackItem, 'key'>): FeedbackItem => ({
   meal_value: 10,
@@ -13,9 +13,10 @@ const item = (over: Partial<FeedbackItem> & Pick<FeedbackItem, 'key'>): Feedback
   ...over,
 })
 
-const fb = (items: FeedbackItem[], focus: MealFeedback['focus'] = []): MealFeedback => ({
+const fb = (items: FeedbackItem[], focus: MealFeedback['focus'] = [], watch: MealFeedback['watch'] = []): MealFeedback => ({
   basis: '2,000kcal 기준, 기록한 끼니 기준',
   focus,
+  watch,
   notice: null,
   items,
 })
@@ -68,5 +69,17 @@ describe('S-23 문구·순서 (api.md 10-9)', () => {
     const hs = highlights(f)
     expect(hs.map((h) => h.key)).toEqual(['carbs_g', 'sugar_g', 'sodium_mg'])
     expect(hs[1].title).toBe('당류가 하루 기준치의 35%예요')
+  })
+})
+
+describe('nutrientTone (10-9 focus 강조, watch 약한 표시)', () => {
+  it('focus면 FOCUS, watch면 WATCH, 둘 다 아니면 null', () => {
+    const feedback = fb([], ['sodium_mg'], ['sugar_g', 'carbs_g'])
+    expect(nutrientTone(feedback, 'sodium_mg')).toBe('FOCUS')
+    expect(nutrientTone(feedback, 'sugar_g')).toBe('WATCH')
+    expect(nutrientTone(fb([]), 'carbs_g')).toBeNull()
+  })
+  it('둘 다 들어 있으면 focus가 이김 (서버는 안 보내지만 화면이 흔들리지 않게)', () => {
+    expect(nutrientTone(fb([], ['sodium_mg'], ['sodium_mg']), 'sodium_mg')).toBe('FOCUS')
   })
 })

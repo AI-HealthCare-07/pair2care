@@ -5,11 +5,24 @@
 //  - 달라진 응답은 항목마다 한 줄씩 (이름 | 전 → 후). 한 문단으로 이어 쓰면 읽기 어려워서 바꿈 (12/4 현지 님 제안)
 
 import type { ChangedInput, ModelPredictionDetail, CheckupPredictionDetail } from '../api/predictions'
-import type { TrendPoint } from '../api/dashboard'
+import type { TrendPoint, TrendSeries } from '../api/dashboard'
 import { SURVEY_DEFINITION_ONBOARDING } from '../survey/definition'
 import { healthAgeLine } from '../prediction/healthAge'
 
 export const TREND_WEEKS = 4 // Figma M07: 1주차~4주차
+
+/** 추이 자리에 무엇을: 진단받은 질환은 추이 대신 관리 중 카드(S-18, 12/11 지연 님), 예측이 있으면 추이, 아니면 숨김 */
+export function trendCardKind(series: TrendSeries | undefined): 'MANAGED' | 'TREND' | null {
+  if (!series) return null
+  if (series.managed) return 'MANAGED'
+  return series.points.length > 0 ? 'TREND' : null
+}
+
+/**
+ * 관리 중일 때 추이 자리 한 줄. 맨 위 맞춤 카드 제목이 이미 "○○ 관리 중"이라 같은 말을 되풀이하지 않고,
+ * 이 자리에 왜 막대가 없는지만 말함 (#359 지연 님). 진단받은 질환은 예측하지 않음 (api.md 5-0 managed_diseases)
+ */
+export const MANAGED_TREND_NOTE = '관리 중인 질환이라 위험도 추이를 따로 계산하지 않아요.'
 
 /** "2026-11-16" → "11/16 주" */
 export function weekLabel(weekStart: string): string {

@@ -159,6 +159,7 @@ class TestChallengeListDetailAPI(TestCase):
         for challenge_id, item in items.items():  # 목록과 상세가 같은 값
             detail = details[challenge_id]
             assert item["mode"] == detail["mode"] == "SOLO"
+            assert item["challenge_template_id"] == detail["challenge_template_id"]
             assert item["status"] == detail["status"]
             assert item["my_times_per_week"] == detail["participants"][0]["times_per_week"]
             assert item["total_checked"] == len(detail["my_checks"])
@@ -179,6 +180,7 @@ class TestChallengeListDetailAPI(TestCase):
         assert body["title"] == "10분 걷기"
         assert body["mode"] == "SOLO"
         assert body["times_per_week"] == 3
+        assert body["challenge_template_id"] is None  # 직접 만든 챌린지 (다시 도전하기용, #354)
         assert body["my_checks"] == []
         assert len(body["participants"]) == 1
         assert body["participants"][0]["is_me"] is True

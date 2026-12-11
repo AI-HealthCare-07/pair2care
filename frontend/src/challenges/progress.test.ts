@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { memberSummary, slots, weekStartOf, weekdayOf } from './progress'
+import { memberSummary, slots, weekStartOf, weekdayOf, withToday } from './progress'
 
 describe('weekStartOf', () => {
   it('주중 날짜는 그 주 월요일', () => {
@@ -39,5 +39,20 @@ describe('memberSummary', () => {
   })
   it('나는 "나", 체크 없으면 요일 빼고', () => {
     expect(memberSummary({ nickname: '데모', is_me: true, filled: 0, target: 2, checked_days: [] })).toBe('나 2칸 중 0칸')
+  })
+})
+
+describe('withToday (#353 화면 기준 날짜로 다시 계산)', () => {
+  const base = { isOver: false, canCheck: true, startsOn: '2026-12-01', endsOn: '2026-12-10' }
+  it('불러온 뒤 종료일이 지나면 끝난 것으로, 체크도 막음', () => {
+    expect(withToday(base, '2026-12-10')).toMatchObject({ isOver: false, canCheck: true })
+    expect(withToday(base, '2026-12-11')).toMatchObject({ isOver: true, canCheck: false })
+  })
+  it('시작 전엔 체크를 막음', () => {
+    expect(withToday(base, '2026-11-30').canCheck).toBe(false)
+  })
+  it('불러올 때 막힌 것은 날짜가 바뀌어도 그대로 막음', () => {
+    expect(withToday({ ...base, canCheck: false }, '2026-12-05').canCheck).toBe(false)
+    expect(withToday({ ...base, isOver: true, endsOn: null }, '2026-12-05').isOver).toBe(true)
   })
 })

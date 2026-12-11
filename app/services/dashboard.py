@@ -22,8 +22,9 @@ from app.services.dashboard_rules import (
     summarize_challenges,
     summarize_week_logs,
     summarize_week_meals,
+    was_running_in_week,
 )
-from app.services.health_log_rules import KST, RULES, bad_request, kst_day_range
+from app.services.health_log_rules import KST, RULES, kst_day_range, unprocessable
 from app.services.prediction.service import explain_of
 
 UNKNOWN_TYPE_DETAIL: Final = "알 수 없는 기록 종류예요."
@@ -61,15 +62,15 @@ class DashboardService:
         """7-2. 집에서 잰 값(health_logs)만, 검진 수치는 섞지 않음. bucket raw·day·week."""
         log_type = parse_daily_type(raw_type)
         if start_on > end_on:
-            raise bad_request(DATE_ORDER_DETAIL)
+            raise unprocessable(DATE_ORDER_DETAIL)
         if (end_on - start_on).days + 1 > MAX_RANGE_DAYS:
-            raise bad_request(TOO_LONG_DETAIL)
+            raise unprocessable(TOO_LONG_DETAIL)
         start, _ = kst_day_range(start_on)
         _, end = kst_day_range(end_on)
         limit = MAX_RAW_POINTS if bucket == "raw" else MAX_BUCKET_ROWS
         rows = await self.log_repo.list_in_range(user.id, [log_type], start, end, limit + 1)
         if len(rows) > limit:
-            raise bad_request(TOO_MANY_DETAIL)
+            raise unprocessable(TOO_MANY_DETAIL)
         return {
             "log_type": log_type.value,
             "unit": RULES[log_type].unit,
@@ -82,7 +83,7 @@ class DashboardService:
         if week_start is None:
             week_start = monday_of(today_kst())
         if week_start.weekday() != 0:
-            raise bad_request(NOT_MONDAY_DETAIL)
+            raise unprocessable(NOT_MONDAY_DETAIL)
 
         profile = await self.profile_repo.get_latest(user.id)
         managed = managed_diseases(profile)
@@ -123,8 +124,15 @@ class DashboardService:
         }
 
     async def week_challenge(self, user_id: int, week_start: date) -> dict[str, Any] | None:
-        """내 ACTIVE 챌린지들의 그 주 달성 (개인 목표가 있으면 그걸, 없으면 챌린지 목표)."""
-        joined = await self.challenge_repo.list_active_joined(user_id)
+        """그 주에 진행 중이던 내 JOINED 챌린지들의 그 주 달성 (개인 목표가 있으면 그걸, 없으면 챌린지 목표).
+
+        종료일이 그 주 월요일보다 앞인 챌린지는 뺌 (api.md 7-3 · 8-9, #354). 8-8 end의 ended_at이 생기면 그 날짜를 먼저 봄
+        """
+        joined = [
+            (challenge, membership)
+            for challenge, membership in await self.challenge_repo.list_active_joined(user_id)
+            if was_running_in_week(challenge.ends_on, week_start)
+        ]
         if not joined:
             return None
         dates = await self.challenge_repo.checked_dates_by_challenge(
@@ -173,7 +181,7 @@ def parse_daily_type(raw: str) -> HealthLogType:
     try:
         log_type = HealthLogType(raw.strip())
     except ValueError:
-        raise bad_request(UNKNOWN_TYPE_DETAIL) from None
+        raise unprocessable(UNKNOWN_TYPE_DETAIL) from None
     if RULES[log_type].is_weekly:
-        raise bad_request(WEEKLY_TYPE_DETAIL)
+        raise unprocessable(WEEKLY_TYPE_DETAIL)
     return log_type

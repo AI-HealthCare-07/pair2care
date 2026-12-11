@@ -380,6 +380,7 @@ Table challenges {
   times_per_week int [not null]
   starts_on date [not null]
   ends_on date [null]
+  ended_at datetime [null, note: '8-8 end로 일찍 끝낸 시각. ends_on(종료 예정일)은 그대로 둠, 기간 만료는 null']
   status challenge_status [not null]
   created_at datetime [not null]
   updated_at datetime [not null]
