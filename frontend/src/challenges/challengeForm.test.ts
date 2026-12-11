@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Challenge, ChallengeTemplate } from '../api/challenges'
-import { availableTemplates, challengeSubText, clampTimesPerWeek, formErrors, toCreateRequest, type ChallengeForm } from './challengeForm'
+import { availableTemplates, challengeSubText, clampTimesPerWeek, pastChallengeText, formErrors, toCreateRequest, type ChallengeForm } from './challengeForm'
 
 const TODAY = '2026-12-03'
 const form = (overrides: Partial<ChallengeForm> = {}): ChallengeForm => ({
@@ -110,5 +110,16 @@ describe('해 볼 수 있는 챌린지 (S-13)', () => {
   it('직접 만든 챌린지(null)나 id가 없는 예전 응답은 아무것도 안 뺌', () => {
     const result = availableTemplates(templates, [{ ...base, challenge_template_id: null }, { ...base, id: 11 }])
     expect(result).toHaveLength(3)
+  })
+})
+
+describe('pastChallengeText (S-13 지난 챌린지, #354)', () => {
+  const base = { id: 9, title: '10분 걷기', starts_on: '2026-11-17', ends_on: '2026-12-07', ended_at: null, end_type: 'PERIOD_OVER' as const, total_checked: 9, streak_weeks: 2 }
+  it('기간이 다 되면 ends_on까지', () => {
+    expect(pastChallengeText(base)).toEqual({ sub: '11/17 ~ 12/7, 누적 9회', meta: '기간 끝남' })
+  })
+  it('일찍 끝냈으면 ended_at의 한국 날짜까지 (UTC로는 전날이어도)', () => {
+    const early = { ...base, ends_on: '2026-12-31', ended_at: '2026-12-10T16:30:00Z', end_type: 'EARLY' as const }
+    expect(pastChallengeText(early)).toEqual({ sub: '11/17 ~ 12/11, 누적 9회', meta: '일찍 끝냄' })
   })
 })

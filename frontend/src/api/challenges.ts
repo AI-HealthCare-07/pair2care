@@ -55,6 +55,30 @@ export async function listChallenges(signal: AbortSignal): Promise<Challenge[]> 
   return payload.items.filter(({ status, my_status }) => status === 'ACTIVE' && my_status === 'JOINED')
 }
 
+/** 8-9 view=PAST 항목 (12/10 초안 #354, 정할 것 35). 지난 챌린지엔 이번 주가 없음 */
+export interface PastChallenge {
+  id: number
+  title: string
+  challenge_template_id?: number | null
+  mode?: 'SOLO' | 'PAIR' | 'GROUP'
+  starts_on: string
+  ends_on: string | null
+  ended_at: string | null // 8-8 end로 일찍 끝낸 시각만, 기간이 다 된 건 null
+  end_type: 'EARLY' | 'PERIOD_OVER'
+  total_checked: number
+  streak_weeks: number
+}
+
+/** 8-9 지난 챌린지 (실제로 끝난 날 늦은 것 먼저, 서버가 정렬). JOINED로 끝까지 한 것만 */
+export async function listPastChallenges(signal: AbortSignal): Promise<PastChallenge[]> {
+  if (isChallengeDemo) return (await loadMock()).listPastChallenges()
+  const response = await apiFetch('/challenges?view=PAST', { signal })
+  if (!response.ok) throw await toApiError(response)
+  const payload: { items: PastChallenge[] } = await response.json()
+  // shortcut: view를 모르는 예전 서버는 진행 중 목록을 그대로 줌 → end_type 없는 항목은 빼서 섞이지 않게. 서버 배포 뒤엔 그대로 둬도 무해
+  return payload.items.filter((item) => item.end_type === 'EARLY' || item.end_type === 'PERIOD_OVER')
+}
+
 export async function listChallengeTemplates(signal: AbortSignal): Promise<ChallengeTemplate[]> {
   if (isChallengeDemo) return (await loadMock()).listChallengeTemplates()
   const response = await apiFetch('/challenge-templates', { signal })
@@ -80,6 +104,7 @@ export async function readChallenge(id: number, signal: AbortSignal) {
   const challenge: {
     id: number; title: string; status: string; times_per_week: number; mode: string;
     starts_on: string; ends_on: string | null;
+    ended_at?: string | null; // 8-8 end로 일찍 끝낸 시각 (#354, 서버 전엔 없음)
     participants: { is_me: boolean; status: string; times_per_week: number; nickname: string }[];
     my_checks: string[];
   } = await response.json()
@@ -94,7 +119,8 @@ export async function readChallenge(id: number, signal: AbortSignal) {
     canCheck: !isOver && me?.status === 'JOINED',
     checkedToday: challenge.my_checks.includes(today),
     startsOn: challenge.starts_on,
-    endsOn: challenge.ends_on,
+    // 일찍 끝냈으면 끝낸 날(KST)을 마지막 날로 → 기간, 몇 일째, 주별 기록이 실제 참여 기간까지만 (#354 "실제 참여 기간")
+    endsOn: challenge.ended_at ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(challenge.ended_at)) : challenge.ends_on,
     isOver,
     partners: challenge.participants.filter((member) => !member.is_me && member.status === 'JOINED').map((member) => member.nickname),
     myChecks: challenge.my_checks,

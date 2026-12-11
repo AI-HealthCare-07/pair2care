@@ -3,16 +3,18 @@
 //  - 이미 진행 중인 기본 습관은 아래 목록에서 뺌 (8-9 challenge_template_id). 7종을 다 하고 있으면 한 줄 안내
 //  - 없을 때 "만들기" 버튼을 한 번 더 누르지 않게, 기본 습관을 바로 보여 주고 누르면 만들기(S-14)에 그 습관이 골라진 채로 감
 //  - 줄을 누르면 상세(S-15)로. 오늘 체크는 홈과 상세에서 함
+//  - 맨 아래 지난 챌린지 (8-9 view=PAST, #354): 기간이 다 됐거나 일찍 끝낸 것. 실패 대신 기간과 누적을 보여 주고, 누르면 끝난 챌린지 상세
+//    못 불러오면 칸만 숨김 (보조 목록). 서버가 view를 모르면 빈 목록이라 칸이 안 보임
 //  - 짝꿍 API(8-2~8-6) 전이라 짝꿍 이름, 계속할지 고르기(decision_required)는 아직 안 보여 줌
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { listChallengeTemplates, listChallenges, type Challenge, type ChallengeTemplate } from '../api/challenges'
+import { listChallengeTemplates, listChallenges, listPastChallenges, type Challenge, type ChallengeTemplate, type PastChallenge } from '../api/challenges'
 import { ApiError } from '../api/client'
 import ChallengeRow from '../components/common/ChallengeRow'
 import { ChallengeIcon } from '../components/common/NavIcons'
 import HabitIcon from '../components/challenge/HabitIcon'
 import '../components/challenge/challenge.css'
-import { availableTemplates, challengeSubText } from '../challenges/challengeForm'
+import { availableTemplates, challengeSubText, pastChallengeText } from '../challenges/challengeForm'
 
 type View = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; items: Challenge[] }
 type Templates = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; items: ChallengeTemplate[] }
@@ -23,6 +25,7 @@ export default function ChallengesPage() {
   const navigate = useNavigate()
   const [view, setView] = useState<View>({ kind: 'loading' })
   const [templates, setTemplates] = useState<Templates>({ kind: 'loading' })
+  const [past, setPast] = useState<PastChallenge[]>([])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -40,6 +43,13 @@ export default function ChallengesPage() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setTemplates({ kind: 'error' })
+      })
+    listPastChallenges(controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) setPast(items)
+      })
+      .catch(() => {
+        // 보조 목록이라 못 불러오면 칸을 숨김
       })
     return () => controller.abort()
   }, [])
@@ -123,6 +133,22 @@ export default function ChallengesPage() {
           </ul>
         )}
       </div>
+
+      {past.length > 0 && (
+        <div className="challenge-section">
+          <h2 className="challenge-section__title">지난 챌린지 {past.length}개</h2>
+          <ul className="challenge-list">
+            {past.map((item) => {
+              const text = pastChallengeText(item)
+              return (
+                <li key={item.id}>
+                  <ChallengeRow title={item.title} sub={text.sub} meta={text.meta} showCircle={false} onOpen={() => navigate(`/challenges/${item.id}`)} />
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
     </section>
   )
 }

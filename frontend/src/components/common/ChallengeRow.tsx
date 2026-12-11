@@ -17,6 +17,8 @@ interface Props {
   checked?: boolean
   onToggle?: () => void
   onOpen?: () => void
+  /** false면 체크 원을 안 그림 (지난 챌린지처럼 체크할 일이 없는 줄) */
+  showCircle?: boolean
 }
 
 function CheckCircle({ checked }: { checked: boolean }) {
@@ -31,7 +33,7 @@ function CheckCircle({ checked }: { checked: boolean }) {
   )
 }
 
-export default function ChallengeRow({ title, sub, meta, checked = false, onToggle, onOpen }: Props) {
+export default function ChallengeRow({ title, sub, meta, checked = false, onToggle, onOpen, showCircle = true }: Props) {
   const body = (
     <>
       <span className="ui-row__text">
@@ -49,7 +51,7 @@ export default function ChallengeRow({ title, sub, meta, checked = false, onTogg
           <CheckCircle checked={checked} />
         </button>
       ) : (
-        <CheckCircle checked={checked} />
+        showCircle && <CheckCircle checked={checked} />
       )}
       {onOpen ? (
         <button type="button" className="ui-row__body" onClick={onOpen}>
