@@ -1508,6 +1508,60 @@ def test_mlflow_record_skips_check_values_that_are_not_numbers() -> None:
     assert metrics["check_mean_gap_low"] == pytest.approx(-0.01)
 
 
+def few_persons_result(total: int) -> RetrainResult:
+    """판정 미룸으로 끝난 가상 결과 (사람 수만 바꿔 씀)."""
+    return RetrainResult(
+        decision=Decision.NOT_JUDGED,
+        defer_reasons=(DeferReason.TOO_FEW_PERSONS,),
+        chosen=None,
+        judgements={},
+        bias_smd={"age": 0.3},
+        n_pairs=total,
+        persons=PersonCounts(positive=total // 3, negative=total - total // 3, mixed=0, total=total),
+        dropped={"missing_value": 0, "bad_label": 0, "duplicate": 0},
+        empty_rounds=0,
+        actual_rate=1 / 3,
+        current_mean_prediction=0.31,
+    )
+
+
+def test_mlflow_record_hides_person_level_numbers_when_fewer_than_30_persons() -> None:
+    # 사람이 아주 적으면 실제 위험 비율, 예측 평균, 위험/정상 인원, SMD가 한 사람 값을 드러냄 (#355 리뷰, CWE-532)
+    # → check_input_drift.py와 같은 30명 기준으로 실제 사람 수와 미룸 이유만 남김
+    metrics = mlflow_record(few_persons_result(29), disease="DIABETES", pairs_sha256="abc", exported_on="2026-12-11")[
+        "metrics"
+    ]
+
+    for hidden in (
+        "actual_rate",
+        "current_mean_prediction",
+        "persons_positive",
+        "persons_negative",
+        "persons_mixed",
+        "bias_smd_age",
+    ):
+        assert hidden not in metrics, hidden
+    assert metrics["persons_total"] == 29
+
+
+def test_mlflow_record_keeps_numbers_from_30_persons() -> None:
+    metrics = mlflow_record(few_persons_result(30), disease="DIABETES", pairs_sha256="abc", exported_on="2026-12-11")[
+        "metrics"
+    ]
+
+    assert metrics["actual_rate"] == pytest.approx(1 / 3)
+    assert metrics["persons_positive"] == 10
+    assert metrics["bias_smd_age"] == pytest.approx(0.3)
+
+
+def test_summary_text_hides_label_counts_when_fewer_than_30_persons() -> None:
+    # 터미널 요약도 같은 기준: 30명 미만이면 위험/정상 인원 대신 실제 사람 수만
+    text = summary_text(few_persons_result(20), DISEASES["diabetes"])
+
+    assert "위험" not in text and "정상" not in text
+    assert "20명" in text
+
+
 def test_mlflow_record_has_counts_and_decision() -> None:
     # MLflow에 넣을 모양: 숫자(metrics), 짧은 값(params), 이름표(tags), 표(summary). 행 내용 없이 집계만
     result = RetrainResult(

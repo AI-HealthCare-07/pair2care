@@ -273,29 +273,41 @@ class RetrainResult:
 
 
 RECORD_KIND: Final = "retrain_update_selection"  # MLflow 이름표 (학습, 모델 비교 기록과 구분)
+# 사람이 이보다 적으면 실제 위험 비율, 예측 평균, 위험/정상/섞인 인원, SMD가 한 사람 값을 드러낼 수 있어서 기록과 출력에서 뺌
+# (scripts/check_input_drift.py MIN_USERS와 같은 30명, #355 리뷰)
+MIN_RECORD_PERSONS: Final = 30
+
+
+def has_enough_to_record(result: RetrainResult) -> bool:
+    return result.persons is not None and result.persons.total >= MIN_RECORD_PERSONS
 
 
 def mlflow_record(result: RetrainResult, *, disease: str, pairs_sha256: str, exported_on: str) -> dict[str, Any]:
     """결과를 MLflow에 넣을 모양으로: params(짧은 값), metrics(숫자만), tags(이름표), summary(표, log_dict용).
 
     집계 값만 담음 (쌍 행, 사람 번호, 입력 값 없음). 파일 지문과 뽑은 날짜는 쌍 CSV를 읽는 쪽이 넘김.
+    사람이 MIN_RECORD_PERSONS명 미만이면 실제 사람 수와 미룸 이유만 남김 (개인 값이 드러나는 숫자는 뺌).
     """
+    enough = has_enough_to_record(result)
     metrics: dict[str, float] = {"n_pairs": float(result.n_pairs)}
     if result.persons is not None:
-        for key in ("positive", "negative", "mixed", "total"):
-            metrics[f"persons_{key}"] = float(getattr(result.persons, key))
+        metrics["persons_total"] = float(result.persons.total)
+        if enough:
+            for key in ("positive", "negative", "mixed"):
+                metrics[f"persons_{key}"] = float(getattr(result.persons, key))
     metrics.update({f"dropped_{reason}": float(count) for reason, count in result.dropped.items()})
     if result.empty_rounds is not None:
         metrics["empty_rounds"] = float(result.empty_rounds)
     metrics.update({f"brier_median_{name}": float(value) for name, value in result.brier_medians.items()})
-    metrics.update({f"bias_smd_{name}": float(value) for name, value in result.bias_smd.items()})
+    if enough:
+        metrics.update({f"bias_smd_{name}": float(value) for name, value in result.bias_smd.items()})
     for prefix, values in (
         ("check", result.check_intervals),
         ("overfit", result.overfitting),
         ("health_age", result.health_age_record),
     ):
         metrics.update({f"{prefix}_{name}": float(value) for name, value in values.items() if np.isfinite(value)})
-    if result.actual_rate is not None and result.current_mean_prediction is not None:
+    if enough and result.actual_rate is not None and result.current_mean_prediction is not None:
         metrics["actual_rate"] = float(result.actual_rate)
         metrics["current_mean_prediction"] = float(result.current_mean_prediction)
     level_tables = {"pairs": result.level_changes_pairs, "knhanes": result.level_changes_knhanes}
@@ -1488,11 +1500,14 @@ def body_from_target(target: pd.DataFrame) -> pd.DataFrame:
 
 
 def summary_text(result: RetrainResult, cfg: DiseaseConfig) -> str:
-    """터미널에 보일 집계 요약 한 줄 (행 내용 없음)."""
+    """터미널에 보일 집계 요약 한 줄 (행 내용 없음). 사람이 MIN_RECORD_PERSONS명 미만이면 실제 사람 수만."""
     persons = result.persons
-    people = (
-        f"위험 {persons.positive} / 정상 {persons.negative} / 섞인 {persons.mixed}명" if persons else "사람 수 없음"
-    )
+    if persons is None:
+        people = "사람 수 없음"
+    elif has_enough_to_record(result):
+        people = f"위험 {persons.positive} / 정상 {persons.negative} / 섞인 {persons.mixed}명"
+    else:
+        people = f"사람 {persons.total}명 (30명 미만이라 정답별 인원은 안 보임)"
     reasons = ",".join(str(reason) for reason in result.defer_reasons) or "-"
     return (
         f"{cfg.code}: 판정 {result.decision} | 고른 후보 {result.chosen or '-'} | 미룸 이유 {reasons} "
