@@ -34,7 +34,8 @@ const useMock = import.meta.env.VITE_USE_MOCK === 'true'
 
 /** 7-1. 설문 전이어도 두 질환이 빈 points로 옴 */
 export async function getRiskTrend(weeks: number, signal?: AbortSignal): Promise<TrendSeries[]> {
-  if (useMock) return [] // 가짜 모드에선 추이 카드를 숨김
+  // 가짜 모드에선 추이 막대는 숨기고, ?mock=managed일 때만 당뇨 관리 중 카드를 보여 줌
+  if (useMock) return mockScenario === 'managed' ? [{ disease: 'DIABETES', managed: true, points: [] }] : []
   const res = await apiFetch(`/dashboard/risk-trend?weeks=${weeks}`, { signal, cache: 'no-store' })
   if (!res.ok) throw await toApiError(res)
   return ((await res.json()) as { series: TrendSeries[] }).series

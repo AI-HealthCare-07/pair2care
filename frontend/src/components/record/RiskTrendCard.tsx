@@ -4,13 +4,14 @@
 //  - 마지막 점이 직전 막대보다, 그리고 5-3 previous보다도 낮을 때만 "낮아졌어요" + 달라진 응답 (REQ-NFR-003)
 //  - 5-3 상세를 못 불러오면 문구만 빼고 막대는 보여 줌
 //  - 막대 아래 건강 나이 첫 점 → 마지막 점 한 줄 (7-1 health_age, #214). 사실만, 평가 말 없음
-//  - 진단받은 질환(managed)이거나 예측이 하나도 없으면 카드를 숨김 (관리 중 안내는 S-09·홈 몫)
+//  - 진단받은 질환(managed)은 추이 대신 "○○ 관리 중" 한 줄 카드 (S-18, 12/11 지연 님 의견). 설명 문장은 맨 위 맞춤 카드에 이미 있어서 반복 안 함 (12/11 현지)
+//    예측이 하나도 없으면 숨김
 
 import { useEffect, useState } from 'react'
 import { getRiskTrend, type TrendPoint } from '../../api/dashboard'
 import { predictionsApi } from '../../api/predictionsApi'
 import type { Disease } from '../../api/predictions'
-import { DISEASE_LABEL, LEVEL_LABEL } from '../../prediction/labels'
+import { DISEASE_LABEL, LEVEL_LABEL, MANAGED_TITLE } from '../../prediction/labels'
 import {
   barPercent,
   DROP_TITLE,
@@ -18,24 +19,28 @@ import {
   droppedPrediction,
   healthAgeTrendText,
   TREND_WEEKS,
+  trendCardKind,
   weekLabel,
   type ChangeRow,
 } from '../../records/riskTrend'
 import ChangeList from '../common/ChangeList'
 
 interface Trend {
+  managed?: false
   points: TrendPoint[]
   dropNote: ChangeRow[] | null // 낮아졌을 때만 달라진 응답 줄들
 }
 
 export default function RiskTrendCard({ disease }: { disease: Disease }) {
-  const [trend, setTrend] = useState<Trend | null>(null)
+  const [trend, setTrend] = useState<Trend | { managed: true } | null>(null)
 
   useEffect(() => {
     let ignore = false
     async function load() {
       const series = (await getRiskTrend(TREND_WEEKS)).find((s) => s.disease === disease)
-      if (!series || series.managed || series.points.length === 0) return null
+      const kind = trendCardKind(series)
+      if (kind === 'MANAGED') return { managed: true as const }
+      if (kind === null || !series) return null
       const droppedId = droppedPrediction(series.points)
       let note: ChangeRow[] | null = null
       if (droppedId !== null) {
@@ -61,6 +66,14 @@ export default function RiskTrendCard({ disease }: { disease: Disease }) {
 
   if (!trend) return null
   const titleId = `trend-${disease}-title`
+  if (trend.managed)
+    return (
+      <section className="record-card" aria-labelledby={titleId}>
+        <h2 id={titleId} className="record-card__title">
+          {DISEASE_LABEL[disease]} {MANAGED_TITLE}
+        </h2>
+      </section>
+    )
   const last = trend.points[trend.points.length - 1]
   const ageText = healthAgeTrendText(trend.points)
 
