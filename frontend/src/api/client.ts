@@ -74,6 +74,17 @@ async function requestRefresh(): Promise<boolean> {
 }
 
 export async function apiFetch(path: string, options: RequestInit = {}, isRetry = false): Promise<Response> {
+  // 새로고침, 새 탭이면 메모리 토큰이 비어 있음 → 토큰 없이 보내 401(콘솔 빨간 줄)을 받는 대신 갱신부터 (4주차 멘토링 8번)
+  // 로그인, 가입, 로그아웃은 isRetry = true로 불러서 여기 안 옴. 쿠키가 없는 손님은 갱신 401 한 줄은 남음
+  const isRefreshedFirst = !accessToken && !isRetry
+  // 갱신이 네트워크 오류면 그대로 던짐 → 오프라인으로 켜도 로그인 화면이 아니라 오류 화면 (develop과 같음, #348 현지 리뷰)
+  // 갱신이 도는 사이 로그인으로 토큰이 생겼으면 그 토큰으로 계속 감 (옛 갱신 실패가 새 세션을 지우지 않게, #348 CodeRabbit)
+  if (isRefreshedFirst && !(await refreshAccessToken()) && !accessToken) {
+    // 갱신도 안 되면(로그인 안 함) 보내 봐야 401이라 안 보내고 같은 401로 끝냄 → 빨간 줄 하나 덜 남
+    // shortcut: 로그인 없이 부르는 API가 생기면 그 요청은 isRetry = true로 불러야 함 (지금 apiFetch를 쓰는 건 전부 로그인 필요)
+    sessionExpiredListener?.()
+    return new Response(JSON.stringify({ detail: '로그인이 필요해요.' }), { status: 401 })
+  }
   const headers = new Headers(options.headers)
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)   // 토큰 앞에 붙는 인증 방식 이름
   // FormData(사진 업로드)는 브라우저가 boundary까지 넣어 주므로 Content-Type을 직접 넣지 않음
@@ -86,7 +97,8 @@ export async function apiFetch(path: string, options: RequestInit = {}, isRetry 
 
   // 토큰이 만료됐으면 한 번만 새로 받아서 다시 시도
   if (res.status === 401 && !isRetry) {     // "인증 안 됨" 상태 코드
-    const ok = await refreshAccessToken()
+    // 방금 갱신해서 받은 토큰도 안 통하면 다시 갱신하지 않음
+    const ok = !isRefreshedFirst && (await refreshAccessToken())
     if (ok) return apiFetch(path, options, true)
     setAccessToken(null)
     sessionExpiredListener?.()
@@ -108,8 +120,16 @@ export class ApiError extends Error {
   }
 }
 
+/** detail이 문자열이 아닐 때(FastAPI 422 배열 등) 쓰는 기본 문구. 화면이 서버 문구가 있는지 가를 때 비교함 */
+export const DEFAULT_ERROR_DETAIL = '요청을 처리하지 못했어요.'
+
+/** 서버가 보낸 한국어 문구를 그대로 보여도 되는 에러인지 (규칙 위반 422·409, 12/10 전의 400) */
+export function hasServerDetail(err: unknown): err is ApiError {
+  return err instanceof ApiError && [400, 409, 422].includes(err.status) && err.message !== DEFAULT_ERROR_DETAIL
+}
+
 export async function toApiError(res: Response): Promise<ApiError> {
-  let detail = '요청을 처리하지 못했어요.'
+  let detail = DEFAULT_ERROR_DETAIL
   let code: string | null = null
   let field: string | null = null
   try {

@@ -1,8 +1,17 @@
 // frontend/src/api/client.test.ts
 // apiFetch 시간 제한: 서버가 멈추면 ApiError(0, TIMEOUT), 화면이 취소한 건 그대로 AbortError
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { anySignal, ApiError, apiFetch, onSessionExpired, TIMEOUT_DETAIL } from './client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  anySignal,
+  ApiError,
+  apiFetch,
+  DEFAULT_ERROR_DETAIL,
+  hasServerDetail,
+  onSessionExpired,
+  setAccessToken,
+  TIMEOUT_DETAIL,
+} from './client'
 
 // 응답 없이 멈춘 서버: signal이 끊길 때만 reject
 function hangingFetch(_url: string, init: RequestInit): Promise<Response> {
@@ -24,6 +33,9 @@ afterEach(() => {
 })
 
 describe('apiFetch 시간 제한', () => {
+  beforeEach(() => setAccessToken('t')) // 로그인한 뒤 : 갱신 먼저가 끼지 않게
+  afterEach(() => setAccessToken(null))
+
   it('시간이 지나면 ApiError(0, TIMEOUT)', async () => {
     vi.stubGlobal('fetch', vi.fn(hangingFetch))
     const timeout = controllableTimeout()
@@ -53,7 +65,11 @@ describe('apiFetch 시간 제한', () => {
 })
 
 describe('세션 만료 알림', () => {
-  afterEach(() => onSessionExpired(null))
+  beforeEach(() => setAccessToken('t')) // 쓰다가 토큰이 만료된 경우
+  afterEach(() => {
+    onSessionExpired(null)
+    setAccessToken(null)
+  })
 
   it('401 뒤 refresh도 실패하면 알림 한 번', async () => {
     const listener = vi.fn()
@@ -90,6 +106,67 @@ describe('세션 만료 알림', () => {
   })
 })
 
+describe('새로고침 뒤 토큰이 비었을 때 갱신 먼저 (콘솔 401, 4주차 멘토링 8번)', () => {
+  afterEach(() => {
+    onSessionExpired(null)
+    setAccessToken(null)
+  })
+
+  it('갱신이 되면 토큰 없는 요청을 안 보냄 (401 없음)', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'new' }), { status: 200 })) // refresh
+      .mockResolvedValueOnce(new Response('{}', { status: 200 })) // /users/me
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await apiFetch('/users/me')).status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/auth/token/refresh')
+    expect(new Headers(fetchMock.mock.calls[1][1].headers).get('Authorization')).toBe('Bearer new')
+  })
+
+  it('로그인 안 했으면 갱신 401 하나로 끝내고 원래 요청은 안 보냄', async () => {
+    const listener = vi.fn()
+    onSessionExpired(listener)
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 401 }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await apiFetch('/users/me')).status).toBe(401)
+    expect(fetchMock).toHaveBeenCalledTimes(1) // refresh만
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('갱신이 네트워크 오류면 그대로 던짐 (오프라인이면 로그인 화면이 아니라 오류 화면)', async () => {
+    const listener = vi.fn()
+    onSessionExpired(listener)
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    await expect(apiFetch('/users/me')).rejects.toThrow('Failed to fetch')
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('갱신이 도는 사이 로그인했으면 옛 갱신이 실패해도 새 토큰으로 계속 감', async () => {
+    const listener = vi.fn()
+    onSessionExpired(listener)
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        setAccessToken('login') // 갱신 응답이 늦는 동안 로그인 완료
+        return new Response('{}', { status: 401 })
+      })
+      .mockResolvedValueOnce(new Response('{}', { status: 200 })) // /users/me
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await apiFetch('/users/me')).status).toBe(200)
+    expect(new Headers(fetchMock.mock.calls[1][1].headers).get('Authorization')).toBe('Bearer login')
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('로그인, 가입처럼 isRetry로 부르면 갱신 먼저 안 함', async () => {
+    const fetchMock = vi.fn<(url: string) => Promise<Response>>(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await apiFetch('/auth/login', { method: 'POST', body: '{}' }, true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/auth/login')
+  })
+})
+
 describe('anySignal (AbortSignal.any 없는 브라우저)', () => {
   function withoutAny(run: () => void) {
     const original = AbortSignal.any
@@ -119,5 +196,18 @@ describe('anySignal (AbortSignal.any 없는 브라우저)', () => {
       a.abort('gone')
       expect(anySignal([a.signal, new AbortController().signal]).reason).toBe('gone')
     })
+  })
+})
+
+describe('hasServerDetail (400 대신 422, api.md 1장)', () => {
+  it.each([
+    [new ApiError(422, '체중은 25~300 사이로 입력해 주세요.'), true], // 규칙 위반 422 문구는 그대로 보여 줌
+    [new ApiError(409, '그 날짜에는 이미 기록이 있어요.'), true],
+    [new ApiError(400, '검진 수치를 하나 이상 입력해 주세요.'), true], // 서버를 바꾸기 전 400도 같이 받음
+    [new ApiError(422, DEFAULT_ERROR_DETAIL), false], // FastAPI 형식 검사(detail 배열)는 화면 문구로
+    [new ApiError(500, '서버 오류'), false],
+    [new Error('연결 끊김'), false],
+  ])('%#: %s → %s', (err, expected) => {
+    expect(hasServerDetail(err)).toBe(expected)
   })
 })

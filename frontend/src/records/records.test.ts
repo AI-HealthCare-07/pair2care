@@ -2,8 +2,18 @@
 // 기록 탭 규칙: 항목 주소·값 문구·입력칸 숫자 읽기, 그래프 좌표, 서울 시각
 
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_RECORD_KIND, formatLogValue, isSevereBloodPressure, parseFieldValue, RECORD_TYPES, recordTypeOf } from './recordTypes'
-import { chartLines, chartTicks, dayPosition, logTimeLabel, nowInSeoulInput } from './recordView'
+import type { HealthLog } from '../api/healthLogs'
+import {
+  DEFAULT_RECORD_KIND,
+  formatLogValue,
+  isSevereBloodPressure,
+  isUnusualValue,
+  glucoseAlert,
+  parseFieldValue,
+  RECORD_TYPES,
+  recordTypeOf,
+} from './recordTypes'
+import { chartLines, chartTicks, dayPosition, logTimeLabel, nowInSeoulInput, unusualLogsByDay } from './recordView'
 
 describe('recordTypes', () => {
   it('탭 순서는 Figma M07 (혈압·혈당·체중·걸음·운동·음주), 기본은 혈압', () => {
@@ -91,5 +101,67 @@ describe('isSevereBloodPressure', () => {
 
   it('혈압이 아닌 기록은 값이 커도 안내 없음', () => {
     expect(isSevereBloodPressure('BLOOD_GLUCOSE', 250)).toBe(false)
+  })
+})
+
+describe('isUnusualValue (평소 범위를 크게 벗어난 값, 멘토링 8번)', () => {
+  it('혈당은 70 미만, 300 이상', () => {
+    expect(isUnusualValue('BLOOD_GLUCOSE', 'value', 400)).toBe(true)
+    expect(isUnusualValue('BLOOD_GLUCOSE', 'value', 300)).toBe(true)
+    expect(isUnusualValue('BLOOD_GLUCOSE', 'value', 299)).toBe(false)
+    expect(isUnusualValue('BLOOD_GLUCOSE', 'value', 70)).toBe(false)
+    expect(isUnusualValue('BLOOD_GLUCOSE', 'value', 69)).toBe(true)
+  })
+
+  it('혈압은 수축기 90 미만 180 이상, 이완기 60 미만 120 이상', () => {
+    expect(isUnusualValue('BLOOD_PRESSURE', 'value', 180)).toBe(true)
+    expect(isUnusualValue('BLOOD_PRESSURE', 'value', 132)).toBe(false)
+    expect(isUnusualValue('BLOOD_PRESSURE', 'value2', 120)).toBe(true)
+    expect(isUnusualValue('BLOOD_PRESSURE', 'value2', 59)).toBe(true)
+    expect(isUnusualValue('BLOOD_PRESSURE', 'value2', 84)).toBe(false)
+  })
+
+  it('기준이 없는 항목은 안 봄', () => {
+    expect(isUnusualValue('WEIGHT', 'value', 300)).toBe(false)
+    expect(isUnusualValue('STEPS', 'value', 100000)).toBe(false)
+  })
+})
+
+describe('unusualLogsByDay (하루 평균에 가려지는 원래 기록, #349 리뷰)', () => {
+  const log = (id: number, measuredAt: string, value: number, value2: number | null = null): HealthLog => ({
+    id,
+    log_type: value2 === null ? 'BLOOD_GLUCOSE' : 'BLOOD_PRESSURE',
+    value,
+    value2,
+    unit: null,
+    memo: null,
+    measured_at: measuredAt,
+  })
+
+  it('같은 날 400과 100이면 평균은 250이어도 400 기록이 잡힘', () => {
+    const logs = [log(1, '2026-12-10T08:00:00+09:00', 100), log(2, '2026-12-10T20:00:00+09:00', 400)]
+    expect(unusualLogsByDay(logs, 'BLOOD_GLUCOSE').get('2026-12-10')?.value).toBe(400)
+  })
+
+  it('하루에 여럿이면 가장 벗어난 기록, 서울 날짜 기준 (UTC 전날 밤도 서울 다음 날)', () => {
+    const logs = [log(1, '2026-12-09T16:00:00Z', 320), log(2, '2026-12-10T09:00:00+09:00', 50), log(3, '2026-12-10T12:00:00+09:00', 120)]
+    const byDay = unusualLogsByDay(logs, 'BLOOD_GLUCOSE')
+    expect([...byDay.keys()]).toEqual(['2026-12-10'])
+    expect(byDay.get('2026-12-10')?.value).toBe(320) // 320은 300보다 21 위, 50은 70보다 20 아래
+  })
+
+  it('이완기 값이 없는 혈압 기록은 이완기로 판정하지 않음 (#349 성은 리뷰)', () => {
+    expect(unusualLogsByDay([log(1, '2026-12-10T08:00:00+09:00', 132, null)], 'BLOOD_PRESSURE').size).toBe(0)
+    expect(unusualLogsByDay([log(1, '2026-12-10T08:00:00+09:00', 132, 125)], 'BLOOD_PRESSURE').size).toBe(1)
+  })
+})
+
+describe('glucoseAlert (저장 뒤 안내 카드, #349 성은 리뷰)', () => {
+  it('혈당 300 이상은 high, 70 미만은 low', () => {
+    expect(glucoseAlert('BLOOD_GLUCOSE', 300)).toBe('high')
+    expect(glucoseAlert('BLOOD_GLUCOSE', 299)).toBe(null)
+    expect(glucoseAlert('BLOOD_GLUCOSE', 70)).toBe(null)
+    expect(glucoseAlert('BLOOD_GLUCOSE', 69)).toBe('low')
+    expect(glucoseAlert('BLOOD_PRESSURE', 400)).toBe(null)
   })
 })

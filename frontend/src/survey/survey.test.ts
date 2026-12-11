@@ -263,6 +263,8 @@ describe('surveyErrorAction (3-1 에러 → 화면 동작)', () => {
     [new ApiError(409, '가입 설문 먼저', 'ONBOARDING_REQUIRED'), 'GO_ONBOARDING'],
     [new ApiError(409, '이미 했어요', 'ONBOARDING_ALREADY_DONE'), 'GO_HOME'],
     [new ApiError(400, '음주량을 확인해 주세요.', 'SURVEY_FIELD_INVALID', 'alcohol_amount'), 'FOCUS_FIELD'],
+    // 12/10부터 문항 오류는 422 (api.md 1장). code로 가르니 422여도 그 문항으로 이동
+    [new ApiError(422, '음주량을 확인해 주세요.', 'SURVEY_FIELD_INVALID', 'alcohol_amount'), 'FOCUS_FIELD'],
     [new ApiError(422, 'validation'), 'RECHECK_INPUT'],
     [new ApiError(401, '로그인이 필요해요.'), 'SHOW_MESSAGE'], // 세션 만료는 가드가 /login으로 (#134)
     [new ApiError(500, '서버 오류'), 'SHOW_MESSAGE'],

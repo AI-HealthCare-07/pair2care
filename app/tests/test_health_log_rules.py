@@ -13,7 +13,7 @@ from app.services.health_log_rules import KST, RULES, check_daily_values, josa, 
 def detail_of(log_type: T, value: str, value2: str | None = None) -> str:
     with pytest.raises(HTTPException) as exc:
         check_daily_values(log_type, Decimal(value), Decimal(value2) if value2 is not None else None)
-    assert exc.value.status_code == 400
+    assert exc.value.status_code == 422
     return str(exc.value.detail)
 
 
@@ -41,7 +41,7 @@ def test_valid_daily_values() -> None:
     check_daily_values(T.CONDITION, Decimal("2"), None)
 
 
-def test_weekly_type_is_400() -> None:
+def test_weekly_type_is_422() -> None:
     assert detail_of(T.WALK_DAYS, "3") == "주간 기록은 주간 기록 API로 저장해 주세요."
 
 

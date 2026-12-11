@@ -17,16 +17,17 @@ def changes(**values: Any) -> SimulationChanges:
     return SimulationChanges.model_validate(values)
 
 
-def test_other_fields_are_400() -> None:
+def test_other_fields_are_422() -> None:
     with pytest.raises(HTTPException) as exc:
         check_simulatable_keys({"weight_kg": 75.0, "height_cm": 180.0})
-    assert exc.value.status_code == 400
+    assert exc.value.status_code == 422
     assert exc.value.detail == "체중, 음주, 흡연만 바꿔 볼 수 있어요."
 
 
-def test_empty_changes_are_400() -> None:
-    with pytest.raises(HTTPException):
+def test_empty_changes_are_422() -> None:
+    with pytest.raises(HTTPException) as exc:
         check_simulatable_keys({})
+    assert exc.value.status_code == 422
 
 
 def test_weight_change_overrides_only_weight() -> None:
@@ -43,9 +44,10 @@ def test_stop_drinking_fills_amount_8() -> None:
     assert (merged["alcohol_frequency"], merged["alcohol_amount"]) == (1, 8)
 
 
-def test_stop_drinking_with_amount_is_400() -> None:
+def test_stop_drinking_with_amount_is_409() -> None:
     with pytest.raises(HTTPException) as exc:
         apply_changes(SAVED_SURVEY, changes(alcohol_frequency=1, alcohol_amount=2))
+    assert exc.value.status_code == 409
     assert exc.value.detail == "최근 1년간 술을 마시지 않았다면 한 번 음주량은 보낼 수 없어요."
 
 
@@ -54,6 +56,7 @@ def test_start_drinking_again_needs_amount() -> None:
 
     with pytest.raises(HTTPException) as exc:
         apply_changes(not_drinking_lately, changes(alcohol_frequency=3))
+    assert exc.value.status_code == 409  # 저장된 설문(최근 1년 안 마심)과 합쳐야 앎
     assert exc.value.detail == "한 번에 마시는 양을 골라 주세요."
 
     merged = apply_changes(not_drinking_lately, changes(alcohol_frequency=3, alcohol_amount=1))
@@ -68,9 +71,10 @@ def test_start_drinking_again_needs_amount() -> None:
         (SAVED_SURVEY, {"smoking_current": 3}),  # 담배를 피운 적 없음
     ],
 )
-def test_not_applicable_habit_is_400(survey: dict[str, Any], values: dict[str, Any]) -> None:
+def test_not_applicable_habit_is_409(survey: dict[str, Any], values: dict[str, Any]) -> None:
     with pytest.raises(HTTPException) as exc:
         apply_changes(survey, changes(**values))
+    assert exc.value.status_code == 409
     assert exc.value.detail == "지금 해당하지 않는 습관은 바꿔 볼 수 없어요."
 
 

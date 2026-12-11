@@ -4,6 +4,8 @@
 //  - 날짜·시간 기본값은 지금(서울), 미래는 못 고르게 max (서버도 5분 여유 두고 막음)
 //  - 저장하면 그 항목 탭으로 돌아감. 메모에 위기 표현이 있으면 돌아가지 않고 저장했다는 말 + 109 안내 카드를 보여 줌 (REQ-NFR-015, #259)
 //  - 혈압이 180 또는 120 이상이어도 돌아가지 않고 119, 재측정 안내 카드를 보여 줌 (규칙만, LLM 안 씀)
+//  - 혈당 300 이상, 70 미만도 저장 뒤 재측정, 진료 안내 카드 (#349 성은 리뷰)
+//  - 혈당, 혈압이 평소 범위를 크게 벗어나면 저장 전에 "맞게 넣었나요?" 한 번 물음 (오타 막기, 4주차 멘토링 8번)
 // 빠진 것: Figma의 아침·저녁 칩은 저장할 칸이 없어서(6-1에 필드 없음) 이번엔 시각으로만 구분
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -16,9 +18,19 @@ import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Input from '../components/common/Input'
 import MedicalNotice from '../components/common/MedicalNotice'
 import BloodPressureAlertCard from '../components/record/BloodPressureAlertCard'
+import GlucoseAlertCard from '../components/record/GlucoseAlertCard'
 import TopBar from '../components/common/TopBar'
 import '../components/record/record.css'
-import { isSevereBloodPressure, parseFieldValue, recordTypeOf, type RecordField, type RecordType } from '../records/recordTypes'
+import {
+  formatLogValue,
+  isSevereBloodPressure,
+  isUnusualValue,
+  glucoseAlert,
+  parseFieldValue,
+  recordTypeOf,
+  type RecordField,
+  type RecordType,
+} from '../records/recordTypes'
 import { nowInSeoulInput } from '../records/recordView'
 
 export default function RecordFormPage() {
@@ -35,10 +47,11 @@ function RecordForm({ type }: { type: RecordType }) {
   const [measuredAt, setMeasuredAt] = useState(now)
   const [memo, setMemo] = useState('')
   // 저장했고 안내를 보여 줘야 해서 이 화면에 머무는 경우 (109 안내, 혈압 매우 높음)
-  const [saved, setSaved] = useState<{ notice: CrisisNotice | null; isSevereBp: boolean } | null>(null)
+  const [saved, setSaved] = useState<{ notice: CrisisNotice | null; isSevereBp: boolean; glucose: 'high' | 'low' | null } | null>(null)
   const [missing, setMissing] = useState<RecordField['key'] | null>(null) // 비어 있는 첫 칸
   const [serverError, setServerError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [unusualText, setUnusualText] = useState<string | null>(null) // 평소 범위를 크게 벗어난 값 확인 문구 (있으면 한 번 더 눌러야 저장)
   const back = () => navigate(`/records/${type.kind}`, { replace: true })
   // 저장 중에 취소나 뒤로가기로 떠났으면 응답이 와도 이 화면 상태를 바꾸거나 다시 이동하지 않음 (CodeRabbit #280)
   const isActiveRef = useRef(true)
@@ -60,7 +73,12 @@ function RecordForm({ type }: { type: RecordType }) {
       return
     }
     setMissing(null)
-    setServerError(null)
+    setServerError(null) // 확인 문구로 멈출 때도 이전 저장 오류가 같이 남지 않게 (CodeRabbit #349)
+    if (!unusualText && values.some(([key, value]) => isUnusualValue(type.logType, key, value as number))) {
+      const [[, first], second] = values as [readonly ['value', number], (readonly ['value2', number])?]
+      setUnusualText(`${formatLogValue(type, first, second?.[1] ?? null)}은 평소 범위를 크게 벗어난 값이에요. 맞게 넣었는지 한 번만 확인해 주세요.`)
+      return
+    }
     setSaving(true)
     try {
       const [[, value], second] = values as [readonly ['value', number], (readonly ['value2', number])?]
@@ -74,8 +92,9 @@ function RecordForm({ type }: { type: RecordType }) {
       })
       if (!isActiveRef.current) return
       const isSevereBp = isSevereBloodPressure(type.logType, value, second?.[1])
-      if (notice || isSevereBp) {
-        setSaved({ notice, isSevereBp }) // 바로 돌아가면 안내를 못 봐서 이 화면에 머묾
+      const glucose = glucoseAlert(type.logType, value)
+      if (notice || isSevereBp || glucose) {
+        setSaved({ notice, isSevereBp, glucose }) // 바로 돌아가면 안내를 못 봐서 이 화면에 머묾
         setSaving(false)
         return
       }
@@ -96,8 +115,9 @@ function RecordForm({ type }: { type: RecordType }) {
             {type.title} 기록을 저장했어요.
           </p>
           {saved.isSevereBp && <BloodPressureAlertCard />}
+          {saved.glucose && <GlucoseAlertCard level={saved.glucose} />}
           {saved.notice && <CrisisNoticeCard notice={saved.notice} />}
-          {saved.isSevereBp && <MedicalNotice />}
+          {(saved.isSevereBp || saved.glucose) && <MedicalNotice />}
           <Button type="button" variant="secondary" fullWidth onClick={back}>
             기록으로 돌아가기
           </Button>
@@ -122,7 +142,10 @@ function RecordForm({ type }: { type: RecordType }) {
               placeholder={field.placeholder}
               inputMode={field.decimal ? 'decimal' : 'numeric'}
               value={texts[field.key]}
-              onChange={(event) => setTexts((prev) => ({ ...prev, [field.key]: event.target.value }))}
+              onChange={(event) => {
+                setTexts((prev) => ({ ...prev, [field.key]: event.target.value }))
+                setUnusualText(null) // 값을 고치면 다시 확인
+              }}
               error={missing === field.key ? '숫자를 입력해 주세요.' : undefined}
             />
           ))}
@@ -149,8 +172,13 @@ function RecordForm({ type }: { type: RecordType }) {
             {serverError}
           </p>
         )}
+        {unusualText && (
+          <p className="record-form__confirm" role="alert">
+            {unusualText}
+          </p>
+        )}
         <Button type="submit" fullWidth loading={saving}>
-          저장하기
+          {unusualText ? '맞아요, 이 값으로 저장' : '저장하기'}
         </Button>
         <Button type="button" variant="ghost" fullWidth onClick={back}>
           취소
