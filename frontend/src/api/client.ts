@@ -36,11 +36,14 @@ let accessToken: string | null = null
 // 인증 세대 : 로그인, 가입, 로그아웃(setAccessToken)마다 1 올림. 갱신은 시작한 세대가 그대로일 때만 결과를 반영 (#345)
 let authGeneration = 0
 
+/** AuthProvider가 인증 상태를 불러온 사이 세션이 바뀌었는지 볼 때 씀 */
+export const getAuthGeneration = () => authGeneration
+
 /** 로그인, 가입, 로그아웃이 부름 (갱신 결과는 여기로 오지 않음). 다른 탭에도 계정이 바뀐 걸 알림 */
 export function setAccessToken(token: string | null) {
   accessToken = token
   authGeneration += 1
-  authChannel?.postMessage({ sub: subjectOf(token) })
+  authChannel?.postMessage({ account: accountOf(token) }) // 로그아웃이면 null
 }
 
 // 쓰다가 refresh까지 실패(세션 만료)하면 AuthProvider가 guest로 바뀌도록 알림.
@@ -51,24 +54,30 @@ export function onSessionExpired(listener: (() => void) | null) {
   sessionExpiredListener = listener
 }
 
-/** JWT payload의 sub(회원 id). 형식이 아니면 null (서명 검증은 서버 몫, 여기선 계정이 같은지만 봄) */
-export function subjectOf(token: string | null): string | null {
+/** JWT payload의 user_id(회원 id, 서버 tokens.py for_user). 형식이 아니면 null (서명 검증은 서버 몫, 계정이 같은지만 봄) */
+export function accountOf(token: string | null): string | null {
   try {
     const payload = JSON.parse(atob((token ?? '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
-    return payload.sub == null ? null : String(payload.sub)
+    return payload.user_id == null ? null : String(payload.user_id)
   } catch {
     return null
   }
 }
 
 // 다른 탭에서 로그인, 로그아웃하면 refresh 쿠키(공유)의 계정이 바뀜 (#345)
-// → 이 탭이 다른 계정으로 로그인돼 있었으면 토큰을 버리고 로그인 화면으로. 같은 계정이면 그대로 둠
+// → 이 탭이 다른 계정이거나(다른 탭 로그아웃이면 null) 내 계정을 알 수 없으면 토큰을 버리고 로그인 화면. 같은 계정이면 그대로
 const authChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pair2care-auth') : null
-authChannel?.addEventListener('message', (event: MessageEvent<{ sub: string | null }>) => handleOtherTabAuth(event.data.sub))
+authChannel?.addEventListener('message', (event: MessageEvent<{ account: string | null }>) => handleOtherTabAuth(event.data.account))
+
+// 다른 탭이 마지막으로 알린 계정. 토큰이 없어 계정을 모르는 탭은 진행 중인 갱신 결과를 이걸로 비교 (CodeRabbit #365)
+let otherTabNotice = { seq: 0, account: null as string | null }
 
 /** 테스트에서 부르려고 내보냄 */
-export function handleOtherTabAuth(otherSub: string | null) {
-  if (!accessToken || subjectOf(accessToken) === otherSub) return
+export function handleOtherTabAuth(otherAccount: string | null) {
+  otherTabNotice = { seq: otherTabNotice.seq + 1, account: otherAccount }
+  if (!accessToken) return // 손님이거나 첫 갱신 중 : 갱신 결과에서 비교함
+  const mine = accountOf(accessToken)
+  if (mine !== null && mine === otherAccount) return
   accessToken = null
   authGeneration += 1 // 이 탭에서 돌던 갱신과 401 처리가 새 계정의 결과를 건드리지 않게
   sessionExpiredListener?.()
@@ -89,6 +98,7 @@ function refreshAccessToken(): Promise<boolean> {
 }
 
 async function requestRefresh(generation: number): Promise<boolean> {
+  const noticeSeq = otherTabNotice.seq
   const res = await fetchWithTimeout(
     `${API_BASE}/auth/token/refresh`,
     {
@@ -101,6 +111,8 @@ async function requestRefresh(generation: number): Promise<boolean> {
   if (generation !== authGeneration || !res.ok) return false
   const data = await res.json()
   if (generation !== authGeneration) return false
+  // 갱신하는 사이 다른 탭이 로그인, 로그아웃했으면 받은 토큰이 그 계정일 때만 씀 (옛 쿠키로 받은 남의 토큰은 버림)
+  if (otherTabNotice.seq !== noticeSeq && accountOf(data.access_token) !== otherTabNotice.account) return false
   accessToken = data.access_token      // 응답에서 새 access 토큰이 들어 있는 키 이름
   return true
 }
@@ -131,9 +143,11 @@ export async function apiFetch(path: string, options: RequestInit = {}, isRetry 
   // 토큰이 만료됐으면 한 번만 새로 받아서 다시 시도
   if (res.status === 401 && !isRetry) {     // "인증 안 됨" 상태 코드
     // 방금 갱신해서 받은 토큰도 안 통하면 다시 갱신하지 않음
+    // 보낸 뒤 401이 오기 전에 로그인, 로그아웃, 다른 탭 계정 변경이 있었으면 갱신도 재전송도 안 함
+    // (옛 계정 요청이 새 계정 토큰으로 다시 나가 남의 기록에 저장되지 않게, 현지 #365) 새 세션도 안 지움
+    if (generation !== authGeneration) return res
     const ok = !isRefreshedFirst && (await refreshAccessToken())
-    if (ok) return apiFetch(path, options, true)
-    // 그사이 로그인, 로그아웃, 다른 탭 계정 변경이 있었으면 옛 요청의 실패로 새 세션을 지우지 않음 (#345)
+    if (ok && generation === authGeneration) return apiFetch(path, options, true)
     if (generation !== authGeneration) return res
     accessToken = null
     authGeneration += 1

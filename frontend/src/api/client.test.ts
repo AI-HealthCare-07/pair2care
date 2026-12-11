@@ -11,7 +11,7 @@ import {
   hasServerDetail,
   onSessionExpired,
   setAccessToken,
-  subjectOf,
+  accountOf,
   TIMEOUT_DETAIL,
 } from './client'
 
@@ -169,8 +169,8 @@ describe('새로고침 뒤 토큰이 비었을 때 갱신 먼저 (콘솔 401, 4�
   })
 })
 
-/** sub만 든 가짜 JWT (서명은 안 봄) */
-const jwt = (sub: number) => `h.${btoa(JSON.stringify({ sub: String(sub) })).replace(/=+$/, '')}.s`
+/** user_id만 든 가짜 JWT (서버 tokens.py for_user와 같은 키, 서명은 안 봄) */
+const jwt = (userId: number) => `h.${btoa(JSON.stringify({ user_id: userId })).replace(/=+$/, '')}.s`
 const ok = (body: object) => new Response(JSON.stringify(body), { status: 200 })
 const authOf = (fetchMock: ReturnType<typeof vi.fn>, call: number) => new Headers(fetchMock.mock.calls[call][1].headers).get('Authorization')
 
@@ -241,10 +241,62 @@ describe('토큰 갱신과 로그인, 로그아웃이 겹칠 때 (#345 세대 �
     expect(String(fetchMock.mock.calls[0][0])).toContain('/auth/token/refresh') // 1번 토큰으로 보내지 않음
   })
 
-  it('subjectOf : JWT sub, 형식이 아니면 null', () => {
-    expect(subjectOf(jwt(7))).toBe('7')
-    expect(subjectOf('t')).toBeNull()
-    expect(subjectOf(null)).toBeNull()
+  it('accountOf : JWT user_id, 형식이 아니면 null', () => {
+    expect(accountOf(jwt(7))).toBe('7')
+    expect(accountOf('t')).toBeNull()
+    expect(accountOf(null)).toBeNull()
+  })
+
+  it('보낸 뒤 401 전에 다른 계정으로 로그인하면 갱신도 재전송도 안 함 (현지 #365)', async () => {
+    const listener = vi.fn()
+    onSessionExpired(listener)
+    const fetchMock = vi.fn().mockImplementationOnce(async () => {
+      setAccessToken(jwt(2)) // 1번으로 보낸 POST가 도는 사이 2번 로그인
+      return new Response('{}', { status: 401 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await apiFetch('/health-logs', { method: 'POST', body: '{}' })).status).toBe(401)
+    expect(fetchMock).toHaveBeenCalledTimes(1) // 갱신, 2번 토큰 재전송 없음
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('다른 탭에서 로그아웃하면 이 탭도 로그인 화면', () => {
+    const listener = vi.fn()
+    onSessionExpired(listener)
+    handleOtherTabAuth(null)
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('토큰 없는 탭의 첫 갱신 중 다른 탭 알림 (CodeRabbit #365)', () => {
+  afterEach(() => {
+    onSessionExpired(null)
+    setAccessToken(null)
+  })
+
+  // 첫 갱신 응답이 늦는 동안 다른 탭 알림이 오고, 갱신은 1번 토큰을 받음 → 그다음 요청의 Authorization
+  async function firstRefreshWith(otherAccount: string | null) {
+    setAccessToken(null)
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        handleOtherTabAuth(otherAccount)
+        return ok({ access_token: jwt(1) })
+      })
+      .mockResolvedValue(ok({}))
+    vi.stubGlobal('fetch', fetchMock)
+    await apiFetch('/users/me')
+    return fetchMock.mock.calls.length > 1 ? authOf(fetchMock, 1) : null
+  }
+
+  it('다른 탭이 다른 계정으로 로그인했으면 옛 쿠키로 받은 1번 토큰은 버림', async () => {
+    expect(await firstRefreshWith('2')).toBeNull() // 1번 토큰으로 /users/me를 안 보냄
+  })
+  it('다른 탭이 로그아웃했으면 버림', async () => {
+    expect(await firstRefreshWith(null)).toBeNull()
+  })
+  it('다른 탭이 같은 계정으로 로그인했으면 그대로 씀', async () => {
+    expect(await firstRefreshWith('1')).toBe(`Bearer ${jwt(1)}`)
   })
 })
 

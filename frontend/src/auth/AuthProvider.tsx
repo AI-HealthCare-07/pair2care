@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { fetchMe } from '../api/users'
-import { ApiError, onSessionExpired } from '../api/client'
+import { ApiError, getAuthGeneration, onSessionExpired } from '../api/client'
 import { AuthContext, type AuthState } from './authContext'
 import { clearPendingInvite } from './pendingInvite'
 
@@ -16,8 +16,11 @@ async function loadState(): Promise<AuthState> {
 export default function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading' })
 
+  // 불러오는 사이 로그인, 로그아웃, 다른 탭 계정 변경이 있었으면 옛 결과로 덮지 않음 (CodeRabbit #365)
   const reload = useCallback(async () => {
-    setState(await loadState())
+    const generation = getAuthGeneration()
+    const next = await loadState()
+    if (generation === getAuthGeneration()) setState(next)
   }, [])
 
   // 로그아웃과 세션 만료 둘 다 받아 둔 초대 코드를 지움: 같은 탭에서 다른 계정으로 들어오면 앞 사람의
@@ -43,8 +46,9 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let ignore = false
+    const generation = getAuthGeneration()
     loadState().then((next) => {
-      if (!ignore) setState(next)          // 화면이 이미 사라졌으면 무시 (StrictMode에서 두 번 돌아도 안전)
+      if (!ignore && generation === getAuthGeneration()) setState(next)          // 화면이 이미 사라졌으면 무시 (StrictMode에서 두 번 돌아도 안전)
     })
     return () => { ignore = true }
   }, [])
