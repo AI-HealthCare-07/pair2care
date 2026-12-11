@@ -27,9 +27,10 @@
 
 import asyncio
 import csv
+import io
 import os
 import random
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -278,6 +279,46 @@ def paired_users_by_disease(pairs_by_user: Mapping[int, Sequence[FeedbackPair]])
     return by_disease
 
 
+def write_text_atomically(path: Path, text: str) -> None:
+    """같은 폴더 임시 파일에 다 쓴 뒤 한 번에 바꿈. 쓰다 실패하면 임시 파일만 지우고 원래 파일은 그대로 (#355 리뷰)."""
+    temporary = path.with_name(f".{path.name}.tmp")
+    try:
+        temporary.write_text(text, encoding="utf-8", newline="")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+Summarize = Callable[[Mapping[Disease, set[int]]], Awaitable[list[dict[str, Any]]]]
+
+
+async def write_outputs(
+    path: Path,
+    pairs_by_user: Mapping[int, Sequence[FeedbackPair]],
+    summary_path: Path | None = None,
+    summarize: Summarize | None = None,
+) -> None:
+    """쌍 CSV와 (summary_path가 있으면) 같은 사람 목록의 치우침 요약 JSON을 씀.
+
+    옛 요약을 CSV보다 먼저 지우고, 새 요약은 집계가 끝난 뒤에 씀 → 집계가 실패하면 새 CSV 옆에 지난번 요약이 남지 않고
+    요약이 없어서 재학습은 치우침 판단 불가 (#355 리뷰). 두 파일 모두 임시 파일에 다 쓴 뒤 한 번에 바꿈.
+    """
+    if summary_path is not None:
+        summary_path.unlink(missing_ok=True)
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS)
+    writer.writeheader()
+    writer.writerows(to_csv_rows(list(pairs_by_user.values())))
+    write_text_atomically(path, buffer.getvalue())
+    if summary_path is None:
+        return
+    # check_input_drift가 이 파일을 가져다 쓰므로(쌍 규칙) 위에서 가져오면 서로 물림 → 여기서 가져옴
+    from scripts.check_input_drift import selection_bias_summaries, write_summary
+
+    summaries = await (summarize or selection_bias_summaries)(paired_users_by_disease(pairs_by_user))
+    write_summary(summary_path, summaries, datetime.now(KST).date())
+
+
 async def export(path: Path, summary_path: Path | None = None) -> dict[str, int]:
     """쌍 CSV를 path에 씀. summary_path를 주면 같은 사람 목록으로 치우침 요약 JSON도 씀 (retrain.py --selection-bias).
 
@@ -294,17 +335,7 @@ async def export(path: Path, summary_path: Path | None = None) -> dict[str, int]
             continue
         pairs_by_user[user_id] = await pairs_for_user(user_id, consents[user_id])
     pairs = [pair for user_pairs in pairs_by_user.values() for pair in user_pairs]
-
-    with path.open("w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=CSV_COLUMNS)
-        writer.writeheader()
-        writer.writerows(to_csv_rows(list(pairs_by_user.values())))
-    if summary_path is not None:
-        # check_input_drift가 이 파일을 가져다 쓰므로(쌍 규칙) 위에서 가져오면 서로 물림 → 여기서 가져옴
-        from scripts.check_input_drift import selection_bias_summaries, write_summary
-
-        summaries = await selection_bias_summaries(paired_users_by_disease(pairs_by_user))
-        write_summary(summary_path, summaries, datetime.now(KST).date())
+    await write_outputs(path, pairs_by_user, summary_path)
     return {
         "consented_users": len(consents),
         "skipped_test_accounts": skipped_test,

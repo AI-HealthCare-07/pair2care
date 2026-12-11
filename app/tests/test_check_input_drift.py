@@ -176,6 +176,25 @@ def test_write_summary_round_trips_without_user_level_keys(tmp_path: Path) -> No
     assert "user_id" not in text and "email" not in text
 
 
+def test_write_summary_keeps_old_file_when_writing_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 쓰다가 실패하면 옛 요약이 잘린 채 남으면 안 됨 (#355 리뷰, 재학습이 읽는 파일) → 임시 파일에 다 쓴 뒤 한 번에 바꿈
+    path = tmp_path / "selection_bias.json"
+    path.write_text('{"run_date": "2026-12-01", "diseases": []}', encoding="utf-8")
+
+    def broken_write(self: Path, data: str, *args: object, **kwargs: object) -> int:
+        with open(self, "w", encoding="utf-8") as file:
+            file.write(data[:10])
+        raise OSError(27, "File too large")
+
+    monkeypatch.setattr(Path, "write_text", broken_write)
+    with pytest.raises(OSError):
+        write_summary(path, [], RUN_DATE)
+    monkeypatch.undo()
+
+    assert path.read_text(encoding="utf-8") == '{"run_date": "2026-12-01", "diseases": []}'
+    assert list(tmp_path.iterdir()) == [path]
+
+
 @patch(LOAD_MODEL_TARGET, new=fixed_model)
 class TestInputDriftQuery(TestCase):
     async def signup_and_survey(self, email: str, weight_kg: float = 78.2) -> int:

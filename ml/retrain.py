@@ -47,10 +47,13 @@ from ml.serving_json import to_server_json
 from ml.train import (
     DISEASES,
     SEED,
+    YEARS,
     DiseaseConfig,
     build_xy,
+    file_sha256,
     fit_coefficients,
     load_raw,
+    raw_path,
     select_target,
     server_probability,
     setup_mlflow,
@@ -293,7 +296,14 @@ def has_enough_to_record(result: RetrainResult) -> bool:
     return result.persons is not None and result.persons.total >= MIN_RECORD_PERSONS
 
 
-def mlflow_record(result: RetrainResult, *, disease: str, pairs_sha256: str, exported_on: str) -> dict[str, Any]:
+def mlflow_record(
+    result: RetrainResult,
+    *,
+    disease: str,
+    pairs_sha256: str,
+    exported_on: str,
+    settings: Mapping[str, int] | None = None,
+) -> dict[str, Any]:
     """결과를 MLflow에 넣을 모양으로: params(짧은 값), metrics(숫자만), tags(이름표), summary(표, log_dict용).
 
     집계 값만 담음 (쌍 행, 사람 번호, 입력 값 없음). 파일 지문과 뽑은 날짜는 쌍 CSV를 읽는 쪽이 넘김.
@@ -304,6 +314,8 @@ def mlflow_record(result: RetrainResult, *, disease: str, pairs_sha256: str, exp
         "decision": str(result.decision),
         "chosen": result.chosen or "none",
         "defer_reasons": ",".join(str(reason) for reason in result.defer_reasons),
+        # 시드와 다시 뽑기 횟수: 같은 쌍 CSV와 국건영으로 결과를 다시 만들 수 있게 (#355 리뷰, AGENTS.md MLflow 규칙)
+        **{name: str(value) for name, value in (settings or {}).items()},
     }
     base_tags = {"kind": RECORD_KIND, "pairs_sha256": pairs_sha256, "exported_on": exported_on}
     if result.persons is not None and not has_enough_to_record(result):
@@ -1526,6 +1538,12 @@ def run_from_files(
         disease=cfg.code,
         pairs_sha256=hashlib.sha256(pairs_bytes).hexdigest(),
         exported_on=exported_on.isoformat(),
+        settings={
+            "seed": seed,
+            "bootstrap_rounds": bootstrap_rounds,
+            "brier_rounds": brier_rounds,
+            "check_rounds": check_rounds,
+        },
     )
     return result, record, new_json
 
@@ -1546,15 +1564,29 @@ def record_then_save(
         return None
     out_dir.mkdir(parents=True, exist_ok=True)
     saved = out_dir / cfg.file_name
-    saved.write_text(json.dumps(new_json, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_text_atomically(saved, json.dumps(new_json, ensure_ascii=False, indent=2))
     return saved
 
 
+def write_text_atomically(path: Path, text: str) -> None:
+    """같은 폴더 임시 파일에 다 쓴 뒤 한 번에 바꿈. 쓰다 실패하면 임시 파일만 지우고 원래 파일은 그대로 (#355 리뷰)."""
+    temporary = path.with_name(f".{path.name}.tmp")
+    try:
+        temporary.write_text(text, encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def log_to_mlflow(record: Mapping[str, Any]) -> None:
-    """지금 열린 MLflow 실행에 기록 모양을 그대로 남김."""
-    mlflow.log_params(record["params"])
-    mlflow.log_metrics(record["metrics"])
-    mlflow.set_tags(record["tags"])
+    """지금 열린 MLflow 실행에 기록 모양을 그대로 남김.
+
+    synchronous=True: MLFLOW_ENABLE_ASYNC_LOGGING이 켜져 있어도 기록이 끝난 뒤 돌아오고 실패하면 예외가 올라옴
+    → record_then_save가 기록 실패 뒤에 JSON을 저장하지 않음 (#355 리뷰). log_dict는 원래 동기
+    """
+    mlflow.log_params(record["params"], synchronous=True)
+    mlflow.log_metrics(record["metrics"], synchronous=True)
+    mlflow.set_tags(record["tags"], synchronous=True)
     mlflow.log_dict(record["summary"], "retrain_summary.json")
 
 
@@ -1584,7 +1616,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     if "KNHANES_DIR" not in os.environ:
         raise SystemExit("KNHANES_DIR가 없음: envs/.local.env에 넣고 --env-file로 실행")
     cfg = DISEASES[args.disease]
-    target = select_target(load_raw(Path(os.environ["KNHANES_DIR"])), args.disease)
+    knhanes_dir = Path(os.environ["KNHANES_DIR"])
+    # 국건영 자료 버전: train.py와 같은 연도별 원자료 sha256과 행 수 (같은 쌍 CSV라도 국건영이 바뀌면 결과가 달라짐, #355 리뷰)
+    data_tags = {f"data_sha256_{year}": file_sha256(raw_path(knhanes_dir, year)) for year in YEARS}
+    raw = load_raw(knhanes_dir)
+    data_tags["data_rows_raw"] = str(len(raw))
+    target = select_target(raw, args.disease)
     knhanes_x, knhanes_y = build_xy(target)
     current_spec = read_model_file(Disease(cfg.code))
     setup_mlflow()
@@ -1600,6 +1637,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             run_id=run.info.run_id,
             knhanes_body=body_from_target(target),
         )
+        record["tags"].update(data_tags)
         saved = record_then_save(record, new_json, cfg, args.out_dir, log_to_mlflow)
     print(summary_text(result, cfg))
     if saved is not None:

@@ -1,5 +1,6 @@
 """scripts/export_feedback.py: 재학습 쌍 규칙 (#148) — 순수 규칙은 DB 없이, 뽑기는 데모 시드(가상 데이터)로."""
 
+import asyncio
 import csv
 import json
 import random
@@ -7,7 +8,9 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
+import pytest
 from httpx import AsyncClient
 from tortoise.contrib.test import TestCase
 
@@ -36,6 +39,7 @@ from scripts.export_feedback import (
     paired_users_by_disease,
     pairs_for_user,
     to_csv_rows,
+    write_outputs,
 )
 from scripts.seed_demo import seed
 
@@ -218,6 +222,29 @@ def test_selection_bias_summary_counts_the_same_persons_as_the_csv() -> None:
         assert by_disease[disease]["n_all"] == 100
     assert by_disease["HYPERTENSION"]["inputs"] is not None
     assert by_disease["DIABETES"]["inputs"] is None  # MIN_USERS 30명 미만 규칙 그대로
+
+
+def test_failed_summary_leaves_no_old_summary_next_to_new_csv(tmp_path: Path) -> None:
+    # 같은 경로로 다시 뽑다 요약 집계가 실패하면, 새 CSV 옆에 지난번 요약이 남아 재학습이 옛 SMD를 씀 (#355 리뷰)
+    # → CSV를 쓰기 전에 옛 요약을 지우고, 새 요약은 집계가 끝난 뒤에 씀. 실패하면 요약 없음(재학습은 판단 불가)
+    path, summary_path = tmp_path / "pairs.csv", tmp_path / "selection_bias.json"
+    summary_path.write_text('{"run_date": "2026-12-01", "diseases": []}', encoding="utf-8")
+    pairs_by_user = {1: [pair_of(1, Disease.HYPERTENSION)]}
+
+    async def failing_summary(_: Any) -> list[dict[str, Any]]:
+        raise RuntimeError("집계 실패")
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(write_outputs(path, pairs_by_user, summary_path, failing_summary))
+    assert not summary_path.exists()
+    assert path.exists()
+
+    async def good_summary(_: Any) -> list[dict[str, Any]]:
+        return [{"disease": "HYPERTENSION", "n_paired": 1, "inputs": None}]
+
+    asyncio.run(write_outputs(path, pairs_by_user, summary_path, good_summary))
+    assert json.loads(summary_path.read_text(encoding="utf-8"))["diseases"][0]["n_paired"] == 1
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["pairs.csv", "selection_bias.json"]  # 임시 파일 없음
 
 
 def test_csv_rows_have_no_user_id() -> None:

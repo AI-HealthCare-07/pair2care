@@ -70,6 +70,7 @@ from ml.retrain import (  # noqa: E402
     health_age_gap,
     judge_not_worse_than_current,
     level_changes,
+    log_to_mlflow,
     make_candidates,
     mlflow_record,
     needs_curve_review,
@@ -1867,6 +1868,72 @@ def test_record_then_save_writes_json_only_after_logging(tmp_path: Path) -> None
     assert json.loads(saved.read_text(encoding="utf-8")) == new_json
     assert record_then_save(record, None, cfg, tmp_path / "none", logged.append) is None  # 교체 아니면 기록만
     assert not (tmp_path / "none").exists()
+
+
+def test_record_then_save_keeps_old_json_when_writing_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 같은 --out-dir에 전에 만든 JSON이 있을 때, 쓰다가 실패하면(용량 등) 옛 파일이 잘린 채 남으면 안 됨 (#355 리뷰)
+    # → 같은 폴더 임시 파일에 다 쓴 뒤 한 번에 바꿈. 실패하면 임시 파일만 지움
+    cfg = DISEASES["diabetes"]
+    old = tmp_path / cfg.file_name
+    old.write_text('{"model_version": "diabetes_risk:v3"}', encoding="utf-8")
+
+    def broken_write(self: Path, data: str, *args: Any, **kwargs: Any) -> int:
+        with open(self, "w", encoding="utf-8") as file:
+            file.write(data[:10])
+        raise OSError(27, "File too large")
+
+    monkeypatch.setattr(Path, "write_text", broken_write)
+    with pytest.raises(OSError):
+        record_then_save({}, {"model_version": "diabetes_risk:v4"}, cfg, tmp_path, lambda _: None)
+    monkeypatch.undo()
+
+    assert old.read_text(encoding="utf-8") == '{"model_version": "diabetes_risk:v3"}'
+    assert list(tmp_path.iterdir()) == [old]  # 임시 파일도 안 남음
+
+
+def test_log_to_mlflow_waits_for_each_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    # MLFLOW_ENABLE_ASYNC_LOGGING이 켜져 있으면 기록이 끝나기 전에 돌아와서, 실패해도 JSON이 저장될 수 있음 (#355 리뷰)
+    # → params, metrics, tags는 synchronous=True로 기록해 실패가 바로 올라오게 함
+    calls: dict[str, dict[str, Any]] = {}
+
+    def capture(name: str) -> Any:
+        def call(*args: Any, **kwargs: Any) -> None:
+            calls[name] = kwargs
+
+        return call
+
+    for name in ("log_params", "log_metrics", "set_tags", "log_dict"):
+        monkeypatch.setattr(retrain_module.mlflow, name, capture(name))
+
+    log_to_mlflow({"params": {}, "metrics": {}, "tags": {}, "summary": {}})
+
+    for name in ("log_params", "log_metrics", "set_tags"):
+        assert calls[name].get("synchronous") is True, name
+
+
+def test_run_from_files_records_resampling_settings(tmp_path: Path) -> None:
+    # 같은 쌍 CSV로 다시 돌려도 결과를 다시 만들 수 있게 시드와 다시 뽑기 횟수를 params에 남김 (#355 리뷰, AGENTS.md MLflow 규칙)
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    pairs_csv = tmp_path / "pairs.csv"
+    make_run_pairs(spec, 50, shift=0.0, seed=85).to_csv(pairs_csv, index=False)
+
+    _, record, _ = run_from_files(
+        pairs_csv,
+        cfg=DISEASES["diabetes"],
+        current_spec=spec,
+        knhanes_x=knhanes_x,
+        knhanes_y=knhanes_y,
+        bias_path=None,
+        exported_on=date(2026, 12, 11),
+        run_id="retrain-run",
+        seed=7,
+        **FAST,
+    )
+
+    assert record["params"]["seed"] == "7"
+    assert record["params"]["bootstrap_rounds"] == str(FAST["bootstrap_rounds"])
+    assert record["params"]["brier_rounds"] == str(FAST["brier_rounds"])
+    assert record["params"]["check_rounds"] == str(FAST["check_rounds"])
 
 
 def longest_list(value: Any) -> int:

@@ -51,7 +51,7 @@ from app.models.users import User
 from app.services.health_log_rules import KST
 from app.services.prediction.features import FEATURE_NAMES
 from app.services.prediction.model import read_model_file
-from scripts.export_feedback import consent_times_by_user, pairs_for_user
+from scripts.export_feedback import consent_times_by_user, pairs_for_user, write_text_atomically
 
 TEST_EMAIL_DOMAIN: Final = "@example.com"
 MIN_USERS: Final = 30
@@ -236,7 +236,7 @@ def group_summary(
 def write_summary(path: Path, summaries: Sequence[Mapping[str, Any]], run_date: date) -> None:
     """질환별 집계를 실행 날짜와 함께 JSON 파일로 (user_id·이메일·개별 값 없음)."""
     payload = {"run_date": run_date.isoformat(), "diseases": list(summaries)}
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_text_atomically(path, json.dumps(payload, ensure_ascii=False, indent=2))  # 쓰다 실패해도 옛 파일 그대로
 
 
 # ───── DB 읽기 ─────
