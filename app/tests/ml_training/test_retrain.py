@@ -341,6 +341,23 @@ def test_fit_intercept_shift_is_zero_when_already_calibrated() -> None:
     assert abs(fit_intercept_shift(logit, y)) < 0.05
 
 
+def test_fit_intercept_shift_converges_on_extreme_logits() -> None:
+    # 로짓이 모두 아주 낮고(약 −3.1) 정답이 반반이면 뉴턴법은 발산할 수 있음(#355 리뷰) → 반드시 끝나는 구간 좁히기로 같은 답
+    logit = np.full(200, -3.10426)
+    y = np.array([0, 1] * 100)
+
+    shift = fit_intercept_shift(logit, y)
+
+    assert shift is not None
+    assert shift == pytest.approx(3.10426, abs=1e-6)  # 평균 예측이 정답 비율 0.5가 되는 값
+
+
+def test_fit_intercept_shift_cannot_be_computed_with_one_label() -> None:
+    # 정답이 한쪽만 있으면 맞는 절편이 없음(무한대) → 멈추지 않고 계산 불가(None), 평균만 맞추기 후보는 그 회차 실패
+    assert fit_intercept_shift(np.zeros(50), np.ones(50, dtype=int)) is None
+    assert fit_intercept_shift(np.zeros(50), np.zeros(50, dtype=int)) is None
+
+
 def test_fit_recalibration_recovers_known_intercept_and_slope() -> None:
     # ③ 절편과 기울기: sigmoid(a + b × v2 로짓). a=0.5, b=0.8로 만든 가짜 데이터에서 둘 다 되찾아야 함
     rng = np.random.default_rng(2)
@@ -1192,6 +1209,23 @@ def test_run_keeps_without_json_when_current_model_is_best() -> None:
     )
 
     assert result.decision is Decision.KEEP_CURRENT_BEST
+    assert new_json is None
+
+
+def test_run_defers_without_error_when_disease_has_no_pairs() -> None:
+    # 쌍 파일에 그 질환 줄이 하나도 없으면 다시 뽑기에서 멈추지 않고 사람 부족으로 판정 미룸, 0건 기록 (#355 리뷰)
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    rows = make_run_pairs(spec, 50, shift=0.0, seed=78)  # 당뇨 줄만 있음
+
+    result, new_json = run_update_selection(
+        rows, DISEASES["hypertension"], spec, knhanes_x, knhanes_y, None, "retrain-run", **FAST
+    )
+
+    assert result.decision is Decision.NOT_JUDGED
+    assert result.defer_reasons == (DeferReason.TOO_FEW_PERSONS,)
+    assert result.n_pairs == 0
+    assert result.persons is not None and result.persons.total == 0
+    assert result.empty_rounds is None  # 다시 뽑을 사람이 없어서 세지 않음
     assert new_json is None
 
 

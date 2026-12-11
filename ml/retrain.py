@@ -346,20 +346,42 @@ def final_result(
     return RetrainResult(decide(judgements, enough_pairs=True), (), chosen, dict(judgements), dict(bias.flagged))
 
 
-def fit_intercept_shift(logit: np.ndarray, y: np.ndarray) -> float:
-    """② 절편만: v2 로짓은 그대로 두고 sigmoid(a + 로짓)이 정답에 가장 맞는 a를 찾음 (1차원 뉴턴법, 로그 우도 최대).
+MAX_INTERCEPT_SHIFT: Final = 50.0  # 절편을 이보다 더 옮겨야 맞는다면 계산 불가로 봄 (확률이 사실상 0이나 1)
+MAX_BISECTION_STEPS: Final = 200  # 구간 좁히기 반복 상한 (구간 폭이 NEWTON_TOLERANCE 아래로 줄면 먼저 멈춤)
 
-    로그 우도가 a에 대해 위로 볼록이라 0에서 시작해 몇 번 안에 수렴함. 정답이 한쪽만 있으면 발산하지만
-    has_enough_persons(위험, 정상 각 100명)를 먼저 통과해야 여기에 옴.
+
+def stable_sigmoid(z: np.ndarray) -> np.ndarray:
+    """1 / (1 + exp(−z))와 같은 값. z가 아주 커도 exp가 넘치지 않음."""
+    return 0.5 * (1.0 + np.tanh(0.5 * z))
+
+
+def fit_intercept_shift(logit: np.ndarray, y: np.ndarray) -> float | None:
+    """② 절편만: v2 로짓은 그대로 두고 sigmoid(a + 로짓)이 정답에 가장 맞는 a를 찾음 (로그 우도 최대).
+
+    맞는 a는 "예측 확률 합 = 정답 1의 수"가 되는 값이고, 이 합은 a가 커질수록 늘기만 해서 구간 좁히기(이분법)로
+    반드시 끝남. 뉴턴법은 로짓이 극단적이면 발산할 수 있어서 쓰지 않음 (#355 리뷰).
+    정답이 한쪽만 있거나 ±MAX_INTERCEPT_SHIFT 안에서 답이 없으면 계산 불가(None) → 후보는 그 회차 실패.
     """
-    shift = 0.0
-    for _ in range(MAX_NEWTON_STEPS):
-        p = 1 / (1 + np.exp(-(logit + shift)))
-        step = float(np.sum(y - p)) / float(np.sum(p * (1 - p)))
-        shift += step
-        if abs(step) < NEWTON_TOLERANCE:
-            return shift
-    raise RuntimeError("절편 보정이 수렴하지 않음")
+    y = np.asarray(y, dtype=float)
+    positives = float(y.sum())
+    if positives == 0 or positives == len(y):
+        return None
+
+    def gap(shift: float) -> float:
+        return float(stable_sigmoid(logit + shift).sum()) - positives
+
+    low, high = -MAX_INTERCEPT_SHIFT, MAX_INTERCEPT_SHIFT
+    if gap(low) > 0 or gap(high) < 0:
+        return None
+    for _ in range(MAX_BISECTION_STEPS):
+        middle = (low + high) / 2
+        if gap(middle) < 0:
+            low = middle
+        else:
+            high = middle
+        if high - low < NEWTON_TOLERANCE:
+            break
+    return (low + high) / 2
 
 
 def fit_calibration_line(logit: np.ndarray, y: np.ndarray) -> tuple[float, float] | None:
@@ -479,8 +501,10 @@ def make_candidates(
     def keep(train_x: pd.DataFrame, train_y: pd.Series, test_x: pd.DataFrame) -> np.ndarray:
         return sigmoid(current_logit(current_spec, test_x))
 
-    def intercept(train_x: pd.DataFrame, train_y: pd.Series, test_x: pd.DataFrame) -> np.ndarray:
+    def intercept(train_x: pd.DataFrame, train_y: pd.Series, test_x: pd.DataFrame) -> np.ndarray | None:
         shift = fit_intercept_shift(current_logit(current_spec, train_x), train_y.to_numpy())
+        if shift is None:  # 계산 불가 → 그 회차 실패 (③ 기울기 0 이하와 같은 규칙)
+            return None
         return sigmoid(shift + current_logit(current_spec, test_x))
 
     def recalibrate(train_x: pd.DataFrame, train_y: pd.Series, test_x: pd.DataFrame) -> np.ndarray | None:
@@ -1227,12 +1251,13 @@ def fit_on_all_pairs(
     knhanes_x: pd.DataFrame,
     knhanes_y: pd.Series,
 ) -> tuple[float, dict[str, float]] | None:
-    """고른 후보를 모든 쌍으로 다시 만든 서버 단위 (절편, 계수). ③ 기울기가 0 이하면 None."""
+    """고른 후보를 모든 쌍으로 다시 만든 서버 단위 (절편, 계수). ② 절편을 계산할 수 없거나 ③ 기울기가 0 이하면 None."""
     intercept = float(current_spec["intercept"])
     coefficients = {name_: float(value) for name_, value in current_spec["coefficients"].items()}
     logit = current_logit(current_spec, data.x)
     if name == "intercept":
-        return recalibrated_coefficients(intercept, coefficients, fit_intercept_shift(logit, data.y.to_numpy()), 1.0)
+        shift = fit_intercept_shift(logit, data.y.to_numpy())
+        return None if shift is None else recalibrated_coefficients(intercept, coefficients, shift, 1.0)
     if name == "recalibrate":
         fit = fit_recalibration(logit, data.y.to_numpy())
         return None if fit is None else recalibrated_coefficients(intercept, coefficients, *fit)
@@ -1268,8 +1293,9 @@ def run_update_selection(
     data = select_pairs(rows, cfg)
     counts = count_persons(data.person, data.y)
     bias = check_selection_bias(bias_summary, cfg, n_paired=raw_persons)
-    rounds = person_bootstrap_rounds(data.person, n_rounds=bootstrap_rounds, seed=seed)
-    empty_rounds = count_empty_rounds(data.y, rounds)
+    # 사람이 한 명도 없으면 다시 뽑을 수 없음 (빈 배열 에러) → 빈 회차는 세지 않고 아래에서 사람 부족으로 미룸
+    rounds = person_bootstrap_rounds(data.person, n_rounds=bootstrap_rounds, seed=seed) if counts.total > 0 else []
+    empty_rounds = count_empty_rounds(data.y, rounds) if rounds else None
     record_counts: dict[str, Any] = {
         "n_pairs": len(data.y),
         "persons": counts,
@@ -1279,7 +1305,7 @@ def run_update_selection(
     if len(data.y) > 0:  # 쌍 전부 (보정 검사와 같은 기준). 판정을 미뤄도 남김
         record_counts["actual_rate"] = float(data.y.mean())
         record_counts["current_mean_prediction"] = float(sigmoid(current_logit(current_spec, data.x)).mean())
-    reasons = defer_reasons(counts, empty_rounds, bias)
+    reasons = defer_reasons(counts, empty_rounds or 0, bias)
     if reasons:
         return replace(final_result(reasons, None, {}, bias), **record_counts), None
 
@@ -1291,7 +1317,7 @@ def run_update_selection(
         return replace(final_result((), chosen, {}, bias), **record_counts), None
 
     fitted = fit_on_all_pairs(chosen, data, current_spec, cfg, knhanes_x, knhanes_y)
-    if fitted is None:  # 모든 쌍으로는 ③ 기울기가 0 이하 → 쓸 수 없는 후보라 기준 탈락
+    if fitted is None:  # 모든 쌍으로는 계산 불가(② 절편 답 없음, ③ 기울기 0 이하) → 쓸 수 없는 후보라 기준 탈락
         return replace(final_result((), chosen, {Criterion.SLOPE: Judgement.FAIL}, bias), **record_counts), None
     new_intercept, new_coefficients = fitted
 
