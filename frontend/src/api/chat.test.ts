@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { historyOf, type ChatTurn } from './chat'
+import { historyOf, readChatPreview, type ChatTurn } from './chat'
 
 const turn = (question: string, holdReason: ChatTurn['holdReason'] = null): ChatTurn => ({ question, answer: question + ' 답', holdReason })
 
@@ -14,5 +14,23 @@ describe('historyOf (13-1 최근 3턴)', () => {
   })
   it('범위 밖처럼 다른 이유로 멈춘 턴은 넣음 (이어 묻기 문맥)', () => {
     expect(historyOf([turn('날씨', 'out_of_scope')])).toEqual([{ question: '날씨', answer: '날씨 답' }])
+  })
+})
+
+describe('readChatPreview (팀 미리보기 스위치)', () => {
+  const memory = () => {
+    const store = new Map<string, string>()
+    return {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+    }
+  }
+  it('?chat-preview=1로 켜면 다음에 주소 없이 열어도 켜져 있고, =0이면 꺼짐', () => {
+    const storage = memory()
+    expect(readChatPreview('', storage)).toBe(false)
+    expect(readChatPreview('?chat-preview=1', storage)).toBe(true)
+    expect(readChatPreview('?tab=home', storage)).toBe(true)
+    expect(readChatPreview('?chat-preview=0', storage)).toBe(false)
   })
 })

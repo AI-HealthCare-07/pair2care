@@ -4,7 +4,7 @@
 //  - 위기 표현은 109 카드, 나머지 멈춤 답은 받은 문장 그대로 (13-2 hold_reason)
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { askQuestion, isChatEnabled, type ChatTurn } from '../api/chat'
+import { askQuestion, isChatEnabled, isChatPreview, type ChatTurn } from '../api/chat'
 import { ApiError } from '../api/client'
 import Button from '../components/common/Button'
 import Chip from '../components/common/Chip'
@@ -73,6 +73,12 @@ export default function ChatPage() {
           </span>
           <span>{[AI_NOTICE, ...MEDICAL_NOTICE_LINES].join(' ')}</span>
         </p>
+        {/* 팀 미리보기 (?chat-preview=1) : 서버 전이라 예시 답이라는 걸 늘 보여 줌 */}
+        {isChatPreview && (
+          <p className="chat-preview" role="note">
+            미리보기예요. 답은 정해 둔 예시 문장이고 내 기록이 아니에요.
+          </p>
+        )}
         {turns.length === 0 && !pending && (
           <>
             <p className="chat-intro">
