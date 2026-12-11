@@ -11,6 +11,7 @@ from tortoise.contrib.test import TestCase
 from app.main import app
 from app.models.checkup_records import CheckupRecord
 from app.models.risk_predictions import RiskPrediction
+from app.services.checkup_records import today_kst
 from app.services.survey.questions import SURVEY_VERSION
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
@@ -129,9 +130,8 @@ class TestCheckupRecordsAPI(TestCase):
     async def test_rule_violations_are_400(self) -> None:
         async with new_client() as client:
             await self.login(client, "ck-400@example.com")
-            future = await client.post(
-                URL, json=checkup_body(checked_on=(date.today() + timedelta(days=1)).isoformat())
-            )
+            # 서버는 한국 날짜로 미래를 판단, CI(UTC)의 date.today()면 한국 0~9시에 "내일"이 오늘이 됨
+            future = await client.post(URL, json=checkup_body(checked_on=(today_kst() + timedelta(days=1)).isoformat()))
             pressure = await client.post(URL, json=checkup_body(systolic_bp=80, diastolic_bp=90))
             empty = await client.post(URL, json={"checked_on": date.today().isoformat()})
 
