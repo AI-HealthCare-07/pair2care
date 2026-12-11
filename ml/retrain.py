@@ -5,6 +5,8 @@
 """
 
 import argparse
+import contextlib
+import glob
 import hashlib
 import io
 import json
@@ -1576,14 +1578,21 @@ def write_text_atomically(path: Path, text: str) -> None:
     바꾸면 대상 파일 권한이 이어지지 않아서, 이미 있는 파일이면 그 권한 그대로, 새 파일이면 본인만(0600)으로 만듦.
     내용은 0600 임시 파일에 먼저 쓰고 최종 권한은 다 쓴 뒤에 붙임 → 기존 파일이 읽기 전용(0440)이어도 바꿀 수 있음
     (scripts/export_feedback.py와 같은 규칙, #355 후속 리뷰).
-    임시 파일은 매번 새 이름(mkstemp, 처음부터 0600), 권한은 열린 파일에 직접(fchmod) 붙임 (#370 리뷰)
+    임시 파일은 매번 새 이름(mkstemp, 처음부터 0600), 권한은 열린 파일에 직접(fchmod) 붙임 (#370 리뷰).
+    시작할 때 지난 실행이 강제 종료로 남긴 임시 사본(.이름.*.tmp)을 지움. 재학습은 사람이 한 번에 하나만 돌려서(동시 실행
+    없음) 남은 사본은 모두 끝난 실행의 것. 쓰는 순서: 내용 → flush, fsync → 최종 권한 → 바꾸기 (#376 리뷰)
     """
     final_mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
+    for leftover in path.parent.glob(f".{glob.escape(path.name)}.*tmp"):
+        with contextlib.suppress(OSError):  # 지울 수 없는 사본은 건너뛰고 이번 쓰기는 새 이름으로
+            leftover.unlink()
     descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     temporary = Path(name)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as file:
             file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
             if hasattr(os, "fchmod"):
                 os.fchmod(file.fileno(), final_mode)
             else:

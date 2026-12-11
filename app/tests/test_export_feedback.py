@@ -290,7 +290,23 @@ def test_atomic_write_is_not_blocked_by_leftover_read_only_temp_file(tmp_path: P
         write_text_atomically(target, "new")
         assert target.read_text(encoding="utf-8") == "new"
     finally:
-        leftover.chmod(0o600)
+        if leftover.exists():  # Linux에선 다음 실행이 지움, Windows 읽기 전용 파일은 못 지워 남을 수 있음
+            leftover.chmod(0o600)
+
+
+def test_atomic_write_removes_copies_left_by_an_interrupted_run(tmp_path: Path) -> None:
+    # 쓰다가 강제 종료되면 임시 사본(쌍 CSV면 설문 입력, 검진 정답)이 남음. 학습 끝나면 바로 지운다는 보관 규칙을 지키려면
+    # 다음 실행이 회수해야 함 (#376 리뷰) → 시작할 때 같은 틀(.이름.*.tmp)의 지난 사본을 지움. 다른 파일은 안 건드림
+    target = tmp_path / "pairs.csv"
+    stale_copies = [tmp_path / ".pairs.csv.a1b2c3.tmp", tmp_path / ".pairs.csv.zz9.tmp"]
+    for copy in stale_copies:
+        copy.write_text("seq,person\n1,1\n", encoding="utf-8")
+    other = tmp_path / ".selection_bias.json.k3.tmp"  # 다른 파일의 임시 사본
+    other.write_text("{}", encoding="utf-8")
+
+    write_text_atomically(target, "new")
+
+    assert sorted(item.name for item in tmp_path.iterdir()) == [".selection_bias.json.k3.tmp", "pairs.csv"]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows는 파일 권한 비트가 없음 → CI(Linux)에서 확인")

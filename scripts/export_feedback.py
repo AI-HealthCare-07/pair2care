@@ -26,7 +26,9 @@
 """
 
 import asyncio
+import contextlib
 import csv
+import glob
 import io
 import os
 import random
@@ -295,19 +297,38 @@ def write_text_atomically(path: Path, text: str, mode: int | None = None) -> Non
     내용은 본인만 쓸 수 있는 0600 임시 파일에 먼저 쓰고, 최종 권한은 다 쓴 뒤에 붙임 → 기존 파일이 읽기 전용(0440)이어도
     바꿀 수 있음 (#355 후속 리뷰).
     임시 파일은 매번 새 이름(mkstemp, 처음부터 0600)으로 만들고, 권한은 열린 파일에 직접(fchmod) 붙임 → 지난 실행이 남긴
-    읽기 전용 임시 파일 때문에 막히지 않고, 경로를 다시 찾지 않아 다른 파일 권한을 바꾸지 않음 (#370 리뷰)
+    읽기 전용 임시 파일 때문에 막히지 않고, 경로를 다시 찾지 않아 다른 파일 권한을 바꾸지 않음 (#370 리뷰).
+    시작할 때 지난 실행이 강제 종료로 남긴 임시 사본을 지움(remove_stale_temporaries).
+    쓰는 순서: 내용 → flush, fsync(디스크까지) → 최종 권한 → 바꾸기. 권한을 다 쓴 뒤에 붙여서, 최종 권한으로 읽을 수 있는
+    다른 계정도 덜 쓴 임시 파일은 못 봄 (#376 리뷰).
     """
     final_mode = mode if mode is not None else existing_mode(path)
+    remove_stale_temporaries(path)
     descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     temporary = Path(name)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as file:
             file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
             set_file_mode(file.fileno(), temporary, PRIVATE_FILE_MODE if final_mode is None else final_mode)
         os.replace(temporary, path)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def remove_stale_temporaries(path: Path) -> None:
+    """같은 폴더에서 이 파일의 지난 임시 사본(.이름.*.tmp, 예전 고정 이름 .이름.tmp 포함)을 지움.
+
+    쓰다가 강제 종료되면 임시 사본(쌍 CSV면 설문 입력과 검진 정답)이 남는데, 학습 끝나면 바로 지운다는 보관 규칙
+    (docs/feedback-loop.md ⑤)을 지키려면 다음 실행이 회수해야 함 (#376 리뷰). 이 스크립트는 서버에서 사람이 한 번에 하나만
+    돌리는 운영 절차라(동시 실행 없음), 시작할 때 남아 있는 사본은 모두 끝난 실행의 것.
+    지울 수 없는 사본(권한)은 건너뛰고 이번 쓰기는 새 이름으로 계속함.
+    """
+    for leftover in path.parent.glob(f".{glob.escape(path.name)}.*tmp"):
+        with contextlib.suppress(OSError):
+            leftover.unlink()
 
 
 def set_file_mode(descriptor: int, path: Path, mode: int) -> None:
