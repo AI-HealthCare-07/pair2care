@@ -21,7 +21,15 @@ const partners: Record<number, { nickname: string; target: number; checkedDays: 
 
 /** 8-9 view=ACTIVE : 끝내지 않았고 종료일이 오늘 이후인 것 (#354) */
 export function listChallenges(): Challenge[] {
-  return demoChallenges.filter((challenge) => !isPast(challenge)).map((challenge) => ({ ...challenge }))
+  const monday = weekStartOf(dateInSeoul())
+  return demoChallenges
+    .filter((challenge) => !isPast(challenge))
+    .map((challenge) => {
+      // 상세 기록과 같은 계산, 이번 주는 빼고 (#354)
+      const detail = readChallenge(challenge.id)
+      const weeks = recordWeeks(detail.startsOn, detail.endsOn, detail.myChecks, detail.timesPerWeek, dateInSeoul()).filter((week) => week.weekStart !== monday)
+      return { ...challenge, total_weeks: weeks.length, achieved_weeks: weeks.filter((week) => week.isMet).length }
+    })
 }
 
 /** 8-9 view=PAST : 실제로 끝난 날 늦은 것 먼저 (#354) */

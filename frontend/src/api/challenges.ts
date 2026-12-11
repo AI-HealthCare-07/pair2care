@@ -22,6 +22,9 @@ export interface Challenge {
   mode?: 'SOLO' | 'PAIR' | 'GROUP'
   total_checked?: number
   streak_weeks?: number
+  // 8-9 view=ACTIVE : 이번 주 빼고 지난주까지 참여한 주, 그중 목표 채운 주 (#354, 서버 전엔 없음)
+  total_weeks?: number
+  achieved_weeks?: number
 }
 
 /** 8-1 기본 목록 category (11/19 확정 7종) */

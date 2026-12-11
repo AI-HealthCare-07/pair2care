@@ -3,6 +3,7 @@
 //  - 이미 진행 중인 기본 습관은 아래 목록에서 뺌 (8-9 challenge_template_id). 7종을 다 하고 있으면 한 줄 안내
 //  - 없을 때 "만들기" 버튼을 한 번 더 누르지 않게, 기본 습관을 바로 보여 주고 누르면 만들기(S-14)에 그 습관이 골라진 채로 감
 //  - 줄을 누르면 상세(S-15)로. 오늘 체크는 홈과 상세에서 함
+//  - 진행 중 줄 오른쪽 : 지난 주들 칸(목표 채운 주만 오른쪽부터 칠함) + 맨 오른쪽 이번 주 칸(깜빡임, 목표 채우면 칠함) (12/11 지연)
 //  - 맨 아래 지난 챌린지 (8-9 view=PAST, #354): 기간이 다 됐거나 직접 끝낸 것. 오른쪽은 "4주 중 3주 달성"(끝난 방식이 아니라 얼마나 했는지), 종료일 전에 끝낸 것만 "기간 전 마침". 누르면 끝난 챌린지 상세
 //    못 불러오면 칸만 숨김 (보조 목록). 서버가 view를 모르면 빈 목록이라 칸이 안 보임
 //  - 짝꿍 API(8-2~8-6) 전이라 짝꿍 이름, 계속할지 고르기(decision_required)는 아직 안 보여 줌
@@ -13,6 +14,7 @@ import { ApiError } from '../api/client'
 import ChallengeRow from '../components/common/ChallengeRow'
 import { ChallengeIcon } from '../components/common/NavIcons'
 import HabitIcon from '../components/challenge/HabitIcon'
+import WeekMeter from '../components/challenge/WeekMeter'
 import '../components/challenge/challenge.css'
 import { availableTemplates, challengeSubText, pastChallengeText } from '../challenges/challengeForm'
 
@@ -91,7 +93,19 @@ export default function ChallengesPage() {
                 <ChallengeRow
                   title={challenge.title}
                   sub={challengeSubText(challenge)}
-                  meta={`${challenge.this_week.checked}/${challenge.this_week.target}`}
+                  meta={
+                    // 지난 주들 달성 칸은 서버가 total_weeks를 줄 때만 (#354), 그 전엔 이번 주 횟수만
+                    challenge.total_weeks === undefined || challenge.achieved_weeks === undefined ? (
+                      `${challenge.this_week.checked}/${challenge.this_week.target}`
+                    ) : (
+                      <WeekMeter
+                        total={challenge.total_weeks}
+                        achieved={challenge.achieved_weeks}
+                        current={challenge.this_week}
+                        label={`지난 ${challenge.total_weeks}주 중 ${challenge.achieved_weeks}주 달성, 이번 주 ${challenge.this_week.target}번 중 ${challenge.this_week.checked}번`}
+                      />
+                    )
+                  }
                   checked={challenge.checked_today}
                   onOpen={() => navigate(`/challenges/${challenge.id}`)}
                 />
@@ -158,28 +172,3 @@ export default function ChallengesPage() {
     </section>
   )
 }
-
-/** 주마다 칸 하나, 목표 채운 주만 오른쪽부터 칠함 (12/11 지연) (상세 "내 기록"의 주 단위와 같은 그림). 칸이 너무 많으면 막대로 */
-function WeekMeter({ total, achieved, label }: { total: number; achieved: number; label: string }) {
-  const allMet = total > 0 && achieved === total
-  return (
-    <span className="week-meter" role="img" aria-label={label}>
-      {total <= MAX_WEEK_CELLS ? (
-        <span className="week-meter__cells" aria-hidden="true">
-          {Array.from({ length: total }, (_, i) => (
-            <span key={i} className={`week-meter__cell${i >= total - achieved ? ' is-met' : ''}`} />
-          ))}
-        </span>
-      ) : (
-        <span className="week-meter__bar" aria-hidden="true">
-          <span style={{ width: `${Math.round((achieved * 100) / total)}%`, marginLeft: 'auto' }} />
-        </span>
-      )}
-      <span className="week-meter__text" aria-hidden="true">
-        {allMet ? '모두 달성' : `${achieved}/${total}주`}
-      </span>
-    </span>
-  )
-}
-
-const MAX_WEEK_CELLS = 8 // 8주(두 달)까지는 칸, 넘으면 막대 (375px에서 한 줄에 들어가게)
