@@ -124,10 +124,11 @@ export default function SignupPage() {
       setAlert('가입하지 못했어요. 잠시 후 다시 시도해 주세요.')
       return
     }
-    // 문구 글자가 아니라 code로 칸을 고름 (api.md 1장·2-1)
-    if (err.status === 409) return showErrors({ email: err.message }) // 이미 가입된 이메일
+    // 문구 글자가 아니라 code로 칸을 고름 (api.md 1장·2-1). 약관 버전도 409라 code를 먼저 봄
     if (err.code === 'SIGNUP_UNDER_14') return showErrors({ birthday: err.message })
-    if (err.code === 'SIGNUP_TERMS_REQUIRED') return showErrors({ terms: err.message }) // 약관 동의·버전
+    if (err.code === 'SIGNUP_TERMS_REQUIRED') return showErrors({ terms: err.message }) // 필수 약관 미동의
+    if (err.code === 'TERMS_VERSION_MISMATCH') return showErrors({ terms: err.message }) // 약관이 바뀜, 새로고침 안내
+    if (err.status === 409) return showErrors({ email: err.message }) // 이미 가입된 이메일
     if (err.status === 422) return setAlert('입력값을 확인해 주세요.')
     setAlert('가입하지 못했어요. 잠시 후 다시 시도해 주세요.')
   }

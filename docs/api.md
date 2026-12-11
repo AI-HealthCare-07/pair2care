@@ -35,7 +35,7 @@
 | 숫자 | decimal 컬럼(체중·허리둘레·기록 값)은 JSON number로 주고받음 (소수 둘째 자리까지) |
 | 목록 | `?limit=20&cursor=<마지막 id>` 커서 방식, 최신순. 응답 `{ "items": [...], "next_cursor": 123 \| null }` |
 | 에러 | 기존 코드처럼 FastAPI 기본 형식 `{ "detail": "한국어 메시지" }`. 입력 검사 실패는 FastAPI 기본 422 (`detail`이 배열)<br>**프론트가 종류로 갈라 처리해야 하는 에러에만** `code`를 붙임: `{ "detail": "한국어 메시지", "code": "SURVEY_VERSION_MISMATCH" }` → 프론트는 문구 글자가 아니라 `code`로 분기 (문구는 바뀔 수 있음)<br>구현: `app/core/exceptions.py`의 `AppError` + 전용 핸들러 (`HTTPException(detail={...})`는 `detail`이 한 번 더 감싸져서 쓰지 않음). `code` 목록은 아래 표와 `ErrorCode`를 같이 고침 |
-| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 422 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 422 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 422 (2-1, `field: consents`) · `CRISIS_TITLE_SHARED` 422 (8-7, 함께하는 챌린지 제목에 위기 표현 → 같은 높이의 `crisis_notice`로 109 카드, REQ-NFR-015) · `PAIR_STATUS_CHANGED` 409 (8-6, 화면에서 본 상태와 지금 상태가 다름 → 목록 다시 불러오기, #306), `CHAT_DAILY_LIMIT` 429 (13-1, 챗봇 하루 질문 수 [제안]) |
+| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 422 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 422 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 422 (2-1, `field: consents`) · `TERMS_VERSION_MISMATCH` 409 (2-1·2-6, 약관 버전이 서버와 다름 → 새로고침) · `CRISIS_TITLE_SHARED` 422 (8-7, 함께하는 챌린지 제목에 위기 표현 → 같은 높이의 `crisis_notice`로 109 카드, REQ-NFR-015) · `PAIR_STATUS_CHANGED` 409 (8-6, 화면에서 본 상태와 지금 상태가 다름 → 목록 다시 불러오기, #306), `CHAT_DAILY_LIMIT` 429 (13-1, 챗봇 하루 질문 수 [제안]) |
 | 상태 코드 | 200 조회·수정 / 201 생성 / 204 삭제 / 401 인증 / 403 권한 없음(예: 호스트만 가능), 본인 확인 실패(현재 비밀번호, 인증번호) / 404 없음 / 409 지금 저장된 상태와 맞지 않음(중복, 순서, 내 초대, 음식 먼저 고르기) / 410 만료(예: 초대 링크 7일) / 422 보낸 값이 잘못됨(형식, 범위 밖, 미래 날짜, 문항 규칙 위반) / 429 횟수 제한(예: 응원 하루 1번) |
 | 400 대신 422 | **12/10 기준 바꿈 (4주차 멘토링 7번)** : 상태 코드만 보고 뜻이 보이게 400은 안 씀. **보낸 값만 봐도 틀린 걸 알면 422**, **저장된 내 데이터나 서버의 지금 상태(약관 버전, 설문 버전)와 비교해야 알면 409**, 본인 확인 실패는 403. FastAPI 기본 입력 검사도 422라 같은 뜻이 됨. 조회 결과가 너무 많아 기간을 줄이라는 것도 요청 값 문제라 422. 코드는 담당별로 따라 바꾸는 중이라 그동안은 400이 나올 수 있음 (프론트는 400, 422를 같이 받기) |
 | 로그 | 요청·응답 본문의 건강 수치는 서버 로그에 남기지 않음 (REQ-NFR-006) |
@@ -87,7 +87,7 @@ S-02, S-03 · REQ-USER-001·005 · 로그인 필요 없음
 | nickname | 2~20자. 중복 허용 (짝꿍 화면엔 닉네임만 보여서 같은 이름이 있어도 됨) |
 | gender | `MALE` / `FEMALE` (예측 입력 sex, 설문 임신 문항, 대사증후군 기준에 씀) |
 | birthday | 만 14세 미만이면 422 `"만 14세 미만은 가입할 수 없어요."` + `code: SIGNUP_UNDER_14`, `field: birthday` (날짜 형식이 틀리면 422) |
-| consents | **필수 3종(TERMS·PRIVACY·SENSITIVE_HEALTH) 모두 `is_agreed: true` 필수**, 아니면 422 `"필수 약관에 모두 동의해 주세요."` + `code: SIGNUP_TERMS_REQUIRED`, `field: consents`. `version`은 서버의 현재 약관 버전과 같아야 함 → 아니면 409 `"약관 버전이 바뀌었어요. 새로고침해 주세요."` (2-6과 같음). 코드를 바꾸기 전에는 버전이 달라도 400 `"필수 약관에 모두 동의해 주세요."` + `SIGNUP_TERMS_REQUIRED`가 나옴 → 정할 것 22번. 검사 순서: 나이 → 약관 → 이메일 중복(409) |
+| consents | **필수 3종(TERMS·PRIVACY·SENSITIVE_HEALTH) 모두 `is_agreed: true` 필수**, 아니면 422 `"필수 약관에 모두 동의해 주세요."` + `code: SIGNUP_TERMS_REQUIRED`, `field: consents`. `version`은 서버의 현재 약관 버전과 같아야 함 → 아니면 409 `"약관 버전이 바뀌었어요. 새로고침해 주세요."` + `code: TERMS_VERSION_MISMATCH`, `field: consents` (2-6과 같음, 화면은 약관 칸 아래에 띄움). 검사 순서: 나이 → 약관 → 이메일 중복(409) |
 
 - 선택 동의 `MODEL_IMPROVEMENT`(모델 개선에 내 데이터 활용, REQ-NFR-018 · `docs/feedback-loop.md`): 안 보내거나 `false`여도 가입됨. 보낼 땐 `version`도 현재 버전이어야 함 (아니면 같은 409). 화면은 기본 체크 해제
 - 같은 `agreement`를 두 번 보내면 422
@@ -174,7 +174,7 @@ S-27 "동의 내역" · REQ-USER-005
 - 새 행을 쌓음 (기존 행은 안 고침)
 - 필수 3종은 철회(`is_agreed: false`)를 받지 않고 탈퇴(2-8)로 안내 → 422 `"필수 동의는 철회할 수 없어요. 탈퇴로 진행해 주세요."` → 정할 것 22번
 - **선택 `MODEL_IMPROVEMENT`는 켜기·끄기 둘 다 받음** (마이 S-27 토글). 끄면 다음 재학습부터 빠짐 (`docs/feedback-loop.md` ①, 뽑을 때 최신 행 확인)
-- `version`이 현재 버전이 아니면 409 `"약관 버전이 바뀌었어요. 새로고침해 주세요."`
+- `version`이 현재 버전이 아니면 409 `"약관 버전이 바뀌었어요. 새로고침해 주세요."` + `code: TERMS_VERSION_MISMATCH`
 - 약관 문구는 정적 페이지, 버전은 서버 상수
 
 ### 2-7. 비밀번호 찾기 (P2)

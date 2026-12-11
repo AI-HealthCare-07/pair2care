@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from starlette import status
 
 from app.core import config
+from app.core.exceptions import AppError, ErrorCode
 from app.dtos.auth import ConsentItem
 from app.dtos.consents import ConsentListResponse, ConsentStatus
 from app.models.user_consents import REQUIRED_AGREEMENTS, Agreement, UserConsent
@@ -27,9 +28,9 @@ class ConsentService:
 
     async def save_consent(self, user_id: int, consent: ConsentItem) -> ConsentStatus:
         if consent.agreement in REQUIRED_AGREEMENTS and not consent.is_agreed:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, REQUIRED_WITHDRAW_DETAIL)
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, REQUIRED_WITHDRAW_DETAIL)
         if consent.version != config.TERMS_VERSION:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, VERSION_MISMATCH_DETAIL)
+            raise AppError(status.HTTP_409_CONFLICT, VERSION_MISMATCH_DETAIL, ErrorCode.TERMS_VERSION_MISMATCH)
         row = await self.repo.create(user_id, consent)
         return to_status(consent.agreement, row)
 
