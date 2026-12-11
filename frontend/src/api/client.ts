@@ -33,9 +33,14 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
 
 // access 토큰은 메모리에만 둠 (localStorage는 XSS에 털릴 수 있어서 X)
 let accessToken: string | null = null
+// 인증 세대 : 로그인, 가입, 로그아웃(setAccessToken)마다 1 올림. 갱신은 시작한 세대가 그대로일 때만 결과를 반영 (#345)
+let authGeneration = 0
 
+/** 로그인, 가입, 로그아웃이 부름 (갱신 결과는 여기로 오지 않음). 다른 탭에도 계정이 바뀐 걸 알림 */
 export function setAccessToken(token: string | null) {
   accessToken = token
+  authGeneration += 1
+  authChannel?.postMessage({ sub: subjectOf(token) })
 }
 
 // 쓰다가 refresh까지 실패(세션 만료)하면 AuthProvider가 guest로 바뀌도록 알림.
@@ -46,19 +51,44 @@ export function onSessionExpired(listener: (() => void) | null) {
   sessionExpiredListener = listener
 }
 
-// 동시에 401이 여러 개 와도 refresh는 한 번만 나가도록, 진행 중인 요청을 같이 기다림
-let refreshing: Promise<boolean> | null = null
-
-function refreshAccessToken(): Promise<boolean> {
-  if (!refreshing) {
-    refreshing = requestRefresh().finally(() => {
-      refreshing = null
-    })
+/** JWT payload의 sub(회원 id). 형식이 아니면 null (서명 검증은 서버 몫, 여기선 계정이 같은지만 봄) */
+export function subjectOf(token: string | null): string | null {
+  try {
+    const payload = JSON.parse(atob((token ?? '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+    return payload.sub == null ? null : String(payload.sub)
+  } catch {
+    return null
   }
-  return refreshing
 }
 
-async function requestRefresh(): Promise<boolean> {
+// 다른 탭에서 로그인, 로그아웃하면 refresh 쿠키(공유)의 계정이 바뀜 (#345)
+// → 이 탭이 다른 계정으로 로그인돼 있었으면 토큰을 버리고 로그인 화면으로. 같은 계정이면 그대로 둠
+const authChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pair2care-auth') : null
+authChannel?.addEventListener('message', (event: MessageEvent<{ sub: string | null }>) => handleOtherTabAuth(event.data.sub))
+
+/** 테스트에서 부르려고 내보냄 */
+export function handleOtherTabAuth(otherSub: string | null) {
+  if (!accessToken || subjectOf(accessToken) === otherSub) return
+  accessToken = null
+  authGeneration += 1 // 이 탭에서 돌던 갱신과 401 처리가 새 계정의 결과를 건드리지 않게
+  sessionExpiredListener?.()
+}
+
+// 동시에 401이 여러 개 와도 refresh는 한 번만 나가도록, 진행 중인 요청을 같이 기다림 (같은 세대끼리만)
+let refreshing: { generation: number; promise: Promise<boolean> } | null = null
+
+function refreshAccessToken(): Promise<boolean> {
+  const generation = authGeneration
+  if (refreshing?.generation !== generation) {
+    const promise = requestRefresh(generation).finally(() => {
+      if (refreshing?.promise === promise) refreshing = null
+    })
+    refreshing = { generation, promise }
+  }
+  return refreshing.promise
+}
+
+async function requestRefresh(generation: number): Promise<boolean> {
   const res = await fetchWithTimeout(
     `${API_BASE}/auth/token/refresh`,
     {
@@ -67,15 +97,18 @@ async function requestRefresh(): Promise<boolean> {
     },
     TIMEOUT_MS,
   )
-  if (!res.ok) return false
+  // 갱신하는 사이 로그인, 로그아웃했으면 옛 결과는 버림 (새 세션 토큰을 덮어쓰지 않게, #345)
+  if (generation !== authGeneration || !res.ok) return false
   const data = await res.json()
-  setAccessToken(data.access_token)      // 응답에서 새 access 토큰이 들어 있는 키 이름
+  if (generation !== authGeneration) return false
+  accessToken = data.access_token      // 응답에서 새 access 토큰이 들어 있는 키 이름
   return true
 }
 
 export async function apiFetch(path: string, options: RequestInit = {}, isRetry = false): Promise<Response> {
   // 새로고침, 새 탭이면 메모리 토큰이 비어 있음 → 토큰 없이 보내 401(콘솔 빨간 줄)을 받는 대신 갱신부터 (4주차 멘토링 8번)
   // 로그인, 가입, 로그아웃은 isRetry = true로 불러서 여기 안 옴. 쿠키가 없는 손님은 갱신 401 한 줄은 남음
+  const generation = authGeneration // 이 요청이 시작된 세션
   const isRefreshedFirst = !accessToken && !isRetry
   // 갱신이 네트워크 오류면 그대로 던짐 → 오프라인으로 켜도 로그인 화면이 아니라 오류 화면 (develop과 같음, #348 현지 리뷰)
   // 갱신이 도는 사이 로그인으로 토큰이 생겼으면 그 토큰으로 계속 감 (옛 갱신 실패가 새 세션을 지우지 않게, #348 CodeRabbit)
@@ -100,7 +133,10 @@ export async function apiFetch(path: string, options: RequestInit = {}, isRetry 
     // 방금 갱신해서 받은 토큰도 안 통하면 다시 갱신하지 않음
     const ok = !isRefreshedFirst && (await refreshAccessToken())
     if (ok) return apiFetch(path, options, true)
-    setAccessToken(null)
+    // 그사이 로그인, 로그아웃, 다른 탭 계정 변경이 있었으면 옛 요청의 실패로 새 세션을 지우지 않음 (#345)
+    if (generation !== authGeneration) return res
+    accessToken = null
+    authGeneration += 1
     sessionExpiredListener?.()
   }
   return res

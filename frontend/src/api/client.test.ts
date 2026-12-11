@@ -7,9 +7,11 @@ import {
   ApiError,
   apiFetch,
   DEFAULT_ERROR_DETAIL,
+  handleOtherTabAuth,
   hasServerDetail,
   onSessionExpired,
   setAccessToken,
+  subjectOf,
   TIMEOUT_DETAIL,
 } from './client'
 
@@ -164,6 +166,85 @@ describe('새로고침 뒤 토큰이 비었을 때 갱신 먼저 (콘솔 401, 4�
     await apiFetch('/auth/login', { method: 'POST', body: '{}' }, true)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(String(fetchMock.mock.calls[0][0])).toContain('/auth/login')
+  })
+})
+
+/** sub만 든 가짜 JWT (서명은 안 봄) */
+const jwt = (sub: number) => `h.${btoa(JSON.stringify({ sub: String(sub) })).replace(/=+$/, '')}.s`
+const ok = (body: object) => new Response(JSON.stringify(body), { status: 200 })
+const authOf = (fetchMock: ReturnType<typeof vi.fn>, call: number) => new Headers(fetchMock.mock.calls[call][1].headers).get('Authorization')
+
+describe('토큰 갱신과 로그인, 로그아웃이 겹칠 때 (#345 세대 번호)', () => {
+  beforeEach(() => setAccessToken(jwt(1))) // 1번 회원으로 쓰다가
+  afterEach(() => {
+    onSessionExpired(null)
+    setAccessToken(null)
+  })
+
+  it('갱신을 기다리는 사이 다시 로그인하면 옛 갱신 성공이 새 토큰을 덮어쓰지 않음', async () => {
+    const listener = vi.fn()
+    onSessionExpired(listener)
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 401 })) // /users/me 만료
+      .mockImplementationOnce(async () => {
+        setAccessToken(jwt(2)) // 갱신 응답이 늦는 동안 로그아웃하고 2번으로 로그인
+        return ok({ access_token: jwt(1) }) // 옛 세션(1번) 갱신 결과
+      })
+      .mockResolvedValue(ok({}))
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await apiFetch('/users/me')).status).toBe(401) // 옛 요청은 그대로 끝남 (2번 토큰으로 다시 보내지 않음)
+    await apiFetch('/users/me')
+    expect(authOf(fetchMock, 2)).toBe(`Bearer ${jwt(2)}`) // 새 세션 토큰 유지
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('옛 갱신 실패가 새 세션을 지우거나 만료 처리하지 않음', async () => {
+    const listener = vi.fn()
+    onSessionExpired(listener)
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 401 }))
+      .mockImplementationOnce(async () => {
+        setAccessToken(jwt(2))
+        return new Response('{}', { status: 401 }) // 옛 갱신 실패
+      })
+      .mockResolvedValue(ok({}))
+    vi.stubGlobal('fetch', fetchMock)
+    await apiFetch('/users/me')
+    await apiFetch('/users/me')
+    expect(authOf(fetchMock, 2)).toBe(`Bearer ${jwt(2)}`)
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('세션 변경이 없으면 동시 401은 갱신 한 번을 같이 기다리고 새 토큰으로 다시 보냄', async () => {
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async (url) =>
+      String(url).includes('/auth/token/refresh') ? ok({ access_token: jwt(1) + 'x' }) : new Response('{}', { status: 401 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    await Promise.all([apiFetch('/a'), apiFetch('/b')])
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/auth/token/refresh'))).toHaveLength(1)
+    const retried = fetchMock.mock.calls.filter(([url, init]) => !String(url).includes('refresh') && new Headers(init.headers).get('Authorization') === `Bearer ${jwt(1)}x`)
+    expect(retried).toHaveLength(2)
+  })
+
+  it('다른 탭에서 다른 계정으로 바뀌면 토큰을 버리고 로그인 화면, 같은 계정이면 그대로', async () => {
+    const listener = vi.fn()
+    onSessionExpired(listener)
+    handleOtherTabAuth('1') // 다른 탭에서 같은 1번으로 다시 로그인
+    expect(listener).not.toHaveBeenCalled()
+    handleOtherTabAuth('2') // 다른 탭에서 2번으로 로그인
+    expect(listener).toHaveBeenCalledTimes(1)
+    const fetchMock = vi.fn<(url: string) => Promise<Response>>(async () => new Response("{}", { status: 401 })) // 토큰이 비어서 갱신부터 감
+    vi.stubGlobal('fetch', fetchMock)
+    await apiFetch('/users/me')
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/auth/token/refresh') // 1번 토큰으로 보내지 않음
+  })
+
+  it('subjectOf : JWT sub, 형식이 아니면 null', () => {
+    expect(subjectOf(jwt(7))).toBe('7')
+    expect(subjectOf('t')).toBeNull()
+    expect(subjectOf(null)).toBeNull()
   })
 })
 
