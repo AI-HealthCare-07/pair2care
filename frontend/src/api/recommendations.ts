@@ -10,6 +10,7 @@ export interface RecommendationSource {
   number: number // 본문의 [1]과 같은 번호
   title: string
   url: string
+  reasons?: string[] // 이 근거를 고른 이유 문장 (오늘의 한 가지만, 12/10부터. 그 전 저장본엔 없음)
 }
 
 /** 11-5 저장 추천 공통 형식 (화면에서 쓰는 필드만) */
@@ -37,7 +38,14 @@ const MOCK_DAILY: DailyRecommendation = {
   id: 1,
   status: 'COMPLETED',
   content: '점심 먹고 엘리베이터 대신 계단으로 2층만 올라가 볼까요? [1]',
-  sources: [{ number: 1, title: '질병관리청 신체활동 지침(예시)', url: 'https://example.com/activity-guide' }],
+  sources: [
+    {
+      number: 1,
+      title: '질병관리청 신체활동 지침(예시)',
+      url: 'https://example.com/activity-guide',
+      reasons: ['최근 한 주 걸은 날이 0일이라 골랐어요.'],
+    },
+  ],
   retry_count: 0,
   target_on: '2026-11-25',
 }
