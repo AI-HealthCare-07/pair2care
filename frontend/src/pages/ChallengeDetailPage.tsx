@@ -23,6 +23,9 @@ export default function ChallengeDetailPage() {
   // 받은 챌린지 id에 묶어서, 화면을 다시 그리지 않고 다른 챌린지 상세로 넘어가도 따라가지 않게 함
   const [notice] = useState(() => ({ forId: id, value: readCrisisNotice(location.state) }))
   const crisisNotice = notice.forId === id ? notice.value : null
+  // 짝꿍 없이 막 만들었으면 짝꿍 초대를 한 번 안내 (만들기에서 넘김, 109 안내와 같이 한 번만, 12/11 팀 의견)
+  const [pairHint] = useState(() => ({ forId: id, value: (location.state as { pair_hint?: unknown } | null)?.pair_hint === true }))
+  const showPairHint = pairHint.forId === id && pairHint.value
   useEffect(() => {
     const cleared = withoutRouteState(window.history.state)
     if (cleared) window.history.replaceState(cleared, '') // key, idx는 그대로라 뒤로 가기 판단이 안 바뀜
@@ -150,6 +153,11 @@ export default function ChallengeDetailPage() {
             <p role="status">챌린지를 불러오고 있어요.</p>
           )}
         </section>
+        {showPairHint && (
+          <p className="challenge-detail__card challenge-muted">
+            짝꿍을 초대하면 함께하는 챌린지도 만들 수 있어요. <Link to="/pairs">짝꿍 초대하러 가기 →</Link>
+          </p>
+        )}
         {detail && <ChallengeSettings challenge={detail} today={today} />}
         {progress && detail && !detail.isOver && (
           <section className="challenge-detail__card" aria-labelledby="progress-title">
@@ -202,10 +210,13 @@ function ChallengeSettings({ challenge, today }: { challenge: Detail; today: str
           <dt>목표</dt>
           <dd>주 {challenge.timesPerWeek}회</dd>
         </div>
-        <div>
-          <dt>함께</dt>
-          <dd>{challenge.partners.length > 0 ? `${challenge.partners.join(', ')}님과 함께` : '혼자 하기'}</dd>
-        </div>
+        {/* 짝꿍이 없는 챌린지는 줄을 뺌 ("혼자" 표현 안 씀, 12/11 팀 의견) */}
+        {challenge.partners.length > 0 && (
+          <div>
+            <dt>함께</dt>
+            <dd>{challenge.partners.join(', ')}님과 함께</dd>
+          </div>
+        )}
       </dl>
     </section>
   )
