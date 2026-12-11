@@ -24,10 +24,13 @@ export const MAX_HISTORY_TURNS = 3
 /** 13-2 FAILED는 answer가 null이라 화면이 직접 보여 줌 (공통 틀 7절 llm_error와 같은 문장) */
 export const FAILED_TEXT = '지금은 답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요.'
 
-/** 13-1 history : 최근 3턴, 오래된 것부터. 위기, 공격으로 멈춘 턴은 넣지 않음 (13-1 현지 리뷰) */
+/** history에 넣지 않는 턴 : 위기, 공격(13-1 현지 리뷰), 답을 못 만든 턴(FAILED 문장이 다음 질문 맥락에 들어가지 않게, #373 현영 리뷰) */
+const SKIP_IN_HISTORY: ReadonlySet<HoldReason | null> = new Set(['crisis', 'prompt_attack', 'llm_error'])
+
+/** 13-1 history : 최근 3턴, 오래된 것부터 */
 export function historyOf(turns: ChatTurn[]): { question: string; answer: string }[] {
   return turns
-    .filter((turn) => turn.holdReason !== 'crisis' && turn.holdReason !== 'prompt_attack')
+    .filter((turn) => !SKIP_IN_HISTORY.has(turn.holdReason))
     .slice(-MAX_HISTORY_TURNS)
     .map(({ question, answer }) => ({ question, answer }))
 }

@@ -16,6 +16,8 @@ import '../components/chat/chat.css'
 
 const MAX_QUESTION_LENGTH = 300 // 13-1
 const EXAMPLES = ['이번 주 혈압 어땠어?', '오늘 나트륨 얼마나 먹었어?', '챌린지 몇 번 채웠어?']
+// AI 기본법(2026-01-22 시행) 제31조 생성형 AI 사전 고지 (#373 현영 리뷰). 처음 안내는 첫 질문 뒤 사라져서 고정 줄에 둠
+const AI_NOTICE = 'AI가 내 기록으로 만든 답이에요.'
 const CRISIS_TITLE = '혹시 마음이 힘드신가요?' // 서버 CRISIS_NOTICE title과 같음 (13-2는 message만 answer로 줌)
 
 export default function ChatPage() {
@@ -64,12 +66,12 @@ export default function ChatPage() {
     <div className="chat-page">
       <TopBar title="건강 도우미" onBack={() => (hasPreviousEntry(window.history.state) ? navigate(-1) : navigate('/home'))} />
       <div className="chat-page__body" aria-live="polite">
-        {/* 의료 안내는 본문 맨 위 회색 한 줄, 스크롤해도 붙어 있음 (CLAUDE.md 5장, 12/11 지연) */}
+        {/* AI 고지와 의료 안내는 본문 맨 위 한 줄, 스크롤해도 붙어 있음 (CLAUDE.md 5장, 12/11 지연) */}
         <p className="chat-notice" role="note">
           <span className="ui-notice__icon" aria-hidden="true">
             !
           </span>
-          <span>{MEDICAL_NOTICE_LINES.join(' ')}</span>
+          <span>{[AI_NOTICE, ...MEDICAL_NOTICE_LINES].join(' ')}</span>
         </p>
         {turns.length === 0 && !pending && (
           <>
