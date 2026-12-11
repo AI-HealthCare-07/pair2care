@@ -864,7 +864,7 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
   "weekly_record_done": true,
   "weekly_survey_done": false,
   "challenge": { "achieved_checks": 4, "target_checks": 6, "achievement_rate": 0.67 },
-  "meal": { "days_logged": 3, "kcal_avg": 1450.5, "sodium_avg_mg": 2310.0 }
+  "meal": { "days_logged": 3, "kcal_avg": 1450.5, "sodium_avg_mg": 2310.0, "sugar_avg_g": 42.3 }
 }
 ```
 - `priority_disease`: 먼저 보여줄 카드(S-18 "고혈압·당뇨에 따라 먼저 보여줄 카드가 다름"). 최근 예측 level이 더 높은 질환, 같으면 score가 높은 쪽, "관리 중"이면 그 질환 우선
@@ -878,7 +878,8 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
 - `challenge`: 내가 JOINED인 챌린지 중 **그 주에 진행 중이던 것**(8-9 "진행 중 / 지난 챌린지 나누기" 기준: 끝난 날이 그 주 월요일 이후면 넣음, 끝난 날은 `ended_at` 날짜, 없으면 `ends_on`)들의 그 주 `Σ filled ÷ Σ target` (8-11과 같은 계산: 챌린지마다 `filled = min(그 주 체크 수, 개인 목표)`, 개인 목표가 없으면 챌린지 목표). `achievement_rate`는 % 정수를 0.5 올림으로 반올림한 뒤 ÷100 (`achieved_checks × 100 ÷ target_checks`, 23/40 = 57.5% → 0.58). 화면에 %로 보여 줄 땐 `achievement_rate × 100`이 아니라 **`achieved_checks × 100 ÷ target_checks`를 반올림**(기록 탭 #172와 같은 식, 부동소수점 오차 없음). 넣을 챌린지가 없으면 **null** (카드 숨김)
 - `meal`: 그 주 식단 영양 요약 (REQ-DASH-004, 12/2). 식단을 기록한 날마다 하루 합계(10-3 `daily_total`과 같은 계산: 음식을 고른 식단 `nutrients` 합, null은 0으로 더함)를 내고 그 평균. 기록한 날이 없으면 null
   - `days_logged`: 음식을 고른 식단이 하나라도 있는 날 수 (KST 날짜). 안 찍은 날을 0으로 넣지 않음 (넣으면 평균이 실제보다 낮아짐)
-  - `kcal_avg`·`sodium_avg_mg`: 하루 평균, 소수 첫째 자리 (0.05는 올림). 나트륨 기준 2,000mg(10-9 표)과 비교는 화면에서
+  - `kcal_avg`·`sodium_avg_mg`·`sugar_avg_g`: 하루 평균, 소수 첫째 자리 (0.05는 올림). 나트륨 기준 2,000mg, 당류 기준 100g(10-9 표)과 비교는 화면에서
+  - `sugar_avg_g`: 기록 탭 맞춤 카드의 당뇨 식단 줄용 (12/11 추가, #359 후속). 고혈압 → 나트륨, 당뇨 → 당류로 10-9 `focus`와 같은 대응. `sugar_g`는 첨가당이 아니라 총당류
 - 문구는 "~를 달성했어요!" 같은 달성률로만 (REQ-NFR-003)
 
 ---
