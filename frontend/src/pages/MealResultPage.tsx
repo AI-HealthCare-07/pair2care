@@ -3,7 +3,7 @@
 //  - 음식을 고른 끼니만 (아직이면 S-22로 보냄). 저장은 S-22에서 끝났으니 아래 버튼은 "확인"
 //  - 강조 카드: MEAL_HIGH·DAILY_OVER 항목만 (focus 먼저). 막대는 이 끼니의 하루 기준치 대비 %
 //  - "다음 끼니에 바꿀 한 가지"(Figma 💡 카드)는 11장 LLM 추천(김민준) API가 생기면 붙임
-//  - watch(예측 위험 약한 표시)는 api.md 10-9 watch 명세 PR 뒤에 추가
+//  - watch(진단 없이 예측 주의·높음): 영양 목록 이름 옆에 회색 "참고"만. 강조 색·이유 문구·강조 카드 없음 (api.md 10-9, 정할 것 29)
 
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
@@ -18,6 +18,7 @@ import {
   formatAmount,
   formatPercent,
   highlights,
+  nutrientTone,
   portionLabel,
   sortedItems,
 } from '../components/meal/mealFeedback'
@@ -118,11 +119,19 @@ export default function MealResultPage() {
           <p className="meal-card__hint">{feedback.basis}</p>
           <ul className="meal-nutrients">
             {sortedItems(feedback).map((i) => {
-              const focus = feedback.focus.includes(i.key)
+              const tone = nutrientTone(feedback, i.key)
+              const focus = tone === 'FOCUS'
               return (
                 <li key={i.key} className={`meal-nutrient${focus ? ' meal-nutrient--focus' : ''}`}>
                   <div className="meal-nutrient__row">
-                    <span className="meal-nutrient__label">{NUTRIENT_LABEL[i.key]}</span>
+                    <span className="meal-nutrient__label">
+                      {NUTRIENT_LABEL[i.key]}
+                      {tone === 'WATCH' && (
+                        <span className="meal-nutrient__watch">
+                          참고<span className="ui-visually-hidden"> 항목</span>
+                        </span>
+                      )}
+                    </span>
                     <span className="meal-nutrient__value">
                       {i.meal_value == null || i.meal_percent == null
                         ? '정보 없음'

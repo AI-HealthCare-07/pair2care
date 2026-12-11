@@ -38,10 +38,12 @@ const round1 = (n: number) => Math.round(n * 10) / 10
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 const at = (hhmm: string) => `${MOCK_DATE}T${hhmm}:00+09:00`
 
-/** 화면에서 진단 여부별 강조를 바꿔 보려고 만든 스위치 (10-9 focus·notice 규칙) */
+/** 화면에서 진단 여부별 강조를 바꿔 보려고 만든 스위치 (10-9 focus·watch·notice 규칙). 기본값은 10-9 예시(고혈압 진단 + 당뇨 주의) */
 export const mockProfile = {
   is_hypertension_diagnosed: true,
   is_diabetes_diagnosed: false,
+  is_hypertension_risk_elevated: false, // 최근 예측 주의·높음 (진단받은 질환은 예측이 없어서 무시)
+  is_diabetes_risk_elevated: true,
   is_pregnant: false,
 }
 export function setMockProfile(p: Partial<typeof mockProfile>) {
@@ -209,13 +211,17 @@ function computeFeedback(meal: MealDetail): MealFeedback | null {
   let focus: FeedbackKey[] = []
   if (mockProfile.is_hypertension_diagnosed) focus.push('sodium_mg')
   if (mockProfile.is_diabetes_diagnosed) focus.push('sugar_g', 'carbs_g')
+  let watch: FeedbackKey[] = []
+  if (!mockProfile.is_hypertension_diagnosed && mockProfile.is_hypertension_risk_elevated) watch.push('sodium_mg')
+  if (!mockProfile.is_diabetes_diagnosed && mockProfile.is_diabetes_risk_elevated) watch.push('sugar_g', 'carbs_g')
   let notice: string | null = null
   if (mockProfile.is_pregnant) {
     focus = []
+    watch = []
     notice = '임신 중에는 의료진 안내를 따르세요.'
   }
 
-  return { basis: '2,000kcal 기준, 기록한 끼니 기준', focus, notice, items }
+  return { basis: '2,000kcal 기준, 기록한 끼니 기준', focus, watch, notice, items }
 }
 
 function withFeedback(meal: MealDetail): MealDetail {

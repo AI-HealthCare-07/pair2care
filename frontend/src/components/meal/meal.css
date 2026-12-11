@@ -492,6 +492,13 @@
   color: var(--color-muted);
   font-size: 0.875rem;
 }
+/* watch: 강조 색 없이 회색 글자만 (api.md 10-9, 정할 것 29) */
+.meal-nutrient__watch {
+  margin-left: 6px;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
 .meal-nutrient--focus .meal-nutrient__label {
   font-weight: 700;
 }
