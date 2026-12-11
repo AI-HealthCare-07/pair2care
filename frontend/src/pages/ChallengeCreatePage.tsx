@@ -38,7 +38,8 @@ export default function ChallengeCreatePage() {
   const presetPartner = (isPairChallengeEnabled && Number(searchParams.get('partner'))) || null
   const [partners, setPartners] = useState<Pair[] | null>(null)
   const [partnersError, setPartnersError] = useState<string | null>(null)
-  const [pendingCount, setPendingCount] = useState(0) // 보내고 아직 수락 전인 초대 수 (현지 의견, 12/11)
+  // 보내고 아직 수락 전인 초대 수 (현지 의견, 12/11). 못 불러왔으면 null
+  const [pendingCount, setPendingCount] = useState<number | null>(null)
   const [today] = useState(() => dateInSeoul())
   const [templates, setTemplates] = useState<ChallengeTemplate[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -105,11 +106,11 @@ export default function ChallengeCreatePage() {
   useEffect(() => {
     if (!isPairChallengeEnabled) return
     const controller = new AbortController()
-    // 보낸 초대는 안내 문구에만 써서, 못 불러와도 짝꿍 칸은 그대로 보이게 빈 목록으로
-    Promise.all([listPairs('ACCEPTED', controller.signal), listPairs('PENDING', controller.signal).catch(() => [])])
+    // 보낸 초대를 못 불러오면 null로 두고, 짝꿍이 없을 때만 실패 문구로 (짝꿍이 있으면 칩만 보면 돼서 그대로, 현지 리뷰)
+    Promise.all([listPairs('ACCEPTED', controller.signal), listPairs('PENDING', controller.signal).catch(() => null)])
       .then(([items, pending]) => {
         if (controller.signal.aborted) return
-        setPendingCount(pending.length)
+        setPendingCount(pending ? pending.length : null)
         setPartners(items)
         // 주소로 넘어온 짝꿍이 내 짝꿍 목록에 없으면 고른 걸 풀어 둠 (초대는 수락된 짝꿍에게만, #283 CodeRabbit)
         setForm((prev) =>
@@ -280,9 +281,9 @@ export default function ChallengeCreatePage() {
 
             {/* 짝꿍 칸 (12/11 팀 의견) : "혼자"를 고르는 칩 없이, 짝꿍이 있을 때만 고르기 (안 고르면 그대로 시작)
                 불러오는 중엔 아무것도 안 보이고, 실패하면 실패 문구만 (짝꿍 없음 안내가 잘못 뜨지 않게, 현지 의견) */}
-            {isPairChallengeEnabled && partnersError && (
+            {isPairChallengeEnabled && (partnersError || (partners?.length === 0 && pendingCount === null)) && (
               <p className="challenge-alert" role="alert">
-                {partnersError}
+                {partnersError || '짝꿍 목록을 불러오지 못했어요.'}
               </p>
             )}
             {isPairChallengeEnabled && !partnersError && partners && partners.length > 0 && (
@@ -315,7 +316,7 @@ export default function ChallengeCreatePage() {
                 )}
               </fieldset>
             )}
-            {isPairChallengeEnabled && !partnersError && partners?.length === 0 && (
+            {isPairChallengeEnabled && !partnersError && partners?.length === 0 && pendingCount !== null && (
               <p className="challenge-muted">
                 {pendingCount > 0 ? (
                   <>
