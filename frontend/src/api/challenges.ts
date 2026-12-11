@@ -102,7 +102,7 @@ export async function readChallenge(id: number, signal: AbortSignal) {
 }
 
 export async function checkChallenge(id: number, day = dateInSeoul()) {
-  if (isChallengeDemo) return (await loadMock()).checkChallenge(id)
+  if (isChallengeDemo) return (await loadMock()).checkChallenge(id, day)
   const response = await apiFetch('/challenges/' + id + '/checks', {
     method: 'POST',
     body: JSON.stringify({ checked_on: day }),
@@ -113,7 +113,7 @@ export async function checkChallenge(id: number, day = dateInSeoul()) {
 }
 
 export async function undoChallengeCheck(id: number, day = dateInSeoul()) {
-  if (isChallengeDemo) return (await loadMock()).undoChallengeCheck(id)
+  if (isChallengeDemo) return (await loadMock()).undoChallengeCheck(id, day)
   const response = await apiFetch('/challenges/' + id + '/checks/' + day, { method: 'DELETE' })
   if (!response.ok) throw await toApiError(response)
 }
