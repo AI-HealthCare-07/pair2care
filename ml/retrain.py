@@ -10,6 +10,7 @@ import io
 import json
 import os
 import stat
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -1574,18 +1575,23 @@ def write_text_atomically(path: Path, text: str) -> None:
 
     바꾸면 대상 파일 권한이 이어지지 않아서, 이미 있는 파일이면 그 권한 그대로, 새 파일이면 본인만(0600)으로 만듦.
     내용은 0600 임시 파일에 먼저 쓰고 최종 권한은 다 쓴 뒤에 붙임 → 기존 파일이 읽기 전용(0440)이어도 바꿀 수 있음
-    (scripts/export_feedback.py와 같은 규칙, #355 후속 리뷰)
+    (scripts/export_feedback.py와 같은 규칙, #355 후속 리뷰).
+    임시 파일은 매번 새 이름(mkstemp, 처음부터 0600), 권한은 열린 파일에 직접(fchmod) 붙임 (#370 리뷰)
     """
-    temporary = path.with_name(f".{path.name}.tmp")
     final_mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
+    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    temporary = Path(name)
     try:
-        os.close(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
-        os.chmod(temporary, 0o600)
-        temporary.write_text(text, encoding="utf-8")
-        os.chmod(temporary, final_mode)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            file.write(text)
+            if hasattr(os, "fchmod"):
+                os.fchmod(file.fileno(), final_mode)
+            else:
+                os.chmod(temporary, final_mode)
         os.replace(temporary, path)
-    finally:
+    except BaseException:
         temporary.unlink(missing_ok=True)
+        raise
 
 
 def log_to_mlflow(record: Mapping[str, Any]) -> None:

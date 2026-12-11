@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -181,12 +182,10 @@ def test_write_summary_keeps_old_file_when_writing_fails(tmp_path: Path, monkeyp
     path = tmp_path / "selection_bias.json"
     path.write_text('{"run_date": "2026-12-01", "diseases": []}', encoding="utf-8")
 
-    def broken_write(self: Path, data: str, *args: object, **kwargs: object) -> int:
-        with open(self, "w", encoding="utf-8") as file:
-            file.write(data[:10])
+    def broken_replace(*_: object) -> None:  # 임시 파일까지 다 쓴 뒤 바꾸는 단계에서 실패
         raise OSError(27, "File too large")
 
-    monkeypatch.setattr(Path, "write_text", broken_write)
+    monkeypatch.setattr(os, "replace", broken_replace)
     with pytest.raises(OSError):
         write_summary(path, [], RUN_DATE)
     monkeypatch.undo()

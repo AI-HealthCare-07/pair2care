@@ -31,6 +31,7 @@ import io
 import os
 import random
 import stat
+import tempfile
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -292,18 +293,29 @@ def write_text_atomically(path: Path, text: str, mode: int | None = None) -> Non
     권한: 바꾸면 대상 파일 권한이 이어지지 않아서(umask 022면 다른 계정도 읽음) 최종 권한을 따로 정함.
     mode를 주면 그 권한, 아니면 이미 있는 파일의 권한, 새 파일이면 본인만(0600). 쌍 CSV는 설문 입력과 검진 정답이 든 파일.
     내용은 본인만 쓸 수 있는 0600 임시 파일에 먼저 쓰고, 최종 권한은 다 쓴 뒤에 붙임 → 기존 파일이 읽기 전용(0440)이어도
-    바꿀 수 있음 (#355 후속 리뷰)
+    바꿀 수 있음 (#355 후속 리뷰).
+    임시 파일은 매번 새 이름(mkstemp, 처음부터 0600)으로 만들고, 권한은 열린 파일에 직접(fchmod) 붙임 → 지난 실행이 남긴
+    읽기 전용 임시 파일 때문에 막히지 않고, 경로를 다시 찾지 않아 다른 파일 권한을 바꾸지 않음 (#370 리뷰)
     """
-    temporary = path.with_name(f".{path.name}.tmp")
     final_mode = mode if mode is not None else existing_mode(path)
+    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    temporary = Path(name)
     try:
-        os.close(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, PRIVATE_FILE_MODE))
-        os.chmod(temporary, PRIVATE_FILE_MODE)  # umask와 상관없이, 남아 있던 임시 파일이어도 본인만 쓰기
-        temporary.write_text(text, encoding="utf-8", newline="")
-        os.chmod(temporary, PRIVATE_FILE_MODE if final_mode is None else final_mode)
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as file:
+            file.write(text)
+            set_file_mode(file.fileno(), temporary, PRIVATE_FILE_MODE if final_mode is None else final_mode)
         os.replace(temporary, path)
-    finally:
+    except BaseException:
         temporary.unlink(missing_ok=True)
+        raise
+
+
+def set_file_mode(descriptor: int, path: Path, mode: int) -> None:
+    """열린 파일에 권한을 붙임 (fchmod가 없는 환경만 경로로)."""
+    if hasattr(os, "fchmod"):
+        os.fchmod(descriptor, mode)
+    else:
+        os.chmod(path, mode)
 
 
 Summarize = Callable[[Mapping[Disease, set[int]]], Awaitable[list[dict[str, Any]]]]

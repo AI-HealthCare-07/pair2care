@@ -279,6 +279,20 @@ def test_atomic_write_keeps_files_owner_only(tmp_path: Path) -> None:
         os.umask(old_umask)
 
 
+def test_atomic_write_is_not_blocked_by_leftover_read_only_temp_file(tmp_path: Path) -> None:
+    # 지난 실행이 최종 권한(0440)을 붙인 뒤 바꾸기 전에 멈추면 고정 이름 임시 파일이 읽기 전용으로 남아 다음 실행이 막혔음
+    # (#370 리뷰) → 임시 파일은 매번 새 이름이라 남은 파일과 상관없이 써짐
+    target = tmp_path / "pairs.csv"
+    leftover = tmp_path / ".pairs.csv.tmp"
+    leftover.write_text("stale", encoding="utf-8")
+    leftover.chmod(0o440)
+    try:
+        write_text_atomically(target, "new")
+        assert target.read_text(encoding="utf-8") == "new"
+    finally:
+        leftover.chmod(0o600)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows는 파일 권한 비트가 없음 → CI(Linux)에서 확인")
 async def test_write_outputs_keeps_old_summary_permission(tmp_path: Path) -> None:
     # 옛 요약은 CSV 쓰기 전에 지우지만, 그 권한은 보관했다가 새 요약에 그대로 씀 (재학습 계정이 읽던 권한, #355 후속 리뷰)

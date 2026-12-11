@@ -5,6 +5,7 @@ CI test 작업은 app 그룹만 설치해서 sklearn, mlflow, pyreadstat이 없�
 
 import hashlib
 import json
+import os
 import re
 import stat
 import sys
@@ -1879,12 +1880,10 @@ def test_record_then_save_keeps_old_json_when_writing_fails(tmp_path: Path, monk
     old = tmp_path / cfg.file_name
     old.write_text('{"model_version": "diabetes_risk:v3"}', encoding="utf-8")
 
-    def broken_write(self: Path, data: str, *args: Any, **kwargs: Any) -> int:
-        with open(self, "w", encoding="utf-8") as file:
-            file.write(data[:10])
+    def broken_replace(*_: Any) -> None:  # 임시 파일까지 다 쓴 뒤 바꾸는 단계에서 실패
         raise OSError(27, "File too large")
 
-    monkeypatch.setattr(Path, "write_text", broken_write)
+    monkeypatch.setattr(os, "replace", broken_replace)
     with pytest.raises(OSError):
         record_then_save({}, {"model_version": "diabetes_risk:v4"}, cfg, tmp_path, lambda _: None)
     monkeypatch.undo()
