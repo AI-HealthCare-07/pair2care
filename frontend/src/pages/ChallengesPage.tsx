@@ -159,7 +159,7 @@ export default function ChallengesPage() {
   )
 }
 
-/** 주마다 칸 하나, 목표 채운 주만 칠함 (상세 "내 기록"의 주 단위와 같은 그림). 칸이 너무 많으면 막대로 */
+/** 주마다 칸 하나, 목표 채운 주만 오른쪽부터 칠함 (12/11 지연) (상세 "내 기록"의 주 단위와 같은 그림). 칸이 너무 많으면 막대로 */
 function WeekMeter({ total, achieved, label }: { total: number; achieved: number; label: string }) {
   const allMet = total > 0 && achieved === total
   return (
@@ -167,12 +167,12 @@ function WeekMeter({ total, achieved, label }: { total: number; achieved: number
       {total <= MAX_WEEK_CELLS ? (
         <span className="week-meter__cells" aria-hidden="true">
           {Array.from({ length: total }, (_, i) => (
-            <span key={i} className={`week-meter__cell${i < achieved ? ' is-met' : ''}`} />
+            <span key={i} className={`week-meter__cell${i >= total - achieved ? ' is-met' : ''}`} />
           ))}
         </span>
       ) : (
         <span className="week-meter__bar" aria-hidden="true">
-          <span style={{ width: `${Math.round((achieved * 100) / total)}%` }} />
+          <span style={{ width: `${Math.round((achieved * 100) / total)}%`, marginLeft: 'auto' }} />
         </span>
       )}
       <span className="week-meter__text" aria-hidden="true">
