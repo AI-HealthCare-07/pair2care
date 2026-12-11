@@ -6,18 +6,46 @@
 - 지난주 대비: 차이(부호 없음)와 방향(UP, DOWN, SAME)만. 좋아졌다/나빠졌다는 정하지 않음.
   음주, 운동은 주간 합계, 혈압은 수축기와 이완기, 나머지는 평균을 비교 (무엇을 비교했는지 키 이름에 드러냄)
 - 기록 빠진 날: 그 주 월요일부터 오늘(KST)까지, 미래 날짜는 셈하지 않음
+- 혈당 300 이상, 70 미만: 기록 화면 안내 카드(#349 recordTypes.ts)와 같은 기준. 횟수만 넘기고 판정 문장은 안 넣음
+- 컨디션(좋음 2, 보통 1, 나쁨 0)은 평균 대신 날 수로 넘김. 지난주 비교도 안 함 (코드 평균은 뜻이 없어서)
 """
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Any, Final
+from typing import Any, Final, Literal, Protocol
 
 from app.models.health_logs import HealthLog, HealthLogType
-from app.services.dashboard_rules import kst_date, round1
+from app.services.dashboard_rules import kst_date, round1, summarize_week_logs
 from app.services.prediction.checkup_bands import BloodPressureBand, diastolic_band, systolic_band
 
 DAYS_IN_WEEK: Final = 7
+GLUCOSE_HIGH: Final = Decimal(300)  # 이 값 이상 (공식 기준이 아니라 "많이 높음", #349)
+GLUCOSE_LOW: Final = Decimal(70)  # 이 값 미만 (저혈당)
+
+PeriodArg = Literal["this_week", "last_week"]
+DailyLogType = Literal["BLOOD_PRESSURE", "BLOOD_GLUCOSE", "STEPS", "WEIGHT", "ALCOHOL", "EXERCISE", "CONDITION"]
+# 하루 기록 7종 (주간 기록 6종은 이 Tool에서 다루지 않음)
+DAILY_LOG_TYPES: Final[tuple[DailyLogType, ...]] = (
+    "BLOOD_PRESSURE",
+    "BLOOD_GLUCOSE",
+    "STEPS",
+    "WEIGHT",
+    "ALCOHOL",
+    "EXERCISE",
+    "CONDITION",
+)
+LABELS: Final[dict[str, str]] = {
+    "BLOOD_PRESSURE": "혈압",
+    "BLOOD_GLUCOSE": "혈당",
+    "STEPS": "걸음 수",
+    "WEIGHT": "체중",
+    "ALCOHOL": "음주",
+    "EXERCISE": "운동",
+    "CONDITION": "컨디션",
+}
+PERIOD_LABELS: Final[dict[str, str]] = {"this_week": "이번 주", "last_week": "지난주"}
 
 
 def is_severe_blood_pressure(systolic: Decimal, diastolic: Decimal | None) -> bool:
@@ -83,3 +111,146 @@ def compare_weeks(this_week: Mapping[str, Any], last_week: Mapping[str, Any]) ->
         if item:
             result[log_type] = item
     return result
+
+
+def is_glucose_high(value: Decimal) -> bool:
+    return value >= GLUCOSE_HIGH
+
+
+def is_glucose_low(value: Decimal) -> bool:
+    return value < GLUCOSE_LOW
+
+
+def day_text(day: date) -> str:
+    """LLM이 그대로 말할 수 있는 날짜 ("12월 3일"). ISO 문자열보다 숫자 대조가 쉬움."""
+    return f"{day.month}월 {day.day}일"
+
+
+def week_text(week_start: date) -> str:
+    return f"{day_text(week_start)} ~ {day_text(week_start + timedelta(days=DAYS_IN_WEEK - 1))}"
+
+
+def condition_days(rows: Sequence[HealthLog]) -> dict[str, int]:
+    values = [row.value for row in rows if row.log_type == HealthLogType.CONDITION]
+    return {
+        "days_logged": len(values),
+        "good_days": sum(value == 2 for value in values),
+        "normal_days": sum(value == 1 for value in values),
+        "bad_days": sum(value == 0 for value in values),
+    }
+
+
+def record_item(log_type: str, item: Mapping[str, Any], rows: Sequence[HealthLog]) -> dict[str, Any]:
+    """summarize_week_logs 한 종류 → LLM에 넘길 키만 (last_measured_at 같은 안 쓸 값은 뺌, 계약 문서 4절 9)."""
+    if log_type == "CONDITION":
+        return condition_days(rows)
+    if log_type == "STEPS":
+        return {"days_logged": item["days_logged"], "avg": item["avg_value"]}
+    if log_type == "BLOOD_PRESSURE":
+        return {"count": item["count"], "systolic_avg": item["avg_value"], "diastolic_avg": item["avg_value2"]}
+    if item.get("total_value") is not None:
+        return {"count": item["count"], "total": item["total_value"]}
+    return {"count": item["count"], "avg": item["avg_value"]}
+
+
+@dataclass(frozen=True)
+class RecordReviewFacts:
+    """Tool 결과의 알맹이. Tool이 공통 틀 ToolResult로 그대로 옮겨 담음 (챌린지 Tool과 같은 방식)."""
+
+    status: Literal["ok", "no_data"]
+    facts: dict[str, Any] = field(default_factory=dict)
+    reason: Literal["NO_RECORD"] | None = None
+
+
+def review_facts(
+    rows: Sequence[HealthLog],
+    last_rows: Sequence[HealthLog],
+    week_start: date,
+    today: date,
+    period: PeriodArg,
+    log_type: DailyLogType | None,
+) -> RecordReviewFacts:
+    """그 주 기록(rows)과 그 전 주 기록(last_rows) → facts.
+
+    log_type을 고르면 그 종류만 넣음 ("걸음 수 어땠어?"에 혈압 숫자가 섞이지 않게).
+    고른 종류(안 고르면 하루 기록 전체)에 기록이 없으면 no_data NO_RECORD. 메모는 어디에도 안 넣음.
+    """
+    kinds = (log_type,) if log_type else DAILY_LOG_TYPES
+    rows = [row for row in rows if row.log_type in kinds]
+    summary = summarize_week_logs(rows)
+    base = {"period": period, "week": week_text(week_start)}
+    if not summary:
+        return RecordReviewFacts("no_data", {**base, "log_type": log_type}, "NO_RECORD")
+
+    records = {
+        kind: record_item(kind, item, [row for row in rows if row.log_type == kind]) for kind, item in summary.items()
+    }
+    facts: dict[str, Any] = {**base, "records": records}
+    if "BLOOD_PRESSURE" in records:
+        facts["severe_bp_count"] = count_severe_blood_pressure(rows)
+    if "BLOOD_GLUCOSE" in records:
+        glucose = [row.value for row in rows if row.log_type == HealthLogType.BLOOD_GLUCOSE]
+        facts["glucose_high_count"] = sum(is_glucose_high(value) for value in glucose)
+        facts["glucose_low_count"] = sum(is_glucose_low(value) for value in glucose)
+    facts["missing_dates"] = {
+        kind: [day_text(day) for day in missing_days(rows, HealthLogType(kind), week_start, today)] for kind in records
+    }
+    last_summary = summarize_week_logs([row for row in last_rows if row.log_type in records])
+    this_summary = {kind: item for kind, item in summary.items() if kind != "CONDITION"}
+    facts["vs_last_week"] = compare_weeks(this_summary, last_summary)
+    return RecordReviewFacts("ok", facts)
+
+
+def number_text(value: float) -> str:
+    return str(int(value)) if float(value).is_integer() else str(value)
+
+
+def record_sentence(log_type: str, item: Mapping[str, Any]) -> str:
+    if log_type == "CONDITION":
+        return (
+            f"컨디션은 {item['days_logged']}일 기록했어요"
+            f"(좋음 {item['good_days']}일, 보통 {item['normal_days']}일, 나쁨 {item['bad_days']}일)."
+        )
+    if log_type == "STEPS":
+        return f"걸음 수는 {item['days_logged']}일 기록했고 하루 평균 {number_text(item['avg'])}보예요."
+    if log_type == "BLOOD_PRESSURE":
+        average_text = f"{number_text(item['systolic_avg'])}/{number_text(item['diastolic_avg'])}"
+        return f"혈압은 {item['count']}번 재서 평균 {average_text}예요."
+    if log_type == "BLOOD_GLUCOSE":
+        return f"혈당은 {item['count']}번 재서 평균 {number_text(item['avg'])}mg/dL이에요."
+    if log_type == "WEIGHT":
+        return f"체중은 {item['count']}번 재서 평균 {number_text(item['avg'])}kg이에요."
+    subject, unit = ("음주는", "잔") if log_type == "ALCOHOL" else ("운동은", "분")
+    return f"{subject} {item['count']}번 기록했고 모두 {number_text(item['total'])}{unit}이에요."
+
+
+class FactsResult(Protocol):
+    """기본 문장이 읽는 결과 모양. RecordReviewFacts와 공통 틀 ToolResult가 둘 다 맞음 (읽기만)."""
+
+    @property
+    def status(self) -> str: ...
+
+    @property
+    def facts(self) -> dict[str, Any]: ...
+
+
+def record_review_fallback(result: FactsResult) -> str:
+    """LLM 없이 쓰는 기본 문장 (공통 틀 7절). facts만 보고 만듦. 좋아졌다, 나빠졌다는 말하지 않음."""
+    facts = result.facts
+    head = f"{PERIOD_LABELS[facts['period']]}({facts['week']})"
+    if result.status == "no_data":
+        label = LABELS.get(facts.get("log_type") or "")
+        what = f"{label} 기록" if label else "남긴 기록"
+        return f"{head}에는 {what}이 없어요. 기록 탭에서 남겨 볼 수 있어요."
+
+    sentences = [f"{head} 기록이에요."]
+    sentences += [record_sentence(kind, item) for kind, item in facts["records"].items()]
+    if facts.get("severe_bp_count"):
+        sentences.append(f"180/120 이상으로 잰 적이 {facts['severe_bp_count']}번 있어요.")
+    if facts.get("glucose_high_count"):
+        sentences.append(f"혈당이 300 이상이었던 적이 {facts['glucose_high_count']}번 있어요.")
+    if facts.get("glucose_low_count"):
+        sentences.append(f"혈당이 70 미만이었던 적이 {facts['glucose_low_count']}번 있어요.")
+    if facts.get("severe_bp_count") or facts.get("glucose_high_count") or facts.get("glucose_low_count"):
+        sentences.append("다시 재 봐도 비슷하면 진료를 받아 보세요.")
+    return " ".join(sentences)

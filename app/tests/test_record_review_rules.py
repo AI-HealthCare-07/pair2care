@@ -14,6 +14,8 @@ from app.services.record_review_rules import (
     count_severe_blood_pressure,
     is_severe_blood_pressure,
     missing_days,
+    record_review_fallback,
+    review_facts,
 )
 
 WEEK_START = date(2026, 11, 23)  # 월요일
@@ -117,3 +119,97 @@ def test_compare_weeks_rounds_half_up_to_one_decimal() -> None:
     this_week = summarize_week_logs([log(HealthLogType.WEIGHT, 30, "70.45")])
     last_week = summarize_week_logs([log(HealthLogType.WEIGHT, 23, "70.0")])
     assert compare_weeks(this_week, last_week)["WEIGHT"] == {"average": {"direction": "UP", "difference": 0.5}}
+
+
+# ───── 챗봇 Tool facts와 기본 문장 (계약 문서 4절, #318 현영 리뷰 1~3) ─────
+
+THIS_MONDAY = date(2026, 11, 30)
+TODAY = date(2026, 12, 2)  # 수요일
+
+
+def this_week_rows() -> list[HealthLog]:
+    return [
+        log(HealthLogType.STEPS, 30, "6000"),
+        log(HealthLogType.BLOOD_PRESSURE, 30, "182", "95"),
+        log(HealthLogType.BLOOD_PRESSURE, 30, "128", "82", hour=21),
+        log(HealthLogType.CONDITION, 30, "2"),
+    ]
+
+
+def test_facts_only_selected_type() -> None:
+    # "걸음 수 어땠어?"에 혈압 숫자가 섞이지 않게 (#318 리뷰 1)
+    result = review_facts(this_week_rows(), [], THIS_MONDAY, TODAY, "this_week", "STEPS")
+
+    assert result.status == "ok"
+    assert set(result.facts["records"]) == {"STEPS"}
+    assert "severe_bp_count" not in result.facts
+    assert result.facts["records"]["STEPS"] == {"days_logged": 1, "avg": 6000.0}
+
+
+def test_facts_all_types_with_severe_count_and_missing_dates_as_text() -> None:
+    result = review_facts(this_week_rows(), [], THIS_MONDAY, TODAY, "this_week", None)
+
+    facts = result.facts
+    assert facts["period"] == "this_week" and facts["week"] == "11월 30일 ~ 12월 6일"
+    assert facts["records"]["BLOOD_PRESSURE"] == {"count": 2, "systolic_avg": 155.0, "diastolic_avg": 88.5}
+    assert facts["severe_bp_count"] == 1
+    # 빠진 날은 날짜 문자열로 (#318 리뷰 3), 오늘(수)까지만
+    assert facts["missing_dates"]["STEPS"] == ["12월 1일", "12월 2일"]
+    # 컨디션은 0~2 평균 대신 날 수로 (#318 리뷰 2)
+    assert facts["records"]["CONDITION"] == {"days_logged": 1, "good_days": 1, "normal_days": 0, "bad_days": 0}
+    assert "memo" not in str(facts)
+
+
+def test_facts_compare_last_week_without_condition() -> None:
+    last = [log(HealthLogType.STEPS, 23, "5000"), log(HealthLogType.CONDITION, 23, "0")]
+    facts = review_facts(this_week_rows(), last, THIS_MONDAY, TODAY, "this_week", None).facts
+
+    assert facts["vs_last_week"] == {"STEPS": {"average": {"direction": "UP", "difference": 1000.0}}}
+
+
+def test_facts_glucose_alert_counts_match_record_screen() -> None:
+    # 기록 화면(#349 recordTypes.ts)과 같은 기준 : 300 이상, 70 미만
+    rows = [
+        log(HealthLogType.BLOOD_GLUCOSE, 30, "300"),
+        log(HealthLogType.BLOOD_GLUCOSE, 30, "69", hour=21),
+        log(HealthLogType.BLOOD_GLUCOSE, 1, "120"),
+    ]
+    facts = review_facts(rows, [], THIS_MONDAY, TODAY, "this_week", "BLOOD_GLUCOSE").facts
+
+    assert (facts["glucose_high_count"], facts["glucose_low_count"]) == (1, 1)
+
+
+def test_no_record_is_no_data_with_week_for_fallback() -> None:
+    result = review_facts(this_week_rows(), [], THIS_MONDAY, TODAY, "this_week", "WEIGHT")
+
+    assert (result.status, result.reason) == ("no_data", "NO_RECORD")
+    assert (
+        record_review_fallback(result)
+        == "이번 주(11월 30일 ~ 12월 6일)에는 체중 기록이 없어요. 기록 탭에서 남겨 볼 수 있어요."
+    )
+
+
+def test_fallback_from_facts_only() -> None:
+    result = review_facts(this_week_rows(), [], THIS_MONDAY, TODAY, "this_week", None)
+
+    text = record_review_fallback(result)
+
+    assert text.startswith("이번 주(11월 30일 ~ 12월 6일) 기록이에요.")
+    assert "걸음 수는 1일 기록했고 하루 평균 6000보예요." in text
+    assert "혈압은 2번 재서 평균 155/88.5예요." in text
+    assert "180/120 이상으로 잰 적이 1번 있어요." in text
+
+
+def test_fallback_sums_alcohol_and_exercise_and_glucose_alert() -> None:
+    rows = [
+        log(HealthLogType.ALCOHOL, 30, "2"),
+        log(HealthLogType.ALCOHOL, 1, "1.5"),
+        log(HealthLogType.EXERCISE, 1, "30"),
+        log(HealthLogType.BLOOD_GLUCOSE, 1, "310"),
+    ]
+    text = record_review_fallback(review_facts(rows, [], THIS_MONDAY, TODAY, "last_week", None))
+
+    assert text.startswith("지난주(11월 30일 ~ 12월 6일) 기록이에요.")
+    assert "음주는 2번 기록했고 모두 3.5잔이에요." in text
+    assert "운동은 1번 기록했고 모두 30분이에요." in text
+    assert text.endswith("혈당이 300 이상이었던 적이 1번 있어요. 다시 재 봐도 비슷하면 진료를 받아 보세요.")
