@@ -875,7 +875,7 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
 - `weekly_record_done`: 그 주 주간 기록(6-4)을 **하나라도** 저장했으면 true
 - `weekly_survey_done`: 그 주(월~일, KST)에 가입 설문(`ONBOARDING`)이나 주간 재설문(`WEEKLY`)을 했으면 true. `EDIT`(정보 수정)는 안 셈 (12-3 재설문 알림 기준과 같게). S-11 진입 카드가 "이번 주 설문 완료"로 바뀌는 기준 (12/1). 같은 주에 두 번 해도 막지 않음
 - `week_start`가 월요일이 아니면 422 `"week_start는 그 주 월요일 날짜로 보내 주세요."`. 설문 전이어도 200 (`priority_disease: null`, `latest_risk: []`)
-- `challenge`: 내가 JOINED인 **ACTIVE** 챌린지들의 그 주 `Σ filled ÷ Σ target` (8-11과 같은 계산: 챌린지마다 `filled = min(그 주 체크 수, 개인 목표)`, 개인 목표가 없으면 챌린지 목표). `achievement_rate`는 % 정수를 0.5 올림으로 반올림한 뒤 ÷100 (`achieved_checks × 100 ÷ target_checks`, 23/40 = 57.5% → 0.58). 화면에 %로 보여 줄 땐 `achievement_rate × 100`이 아니라 **`achieved_checks × 100 ÷ target_checks`를 반올림**(기록 탭 #172와 같은 식, 부동소수점 오차 없음). ACTIVE 챌린지가 없으면 **null** (카드 숨김)
+- `challenge`: 내가 JOINED인 챌린지 중 **그 주에 진행 중이던 것**(8-9 "진행 중 / 지난 챌린지 나누기" 기준: 끝난 날이 그 주 월요일 이후면 넣음, 끝난 날은 `ended_at` 날짜, 없으면 `ends_on`)들의 그 주 `Σ filled ÷ Σ target` (8-11과 같은 계산: 챌린지마다 `filled = min(그 주 체크 수, 개인 목표)`, 개인 목표가 없으면 챌린지 목표). `achievement_rate`는 % 정수를 0.5 올림으로 반올림한 뒤 ÷100 (`achieved_checks × 100 ÷ target_checks`, 23/40 = 57.5% → 0.58). 화면에 %로 보여 줄 땐 `achievement_rate × 100`이 아니라 **`achieved_checks × 100 ÷ target_checks`를 반올림**(기록 탭 #172와 같은 식, 부동소수점 오차 없음). 넣을 챌린지가 없으면 **null** (카드 숨김)
 - `meal`: 그 주 식단 영양 요약 (REQ-DASH-004, 12/2). 식단을 기록한 날마다 하루 합계(10-3 `daily_total`과 같은 계산: 음식을 고른 식단 `nutrients` 합, null은 0으로 더함)를 내고 그 평균. 기록한 날이 없으면 null
   - `days_logged`: 음식을 고른 식단이 하나라도 있는 날 수 (KST 날짜). 안 찍은 날을 0으로 넣지 않음 (넣으면 평균이 실제보다 낮아짐)
   - `kcal_avg`·`sodium_avg_mg`: 하루 평균, 소수 첫째 자리 (0.05는 올림). 나트륨 기준 2,000mg(10-9 표)과 비교는 화면에서
@@ -1027,7 +1027,7 @@ S-14, S-10 "이걸로 챌린지 만들기"
 | `PATCH /api/v1/challenges/{id}/me` | 참여자 | 개인 목표 변경 | 1~7, 다음 주 월요일부터 적용 (이번 주 칸 수가 바뀌지 않게) |
 | `PATCH /api/v1/challenges/{id}` | **호스트만** | 제목·기간·기본 횟수 수정 | 그 외 403 `"호스트만 바꿀 수 있어요."` |
 | `POST /api/v1/challenges/{id}/invites` | **호스트만** | 짝꿍 추가 초대 (INVITED) | 1:N만, 8-7과 같은 검사 (짝꿍만, 총 4명까지) |
-| `POST /api/v1/challenges/{id}/end` | **호스트만** | ACTIVE → ENDED, `ended_at = 지금` | `ends_on`(종료 예정일)은 그대로 둠 (지희 #354 리뷰). **JOINED가 나 혼자일 때만**. 같이 하는 사람이 있으면 409 `"함께하는 분이 있어서 끝낼 수 없어요."` 삭제가 아니라 ENDED (기록 보존) |
+| `POST /api/v1/challenges/{id}/end` | **호스트만** | ACTIVE → ENDED, `ended_at = 지금` | `ends_on`(종료 예정일)은 그대로 둠 (지희 #354 리뷰). **JOINED가 나 혼자일 때만**. `ends_on`이 이미 지났으면(KST 오늘보다 앞) 409 `"이미 끝난 챌린지예요."` → `ended_at`은 늘 일찍 끝낸 시각만 뜻함 (#354 CodeRabbit). 같이 하는 사람이 있으면 409 `"함께하는 분이 있어서 끝낼 수 없어요."` 삭제가 아니라 ENDED (기록 보존) |
 
 **호스트가 나갈 때 — 1:N만 (호스트 넘기기)**
 ```json
@@ -1090,7 +1090,7 @@ POST /api/v1/challenges/{id}/leave
 - 대상 참여 상태 : `ACTIVE`는 지금처럼 INVITED, JOINED. `PAST`는 **JOINED로 끝까지 한 것만** (중간에 나간 LEFT는 1차에서 안 보임)
 - 목록 항목에 `starts_on`, `ends_on` 추가 (두 view 모두). `PAST` 항목엔 `ended_at`(중도 종료만, 아니면 null)과 `end_type` 추가 : `EARLY`(8-8 end로 일찍 끝냄) / `PERIOD_OVER`(기간이 다 됨). 중도 종료도 "실패"가 아니라 그동안 한 기록을 보여 주는 화면으로 (지희 #354 리뷰). `PAST` 항목의 `this_week`는 `null`, `checked_today`는 `false` (지난 챌린지엔 이번 주가 없음), `total_checked`, `streak_weeks`는 그대로
 - `view` 말고 그 밖의 값(소문자 포함)은 422. 기존 `status` 쿼리는 그대로 둠. 다만 `view`를 안 보내면 `ACTIVE`로 걸러서 **`status=ACTIVE`만 보내던 화면(목록, 홈)도 종료일 지난 챌린지를 더는 안 받음** (이게 목적, 화면 쪽 바꿀 것 없음)
-- 상세(아래)는 `ended_at`만 추가. 화면은 `ends_on`이 지났거나 `ended_at`이 있으면 끝난 챌린지로 보여 줌 (#353). 끝난 챌린지 상세에서 보여 줄 것 (1차) : 실제 참여 기간(`starts_on` ~ 끝난 날), 누적 실천 횟수, 주별 기록과 목표 채운 주(#353에 있음), **"다시 도전하기"**(S-14 만들기를 같은 습관, 같은 주 목표로 채워서 엶). 시작 전과 참여 기간의 건강 기록 변화는 비교 기준을 정해야 해서 기능 동결(12/20) 뒤 검토
+- 상세(아래)는 `ended_at`만 추가. 화면은 `ends_on`이 지났거나 `ended_at`이 있으면 끝난 챌린지로 보여 줌 (#353). 끝난 챌린지 상세에서 보여 줄 것 (1차) : 실제 참여 기간(시작은 `starts_on`과 내 `joined_at` KST 날짜 중 늦은 날, 끝은 `ended_at` 날짜, 없으면 `ends_on`. #354 CodeRabbit), 누적 실천 횟수, 주별 기록과 목표 채운 주(#353에 있음), **"다시 도전하기"**(S-14 만들기를 같은 습관, 같은 주 목표로 채워서 엶). 시작 전과 참여 기간의 건강 기록 변화는 비교 기준을 정해야 해서 기능 동결(12/20) 뒤 검토
 - **7-3 요약 카드 `challenge`도 같은 기준** (현영 #354 리뷰) : 지금은 `status = ACTIVE`만 보고 목표를 더해서 종료일 지난 챌린지가 분모에 남음. 종료일 지난 것은 빼되, **그 주 월요일 이후에 끝난 챌린지는 그 주까지는 넣음** (월~끝난 날 체크는 진짜 기록이라, 끝난 날은 `ended_at` 날짜, 없으면 `ends_on`). 서버 7-3은 현영
 - 8-8 `end`는 SOLO부터 먼저 (지금 8-7은 SOLO만 만듦). 끝내면 `ENDED`와 `ended_at`, 다음 조회부터 `PAST`로 감
 - ERD : `challenges.ended_at` DATETIME null 추가 (8-8 end에서만 채움, 기간 만료는 채우지 않음)
