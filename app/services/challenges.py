@@ -159,6 +159,8 @@ class ChallengeService:
         return {
             "id": challenge.id,
             "title": challenge.title,
+            # 끝난 챌린지 "다시 도전하기"가 같은 습관으로 만들기 화면을 열 때 씀 (#354 명세, 12/11)
+            "challenge_template_id": challenge.challenge_template_id,
             "mode": mode,
             "times_per_week": challenge.times_per_week,
             "starts_on": challenge.starts_on.isoformat(),

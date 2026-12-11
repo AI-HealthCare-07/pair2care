@@ -35,6 +35,7 @@ export default function ChallengeCreatePage() {
   const location = useLocation()
   const [searchParams] = useSearchParams()
   const presetId = Number(searchParams.get('template')) || null
+  const presetTimes = Number(searchParams.get('times')) || null // 다시 도전하기 : 지난 챌린지의 주 목표 (#354)
   const presetPartner = (isPairChallengeEnabled && Number(searchParams.get('partner'))) || null
   const [partners, setPartners] = useState<Pair[] | null>(null)
   const [partnersError, setPartnersError] = useState<string | null>(null)
@@ -75,7 +76,7 @@ export default function ChallengeCreatePage() {
   const preset = templates?.find((template) => template.id === presetId) ?? null
   // ②로 오거나 다른 습관으로 바꾸면 그 습관과 기본 횟수로 (렌더 중에 맞춤, effect로 하면 한 번 더 그림)
   if (preset && form.templateId !== preset.id)
-    setForm((prev) => ({ ...prev, templateId: preset.id, templateTitle: preset.title, timesPerWeek: preset.default_times_per_week }))
+    setForm((prev) => ({ ...prev, templateId: preset.id, templateTitle: preset.title, timesPerWeek: presetTimes ? clampTimesPerWeek(presetTimes) : preset.default_times_per_week }))
   const isDetails = presetId !== null
   // ②에서 뒤로 : 들어온 곳(① 또는 S-13)으로. 주소를 바로 열었으면(앞 기록 없음) ①로, partner는 그대로 (#340 CodeRabbit)
   // ①에서 뒤로 : 목록

@@ -1065,7 +1065,7 @@ POST /api/v1/challenges/{id}/leave
 `GET /api/v1/challenges/{id}` (S-15, S-17)
 ```json
 {
-  "id": 30, "title": "점심 먹고 10분 걷기", "mode": "PAIR", "times_per_week": 3,
+  "id": 30, "title": "점심 먹고 10분 걷기", "challenge_template_id": 1, "mode": "PAIR", "times_per_week": 3,
   "starts_on": "2026-11-23", "ends_on": "2026-12-20", "status": "ACTIVE",
   "participants": [
     { "user_id": 3, "nickname": "민수", "status": "JOINED", "times_per_week": 3, "is_me": true },

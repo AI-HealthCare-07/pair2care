@@ -87,6 +87,12 @@ export function pastChallengeText(item: PastChallenge): { sub: string; meta: str
   }
 }
 
+/** 끝난 챌린지 "다시 도전하기" : 같은 습관, 같은 주 목표로 만들기(S-14) ②를 엶. 직접 만든 거면 습관 고르기 ①부터 (#354) */
+export function retryChallengePath(templateId: number | null, timesPerWeek: number): string {
+  if (templateId === null) return '/challenges/new'
+  return `/challenges/new?template=${templateId}&times=${clampTimesPerWeek(timesPerWeek)}`
+}
+
 /** S-13 "해 볼 수 있는 챌린지": 이미 진행 중인 기본 습관은 뺌 (12/4). 직접 만든 챌린지(id 없음)는 영향 없음 */
 export function availableTemplates(templates: ChallengeTemplate[], challenges: Challenge[]): ChallengeTemplate[] {
   const inUse = new Set(challenges.map((challenge) => challenge.challenge_template_id).filter((id) => id != null))
