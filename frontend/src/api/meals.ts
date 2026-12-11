@@ -172,7 +172,8 @@ export interface FeedbackItem {
 export interface MealFeedback {
   basis: string // "2,000kcal 기준, 기록한 끼니 기준"
   focus: FeedbackKey[] // 설문 진단 "예"만. 진단 없으면 []
-  notice: string | null // 임신 중이면 안내 문구 (focus는 [])
+  watch: FeedbackKey[] // 진단 없이 최근 예측(90일) 주의·높음인 질환 항목. focus에 있는 건 빠짐, 임신이면 [] (약한 표시만)
+  notice: string | null // 임신 중이면 안내 문구 (focus·watch는 [])
   items: FeedbackItem[]
 }
 

@@ -1,8 +1,9 @@
 // frontend/src/components/meal/MealPhoto.tsx
 // 올린 사진. 주소가 비었거나 불러오지 못하면 자리 표시(카메라 아이콘)를 보여 줌
 //  - image_url은 조회마다 바뀌는 10분 서명 URL(#265) → 잘 보이는 동안은 처음 주소를 계속 씀 (mealPhotoSrc.ts)
-//  - 못 불러오면(10분 지남) onExpired로 한 번만 다시 조회를 부탁함. 새 주소가 오면 그걸로 바꿈
-//    (진짜로 없는 사진이면 다시 조회해도 또 실패하므로, 새 주소가 잘 뜰 때까지는 한 번만 부탁해서 반복 조회를 막음)
+//  - 못 불러오면(10분 지남) onExpired로 다시 조회를 부탁함. 조회 부탁은 새 주소가 잘 뜰 때까지 한 번만 (반복 조회를 막음)
+//  - 사진 다시 받기는 새 주소가 올 때마다 한 번씩: 진짜 없는 사진 + 분석 대기 중이면 10초 조회마다 새 주소가 와서
+//    사진 요청이 10초마다 한 번 나감. 10분 지난 주소를 되살리려면 필요해서 그대로 둠 (#267 지연 님 리뷰)
 
 import { useRef, useState } from 'react'
 import { nextPhotoState, type PhotoState } from './mealPhotoSrc'
@@ -39,5 +40,15 @@ export default function MealPhoto({ src, onExpired }: Props) {
       </div>
     )
   }
-  return <img className="meal-photo" src={next.shown} alt="업로드한 사진" onError={handleError} onLoad={() => (askedAgain.current = false)} />
+  return (
+    <img
+      className="meal-photo"
+      src={next.shown}
+      alt="업로드한 사진"
+      onError={handleError}
+      onLoad={() => {
+        askedAgain.current = false
+      }}
+    />
+  )
 }

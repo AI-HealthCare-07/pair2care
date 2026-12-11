@@ -11,6 +11,7 @@ import TopBar from '../components/common/TopBar'
 import CandidateCard from '../components/meal/CandidateCard'
 import FoodSearch from '../components/meal/FoodSearch'
 import MealPhoto from '../components/meal/MealPhoto'
+import { RETRY_MESSAGE, retryState } from '../components/meal/mealRetry'
 import MedicalNotice from '../components/common/MedicalNotice'
 import PortionChips from '../components/meal/PortionChips'
 import { servingText } from '../components/meal/mealFormat'
@@ -41,8 +42,6 @@ const fromFood = (f: Food): Choice => ({
   serving_unit: f.serving_unit,
   kcal: f.kcal,
 })
-
-const MAX_RETRY = 3 // api.md 10-6: retry_count 3 이상이면 429
 
 export default function MealPickPage() {
   const { id } = useParams()
@@ -171,7 +170,7 @@ export default function MealPickPage() {
   const selected: Choice | null = userChoice ?? saved ?? (candidates[0] ? fromCandidate(candidates[0]) : null)
   const portion = userPortion ?? meal.portion
   const isExtra = selected !== null && !candidates.some((c) => c.food_id === selected.food_id)
-  const canRetry = meal.retry_count < MAX_RETRY
+  const retry = retryState(meal)
 
   const showPicker = meal.status === 'COMPLETED' || meal.status === 'FAILED'
 
@@ -191,13 +190,11 @@ export default function MealPickPage() {
         )}
 
         {/* 분석 실패 (C-02) */}
-        {meal.status === 'FAILED' && (
+        {retry && (
           <div className="meal-wait">
             <p className="meal-wait__title">사진을 분석하지 못했어요</p>
-            <p className="meal-wait__desc">
-              {canRetry ? '다시 분석하거나, 목록에서 직접 골라 주세요.' : '분석은 3번까지 할 수 있어요. 직접 골라 주세요.'}
-            </p>
-            {canRetry && (
+            <p className="meal-wait__desc">{RETRY_MESSAGE[retry]}</p>
+            {retry === 'RETRY' && (
               <Button variant="secondary" fullWidth className="meal-mt-16" onClick={handleRetry} loading={busy}>
                 {busy ? '다시 분석하는 중이에요' : '다시 분석하기'}
               </Button>
@@ -248,7 +245,7 @@ export default function MealPickPage() {
             />
           ) : (
             <button type="button" className="meal-link" onClick={() => setSearching(true)}>
-              {meal.status === 'FAILED' ? '직접 고르기' : '목록에 없어요 → 직접 검색하기'}
+              {retry === 'PICKED' ? '다른 음식 고르기' : meal.status === 'FAILED' ? '직접 고르기' : '목록에 없어요 → 직접 검색하기'}
             </button>
           ))}
 
