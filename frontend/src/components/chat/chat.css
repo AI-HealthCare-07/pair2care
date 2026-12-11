@@ -29,4 +29,4 @@
 .chat-alert { margin: 0; font-size: 15px; line-height: 1.5; color: var(--color-warn); }
 .chat-turn { display: flex; flex-direction: column; gap: 8px; }
 /* 의료 안내 한 줄 : 본문 맨 위, 스크롤해도 상단 바(56px) 아래에 붙어 있음 (12/11 지연) */
-.chat-notice { display: flex; align-items: flex-start; gap: 8px; position: sticky; top: 56px; z-index: 1; margin: -16px -16px 0; padding: 10px 16px; background: var(--color-bg); color: var(--color-muted); font-size: 13px; line-height: 1.5; word-break: keep-all; }
+.chat-notice { display: flex; align-items: flex-start; gap: 8px; position: sticky; top: 56px; z-index: 1; margin: -16px -16px 0; padding: 10px 16px; background: rgba(244, 245, 252, 0.8); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); /* 반투명 (--color-bg 바탕, 12/11 지연) */ color: var(--color-muted); font-size: 13px; line-height: 1.5; word-break: keep-all; }
