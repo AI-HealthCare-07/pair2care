@@ -213,3 +213,15 @@ def test_fallback_sums_alcohol_and_exercise_and_glucose_alert() -> None:
     assert "음주는 2번 기록했고 모두 3.5잔이에요." in text
     assert "운동은 1번 기록했고 모두 30분이에요." in text
     assert text.endswith("혈당이 300 이상이었던 적이 1번 있어요. 다시 재 봐도 비슷하면 진료를 받아 보세요.")
+
+
+def test_alert_rules_put_thresholds_into_facts_for_number_check() -> None:
+    # 숫자 대조(공통 틀 4절)는 facts 안 숫자만 허용 → "180/120 이상"을 말하려면 기준값도 facts에 있어야 함
+    bp = review_facts(this_week_rows(), [], THIS_MONDAY, TODAY, "this_week", "BLOOD_PRESSURE").facts
+    steps = review_facts(this_week_rows(), [], THIS_MONDAY, TODAY, "this_week", "STEPS").facts
+    glucose_rows = [log(HealthLogType.BLOOD_GLUCOSE, 30, "120")]
+    glucose = review_facts(glucose_rows, [], THIS_MONDAY, TODAY, "this_week", None).facts
+
+    assert bp["alert_rules"] == {"severe_bp": "180/120 이상"}
+    assert "alert_rules" not in steps
+    assert glucose["alert_rules"] == {"glucose_high": "300 이상", "glucose_low": "70 미만"}

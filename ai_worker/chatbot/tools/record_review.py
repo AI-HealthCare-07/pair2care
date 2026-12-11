@@ -3,7 +3,7 @@
 숫자와 판정은 app/services/record_review_rules.py가 7-3 대시보드와 같은 요약 함수(summarize_week_logs)로 만들고,
 여기서는 기간을 정해 조회하고 감싸기만 함.
 넘기는 것 = 기간, 주 날짜 문장, 종류별 횟수(날 수)와 평균·합계, 혈압 180/120 이상 횟수(혈압일 때만),
-            혈당 300 이상·70 미만 횟수(혈당일 때만), 기록 빠진 날("12월 3일"), 그 전 주 대비 차이와 방향
+            혈당 300 이상·70 미만 횟수(혈당일 때만), 그 기준값 문장(alert_rules, 숫자 대조용), 기록 빠진 날("12월 3일"), 그 전 주 대비 차이와 방향
 안 넘기는 것 = 메모(자유 입력, IN-5), 하나하나의 기록 값과 시각, 주간 기록 6종, 위험도, 챌린지
 """
 
@@ -47,6 +47,7 @@ class RecordReviewTool:
         "좋아졌다, 나빠졌다는 말하지 않아요. "
         "severe_bp_count : 180/120 이상으로 잰 횟수, glucose_high_count : 혈당 300 이상 횟수, "
         "glucose_low_count : 혈당 70 미만 횟수. 1번 이상이면 다시 재 보고 계속 그러면 진료를 권해요. "
+        "기준값을 말할 땐 alert_rules 문장을 그대로 써요. "
         "missing_dates : 그 주 오늘까지 기록이 없는 날"
     )
     args_model: ClassVar[type[ToolArgs]] = RecordReviewArgs

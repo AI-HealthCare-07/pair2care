@@ -24,6 +24,10 @@ DAYS_IN_WEEK: Final = 7
 GLUCOSE_HIGH: Final = Decimal(300)  # 이 값 이상 (공식 기준이 아니라 "많이 높음", #349)
 GLUCOSE_LOW: Final = Decimal(70)  # 이 값 미만 (저혈당)
 
+SEVERE_BP_TEXT: Final = "180/120 이상"
+GLUCOSE_HIGH_TEXT: Final = f"{GLUCOSE_HIGH} 이상"
+GLUCOSE_LOW_TEXT: Final = f"{GLUCOSE_LOW} 미만"
+
 PeriodArg = Literal["this_week", "last_week"]
 DailyLogType = Literal["BLOOD_PRESSURE", "BLOOD_GLUCOSE", "STEPS", "WEIGHT", "ALCOHOL", "EXERCISE", "CONDITION"]
 # 하루 기록 7종 (주간 기록 6종은 이 Tool에서 다루지 않음)
@@ -192,6 +196,13 @@ def review_facts(
         glucose = [row.value for row in rows if row.log_type == HealthLogType.BLOOD_GLUCOSE]
         facts["glucose_high_count"] = sum(is_glucose_high(value) for value in glucose)
         facts["glucose_low_count"] = sum(is_glucose_low(value) for value in glucose)
+    alert_rules = {
+        **({"severe_bp": SEVERE_BP_TEXT} if "BLOOD_PRESSURE" in records else {}),
+        **({"glucose_high": GLUCOSE_HIGH_TEXT, "glucose_low": GLUCOSE_LOW_TEXT} if "BLOOD_GLUCOSE" in records else {}),
+    }
+    if alert_rules:
+        # 숫자 대조(공통 틀 4절)는 facts 안 숫자만 허용해서, LLM이 "180/120 이상"이라고 말하려면 기준값도 facts에 있어야 함
+        facts["alert_rules"] = alert_rules
     facts["missing_dates"] = {
         kind: [day_text(day) for day in missing_days(rows, HealthLogType(kind), week_start, today)] for kind in records
     }
@@ -246,11 +257,11 @@ def record_review_fallback(result: FactsResult) -> str:
     sentences = [f"{head} 기록이에요."]
     sentences += [record_sentence(kind, item) for kind, item in facts["records"].items()]
     if facts.get("severe_bp_count"):
-        sentences.append(f"180/120 이상으로 잰 적이 {facts['severe_bp_count']}번 있어요.")
+        sentences.append(f"{SEVERE_BP_TEXT}으로 잰 적이 {facts['severe_bp_count']}번 있어요.")
     if facts.get("glucose_high_count"):
-        sentences.append(f"혈당이 300 이상이었던 적이 {facts['glucose_high_count']}번 있어요.")
+        sentences.append(f"혈당이 {GLUCOSE_HIGH_TEXT}이었던 적이 {facts['glucose_high_count']}번 있어요.")
     if facts.get("glucose_low_count"):
-        sentences.append(f"혈당이 70 미만이었던 적이 {facts['glucose_low_count']}번 있어요.")
+        sentences.append(f"혈당이 {GLUCOSE_LOW_TEXT}이었던 적이 {facts['glucose_low_count']}번 있어요.")
     if facts.get("severe_bp_count") or facts.get("glucose_high_count") or facts.get("glucose_low_count"):
         sentences.append("다시 재 봐도 비슷하면 진료를 받아 보세요.")
     return " ".join(sentences)
