@@ -11,10 +11,12 @@
 
 ```mermaid
 flowchart TD
-    A["S-06 설문 21문항<br/>3-1 POST health-profiles"] --> V
+    A["S-06 설문 21문항<br/>3-1 POST health-profiles"] --> V0
     U["회원 정보<br/>성별·생년월일"] --> V
-    V{"① 답이 규칙에 맞나<br/>건너뛰기·범위·성별"}
-    V -- "아니오" --> E1["422 SURVEY_FIELD_INVALID<br/>그 문항으로 이동"]
+    V0{"① 형식과 범위가 맞나<br/>예: 체중 25~300"}
+    V0 -- "아니오" --> E0["422 FastAPI 기본<br/>detail 배열, field 없음"]
+    V0 -- "예" --> V{"① 문항 규칙에 맞나<br/>건너뛰기·성별 조건"}
+    V -- "아니오" --> E1["422 SURVEY_FIELD_INVALID<br/>field 문항으로 이동"]
     V -- "예" --> P1{"② 임신 중인가"}
     P1 -- "예" --> SKP["일반 안내 PREGNANT<br/>모델 · 기준표 둘 다 안 함"]
     P1 -- "아니오" --> P2{"③ 30~69세인가"}
@@ -33,9 +35,10 @@ flowchart TD
     LL --> DB
     DB[("risk_predictions MODEL 행<br/>input_snapshot · model_version")]
 
-    B["S-07 검진 수치<br/>4-1 · 4-4"] --> K1
+    B["S-07 검진 저장<br/>최근 검진 수정 · 삭제<br/>4-1 · 4-4"] --> RE["최근 설문으로 다시 예측<br/>(위 ②부터 같은 순서)"]
+    RE --> P1
     P1 -- "아니오 (기준표는 모델과 따로)" --> K1
-    K1{"⑥ 설문 날짜 기준<br/>1년 안 검진인가"}
+    K1{"⑥ 쓸 수 있는 검진인가<br/>설문 날짜 1년 안<br/>또는 설문보다 늦은 검진"}
     K1 -- "아니오" --> NK["기준표 행 없음"]
     K1 -- "예" --> K2{"⑦ 기준 이상 값이 있거나<br/>그 질환 값이 다 있나"}
     K2 -- "아니오" --> NK
@@ -54,20 +57,22 @@ flowchart TD
     R1 -- "아니오" --> E2["422"]
     R1 -- "예" --> R2{"⑨ 지금 해당하는 습관인가<br/>예: 술을 마셔 본 적 있음"}
     R2 -- "아니오" --> E3["409"]
-    R2 -- "예" --> S10["S-10 습관 시뮬레이션<br/>5-4 같은 모델로 다시 계산, 저장 안 함"]
+    R2 -- "예" --> R3{"⑩ 음주 빈도와 양이 맞나<br/>마시면 한 번 양 필요<br/>안 마시면 양 없음"}
+    R3 -- "아니오" --> E4["409"]
+    R3 -- "예" --> S10["S-10 습관 시뮬레이션<br/>5-4 같은 모델로 다시 계산, 저장 안 함"]
 ```
 ## 단계별 규칙 (요약)
 | 단계 | 하는 일 | 코드 | 규칙 근거 |
 |---|---|---|---|
-| 입력 | 설문 저장 시 바로 예측, 최근 검진이 바뀌면(수정·삭제) 다시 예측 | `services/health_profiles.py`, `services/checkup_records.py` | api.md 3-1, 4장 |
-| ① 검증 | 건너뛴 문항·범위 오류는 422 + `field` (12/10 400 대신 422) | `services/survey/validation.py` | api.md 3-1 |
+| 입력 | 설문 저장 시 바로 예측, 검진 저장 때와 최근 검진을 수정·삭제할 때 최근 설문으로 다시 예측 (그래서 검진도 ② 임신부터 같은 순서를 거침) | `services/health_profiles.py`, `services/checkup_records.py` | api.md 3-1, 4장 |
+| ① 검증 | 형식·범위 오류(예: 체중 25 미만)는 FastAPI 기본 422(`detail` 배열, `field` 없음), 건너뛰기·성별 조건 같은 문항 규칙 위반은 422 + `SURVEY_FIELD_INVALID` + `field` (12/10 400 대신 422) | `services/survey/validation.py` | api.md 3-1 |
 | ②③④ 대상 고르기 | 질환마다 따로: 그 질환 진단 "예"면 그 질환만 관리 중, 임신·30~69세 밖 → 두 모델 다 안 함. 관리 중·나이 범위 밖도 기준표 판정은 하고, 임신 중은 기준표도 안 함 (#203) | `services/prediction/plan.py` | api.md 5-0 |
 | 전처리 | 설문 코드 → 모델 입력 12개 (학습과 같은 함수) | `services/prediction/features.py` | survey-mapping.md |
 | 모델 | 계수·평균이 든 JSON, `model_version`·`mlflow_run_id` 같이 저장 | `services/prediction/model.py` | ml/README.md |
 | ⑤ 위험 단계 | 반올림한 score 기준 30/60 | `model.py` `to_level` | api.md 5-0 |
 | 요인 | 조회 때 7문항 가감 나이(같은 성별 평균 기준), 0살 빼고 큰 순 3개 | `model.py` `factors` | api.md 5-0·5-3 |
 | ⑥⑦ 기준표 | 설문 날짜 기준 1년 안 검진(검진일이 설문 날짜보다 늦으면 기간 상관없이 유효)·임신 아님 + 그 질환 값 중 기준 이상이 있거나 값이 다 있을 때만 같은 질환에 별도 행 (일부만 있고 정상이면 행 없음), 1년 지나면 숨김. 값마다 구간은 5-2 `checkup_bands`로 따로 (#209) | `services/prediction/criteria.py`, `views.py` | api.md 5-1·5-2 |
-| ⑧⑨ 시뮬레이션 | 체중·음주·흡연 밖의 필드는 422, 최근 설문에서 해당하지 않는 습관(술을 마셔 본 적 없음 등)은 409. 통과하면 최근 설문 값에 덮어 같은 모델로 계산, 저장 안 함 | `services/prediction/simulation.py` | api.md 5-4 |
+| ⑧⑨⑩ 시뮬레이션 | 체중·음주·흡연 밖의 필드는 422, 최근 설문에서 해당하지 않는 습관(술을 마셔 본 적 없음 등)은 409, 최근 설문과 합친 음주 빈도와 양이 안 맞으면(마시는데 양이 없음, 안 마시는데 양을 보냄) 409. 통과하면 최근 설문 값에 덮어 같은 모델로 계산, 저장 안 함 | `services/prediction/simulation.py` | api.md 5-4 |
 | 화면 | "위험도 참고값", "의료 진단이 아니며 전문가 상담 필요" 안내 | 프론트 S-09·S-10 | CLAUDE.md 5장 |
 
 ## 학습 → 서빙 → 재학습 순환
