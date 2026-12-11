@@ -333,7 +333,7 @@ class PredictionQueryService:
         )
 
     async def simulate(self, user: User, raw_changes: dict[str, Any]) -> dict[str, Any]:
-        """5-4. 최근 설문에 바꾼 습관만 덮어 다시 계산 (저장 안 함). 검사 순서: 필드 400 → 형식 422 → 해당 여부 400."""
+        """5-4. 최근 설문에 바꾼 습관만 덮어 다시 계산 (저장 안 함). 검사 순서: 필드 422 → 형식 422 → 해당 여부 409."""
         check_simulatable_keys(raw_changes)
         try:
             changes = SimulationChanges.model_validate(raw_changes)

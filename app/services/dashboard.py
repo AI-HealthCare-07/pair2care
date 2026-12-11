@@ -23,7 +23,7 @@ from app.services.dashboard_rules import (
     summarize_week_logs,
     summarize_week_meals,
 )
-from app.services.health_log_rules import KST, RULES, bad_request, kst_day_range
+from app.services.health_log_rules import KST, RULES, kst_day_range, unprocessable
 from app.services.prediction.service import explain_of
 
 UNKNOWN_TYPE_DETAIL: Final = "알 수 없는 기록 종류예요."
@@ -61,15 +61,15 @@ class DashboardService:
         """7-2. 집에서 잰 값(health_logs)만, 검진 수치는 섞지 않음. bucket raw·day·week."""
         log_type = parse_daily_type(raw_type)
         if start_on > end_on:
-            raise bad_request(DATE_ORDER_DETAIL)
+            raise unprocessable(DATE_ORDER_DETAIL)
         if (end_on - start_on).days + 1 > MAX_RANGE_DAYS:
-            raise bad_request(TOO_LONG_DETAIL)
+            raise unprocessable(TOO_LONG_DETAIL)
         start, _ = kst_day_range(start_on)
         _, end = kst_day_range(end_on)
         limit = MAX_RAW_POINTS if bucket == "raw" else MAX_BUCKET_ROWS
         rows = await self.log_repo.list_in_range(user.id, [log_type], start, end, limit + 1)
         if len(rows) > limit:
-            raise bad_request(TOO_MANY_DETAIL)
+            raise unprocessable(TOO_MANY_DETAIL)
         return {
             "log_type": log_type.value,
             "unit": RULES[log_type].unit,
@@ -82,7 +82,7 @@ class DashboardService:
         if week_start is None:
             week_start = monday_of(today_kst())
         if week_start.weekday() != 0:
-            raise bad_request(NOT_MONDAY_DETAIL)
+            raise unprocessable(NOT_MONDAY_DETAIL)
 
         profile = await self.profile_repo.get_latest(user.id)
         managed = managed_diseases(profile)
@@ -173,7 +173,7 @@ def parse_daily_type(raw: str) -> HealthLogType:
     try:
         log_type = HealthLogType(raw.strip())
     except ValueError:
-        raise bad_request(UNKNOWN_TYPE_DETAIL) from None
+        raise unprocessable(UNKNOWN_TYPE_DETAIL) from None
     if RULES[log_type].is_weekly:
-        raise bad_request(WEEKLY_TYPE_DETAIL)
+        raise unprocessable(WEEKLY_TYPE_DETAIL)
     return log_type

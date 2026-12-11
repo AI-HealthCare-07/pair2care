@@ -141,6 +141,7 @@ class TestDashboardAPI(TestCase):
                 f"{URL}/logs", params={"log_type": "WEIGHT", "from": today, "to": today, "bucket": "month"}
             )
 
+        assert weekly.status_code == unknown.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert weekly.json() == {"detail": "주간 기록은 주간 기록 API로 조회해 주세요."}
         assert unknown.json() == {"detail": "알 수 없는 기록 종류예요."}
         assert bad_bucket.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT

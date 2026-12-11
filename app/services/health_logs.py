@@ -16,11 +16,12 @@ from app.services.crisis_notice import crisis_notice_for
 from app.services.health_log_rules import (
     KST,
     RULES,
-    bad_request,
     check_daily_values,
+    conflict,
     josa,
     kst_day_range,
     resolve_measured_at,
+    unprocessable,
     week_start_at,
 )
 
@@ -86,34 +87,34 @@ class HealthLogService:
         """6-2. 종류 여러 개는 쉼표, 날짜는 KST 양끝 포함, 최대 366일·1000건."""
         types = parse_log_types(log_types)
         if start_on > end_on:
-            raise bad_request(DATE_ORDER_DETAIL)
+            raise unprocessable(DATE_ORDER_DETAIL)
         if (end_on - start_on).days + 1 > MAX_RANGE_DAYS:
-            raise bad_request(TOO_LONG_DETAIL)
+            raise unprocessable(TOO_LONG_DETAIL)
         start, _ = kst_day_range(start_on)
         _, end = kst_day_range(end_on)
         rows = await self.log_repo.list_in_range(user.id, types, start, end, MAX_ITEMS + 1)
         if len(rows) > MAX_ITEMS:
-            raise bad_request(TOO_MANY_DETAIL)
+            raise unprocessable(TOO_MANY_DETAIL)
         return {"items": [serialize(row) for row in rows]}
 
     async def update(self, user: User, log_id: int, data: HealthLogUpdateRequest) -> dict[str, Any]:
         """6-3. 보낸 필드만, 합친 값으로 규칙 검사. 종류는 못 바꿈, 주간 기록은 6-4로."""
         record = await self.get_own(user, log_id)
         if data.log_type is not None and data.log_type != record.log_type:
-            raise bad_request(LOG_TYPE_FIXED_DETAIL)
+            raise unprocessable(LOG_TYPE_FIXED_DETAIL)
         if RULES[record.log_type].is_weekly:
-            raise bad_request(WEEKLY_EDIT_DETAIL)
+            raise conflict(WEEKLY_EDIT_DETAIL)
 
         changes = data.changes()
         value = changes.get("value", record.value)
         value2 = changes.get("value2", record.value2)
         if value is None:
-            raise bad_request(f"{josa(RULES[record.log_type].value.label, '을', '를')} 입력해 주세요.")
+            raise unprocessable(f"{josa(RULES[record.log_type].value.label, '을', '를')} 입력해 주세요.")
         check_daily_values(record.log_type, value, value2)
         if "measured_at" in changes:
             # 수정에서 null은 "지금"이 아님: 그대로 두면 기록이 조용히 오늘로 옮겨져 지난 그래프 점이 사라짐 (#105 리뷰)
             if changes["measured_at"] is None:
-                raise bad_request(MISSING_MEASURED_AT_DETAIL)
+                raise unprocessable(MISSING_MEASURED_AT_DETAIL)
             changes["measured_at"] = resolve_measured_at(changes["measured_at"], now_kst())
 
         async with in_transaction() as conn:
@@ -122,7 +123,7 @@ class HealthLogService:
                 start, end = kst_day_range(changes["measured_at"].astimezone(KST).date())
                 other = await self.log_repo.find_in_range(user.id, record.log_type, start, end, using_db=conn)
                 if other is not None and other.id != record.id:
-                    raise bad_request(SAME_DAY_EXISTS_DETAIL)
+                    raise conflict(SAME_DAY_EXISTS_DETAIL)
             record = await self.log_repo.update(record, changes, using_db=conn)
         return saved_response(record)
 
@@ -139,7 +140,7 @@ class HealthLogService:
             # 주중·주말은 한 행이라 같이 와야 함: 둘 다 값(저장) 또는 둘 다 null(삭제)
             sleep_values = [sent.get(field) for field in SLEEP_FIELDS]
             if len(sleep_sent) == 1 or (sleep_values[0] is None) != (sleep_values[1] is None):
-                raise bad_request(SLEEP_PAIR_DETAIL)
+                raise unprocessable(SLEEP_PAIR_DETAIL)
 
         # 종류 → (value, value2) 또는 None(삭제)
         targets: dict[HealthLogType, tuple[Decimal, Decimal | None] | None] = {}
@@ -208,11 +209,11 @@ def now_kst() -> datetime:
 def parse_log_types(raw: str) -> list[HealthLogType]:
     names = [name.strip() for name in raw.split(",") if name.strip()]
     if not names:
-        raise bad_request(UNKNOWN_TYPE_DETAIL)
+        raise unprocessable(UNKNOWN_TYPE_DETAIL)
     try:
         return [HealthLogType(name) for name in names]
     except ValueError:
-        raise bad_request(UNKNOWN_TYPE_DETAIL) from None
+        raise unprocessable(UNKNOWN_TYPE_DETAIL) from None
 
 
 def to_number(value: Decimal | None) -> int | float | None:
