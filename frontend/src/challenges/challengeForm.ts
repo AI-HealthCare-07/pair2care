@@ -1,6 +1,6 @@
 // frontend/src/challenges/challengeForm.ts
 // S-13 챌린지 목록 한 줄 문구와 S-14 챌린지 만들기 폼 → 8-7 요청 (화면과 떼어 테스트하려고 순수 함수로 둠)
-import type { Challenge, ChallengeCreateBody, ChallengeTemplate } from '../api/challenges'
+import type { Challenge, ChallengeCreateBody, ChallengeTemplate, PastChallenge } from '../api/challenges'
 
 export const MIN_TIMES_PER_WEEK = 1
 export const MAX_TIMES_PER_WEEK = 7
@@ -59,6 +59,32 @@ export function challengeSubText(challenge: Challenge): string {
   if (challenge.total_checked !== undefined) parts.push(`누적 ${challenge.total_checked}회`)
   if (challenge.streak_weeks) parts.push(`연속 ${challenge.streak_weeks}주`)
   return parts.join(', ')
+}
+
+/** 실제로 끝난 날 (KST): 직접 끝냈으면 ended_at 날짜, 아니면 ends_on (8-9 PAST 정렬과 같은 기준, #354) */
+export function pastEndDay(item: PastChallenge): string {
+  if (!item.ended_at) return item.ends_on ?? ''
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(item.ended_at))
+}
+
+const monthDay = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`
+
+/**
+ * S-13 지난 챌린지 한 줄 : 아래 "11/17 ~ 12/7, 누적 9회", 오른쪽 "4주 중 3주 달성" (다 채우면 "4주 모두 달성")
+ * 끝난 방식은 종료일을 정했는데 그 전에 내가 끝냈을 때만 "기간 전 마침". 기간이 다 됐거나 종료일 없이 끝낸 건 표시 안 함 (12/11 지연, #354)
+ */
+export function pastChallengeText(item: PastChallenge): { sub: string; meta: string } {
+  const start = item.my_started_on ?? item.starts_on // 늦게 참여했으면 내 참여 시작일부터 (달성 주와 같은 기준, 지희 #362)
+  const end = pastEndDay(item)
+  if (end < start) return { sub: '시작하기 전에 끝낸 챌린지예요.', meta: '' } // 기간을 거꾸로 쓰지 않음 (현지 #362, #354)
+  const sub = `${monthDay(start)} ~ ${monthDay(end)}, 누적 ${item.total_checked}회`
+  const beforeEnd = item.end_type === 'EARLY' && item.ends_on !== null
+  const allMet = item.total_weeks > 0 && item.achieved_weeks === item.total_weeks
+  return {
+    // 줄이 넘치면 "기간 전 마침"이 단어 중간에서 끊기지 않고 통째로 내려가게 붙는 공백(\u00a0)
+    sub: beforeEnd ? `${sub}, 기간\u00a0전\u00a0마침` : sub,
+    meta: allMet ? `${item.total_weeks}주 모두 달성` : `${item.total_weeks}주 중 ${item.achieved_weeks}주 달성`,
+  }
 }
 
 /** S-13 "해 볼 수 있는 챌린지": 이미 진행 중인 기본 습관은 뺌 (12/4). 직접 만든 챌린지(id 없음)는 영향 없음 */

@@ -1,14 +1,20 @@
-import { dateInSeoul, type Challenge, type ChallengeCreateBody, type ChallengeProgress, type ChallengeTemplate, type NextChallenge, type Weekday } from './challenges'
+import { dateInSeoul, type Challenge, type ChallengeCreateBody, type PastChallenge, type ChallengeProgress, type ChallengeTemplate, type NextChallenge, type Weekday } from './challenges'
 import type { CrisisNotice } from './crisisNotice'
 import { ApiError } from './client'
 import { partnerNickname } from './pairs.mock'
 import { WEEKDAYS, weekStartOf, weekdayOf } from '../challenges/progress'
+import { recordWeeks } from '../challenges/record'
 
 const demoChallenges: Challenge[] = [
   { id: 1, title: '점심 후 10분 걷기', challenge_template_id: 1, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 2, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 9, streak_weeks: 2 },
   { id: 2, title: '물 6잔 마시기', challenge_template_id: 2, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 3, target: 7 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 15, streak_weeks: 0 },
   { id: 3, title: '단 음료 대신 아메리카노', challenge_template_id: null, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 4, streak_weeks: 1 },
   { id: 4, title: '저녁 먹고 같이 걷기', challenge_template_id: 3, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false, mode: 'PAIR', total_checked: 6, streak_weeks: 1 },
+  // 5번은 3주 전에 직접 끝낸 챌린지 (8-8 end, #354). 3번은 지난주에 기간이 다 됨 → 둘 다 지난 챌린지
+  { id: 5, title: '5분 스트레칭', challenge_template_id: 4, status: 'ENDED', my_status: 'JOINED', this_week: { checked: 0, target: 5 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 7, streak_weeks: 0 },
+  // 6번은 기간이 다 됨(6주 전), 7번은 종료일 없이 직접 끝냄 → 지난 챌린지가 3개 넘어 "모두 보기"가 보임
+  { id: 6, title: '30분 운동하기', challenge_template_id: 3, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 0, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 0, streak_weeks: 0 },
+  { id: 7, title: '술 없는 날', challenge_template_id: 5, status: 'ENDED', my_status: 'JOINED', this_week: { checked: 0, target: 4 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 0, streak_weeks: 0 },
 ]
 
 // 짝꿍 챌린지의 상대 (8-9 participants 중 내가 아닌 사람). 짝꿍에게는 닉네임과 체크한 요일만 보임 (REQ-PAIR-003)
@@ -16,8 +22,51 @@ const partners: Record<number, { nickname: string; target: number; checkedDays: 
   4: { nickname: '현영', target: 2, checkedDays: ['MON'] },
 }
 
+/** 8-9 view=ACTIVE : 끝내지 않았고 종료일이 오늘 이후인 것 (#354) */
 export function listChallenges(): Challenge[] {
-  return demoChallenges.map((challenge) => ({ ...challenge }))
+  const monday = weekStartOf(dateInSeoul())
+  return demoChallenges
+    .filter((challenge) => !isPast(challenge))
+    .map((challenge) => {
+      // 상세 기록과 같은 계산, 이번 주는 빼고 (#354)
+      const detail = readChallenge(challenge.id)
+      const weeks = recordWeeks(detail.startsOn, detail.endsOn, detail.myChecks, detail.timesPerWeek, dateInSeoul()).filter((week) => week.weekStart !== monday)
+      return { ...challenge, total_weeks: weeks.length, achieved_weeks: weeks.filter((week) => week.isMet).length }
+    })
+}
+
+/** 8-9 view=PAST : 실제로 끝난 날 늦은 것 먼저 (#354) */
+export function listPastChallenges(): PastChallenge[] {
+  const endDay = (item: PastChallenge) => (item.ended_at ? item.ended_at.slice(0, 10) : (item.ends_on ?? ''))
+  return demoChallenges
+    .filter(isPast)
+    .map((challenge): PastChallenge => {
+      const { startsOn, endsOn } = createdPeriods[challenge.id] ?? demoPeriod(challenge.id)
+      const early = challenge.status === 'ENDED'
+      const detail = readChallenge(challenge.id)
+      // 상세 기록과 같은 계산으로 (누적, 목표 채운 주가 목록과 상세에서 같게)
+      const weeks = recordWeeks(detail.startsOn, detail.endsOn, detail.myChecks, detail.timesPerWeek, dateInSeoul())
+      return {
+        id: challenge.id,
+        title: challenge.title,
+        challenge_template_id: challenge.challenge_template_id,
+        mode: challenge.mode,
+        starts_on: startsOn,
+        ends_on: endsOn,
+        ended_at: early ? `${demoEndedOn()}T20:30:00+09:00` : null,
+        end_type: early ? 'EARLY' : 'PERIOD_OVER',
+        total_checked: detail.myChecks.length,
+        streak_weeks: challenge.streak_weeks ?? 0,
+        total_weeks: weeks.length,
+        achieved_weeks: weeks.filter((week) => week.isMet).length,
+      }
+    })
+    .sort((first, second) => endDay(second).localeCompare(endDay(first)))
+}
+
+function isPast(challenge: Challenge): boolean {
+  const { endsOn } = createdPeriods[challenge.id] ?? demoPeriod(challenge.id)
+  return challenge.status === 'ENDED' || (endsOn !== null && dateInSeoul() > endsOn)
 }
 
 function findChallenge(id: number): Challenge {
@@ -34,8 +83,16 @@ function demoPeriod(id: number): { startsOn: string; endsOn: string | null } {
   const monday = weekStartOf(dateInSeoul())
   const shift = (date: string, days: number) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10)
   if (id === 3) return { startsOn: shift(monday, -28), endsOn: shift(monday, -1) }
+  if (id === 6) return { startsOn: shift(monday, -70), endsOn: shift(monday, -43) }
+  if (id === 7) return { startsOn: shift(monday, -49), endsOn: null }
+  if (id === 5) return { startsOn: shift(monday, -35), endsOn: shift(monday, 20) } // 직접 끝냄 : 종료 예정일은 그대로 (#354)
   if (id === 2) return { startsOn: shift(monday, -14), endsOn: null }
   return { startsOn: shift(monday, -21), endsOn: shift(monday, 6) }
+}
+
+/** 5번(직접 끝낸 것)을 끝낸 날 : 3주 전 수요일 */
+function demoEndedOn(): string {
+  return new Date(Date.parse(weekStartOf(dateInSeoul()) + 'T00:00:00Z') - 19 * 86_400_000).toISOString().slice(0, 10)
 }
 
 /** 지난 주들은 목표 근처로 채우고, 이번 주는 목록의 this_week, checked_today와 맞춤 */
@@ -55,8 +112,10 @@ function demoChecks(challenge: Challenge, startsOn: string): string[] {
 export function readChallenge(id: number) {
   const challenge = findChallenge(id)
   const created = createdPeriods[id]
-  const { startsOn, endsOn } = created ?? demoPeriod(id)
-  const isOver = endsOn !== null && dateInSeoul() > endsOn
+  const period = created ?? demoPeriod(id)
+  const startsOn = period.startsOn
+  const endsOn = challenge.status === 'ENDED' ? demoEndedOn() : period.endsOn // 직접 끝낸 것은 끝낸 날까지 (서버 ended_at과 같게)
+  const isOver = challenge.status === 'ENDED' || (endsOn !== null && dateInSeoul() > endsOn)
   return {
     id,
     title: challenge.title,
@@ -67,7 +126,8 @@ export function readChallenge(id: number) {
     endsOn,
     isOver,
     partners: partners[id] ? [partners[id].nickname] : [],
-    myChecks: withDateChecks(id, created ? [] : demoChecks(challenge, startsOn)),
+    // 끝난 챌린지는 마지막 날까지만, 체험 모드 날짜별 체크, 취소도 반영 (#353)
+    myChecks: withDateChecks(id, created ? [] : demoChecks(challenge, startsOn)).filter((day) => endsOn === null || day <= endsOn),
   }
 }
 
@@ -109,7 +169,7 @@ export function undoChallengeCheck(id: number, day = dateInSeoul()) {
 
 export function readNextChallenge(): NextChallenge | null {
   const remaining = (item: Challenge) => item.this_week.target - item.this_week.checked
-  const [next] = demoChallenges.filter((item) => !item.checked_today && remaining(item) > 0)
+  const [next] = demoChallenges.filter((item) => !isPast(item) && !item.checked_today && remaining(item) > 0)
     .sort((first, second) => remaining(first) - remaining(second) || first.id - second.id)
   if (!next) return null
   return {

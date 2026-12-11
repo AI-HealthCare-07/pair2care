@@ -3,14 +3,20 @@
 //  - 이미 진행 중인 기본 습관은 아래 목록에서 뺌 (8-9 challenge_template_id). 7종을 다 하고 있으면 한 줄 안내
 //  - 없을 때 "만들기" 버튼을 한 번 더 누르지 않게, 기본 습관을 바로 보여 주고 누르면 만들기(S-14)에 그 습관이 골라진 채로 감
 //  - 줄을 누르면 상세(S-15)로. 오늘 체크는 홈과 상세에서 함
+//  - 진행 중 줄 오른쪽 : 지난 주들 칸(목표 채운 주만 오른쪽부터 칠함) + 채운 칸 바로 왼쪽에 이번 주 칸(깜빡임, 목표 채우면 칠함) (12/11 지연)
+//  - 맨 아래 지난 챌린지는 최근 3개만, 더 있으면 "지난 챌린지 모두 보기"(/challenges/past) (12/11 지연)
+//    (8-9 view=PAST, #354): 기간이 다 됐거나 직접 끝낸 것. 오른쪽은 "4주 중 3주 달성"(끝난 방식이 아니라 얼마나 했는지), 종료일 전에 끝낸 것만 "기간 전 마침". 누르면 끝난 챌린지 상세
+//    못 불러오면 칸만 숨김 (보조 목록). 서버가 view를 모르면 빈 목록이라 칸이 안 보임
 //  - 짝꿍 API(8-2~8-6) 전이라 짝꿍 이름, 계속할지 고르기(decision_required)는 아직 안 보여 줌
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { listChallengeTemplates, listChallenges, type Challenge, type ChallengeTemplate } from '../api/challenges'
+import { listChallengeTemplates, listChallenges, listPastChallenges, type Challenge, type ChallengeTemplate, type PastChallenge } from '../api/challenges'
 import { ApiError } from '../api/client'
 import ChallengeRow from '../components/common/ChallengeRow'
 import { ChallengeIcon } from '../components/common/NavIcons'
 import HabitIcon from '../components/challenge/HabitIcon'
+import PastChallengeRow from '../components/challenge/PastChallengeRow'
+import WeekMeter from '../components/challenge/WeekMeter'
 import '../components/challenge/challenge.css'
 import { availableTemplates, challengeSubText } from '../challenges/challengeForm'
 
@@ -23,6 +29,7 @@ export default function ChallengesPage() {
   const navigate = useNavigate()
   const [view, setView] = useState<View>({ kind: 'loading' })
   const [templates, setTemplates] = useState<Templates>({ kind: 'loading' })
+  const [past, setPast] = useState<PastChallenge[]>([])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -40,6 +47,13 @@ export default function ChallengesPage() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setTemplates({ kind: 'error' })
+      })
+    listPastChallenges(controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) setPast(items)
+      })
+      .catch(() => {
+        // 보조 목록이라 못 불러오면 칸을 숨김
       })
     return () => controller.abort()
   }, [])
@@ -81,7 +95,19 @@ export default function ChallengesPage() {
                 <ChallengeRow
                   title={challenge.title}
                   sub={challengeSubText(challenge)}
-                  meta={`${challenge.this_week.checked}/${challenge.this_week.target}`}
+                  meta={
+                    // 지난 주들 달성 칸은 서버가 total_weeks를 줄 때만 (#354), 그 전엔 이번 주 횟수만
+                    challenge.total_weeks === undefined || challenge.achieved_weeks === undefined ? (
+                      `${challenge.this_week.checked}/${challenge.this_week.target}`
+                    ) : (
+                      <WeekMeter
+                        total={challenge.total_weeks}
+                        achieved={challenge.achieved_weeks}
+                        current={challenge.this_week}
+                        label={`지난 ${challenge.total_weeks}주 중 ${challenge.achieved_weeks}주 달성, 이번 주 ${challenge.this_week.target}번 중 ${challenge.this_week.checked}번`}
+                      />
+                    )
+                  }
                   checked={challenge.checked_today}
                   onOpen={() => navigate(`/challenges/${challenge.id}`)}
                 />
@@ -123,6 +149,26 @@ export default function ChallengesPage() {
           </ul>
         )}
       </div>
+
+      {past.length > 0 && (
+        <div className="challenge-section">
+          <h2 className="challenge-section__title">지난 챌린지</h2>
+          <ul className="challenge-list">
+            {past.slice(0, RECENT_PAST).map((item) => (
+              <li key={item.id}>
+                <PastChallengeRow item={item} />
+              </li>
+            ))}
+          </ul>
+          {past.length > RECENT_PAST && (
+            <Link className="challenge-more" to="/challenges/past">
+              지난 챌린지 모두 보기 ({past.length}) →
+            </Link>
+          )}
+        </div>
+      )}
     </section>
   )
 }
+
+const RECENT_PAST = 3 // 목록 아래엔 최근 것만, 나머지는 지난 챌린지 모두 보기 (12/11 지연, 화면이 길어지지 않게)
