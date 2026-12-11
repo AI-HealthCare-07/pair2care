@@ -75,6 +75,7 @@
 .focus-card__extra { margin: 0; font-weight: 600; }
 .focus-card__lines { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 18px; line-height: 1.5; word-break: keep-all; }
 .focus-card__link { align-self: flex-start; color: var(--color-primary); font-weight: 600; text-decoration: none; }
+.focus-card__notice { margin: 0; font-size: 13px; word-break: keep-all; }
 
 /* ───── 그래프 ───── */
 .record-chart { margin: 0; }

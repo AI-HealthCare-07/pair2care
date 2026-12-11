@@ -7,9 +7,11 @@
 //  - 낮음: 단계 문장 없이 이번 주 활동만. 7-3은 MODEL 행만 봐서 검진 수치가 높아도 낮음일 수 있음 (12/11 현지 결정)
 //  - 기록 줄은 그 질환 탭(RECORD_TYPES trendDisease)의 이번 주 평균, 식단 줄은 고혈압 나트륨 %, 당뇨 열량
 //    (7-3 meal에 당류 평균이 없어서 당뇨는 열량만. 당류는 후속 제안)
+//  - 위험도 단계를 보여 주는 카드(주의·높음, 관리 중 + 다른 질환 단계)엔 의료 안내 한 줄 (AGENTS.md 5장, #359 현영 님 리뷰)
 
 import type { DashboardSummary, SummaryLog, SummaryMeal } from '../api/dashboard'
 import type { Disease, RiskLevel } from '../api/predictions'
+import { MEDICAL_NOTICE_LINES } from '../components/common/medicalNoticeText'
 import { formatAmount } from '../components/meal/mealFeedback'
 import { DISEASE_LABEL, LEVEL_LABEL, LEVEL_MESSAGE, MANAGED_MESSAGE, MANAGED_TITLE } from '../prediction/labels'
 import { RECORD_TYPES, formatLogValue, type RecordType } from './recordTypes'
@@ -23,9 +25,12 @@ export interface FocusLink {
 }
 
 export type FocusCard =
-  | { kind: 'MANAGED'; disease: Disease; title: string; message: string; extra: string | null; record: FocusLink & { text: string }; meal: string | null }
-  | { kind: 'ELEVATED'; disease: Disease; title: string; message: string; record: FocusLink & { text: string }; meal: string | null }
-  | { kind: 'ACTIVITY'; title: string; lines: string[]; link: FocusLink }
+  | { kind: 'MANAGED'; disease: Disease; title: string; message: string; extra: string | null; record: FocusLink & { text: string }; meal: string | null; notice: string | null }
+  | { kind: 'ELEVATED'; disease: Disease; title: string; message: string; record: FocusLink & { text: string }; meal: string | null; notice: string }
+  | { kind: 'ACTIVITY'; title: string; lines: string[]; link: FocusLink; notice: null }
+
+/** 카드 안 회색 한 줄. 화면 맨 아래 MedicalNotice와 같은 문장 */
+const CARD_NOTICE = MEDICAL_NOTICE_LINES.join(' ')
 
 const typeOf = (match: (type: RecordType) => boolean): RecordType => RECORD_TYPES.find(match) as RecordType
 const linkTo = (type: RecordType): FocusLink => ({ to: `/records/${type.kind}`, label: `${type.title} 기록 보기` })
@@ -85,12 +90,13 @@ export function buildFocusCard(summary: DashboardSummary): FocusCard | null {
       extra: other ? `${DISEASE_LABEL[other.disease]} 위험도 참고값은 ${levelIs(other.level)}.` : null,
       record: recordLine(disease, summary.logs),
       meal: mealLine(disease, summary.meal),
+      notice: other ? CARD_NOTICE : null,
     }
   }
 
   const row = summary.latest_risk.find((r) => r.disease === disease)
   if (!row) return null
-  if (!isElevated(row.level)) return { kind: 'ACTIVITY', title: '이번 주 활동', ...activityLines(summary.logs) }
+  if (!isElevated(row.level)) return { kind: 'ACTIVITY', title: '이번 주 활동', ...activityLines(summary.logs), notice: null }
   return {
     kind: 'ELEVATED',
     disease,
@@ -98,5 +104,6 @@ export function buildFocusCard(summary: DashboardSummary): FocusCard | null {
     message: LEVEL_MESSAGE[row.level],
     record: recordLine(disease, summary.logs),
     meal: mealLine(disease, summary.meal),
+    notice: CARD_NOTICE,
   }
 }

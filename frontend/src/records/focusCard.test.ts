@@ -65,6 +65,24 @@ describe('buildFocusCard 경우 나누기', () => {
   })
 })
 
+describe('맞춤 카드 의료 안내 한 줄 (AGENTS.md 5장, #359 현영 님 리뷰)', () => {
+  const NOTICE = '의료 진단이 아닌 참고값이에요. 정확한 판단은 의사와 상담해 주세요.'
+
+  it('위험도 단계를 보여 주는 카드엔 안내 (주의·높음 카드, 관리 중 + 다른 질환 단계 한 줄)', () => {
+    const elevated = buildFocusCard(summary({ priority_disease: 'DIABETES', latest_risk: [risk('DIABETES', 'CAUTION')] }))
+    expect(elevated).toMatchObject({ notice: NOTICE })
+    const managedWithOther = buildFocusCard(summary({ priority_disease: 'HYPERTENSION', managed_diseases: ['HYPERTENSION'], latest_risk: [risk('DIABETES', 'HIGH')] }))
+    expect(managedWithOther).toMatchObject({ notice: NOTICE })
+  })
+
+  it('단계를 안 보여 주는 카드엔 없음 (관리 중만, 낮음 활동 카드)', () => {
+    const managed = buildFocusCard(summary({ priority_disease: 'HYPERTENSION', managed_diseases: ['HYPERTENSION'] }))
+    expect(managed).toMatchObject({ notice: null })
+    const activity = buildFocusCard(summary({ priority_disease: 'HYPERTENSION', latest_risk: [risk('HYPERTENSION', 'LOW')] }))
+    expect(activity).toMatchObject({ notice: null })
+  })
+})
+
 describe('buildFocusCard 줄 내용', () => {
   const htn = { priority_disease: 'HYPERTENSION' as const, latest_risk: [risk('HYPERTENSION', 'CAUTION')] }
   const dm = { priority_disease: 'DIABETES' as const, managed_diseases: ['DIABETES' as const] }
@@ -99,6 +117,7 @@ describe('buildFocusCard 줄 내용', () => {
       title: '이번 주 활동',
       lines: ['걸음 수 하루 평균 6,120보 (3일 기록)', '운동 합계 60분 (2번 기록)'],
       link: { to: '/records/steps', label: '걸음 수 기록 보기' },
+      notice: null,
     })
     expect(buildFocusCard(summary({ ...low, logs: { EXERCISE: { count: 1, avg_value: 20, total_value: 20 } } }))).toMatchObject({ lines: ['운동 합계 20분 (1번 기록)'] })
     expect(buildFocusCard(summary({ ...low }))).toMatchObject({ lines: ['이번 주 걸음 수와 운동 기록이 아직 없어요.'] })
