@@ -32,4 +32,5 @@
 .chat-notice { display: flex; align-items: flex-start; gap: 8px; position: sticky; top: 56px; z-index: 1; margin: -16px -16px 0; padding: 10px 16px; background: rgba(244, 245, 252, 0.8); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); /* 반투명 (--color-bg 바탕, 12/11 지연) */ color: var(--color-muted); font-size: 13px; line-height: 1.5; word-break: keep-all; }
 .ui-btn.chat-form__send { flex: 0 0 auto; width: 56px; height: 56px; padding: 0; } /* 정사각형 (높이는 .ui-btn 56px 접근성 기준). .ui-btn 좌우 여백 24px을 이겨야 아이콘 자리가 생김 */
 .chat-form__send svg { flex-shrink: 0; }
-.chat-preview { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--color-warn-bg); color: var(--color-warn-text); font-size: 13px; line-height: 1.5; word-break: keep-all; }
+/* 팀 미리보기 : 고정 줄을 노란 바탕으로 (예시 답이라는 걸 스크롤해도 보이게) */
+.chat-notice.chat-notice--preview { background: var(--color-warn-bg); color: var(--color-warn-text); }
