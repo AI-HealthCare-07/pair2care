@@ -101,20 +101,20 @@ export async function readChallenge(id: number, signal: AbortSignal) {
   }
 }
 
-export async function checkChallenge(id: number) {
+export async function checkChallenge(id: number, day = dateInSeoul()) {
   if (isChallengeDemo) return (await loadMock()).checkChallenge(id)
   const response = await apiFetch('/challenges/' + id + '/checks', {
     method: 'POST',
-    body: JSON.stringify({ checked_on: dateInSeoul() }),
+    body: JSON.stringify({ checked_on: day }),
   })
   if (!response.ok) throw await toApiError(response)
   const payload: { this_week: Challenge['this_week'] } = await response.json()
   return payload.this_week
 }
 
-export async function undoChallengeCheck(id: number) {
+export async function undoChallengeCheck(id: number, day = dateInSeoul()) {
   if (isChallengeDemo) return (await loadMock()).undoChallengeCheck(id)
-  const response = await apiFetch('/challenges/' + id + '/checks/' + dateInSeoul(), { method: 'DELETE' })
+  const response = await apiFetch('/challenges/' + id + '/checks/' + day, { method: 'DELETE' })
   if (!response.ok) throw await toApiError(response)
 }
 

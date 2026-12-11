@@ -68,10 +68,11 @@ export default function ChallengeDetailPage() {
     const checkedToday = result.checkedToday
     setSaving(true)
     setSaveError('')
+    // 요청에 쓴 날짜로 달력도 고침 (자정 넘어 응답이 와도 같은 날, CodeRabbit #353)
+    const day = dateInSeoul()
     try {
-      if (checkedToday) await undoChallengeCheck(challengeId)
-      else await checkChallenge(challengeId)
-      const day = dateInSeoul()
+      if (checkedToday) await undoChallengeCheck(challengeId, day)
+      else await checkChallenge(challengeId, day)
       // 달력과 누적도 같이 (CodeRabbit #353)
       setResult((current) =>
         current?.id === challengeId
