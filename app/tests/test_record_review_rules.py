@@ -273,3 +273,28 @@ def test_this_week_comparison_ignores_records_after_today() -> None:
     facts = review_facts(this_week, last_week, THIS_MONDAY, TODAY, "this_week", "ALCOHOL").facts
 
     assert facts["vs_last_week"] == {"ALCOHOL": {"total": {"direction": "SAME", "difference": 0.0}}}
+
+
+def test_fallback_says_change_from_previous_week_without_judging() -> None:
+    # facts의 vs_last_week도 기본 문장에 (LLM이 실패해도 비교가 나가게). 늘었다·줄었다만, 좋다·나쁘다는 안 씀
+    last = [log(HealthLogType.BLOOD_PRESSURE, 23, "134", "85.3"), log(HealthLogType.STEPS, 23, "5000")]
+    rows = [log(HealthLogType.BLOOD_PRESSURE, 30, "130.5", "85"), log(HealthLogType.STEPS, 30, "6000")]
+
+    this_week = record_review_fallback(review_facts(rows, last, THIS_MONDAY, TODAY, "this_week", None))
+    last_week = record_review_fallback(review_facts(rows, last, THIS_MONDAY, TODAY, "last_week", None))
+
+    assert "지난주 같은 요일까지보다 혈압은 수축기 3.5 줄었고, 이완기 0.3 줄었어요." in this_week
+    assert "지난주 같은 요일까지보다 걸음 수는 하루 평균 1000보 늘었어요." in this_week
+    assert "그 전 주보다 혈압은 수축기 3.5 줄었고, 이완기 0.3 줄었어요." in last_week
+    for word in ("좋아졌", "나빠졌", "개선", "악화"):
+        assert word not in this_week
+
+
+def test_fallback_change_sentence_for_same_and_totals() -> None:
+    last = [log(HealthLogType.ALCOHOL, 23, "3"), log(HealthLogType.WEIGHT, 23, "70")]
+    rows = [log(HealthLogType.ALCOHOL, 30, "1"), log(HealthLogType.WEIGHT, 30, "70")]
+
+    text = record_review_fallback(review_facts(rows, last, THIS_MONDAY, TODAY, "this_week", None))
+
+    assert "지난주 같은 요일까지보다 음주는 합계 2잔 줄었어요." in text
+    assert "지난주 같은 요일까지보다 체중은 평균이 같아요." in text
