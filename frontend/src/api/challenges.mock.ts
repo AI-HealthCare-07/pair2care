@@ -2,7 +2,7 @@ import { dateInSeoul, type Challenge, type ChallengeCreateBody, type ChallengePr
 import type { CrisisNotice } from './crisisNotice'
 import { ApiError } from './client'
 import { partnerNickname } from './pairs.mock'
-import { WEEKDAYS, weekdayOf } from '../challenges/progress'
+import { WEEKDAYS, weekStartOf, weekdayOf } from '../challenges/progress'
 
 const demoChallenges: Challenge[] = [
   { id: 1, title: '점심 후 10분 걷기', challenge_template_id: 1, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 2, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 9, streak_weeks: 2 },
@@ -26,34 +26,85 @@ function findChallenge(id: number): Challenge {
   return challenge
 }
 
+// 가짜 모드에서 새로 만든 챌린지는 고른 기간 그대로, 기록 없이 시작 (CodeRabbit #353)
+const createdPeriods: Record<number, { startsOn: string; endsOn: string | null }> = {}
+
+// 상세 기간, 기록 데모 : 3주 전 월요일에 시작, 4주짜리. 3번은 지난주에 끝난 챌린지
+function demoPeriod(id: number): { startsOn: string; endsOn: string | null } {
+  const monday = weekStartOf(dateInSeoul())
+  const shift = (date: string, days: number) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10)
+  if (id === 3) return { startsOn: shift(monday, -28), endsOn: shift(monday, -1) }
+  if (id === 2) return { startsOn: shift(monday, -14), endsOn: null }
+  return { startsOn: shift(monday, -21), endsOn: shift(monday, 6) }
+}
+
+/** 지난 주들은 목표 근처로 채우고, 이번 주는 목록의 this_week, checked_today와 맞춤 */
+function demoChecks(challenge: Challenge, startsOn: string): string[] {
+  const monday = weekStartOf(dateInSeoul())
+  const at = (date: string, days: number) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10)
+  const past: string[] = []
+  for (let week = Date.parse(startsOn + 'T00:00:00Z'); week < Date.parse(monday + 'T00:00:00Z'); week += 7 * 86_400_000) {
+    const start = new Date(week).toISOString().slice(0, 10)
+    const count = Math.max(0, challenge.this_week.target - (past.length % 2)) // 주마다 목표, 목표-1 번갈아
+    for (let i = 0; i < count; i += 1) past.push(at(start, (i * 2) % 7))
+  }
+  const thisWeek = myCheckedDays(challenge).map((day) => at(monday, WEEKDAYS.indexOf(day)))
+  return [...past, ...thisWeek]
+}
+
 export function readChallenge(id: number) {
   const challenge = findChallenge(id)
+  const created = createdPeriods[id]
+  const { startsOn, endsOn } = created ?? demoPeriod(id)
+  const isOver = endsOn !== null && dateInSeoul() > endsOn
   return {
     id,
     title: challenge.title,
     timesPerWeek: challenge.this_week.target,
-    canCheck: !challenge.decision_required,
+    canCheck: !challenge.decision_required && !isOver,
     checkedToday: challenge.checked_today,
+    startsOn,
+    endsOn,
+    isOver,
+    partners: partners[id] ? [partners[id].nickname] : [],
+    myChecks: withDateChecks(id, created ? [] : demoChecks(challenge, startsOn)),
   }
 }
 
-export function checkChallenge(id: number) {
+// 체험 모드도 요청 날짜별로 기록을 남김 (지희 #353). 오늘이 아닌 날(자정 넘어 온 어제 요청 등)도 그 날짜로
+const addedChecks: Record<number, Set<string>> = {}
+const removedChecks: Record<number, Set<string>> = {}
+const setOf = (store: Record<number, Set<string>>, id: number) => (store[id] ??= new Set())
+
+/** 기본 데모 기록 + 날짜별로 체크, 취소한 것 */
+function withDateChecks(id: number, base: string[]): string[] {
+  const removed = setOf(removedChecks, id)
+  return [...new Set([...base.filter((day) => !removed.has(day)), ...setOf(addedChecks, id)])].sort()
+}
+
+export function checkChallenge(id: number, day = dateInSeoul()) {
   const challenge = findChallenge(id)
-  if (!challenge.checked_today) {
-    challenge.checked_today = true
-    challenge.this_week = { ...challenge.this_week, checked: challenge.this_week.checked + 1 }
+  const before = readChallenge(id).myChecks.includes(day)
+  setOf(addedChecks, id).add(day)
+  setOf(removedChecks, id).delete(day)
+  if (!before) {
+    if (weekStartOf(day) === weekStartOf(dateInSeoul())) challenge.this_week = { ...challenge.this_week, checked: challenge.this_week.checked + 1 }
     challenge.total_checked = (challenge.total_checked ?? 0) + 1 // 실제로 체크가 바뀔 때만 누적도 (#258 CodeRabbit)
   }
+  if (day === dateInSeoul()) challenge.checked_today = true
   return challenge.this_week
 }
 
-export function undoChallengeCheck(id: number) {
+export function undoChallengeCheck(id: number, day = dateInSeoul()) {
   const challenge = findChallenge(id)
-  if (challenge.checked_today) {
-    challenge.checked_today = false
-    challenge.this_week = { ...challenge.this_week, checked: Math.max(0, challenge.this_week.checked - 1) }
+  const before = readChallenge(id).myChecks.includes(day)
+  setOf(addedChecks, id).delete(day)
+  setOf(removedChecks, id).add(day)
+  if (before) {
+    if (weekStartOf(day) === weekStartOf(dateInSeoul())) challenge.this_week = { ...challenge.this_week, checked: Math.max(0, challenge.this_week.checked - 1) }
     challenge.total_checked = Math.max(0, (challenge.total_checked ?? 0) - 1)
   }
+  if (day === dateInSeoul()) challenge.checked_today = false
 }
 
 export function readNextChallenge(): NextChallenge | null {
@@ -110,6 +161,7 @@ export function createChallenge(body: ChallengeCreateBody): { id: number; crisis
   })
   // shortcut: 가짜 모드는 초대받은 짝꿍이 바로 함께하는 것으로 둠 (실서버는 상대가 8-8 join 해야 JOINED). 수락 대기 화면은 API 나온 뒤
   const partnerName = body.mode === 'PAIR' && body.invite_user_ids[0] !== undefined ? partnerNickname(body.invite_user_ids[0]) : null
+  createdPeriods[id] = { startsOn: body.starts_on, endsOn: body.ends_on }
   if (partnerName) partners[id] = { nickname: partnerName, target: body.times_per_week, checkedDays: [] }
   const compact = (body.title ?? '').replace(/\s/g, '')
   return { id, crisisNotice: DEMO_CRISIS_WORDS.some((word) => compact.includes(word)) ? DEMO_CRISIS_NOTICE : null }

@@ -7,7 +7,9 @@ import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import { checkChallenge, dateInSeoul, readChallenge, readChallengeProgress, undoChallengeCheck, type ChallengeProgress } from '../api/challenges'
 import { isPairChallengeEnabled } from '../api/pairs'
-import { WEEKDAY_LABEL, memberSummary, slots, weekStartOf } from '../challenges/progress'
+import { WEEKDAYS, WEEKDAY_LABEL, memberSummary, slots, weekStartOf, withToday } from '../challenges/progress'
+import { useSeoulToday } from '../challenges/seoulToday'
+import { monthDay, periodText, recordWeeks } from '../challenges/record'
 import '../components/challenge/challenge.css'
 import '../components/pair/pair.css'
 
@@ -31,24 +33,28 @@ export default function ChallengeDetailPage() {
   const [saveError, setSaveError] = useState('')
   const [saving, setSaving] = useState(false)
   const challengeId = Number(id)
+  // 화면 기준 날짜 (KST). 자정, 화면 복귀, 체크 응답 때 다시 확인 → 버튼, 시작과 종료 여부, 진행도, 기록이 같은 날짜로 (지희 #353)
+  const [today, refreshToday] = useSeoulToday()
+  const thisWeek = weekStartOf(today)
   // 8-11 함께 채운 칸 (짝꿍 API와 같이 생김). 못 불러와도 상세는 그대로 보이게 카드만 뺌
   // 받은 챌린지 id와 같이 저장해서, 다른 챌린지로 넘어갔을 때 앞 챌린지 칸이 남지 않게 (#283 CodeRabbit)
-  const [progressState, setProgress] = useState<{ forId: number; value: ChallengeProgress } | null>(null)
-  const progress = progressState?.forId === challengeId ? progressState.value : null
+  // 주도 같이 저장해서, 날짜가 바뀌어 새 주가 되면 새 응답이 오기 전까지 지난주 칸을 숨김
+  const [progressState, setProgress] = useState<{ forId: number; forWeek: string; value: ChallengeProgress } | null>(null)
+  const progress = progressState?.forId === challengeId && progressState.forWeek === thisWeek ? progressState.value : null
   const [progressKey, setProgressKey] = useState(0) // 체크를 바꾸면 늘려서 다시 부름
 
   useEffect(() => {
     if (!isPairChallengeEnabled || !Number.isSafeInteger(challengeId) || challengeId < 1) return
     const controller = new AbortController()
-    readChallengeProgress(challengeId, weekStartOf(dateInSeoul()), controller.signal)
+    readChallengeProgress(challengeId, thisWeek, controller.signal)
       .then((value) => {
-        if (!controller.signal.aborted) setProgress({ forId: challengeId, value })
+        if (!controller.signal.aborted) setProgress({ forId: challengeId, forWeek: thisWeek, value })
       })
       .catch(() => {
         if (!controller.signal.aborted) setProgress(null)
       })
     return () => controller.abort()
-  }, [challengeId, progressKey])
+  }, [challengeId, progressKey, thisWeek])
 
   useEffect(() => {
     if (!Number.isSafeInteger(challengeId) || challengeId < 1) return
@@ -61,16 +67,35 @@ export default function ChallengeDetailPage() {
     return () => controller.abort()
   }, [challengeId])
 
+  // 종료 여부와 체크 가능은 불러온 날이 아니라 화면 기준 날짜로 다시 계산
+  // (불러온 뒤 종료일이 지나면 마지막 주를 기록에 넣고, 시작 전엔 체크를 막음. 서버도 시작 전 체크는 거절)
+  const detail = result && result.id === challengeId ? withToday(result, today) : undefined
+
   async function toggleCheck() {
-    if (!result?.canCheck || saving) return
-    const checkedToday = result.checkedToday
+    if (!detail?.canCheck || saving) return
+    // 요청에 쓴 날짜로 달력도 고침 (자정 넘어 응답이 와도 같은 날, CodeRabbit #353)
+    const day = dateInSeoul()
+    // 화면을 그린 뒤 자정이 지났으면 쓰지 않고 오늘 기준으로 다시 그림 (어제 버튼으로 오늘 체크가 생기지 않게, CodeRabbit #353)
+    if (day !== today) {
+      refreshToday()
+      setSaveError('날짜가 바뀌었어요. 오늘 기준으로 다시 확인하고 눌러 주세요.')
+      return
+    }
     setSaving(true)
     setSaveError('')
+    // 체크할지 취소할지도 그 날짜에 기록이 있는지로 (자정이 지난 화면에서 어제 값으로 뒤집지 않게, 지희 #353)
+    const wasChecked = detail.myChecks.includes(day)
     try {
-      if (checkedToday) await undoChallengeCheck(challengeId)
-      else await checkChallenge(challengeId)
-      setResult((current) => current?.id === challengeId ? { ...current, checkedToday: !checkedToday } : current)
+      if (wasChecked) await undoChallengeCheck(challengeId, day)
+      else await checkChallenge(challengeId, day)
+      // 달력과 누적도 같이 (CodeRabbit #353). checkedToday는 바뀐 기록과 지금 날짜로 다시 계산
+      setResult((current) => {
+        if (current?.id !== challengeId) return current
+        const myChecks = wasChecked ? current.myChecks.filter((date) => date !== day) : [...current.myChecks, day]
+        return { ...current, myChecks, checkedToday: myChecks.includes(dateInSeoul()) }
+      })
       setProgressKey((key) => key + 1)
+      refreshToday() // 응답이 자정을 넘겨 왔으면 화면도 새 날짜로
     } catch (problem) {
       setSaveError(problem instanceof Error ? problem.message : '완료 체크를 저장하지 못했어요.')
     } finally {
@@ -79,6 +104,8 @@ export default function ChallengeDetailPage() {
   }
 
   const validId = Number.isSafeInteger(challengeId) && challengeId > 0
+  // 버튼과 완료 안내는 기록과 지금 한국 날짜로 판단 (달력과 같은 기준, 지희 #353)
+  const checkedToday = detail ? detail.myChecks.includes(today) : false
   return (
     <div className="challenge-detail">
       <TopBar title="챌린지" onBack={back} />
@@ -92,18 +119,18 @@ export default function ChallengeDetailPage() {
           ) : result?.id === challengeId ? (
             <>
               <h1 className="challenge-detail__title">{result.title}</h1>
-              <p className="challenge-muted">주 {result.timesPerWeek}회</p>
-              {result.checkedToday && <p role="status">오늘 완료했어요.</p>}
-              {result.canCheck && (
+              <p className="challenge-muted">{periodText(result.startsOn, result.endsOn, today).where}</p>
+              {checkedToday && <p role="status">오늘 완료했어요.</p>}
+              {detail?.canCheck && (
                 <Button
-                  variant={result.checkedToday ? 'secondary' : 'primary'}
+                  variant={checkedToday ? 'secondary' : 'primary'}
                   fullWidth
                   loading={saving}
                   onClick={() => {
                     void toggleCheck()
                   }}
                 >
-                  {result.checkedToday ? '완료 체크 취소' : '오늘 완료 체크'}
+                  {checkedToday ? '완료 체크 취소' : '오늘 완료 체크'}
                 </Button>
               )}
               {saveError && (
@@ -116,7 +143,8 @@ export default function ChallengeDetailPage() {
             <p role="status">챌린지를 불러오고 있어요.</p>
           )}
         </section>
-        {progress && validId && result?.id === challengeId && (
+        {detail && <ChallengeSettings challenge={detail} today={today} />}
+        {progress && detail && !detail.isOver && (
           <section className="challenge-detail__card" aria-labelledby="progress-title">
             <h2 id="progress-title" className="challenge-section__title">
               {progress.members.length > 1 ? '이번 주 함께 채운 칸' : '이번 주 채운 칸'}
@@ -142,7 +170,84 @@ export default function ChallengeDetailPage() {
             {progress.members.length > 1 && <p className="challenge-muted">짝꿍에게는 날짜별 완료 여부만 보여요.</p>}
           </section>
         )}
+        {detail && <ChallengeRecord challenge={detail} today={today} />}
       </div>
     </div>
+  )
+}
+
+type Detail = Awaited<ReturnType<typeof readChallenge>>
+
+/** 기간과 설정 (12/10 "상세에 체크 버튼만 있음" 의견) */
+function ChallengeSettings({ challenge, today }: { challenge: Detail; today: string }) {
+  const period = periodText(challenge.startsOn, challenge.endsOn, today)
+  return (
+    <section className="challenge-detail__card" aria-labelledby="settings-title">
+      <h2 id="settings-title" className="challenge-section__title">
+        기간과 설정
+      </h2>
+      <dl className="challenge-facts">
+        <div>
+          <dt>기간</dt>
+          <dd>{period.range}</dd>
+        </div>
+        <div>
+          <dt>목표</dt>
+          <dd>주 {challenge.timesPerWeek}회</dd>
+        </div>
+        <div>
+          <dt>함께</dt>
+          <dd>{challenge.partners.length > 0 ? `${challenge.partners.join(', ')}님과 함께` : '혼자 하기'}</dd>
+        </div>
+      </dl>
+    </section>
+  )
+}
+
+/** 내 기록 : 누적, 목표 채운 주, 주별 칸 (최신 주가 위) */
+function ChallengeRecord({ challenge, today }: { challenge: Detail; today: string }) {
+  const weeks = recordWeeks(challenge.startsOn, challenge.endsOn, challenge.myChecks, challenge.timesPerWeek, today)
+  if (weeks.length === 0) return null
+  const total = weeks.reduce((sum, week) => sum + week.checked, 0)
+  // 이번 주는 아직 진행 중이라 "채운 주"에서 빼고 셈 (8-9 연속과 같은 기준). 끝난 챌린지는 마지막 주까지
+  const finished = challenge.isOver ? weeks : weeks.filter((week) => week.weekStart !== weekStartOf(today))
+  const met = finished.filter((week) => week.isMet).length
+  return (
+    <section className="challenge-detail__card" aria-labelledby="record-title">
+      <h2 id="record-title" className="challenge-section__title">
+        내 기록
+      </h2>
+      <p className="challenge-record__total">
+        누적 {total}번{finished.length > 0 && <span className="challenge-muted">, 목표 채운 주 {finished.length}주 중 {met}주</span>}
+      </p>
+      <div className="challenge-record__head" aria-hidden="true">
+        <span />
+        {WEEKDAYS.map((day) => (
+          <span key={day}>{WEEKDAY_LABEL[day]}</span>
+        ))}
+      </div>
+      <ul className="challenge-record">
+        {weeks.map((week) => (
+          <li key={week.weekStart} className={week.isMet ? 'challenge-record__week is-met' : 'challenge-record__week'}>
+            <span className="challenge-record__label">
+              {monthDay(week.weekStart)}
+              <span className="ui-visually-hidden">
+                {' '}
+                주, {week.checked}번{week.isMet ? ', 목표 채움' : ''}
+                {week.checked > 0 && `, ${week.days.flatMap((day, i) => (day.isChecked && day.isInPeriod ? [WEEKDAY_LABEL[WEEKDAYS[i]]] : [])).join(' ')} 완료`}
+              </span>
+            </span>
+            {week.days.map((day) => (
+              <span
+                key={day.date}
+                aria-hidden="true"
+                className={`challenge-record__day${day.isChecked && day.isInPeriod ? ' is-checked' : ''}${day.isInPeriod ? '' : ' is-out'}`}
+              />
+            ))}
+          </li>
+        ))}
+      </ul>
+      <p className="challenge-muted">진한 칸은 완료한 날, 테두리 주는 목표를 채운 주예요.</p>
+    </section>
   )
 }
