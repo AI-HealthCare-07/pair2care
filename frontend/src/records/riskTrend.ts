@@ -18,6 +18,12 @@ export function trendCardKind(series: TrendSeries | undefined): 'MANAGED' | 'TRE
   return series.points.length > 0 ? 'TREND' : null
 }
 
+/**
+ * 관리 중일 때 추이 자리 한 줄. 맨 위 맞춤 카드 제목이 이미 "○○ 관리 중"이라 같은 말을 되풀이하지 않고,
+ * 이 자리에 왜 막대가 없는지만 말함 (#359 지연 님). 진단받은 질환은 예측하지 않음 (api.md 5-0 managed_diseases)
+ */
+export const MANAGED_TREND_NOTE = '관리 중인 질환이라 위험도 추이를 따로 계산하지 않아요.'
+
 /** "2026-11-16" → "11/16 주" */
 export function weekLabel(weekStart: string): string {
   const [, month, day] = weekStart.split('-').map(Number)

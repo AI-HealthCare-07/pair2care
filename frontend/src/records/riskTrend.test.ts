@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TrendPoint, TrendSeries } from '../api/dashboard'
 import type { ModelPredictionDetail } from '../api/predictions'
-import { barPercent, changedInputRows, dropNote, droppedPrediction, healthAgeTrendText, trendCardKind, weekLabel } from './riskTrend'
+import { barPercent, changedInputRows, dropNote, droppedPrediction, healthAgeTrendText, MANAGED_TREND_NOTE, trendCardKind, weekLabel } from './riskTrend'
 
 const point = (score: number, id: number): TrendPoint => ({
   week_start: '2026-11-16',
@@ -131,5 +131,9 @@ describe('trendCardKind (진단받은 질환은 추이 대신 관리 중 카드,
     expect(trendCardKind(series(false, [point(40, 1)]))).toBe('TREND')
     expect(trendCardKind(series(false, []))).toBeNull()
     expect(trendCardKind(undefined)).toBeNull()
+  })
+  it('관리 중 카드는 맨 위 맞춤 카드와 같은 말을 되풀이하지 않고 추이 자리의 역할을 말함 (#359 지연 님)', () => {
+    expect(MANAGED_TREND_NOTE).toBe('관리 중인 질환이라 위험도 추이를 따로 계산하지 않아요.')
+    expect(MANAGED_TREND_NOTE).not.toMatch(/진단|확정/) // 예측 화면 문구 규칙
   })
 })
