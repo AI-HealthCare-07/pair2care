@@ -38,8 +38,8 @@ export default function ChallengeCreatePage() {
   const presetPartner = (isPairChallengeEnabled && Number(searchParams.get('partner'))) || null
   const [partners, setPartners] = useState<Pair[] | null>(null)
   const [partnersError, setPartnersError] = useState<string | null>(null)
-  // 보내고 아직 수락 전인 초대 수 (현지 의견, 12/11). 못 불러왔으면 null
-  const [pendingCount, setPendingCount] = useState<number | null>(null)
+  // 보내고 아직 수락 전인 초대 수 (현지 의견, 12/11). 불러오는 중 undefined, 못 불러왔으면 null
+  const [pendingCount, setPendingCount] = useState<number | null>()
   const [today] = useState(() => dateInSeoul())
   const [templates, setTemplates] = useState<ChallengeTemplate[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -106,21 +106,30 @@ export default function ChallengeCreatePage() {
   useEffect(() => {
     if (!isPairChallengeEnabled) return
     const controller = new AbortController()
-    // 보낸 초대를 못 불러오면 null로 두고, 짝꿍이 없을 때만 실패 문구로 (짝꿍이 있으면 칩만 보면 돼서 그대로, 현지 리뷰)
-    Promise.all([listPairs('ACCEPTED', controller.signal), listPairs('PENDING', controller.signal).catch(() => null)])
-      .then(([items, pending]) => {
+    // 보낸 초대는 안내 문구에만 써서 따로 부름. 기다리거나 실패해도 짝꿍 고르기와 저장은 막지 않음 (#369 CodeRabbit)
+    // 못 불러오면 null로 두고, 짝꿍이 없을 때만 실패 문구로 (현지 리뷰)
+    listPairs('PENDING', controller.signal)
+      .then((pending) => {
+        if (!controller.signal.aborted) setPendingCount(pending.length)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPendingCount(null)
+      })
+    listPairs('ACCEPTED', controller.signal)
+      .then((items) => {
         if (controller.signal.aborted) return
-        setPendingCount(pending ? pending.length : null)
         setPartners(items)
         // 주소로 넘어온 짝꿍이 내 짝꿍 목록에 없으면 고른 걸 풀어 둠 (초대는 수락된 짝꿍에게만, #283 CodeRabbit)
         setForm((prev) =>
           prev.partnerUserId != null && !items.some((pair) => pair.partner?.user_id === prev.partnerUserId)
-            ? { ...prev, partnerUserId: null }
+            ? { ...prev, mode: 'SOLO', partnerUserId: null } // 풀 칩이 없을 수 있어서 짝꿍 없이 시작하게 (#369 CodeRabbit)
             : prev,
         )
       })
       .catch((problem: unknown) => {
-        if (!controller.signal.aborted) setPartnersError(problem instanceof ApiError ? problem.message : '짝꿍 목록을 불러오지 못했어요.')
+        if (controller.signal.aborted) return
+        setPartnersError(problem instanceof ApiError ? problem.message : '짝꿍 목록을 불러오지 못했어요.')
+        setForm((prev) => ({ ...prev, mode: 'SOLO', partnerUserId: null })) // 짝꿍을 확인할 수 없으니 짝꿍 없이만 시작
       })
     return () => controller.abort()
   }, [])
@@ -316,7 +325,7 @@ export default function ChallengeCreatePage() {
                 )}
               </fieldset>
             )}
-            {isPairChallengeEnabled && !partnersError && partners?.length === 0 && pendingCount !== null && (
+            {isPairChallengeEnabled && !partnersError && partners?.length === 0 && typeof pendingCount === 'number' && (
               <p className="challenge-muted">
                 {pendingCount > 0 ? (
                   <>
