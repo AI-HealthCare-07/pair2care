@@ -8,6 +8,7 @@ import pytest_asyncio
 from _pytest.fixtures import FixtureRequest
 from redis import Redis
 from tortoise import generate_config
+from tortoise.contrib import test as tortoise_test
 from tortoise.contrib.test import finalizer, initializer
 
 from app.core import config
@@ -56,3 +57,14 @@ def initialize(request: FixtureRequest) -> Generator[None, None]:
 @pytest_asyncio.fixture(autouse=True, scope="session")  # type: ignore[type-var]
 def event_loop() -> None:
     pass
+
+
+@pytest.fixture(autouse=True)
+def use_db_event_loop() -> None:
+    # tortoise TestCase는 테스트마다 "지금 지정된 이벤트 루프"를 쓰는데, DB 연결은 initialize가 만든 루프에 묶여 있음.
+    # 앞 테스트가 지금 루프를 비워 둔 채 끝나면(Windows에서 test_seed_feedback_cohort로 확인) TestCase가 새 루프를 만들어
+    # "Future attached to a different loop", "There is no current event loop"로 멈춤 → 테스트마다 DB 루프를 다시 지정.
+    # 새 루프를 만들거나 닫지 않음
+    loop = tortoise_test._LOOP
+    if loop is not None and not loop.is_closed():
+        asyncio.set_event_loop(loop)
