@@ -4,15 +4,18 @@
 //  - 식단 탭은 현지 님 MealsPage(/records/meals)로 이동 (RecordTabs가 같은 탭 줄을 그림)
 //  - 카드: 최근 2주 그래프(7-2 하루 평균, 가로는 날짜) + 최근 기록 목록(6-2 원래 값) + [+ 오늘 ○○ 기록하기] → 입력 화면(M07-c)
 //  - 혈압 탭엔 고혈압, 혈당 탭엔 당뇨 위험도 추이 카드 (7-1, RiskTrendCard)
-//  - 맨 위 "이번 주 설문" 카드 (S-11 진입, 7-3 weekly_survey_done) → 이번 주 챌린지 달성률 카드 (8-9·8-13, ChallengeRateCard). 탭과 상관없이 같은 카드
+//  - 맨 위 "나에게 맞춘 카드" (S-18 질환별, FocusCard) → "이번 주 설문" 카드 (S-11 진입, 7-3 weekly_survey_done) → 이번 주 챌린지 달성률 카드 (8-9·8-13, ChallengeRateCard). 탭과 상관없이 같은 카드
+//  - 7-3 요약은 여기서 한 번만 불러 두 카드에 나눠 줌 (12/11 지연 님 "첫 화면은 7-3 하나로"). 탭을 바꿔도 같은 화면이라 다시 안 부름
+//  - 가짜 모드: 주소 ?mock=normal|managed|activity|no_survey 로 맞춤 카드 경우 바꾸기 (api/dashboard.ts). 탭을 옮겨도 고른 경우 유지
 
-import { useEffect, useState } from 'react'
-import { Link, Navigate, useParams } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useState } from 'react'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
-import { getDailyPoints, type DayPoint } from '../api/dashboard'
+import { getDailyPoints, getDashboardSummary, setMockDashboardScenario, type DashboardSummary, type DayPoint } from '../api/dashboard'
 import { listHealthLogs, type HealthLog } from '../api/healthLogs'
 import MedicalNotice from '../components/common/MedicalNotice'
 import ChallengeRateCard from '../components/record/ChallengeRateCard'
+import FocusCard from '../components/record/FocusCard'
 import RecordChart from '../components/record/RecordChart'
 import RecordTabs from '../components/record/RecordTabs'
 import RiskTrendCard from '../components/record/RiskTrendCard'
@@ -27,12 +30,34 @@ type Load = { logs: HealthLog[]; days: DayPoint[]; from: string } | { error: str
 
 export default function RecordsPage() {
   const { kind } = useParams()
+  const [searchParams] = useSearchParams()
+  const mockScenario = searchParams.get('mock')
+  const [summary, setSummary] = useState<DashboardSummary | null>(null)
+
+  // 가짜 모드 경우는 layout effect로 먼저 정함. 자식(RiskTrendCard)의 effect가 부모 effect보다 먼저 돌아서,
+  // 보통 effect에서 정하면 추이 카드가 바뀌기 전 경우로 불러옴 (#359 CodeRabbit)
+  // 주소에 mock이 없으면(탭·기록 보기 링크로 옮김) 고른 경우를 그대로 둠
+  useLayoutEffect(() => {
+    if (mockScenario !== null) setMockDashboardScenario(mockScenario)
+  }, [mockScenario])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    getDashboardSummary(controller.signal)
+      .then(setSummary)
+      .catch(() => {
+        // 보조 카드들이라 실패하면 숨김 (WeeklySurveyCard 예전 동작과 같음)
+      })
+    return () => controller.abort()
+  }, [mockScenario])
+
   const type = recordTypeOf(kind)
   if (!type) return <Navigate to={`/records/${DEFAULT_RECORD_KIND}`} replace />
   return (
     <main className="record-page">
       <h1 className="record-page__title">기록</h1>
-      <WeeklySurveyCard />
+      <FocusCard summary={summary} />
+      <WeeklySurveyCard done={summary?.weekly_survey_done ?? null} />
       <ChallengeRateCard />
       <RecordTabs />
       {/* key: 탭을 바꾸면 카드 상태(불러오는 중·오류)를 새로 시작 */}

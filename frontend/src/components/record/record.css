@@ -70,6 +70,12 @@
 .record-card > .ui-btn { text-decoration: none; } /* Link에 버튼 모양을 입힌 것 → 밑줄 없앰 */
 .record-link { padding: 0; border: 0; background: none; color: var(--color-primary); font: inherit; text-decoration: underline; cursor: pointer; }
 
+/* ───── 맨 위 "나에게 맞춘 카드" (S-18 질환별, FocusCard) ───── */
+.focus-card__message { margin: 0; }
+.focus-card__extra { margin: 0; font-weight: 600; }
+.focus-card__lines { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 18px; line-height: 1.5; word-break: keep-all; }
+.focus-card__link { align-self: flex-start; color: var(--color-primary); font-weight: 600; text-decoration: none; }
+
 /* ───── 그래프 ───── */
 .record-chart { margin: 0; }
 .record-chart svg { display: block; width: 100%; height: 120px; overflow: visible; }
