@@ -174,6 +174,7 @@ export default function ChallengeCreatePage() {
     }
   }
 
+  const waitingPartners = isPairChallengeEnabled && form.mode === 'PAIR' && partners === null && !partnersError
   const loading = templates === null && !loadError && <p role="status">습관 목록을 불러오고 있어요.</p>
   const retry = loadError && (
     <div className="challenge-retry">
@@ -348,8 +349,9 @@ export default function ChallengeCreatePage() {
                 {serverError}
               </p>
             )}
-            <Button type="submit" fullWidth loading={saving}>
-              {saving ? '챌린지를 만들고 있어요' : '챌린지 시작하기'}
+            {/* 짝꿍을 정해 들어왔는데(?partner) 목록이 아직이면 잠깐 막음. 오류가 짝꿍 칸 안에 있어 안 보이는 걸 막음 (#369 현지, CodeRabbit) */}
+            <Button type="submit" fullWidth loading={saving || waitingPartners}>
+              {saving ? '챌린지를 만들고 있어요' : waitingPartners ? '짝꿍 목록을 불러오고 있어요' : '챌린지 시작하기'}
             </Button>
           </>
         )}
