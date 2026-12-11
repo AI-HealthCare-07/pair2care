@@ -46,7 +46,7 @@ const GENDERS: { value: Gender; label: string }[] = [
 ]
 
 const thisYear = new Date().getFullYear()
-// 만 14세 미만은 서버가 400 → 목록도 14년 전까지만 (같은 해 생일 전은 서버가 막음)
+// 만 14세 미만은 서버가 422 → 목록도 14년 전까지만 (같은 해 생일 전은 서버가 막음)
 const YEARS = Array.from({ length: thisYear - 14 - 1920 + 1 }, (_, i) => String(thisYear - 14 - i))
 const MONTHS = Array.from({ length: 12 }, (_, i) => String(i + 1))
 

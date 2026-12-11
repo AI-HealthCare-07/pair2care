@@ -80,6 +80,7 @@ class TestSignupAPI(TestCase):
         # 버전은 서버 현재 버전과 비교해야 아는 것이라 409 (api.md 1장)
         assert response.status_code == status.HTTP_409_CONFLICT
         assert response.json()["code"] == "TERMS_VERSION_MISMATCH"
+        assert response.json()["field"] == "consents"
 
     async def test_signup_under_14(self):
         # 422 + code, field → 화면이 생년월일 칸 아래에 문구를 띄움 (api.md 2-1)
