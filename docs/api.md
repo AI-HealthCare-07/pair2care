@@ -1027,7 +1027,7 @@ S-14, S-10 "이걸로 챌린지 만들기"
 | `PATCH /api/v1/challenges/{id}/me` | 참여자 | 개인 목표 변경 | 1~7, 다음 주 월요일부터 적용 (이번 주 칸 수가 바뀌지 않게) |
 | `PATCH /api/v1/challenges/{id}` | **호스트만** | 제목·기간·기본 횟수 수정 | 그 외 403 `"호스트만 바꿀 수 있어요."` |
 | `POST /api/v1/challenges/{id}/invites` | **호스트만** | 짝꿍 추가 초대 (INVITED) | 1:N만, 8-7과 같은 검사 (짝꿍만, 총 4명까지) |
-| `POST /api/v1/challenges/{id}/end` | **호스트만** | ACTIVE → ENDED, `ended_at = 지금` | `ends_on`(종료 예정일)은 그대로 둠 (지희 #354 리뷰). **JOINED가 나 혼자일 때만**. `ends_on`이 이미 지났으면(KST 오늘보다 앞) 409 `"이미 끝난 챌린지예요."` → `ended_at`은 늘 일찍 끝낸 시각만 뜻함 (#354 CodeRabbit). 같이 하는 사람이 있으면 409 `"함께하는 분이 있어서 끝낼 수 없어요."` 삭제가 아니라 ENDED (기록 보존) |
+| `POST /api/v1/challenges/{id}/end` | **호스트만** | ACTIVE → ENDED, `ended_at = 지금` | **`ended_at`과 아래 규칙은 12/10 초안 (정할 것 35번)**. `ends_on`(종료 예정일)은 그대로 둠 (지희 #354 리뷰). **JOINED가 나 혼자일 때만**. `ends_on`이 이미 지났으면(KST 오늘보다 앞) 409 `"이미 끝난 챌린지예요."` → `ended_at`은 늘 일찍 끝낸 시각만 뜻함 (#354 CodeRabbit). 같이 하는 사람이 있으면 409 `"함께하는 분이 있어서 끝낼 수 없어요."` 삭제가 아니라 ENDED (기록 보존) |
 
 **호스트가 나갈 때 — 1:N만 (호스트 넘기기)**
 ```json
@@ -1090,7 +1090,7 @@ POST /api/v1/challenges/{id}/leave
 - 대상 참여 상태 : `ACTIVE`는 지금처럼 INVITED, JOINED. `PAST`는 **JOINED로 끝까지 한 것만** (중간에 나간 LEFT는 1차에서 안 보임)
 - 목록 항목에 `starts_on`, `ends_on` 추가 (두 view 모두). `PAST` 항목엔 `ended_at`(중도 종료만, 아니면 null)과 `end_type` 추가 : `EARLY`(8-8 end로 일찍 끝냄) / `PERIOD_OVER`(기간이 다 됨). 중도 종료도 "실패"가 아니라 그동안 한 기록을 보여 주는 화면으로 (지희 #354 리뷰). `PAST` 항목의 `this_week`는 `null`, `checked_today`는 `false` (지난 챌린지엔 이번 주가 없음), `total_checked`, `streak_weeks`는 그대로
 - `view` 말고 그 밖의 값(소문자 포함)은 422. 기존 `status` 쿼리는 그대로 둠. 다만 `view`를 안 보내면 `ACTIVE`로 걸러서 **`status=ACTIVE`만 보내던 화면(목록, 홈)도 종료일 지난 챌린지를 더는 안 받음** (이게 목적, 화면 쪽 바꿀 것 없음)
-- 상세(아래)는 `ended_at`만 추가. 화면은 `ends_on`이 지났거나 `ended_at`이 있으면 끝난 챌린지로 보여 줌 (#353). 끝난 챌린지 상세에서 보여 줄 것 (1차) : 실제 참여 기간(시작은 `starts_on`과 내 `joined_at` KST 날짜 중 늦은 날, 끝은 `ended_at` 날짜, 없으면 `ends_on`. #354 CodeRabbit), 누적 실천 횟수, 주별 기록과 목표 채운 주(#353에 있음), **"다시 도전하기"**(S-14 만들기를 같은 습관, 같은 주 목표로 채워서 엶). 시작 전과 참여 기간의 건강 기록 변화는 비교 기준을 정해야 해서 기능 동결(12/20) 뒤 검토
+- 상세(아래)는 `ended_at`과 `my_started_on` 추가. `my_started_on` = 내 실제 참여 시작일, 서버가 `starts_on`과 내 `joined_at` KST 날짜 중 늦은 날로 계산해 줌 (화면이 `joined_at`을 따로 받지 않게, #354 CodeRabbit). 화면은 `ends_on`이 지났거나 `ended_at`이 있으면 끝난 챌린지로 보여 줌 (#353). 끝난 챌린지 상세에서 보여 줄 것 (1차) : 실제 참여 기간(시작은 `my_started_on`, 끝은 `ended_at` 날짜, 없으면 `ends_on`. #354 CodeRabbit). 시작하기 전에 끝낸 챌린지(끝난 날이 `my_started_on`보다 앞)는 기간을 거꾸로 보여 주지 않고 "시작하기 전에 끝낸 챌린지예요." 한 줄과 "다시 도전하기"만, 누적 실천 횟수, 주별 기록과 목표 채운 주(#353에 있음), **"다시 도전하기"**(S-14 만들기를 같은 습관, 같은 주 목표로 채워서 엶). 시작 전과 참여 기간의 건강 기록 변화는 비교 기준을 정해야 해서 기능 동결(12/20) 뒤 검토
 - **7-3 요약 카드 `challenge`도 같은 기준** (현영 #354 리뷰) : 지금은 `status = ACTIVE`만 보고 목표를 더해서 종료일 지난 챌린지가 분모에 남음. 종료일 지난 것은 빼되, **그 주 월요일 이후에 끝난 챌린지는 그 주까지는 넣음** (월~끝난 날 체크는 진짜 기록이라, 끝난 날은 `ended_at` 날짜, 없으면 `ends_on`). 서버 7-3은 현영
 - 8-8 `end`는 SOLO부터 먼저 (지금 8-7은 SOLO만 만듦). 끝내면 `ENDED`와 `ended_at`, 다음 조회부터 `PAST`로 감
 - ERD : `challenges.ended_at` DATETIME null 추가 (8-8 end에서만 채움, 기간 만료는 채우지 않음)
@@ -1133,7 +1133,7 @@ S-17 · 11/19 결정 "함께 채운 칸 ÷ 전체 칸"
 - `GET /api/v1/cheers?received=true` → 받은 응원 목록
 
 ### 8-13. 대시보드 연결
-- 7-3 요약 카드의 `challenge.achievement_rate` = 내 ACTIVE 챌린지들의 `Σ filled ÷ Σ target` (8-11과 같은 계산) → 정할 것 8번 해결안
+- 7-3 요약 카드의 `challenge.achievement_rate` = 내가 JOINED인 챌린지 중 그 주에 진행 중이던 것들(7-3 `challenge`와 같은 대상, 8-9 기준)의 `Σ filled ÷ Σ target` (8-11과 같은 계산) → 정할 것 8번 해결안
 
 
 ## 10. 식단 — `meals`, `foods` (여현지)
@@ -1874,4 +1874,4 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | 32 | 가이드·평가 세트 버전 기록 (11-9, REQ-NFR-019) | ✅ 11/27 확정: `prompt_version`과 `guide_version`은 따로 관리. 운영 추천(`recommendations`)엔 `model`·`prompt_version`·`guide_version`, 오프라인 평가 결과엔 `eval_dataset_version`까지 기록 | 김민준 |
 | 33 | 식단 사진 사전 점검 (10-1) | ✅ 12/4 확정 (현지 제안, 지희 동의): 10-1에서 형식·크기 검사 뒤, 사진·`meals` 저장 전에 흐림·밝기·크기·얼굴(셀카) 검사 → 422 `detail`만(`code` 없음). 공통 함수 `app/services/meal_precheck.py`(OpenCV, DB 없음). 기준값은 음식 사진 5,383장을 잘못 막는 비율 1% 아래로 정함. 음식이 아닌 사진은 범위 밖 | 여현지(검사 함수)·이지희(10-1 연동) |
 | 34 | 식단 사진 저장소 (10-1) | ✅ 12/4 확정: S3 제공 안 됨 → 운영은 Cloudflare R2 `pair2care-meals`(비공개, 김지연 계정, 무료 범위), 로컬은 디스크. `meals.image_url`엔 저장 키, 응답엔 10분 서명 URL. 공통 함수 `app/services/meal_storage.py` | 이지희(10-1 연동)·김지연(R2 계정) |
-| 35 | 종료일 지난 챌린지 (8-9) | 12/10 초안 (지연 제안): DB `status`는 그대로, 목록 `view=ACTIVE/PAST`로 조회 때 날짜로 나눔. 목록에 `starts_on`, `ends_on` 추가. PAST는 JOINED만. 8-8 `end`는 SOLO 먼저. 7-3 요약 카드도 같은 기준(그 주에 끝난 것은 그 주까지). 중도 종료는 `ended_at` 따로 두고 `ends_on` 유지, PAST에 `end_type`, 끝난 챌린지 상세에 다시 도전하기 | 이지희(8장), 7-3 최현영 |
+| 35 | 종료일 지난 챌린지 (8-9) | 12/10 초안 (지연 제안): DB `status`는 그대로, 목록 `view=ACTIVE/PAST`로 조회 때 날짜로 나눔. 목록에 `starts_on`, `ends_on` 추가. PAST는 JOINED만. 8-8 `end`는 SOLO 먼저. 7-3 요약 카드도 같은 기준(그 주에 끝난 것은 그 주까지). 중도 종료는 `ended_at` 따로 두고 `ends_on` 유지, PAST에 `end_type`, 끝난 챌린지 상세에 다시 도전하기와 `my_started_on`(내 참여 시작일) | 이지희(8장), 7-3 최현영 |
