@@ -90,7 +90,7 @@ flowchart TD
     F --> M1["고혈압 모델 v2"]
     F --> M2["당뇨 모델 v2"]
     subgraph NEXT["앞으로: 사용자 데이터로 평가 (ml/retrain.py)"]
-    P["⑨ 사용자 설문 + 나중에 넣은 검진 수치로 정답 짝"] --> N{"⑩ 판정해도 되나<br/>위험, 정상 각 100명, 빈 회차 없음, 치우침 없음"}
+    P["⑨ 사용자 설문 + 나중에 넣은 검진 수치로 정답 짝"] --> N{"⑩ 판정해도 되나<br/>위험, 정상 각 100명, 빈 회차 없음<br/>모델이 쓰는 입력에 치우침이 확인되지 않음"}
     N -- "아니오" --> K0["판정 미룸, 지금 모델 유지"]
     N -- "예" --> N2["⑪ 후보 5개 비교 후 현재 모델(지금 v2)보다 확실히 나은 것만<br/>안전 검사 7개"]
     N2 --> T{"⑫ 모두 통과하나"}
@@ -110,7 +110,7 @@ flowchart TD
 | ⑦ | 예측 확률이 실제 비율과 맞아야 "34점 근처 사람 중 실제 위험 약 34%"로 읽을 수 있음. 보정 기울기 1.06 / 1.07, 평균 예측과 실제 차이 +0.2 / −0.4%p. 기울기의 목표는 1이고, 1보다 작으면 예측이 너무 극단적(과적합에서 흔함), 1보다 크면 너무 가운데로 몰림. 고정된 허용 범위는 문헌에 없어서 `ml.train`은 기울기를 MLflow(`test_calibration_slope`)에 남기기만 하고 판단은 사람이 함. 어긋나면 원인(평균이 밀렸는지, 특정 나이대나 성별인지, 전처리나 정답 규칙인지)을 보고 고쳐서 다시 학습하고, 그 전엔 서버 모델 교체 PR을 올리지 않음. 처방도 같은 문헌: 적은 표본과 과적합 막기(규제), 검증에서 어긋나면 절편부터 다시 맞추는 업데이트(재학습 ⑪이 이 방식). 0.8–1.2는 재학습 교체 판정에만 쓰는 우리 값 | [docs/model-comparison.md](../docs/model-comparison.md), [Van Calster 2019 BMC Med](https://pmc.ncbi.nlm.nih.gov/articles/PMC6912996/) "How to assess calibration?", "How to prevent or correct poor calibration?" |
 | ⑧ | 문항별 로그오즈 기여(계수 × (내 값 − 같은 성별 평균))를 더하면 기준 사람(같은 성별·나이, 7문항이 평균)과의 로그오즈 차이가 정확히 나옴. 확률·0~100점 차이는 문항별로 더해지지 않음. 화면 요인 "+N살"은 이 기여를 나이 계수로 나눈 값이고 BMI는 17–35로 잘라 계산해서, 점수 차이를 그대로 나눈 것은 아님. 가장 큰 요인이 BMI인 사람 74.5% / 59.9% | 국건영 집계 |
 | ⑨ | 사용자 데이터엔 정답이 없음. 예측값을 정답으로 쓰면 모델이 자기 답을 다시 배우게 되어, 나중에 들어온 검진 수치로만 정답을 붙임 | [docs/feedback-loop.md](../docs/feedback-loop.md) ② |
-| ⑩–⑫ | 사용자에게 더 잘 맞는지는 사용자 데이터로만 볼 수 있음. 사람이 적거나 치우쳤으면 판정하지 않음(⑩). 현재 모델(지금 v2)을 고치는 방법 5가지(그대로, 평균만 맞추기, 평균과 퍼짐 맞추기, 다시 학습 2가지)를 사람 단위 부트스트랩 Brier로 비교해 덜 고친 쪽부터 고르고, 고른 것이 현재 모델보다 확실히 나을 때만 안전 검사 7개로 넘어감(⑪). 다 통과해야 교체, 기준 탈락이면 담당자가 원인 확인(⑫). 자세한 기준은 feedback-loop.md ④. 지금은 실제 사용자가 없어 항상 유지 | [docs/feedback-loop.md](../docs/feedback-loop.md) ④, [Davis 2019 JAMIA](https://pmc.ncbi.nlm.nih.gov/articles/PMC6857513), "현재 모델보다 확실히 나을 때만": [Binuya 2022 BMC Med Res Methodol](https://pmc.ncbi.nlm.nih.gov/articles/PMC9742671/) Updating 절 "Preference is then given to the most conservative approach that yields a significant improvement in model fit" (Vergouwe 2017 closed testing을 설명한 문장. 우리는 가능도비 검정 대신 사람 단위 부트스트랩 Brier 차이의 95% 구간으로 봄) |
+| ⑩–⑫ | 사용자에게 더 잘 맞는지는 사용자 데이터로만 볼 수 있음. 사람이 적거나 모델이 쓰는 입력에 치우침(\|SMD\| 0.1 이상)이 확인되면 판정하지 않음(⑩). 치우침 요약이 없으면 판정은 하되 안전 검사의 치우침 칸이 판단 불가라 교체되지 않음. 현재 모델(지금 v2)을 고치는 방법 5가지(그대로, 평균만 맞추기, 평균과 퍼짐 맞추기, 다시 학습 2가지)를 사람 단위 부트스트랩 Brier로 비교해 덜 고친 쪽부터 고르고, 고른 것이 현재 모델보다 확실히 나을 때만 안전 검사 7개로 넘어감(⑪). 다 통과해야 교체, 기준 탈락이면 담당자가 원인 확인(⑫). 자세한 기준은 feedback-loop.md ④. 지금은 실제 사용자가 없어 항상 유지 | [docs/feedback-loop.md](../docs/feedback-loop.md) ④, [Davis 2019 JAMIA](https://pmc.ncbi.nlm.nih.gov/articles/PMC6857513), "현재 모델보다 확실히 나을 때만": [Binuya 2022 BMC Med Res Methodol](https://pmc.ncbi.nlm.nih.gov/articles/PMC9742671/) Updating 절 "Preference is then given to the most conservative approach that yields a significant improvement in model fit" (Vergouwe 2017 closed testing을 설명한 문장. 우리는 가능도비 검정 대신 사람 단위 부트스트랩 Brier 차이의 95% 구간으로 봄) |
 
 #### 위험 단계(30/60)별 실제 비율
 평가 세트, 국건영 집계. 단계마다 그 단계의 평균 점수와 실제 위험 비율(%)이 5 안으로 비슷해서, 단계 단위로는 "점수 ≈ 실제 위험"으로 설명할 수 있음 → 두 질환에 같은 30/60 기준을 씀 ([docs/api.md](../docs/api.md) 5-2 level). 특정 점수(예: 40점) 근처만 따로 잰 값은 아님
