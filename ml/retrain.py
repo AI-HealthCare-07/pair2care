@@ -181,7 +181,7 @@ class SelectionBiasCheck:
 
 
 def read_selection_bias(path: Path | None) -> dict[str, Any] | None:
-    """check_input_drift.py --summary가 쓴 집계 JSON. 경로가 없거나 파일이 없으면 None."""
+    """export_feedback.py가 쌍 CSV와 같은 실행에서 쓴 치우침 집계 JSON. 경로가 없거나 파일이 없으면 None."""
     if path is None or not path.exists():
         return None
     return json.loads(path.read_text(encoding="utf-8"))
@@ -1339,7 +1339,7 @@ def run_update_selection(
     1 행 정리, 사람 수, 빈 회차, 치우침 → 판정 미룸이면 끝 2 후보 고르기(Davis 2019) → "그대로 쓰기"면 끝
     3 고른 후보를 모든 쌍으로 다시 만들어 안전 검사 7개. ②③은 국건영 나이+BMI 비교, 계수 부호, 건강 나이가
     v2와 계산상 같아 자동 통과(b > 0), ④⑤만 계산 4 결과 이유(final_result), 교체면 새 JSON.
-    치우침 집계의 쌍 있는 사람 수는 정리 전 CSV의 이 질환 사람 수와 비교 (check_input_drift.py는 정리를 모름).
+    치우침 집계의 쌍 있는 사람 수는 정리 전 CSV의 이 질환 사람 수와 비교 (집계는 정리를 모름. 같은 실행에서 만들어 정상이면 늘 같음).
     """
     disease_rows = pair_rows[pair_rows["disease"] == cfg.code]
     raw_persons = int(disease_rows["person"].nunique())
@@ -1456,8 +1456,8 @@ def run_update_selection(
 
 
 # ───── 명령줄 ─────
-# 실행 (레포 루트, 원본 위치는 envs/.local.env의 KNHANES_DIR. 쌍 CSV는 scripts/export_feedback.py, 치우침 JSON은
-# scripts/check_input_drift.py --summary가 만든 파일):
+# 실행 (레포 루트, 원본 위치는 envs/.local.env의 KNHANES_DIR. 쌍 CSV와 치우침 JSON은 둘 다 scripts/export_feedback.py가
+# 같은 실행에서 만든 파일):
 #   uv run --env-file envs/.local.env --group ml python -m ml.retrain --pairs 쌍.csv --disease diabetes \
 #       --selection-bias selection_bias.json --exported-on 2026-12-10 --out-dir 레포밖폴더
 # 교체면 새 JSON은 --out-dir에만 저장. 레포 model_files/ 교체는 사람이 결과를 보고 PR (train.py와 같음)

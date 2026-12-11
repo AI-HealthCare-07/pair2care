@@ -1,6 +1,7 @@
 """scripts/export_feedback.py: 재학습 쌍 규칙 (#148) — 순수 규칙은 DB 없이, 뽑기는 데모 시드(가상 데이터)로."""
 
 import csv
+import json
 import random
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -18,6 +19,7 @@ from app.services.health_log_rules import KST
 from app.services.prediction.features import FEATURE_NAMES
 from app.tests.factories import DEFAULT_PASSWORD, make_consents, make_signup_data
 from app.tests.prediction_apis.test_risk_prediction_api import SURVEY_URL, new_client, onboarding_body
+from scripts.check_input_drift import build_group_sections
 from scripts.export_feedback import (
     CSV_COLUMNS,
     CheckupValues,
@@ -31,6 +33,7 @@ from scripts.export_feedback import (
     is_test_account,
     latest_flags,
     nearest_survey,
+    paired_users_by_disease,
     pairs_for_user,
     to_csv_rows,
 )
@@ -178,6 +181,45 @@ def pair_of(person: int, disease: Disease = Disease.DIABETES) -> FeedbackPair:
     return FeedbackPair(disease, dict.fromkeys(FEATURE_NAMES, 0), 1, person)
 
 
+def fake_model_inputs(rng: random.Random) -> dict[str, float]:
+    """가상 사용자 한 명의 모델 입력 (값 범위만 그럴듯하게)."""
+    values = {name: float(rng.randint(0, 1)) for name in FEATURE_NAMES}
+    values.update(
+        sex=float(rng.choice([1, 2])),
+        age=float(rng.randint(30, 69)),
+        bmi=rng.uniform(18, 32),
+        alcohol_frequency=float(rng.randint(1, 6)),
+        alcohol_amount=float(rng.randint(1, 5)),
+    )
+    return values
+
+
+def test_selection_bias_summary_counts_the_same_persons_as_the_csv() -> None:
+    # 현영님 조건 (#355 C안): 요약의 쌍 있는 사람 수 == CSV 안 서로 다른 person 수.
+    # 고혈압 40명, 당뇨는 그중 20명(30명 미만이라 숫자 안 남김), 쌍 없는 사람 1명, 전체 사용자 100명
+    rng = random.Random(3)
+    pairs_by_user = {
+        user_id: [pair_of(user_id, Disease.HYPERTENSION)]
+        + ([pair_of(user_id, Disease.DIABETES), pair_of(user_id, Disease.DIABETES)] if user_id <= 20 else [])
+        for user_id in range(1, 41)
+    }
+    pairs_by_user[41] = []
+    inputs = {user_id: fake_model_inputs(rng) for user_id in range(1, 101)}
+    rows = to_csv_rows(list(pairs_by_user.values()), random.Random(0))
+
+    paired = paired_users_by_disease(pairs_by_user)
+    _, summaries = build_group_sections({Disease.DIABETES: inputs, Disease.HYPERTENSION: inputs}, paired)
+
+    assert 41 not in paired[Disease.DIABETES] | paired[Disease.HYPERTENSION]
+    by_disease = {summary["disease"]: summary for summary in summaries}
+    for disease in ("DIABETES", "HYPERTENSION"):
+        persons_in_csv = len({row["person"] for row in rows if row["disease"] == disease})
+        assert by_disease[disease]["n_paired"] == persons_in_csv
+        assert by_disease[disease]["n_all"] == 100
+    assert by_disease["HYPERTENSION"]["inputs"] is not None
+    assert by_disease["DIABETES"]["inputs"] is None  # MIN_USERS 30명 미만 규칙 그대로
+
+
 def test_csv_rows_have_no_user_id() -> None:
     rows = to_csv_rows([[pair_of(0)], [pair_of(1)]], random.Random(0))
     assert all(set(row) == set(CSV_COLUMNS) for row in rows)
@@ -296,6 +338,27 @@ class TestExportFeedbackWithConsent(TestCase):
             assert (await client.post("/api/v1/users/me/consents", json=off)).status_code == 201
         summary, rows = await self.export_rows()
         assert summary["consented_users"] == 0 and rows == []
+
+    async def test_export_writes_selection_bias_summary_for_the_same_persons(self) -> None:
+        # #355 C안: 쌍 CSV를 만든 그 사람 목록으로 치우침 요약 JSON도 같이 씀 (따로 실행하면 그사이 사람이 바뀔 수 있음)
+        async with new_client() as client:
+            await self.signup_with_consent(client, "feedback-bias@pair-test.kr")
+        path, summary_path = Path(f"{self._testMethodName}.csv"), Path(f"{self._testMethodName}.json")
+        try:
+            await export(path, summary_path)
+            with path.open(encoding="utf-8") as file:
+                rows = list(csv.DictReader(file))
+            written = json.loads(summary_path.read_text(encoding="utf-8"))
+        finally:
+            path.unlink(missing_ok=True)
+            summary_path.unlink(missing_ok=True)
+
+        by_disease = {item["disease"]: item for item in written["diseases"]}
+        for disease in ("DIABETES", "HYPERTENSION"):
+            persons_in_csv = len({row["person"] for row in rows if row["disease"] == disease})
+            assert by_disease[disease]["n_paired"] == persons_in_csv
+        assert by_disease["HYPERTENSION"]["n_paired"] == 1
+        assert by_disease["HYPERTENSION"]["inputs"] is None  # 30명 미만이라 숫자 안 남김
 
     async def test_test_account_is_skipped_even_with_consent(self) -> None:
         async with new_client() as client:

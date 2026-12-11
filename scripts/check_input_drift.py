@@ -17,7 +17,9 @@
   - SMD 기준은 위와 같음. 나이·BMI·음주 코드는 전체 사용자 표준편차로 나눔. 쌍 있는 사람이 MIN_USERS명보다 적으면 숫자 안 보임
   - 치우침이 크면 재학습 전에 가중치나 보정을 검토 (docs/feedback-loop.md 한계). 자동으로 막지는 않음
 출력: 집계 표만 (user_id·이메일·개별 값 없음).
-  - --summary 경로를 주면 두 번째 표를 집계 JSON으로도 저장 (retrain.py --selection-bias가 읽음, 12/8 현영님 조건).
+  - 재학습용 집계 JSON은 export_feedback이 쌍 CSV와 같은 실행에서 쌍을 만든 그 사람 목록으로 같이 씀 (#355, build_group_sections를
+    같이 씀). 이 스크립트는 입력 분포만 따로 볼 때 혼자 돌리는 길이고, 그때는 쌍 있는 사람을 다시 셈
+  - --summary 경로를 주면 두 번째 표를 집계 JSON으로도 저장 (혼자 돌릴 때, 12/8 현영님 조건).
     질환별 전체 사람 수, 쌍 있는 사람 수, 입력별 SMD, 모델 버전, 실행 날짜(KST). 쌍 있는 사람이 MIN_USERS명보다 적으면 inputs는 null
 
 실행
@@ -278,18 +280,44 @@ async def paired_user_ids(user_ids: Sequence[int]) -> dict[Disease, set[int]]:
     return by_disease
 
 
+GROUP_DISEASES: Final = (Disease.DIABETES, Disease.HYPERTENSION)
+
+
+async def inputs_by_disease(user_ids: Sequence[int]) -> dict[Disease, dict[int, Mapping[str, float]]]:
+    """질환마다 사용자별 가장 최근 MODEL 행의 model_inputs."""
+    return {disease: await latest_model_inputs_by_user(disease, user_ids) for disease in GROUP_DISEASES}
+
+
 async def build_group_report(user_ids: Sequence[int]) -> tuple[str, list[dict[str, Any]]]:
-    """두 번째 표와 같은 내용의 집계(group_summary)를 같이 돌려줌."""
+    """두 번째 표와 같은 내용의 집계(group_summary)를 같이 돌려줌. 혼자 돌릴 때 쓰는 길 (쌍 있는 사람을 여기서 다시 셈)."""
     paired = await paired_user_ids(user_ids)
+    return build_group_sections(await inputs_by_disease(user_ids), paired)
+
+
+async def selection_bias_summaries(paired: Mapping[Disease, set[int]]) -> list[dict[str, Any]]:
+    """export_feedback이 쌍을 만든 그 사람 목록(paired)으로 집계만 만듦 (#355: 따로 실행하면 그사이 참여자가 바뀔 수 있음)."""
+    user_ids = await service_user_ids()
+    _, summaries = build_group_sections(await inputs_by_disease(user_ids), paired)
+    return summaries
+
+
+def build_group_sections(
+    inputs: Mapping[Disease, Mapping[int, Mapping[str, float]]], paired: Mapping[Disease, set[int]]
+) -> tuple[str, list[dict[str, Any]]]:
+    """질환마다 전체 사용자(inputs) vs 쌍 있는 사람(paired) 표와 집계. DB를 읽지 않음.
+
+    쌍 있는 사람이 MIN_USERS명 미만이면 표와 집계에 숫자를 안 남김 (group_report, group_summary).
+    """
     sections = []
     summaries = []
-    for disease in (Disease.DIABETES, Disease.HYPERTENSION):
+    for disease in GROUP_DISEASES:
         # 전체와 쌍 있는 사람을 한 번 조회한 결과에서 나눔 (두 번 조회하면 그 사이 새 설문으로 같은 사람 값이 어긋남, #296 CodeRabbit).
         # 쌍 있는 사람 값도 쌍을 만든 그때 설문이 아니라 가장 최근 설문 값 → "지금 누가 남았나"를 봄.
         # 재설문이 쌓이면 학습에 실제로 들어간 값과는 조금 다를 수 있음 (#296 지연 리뷰)
-        inputs_by_user = await latest_model_inputs_by_user(disease, user_ids)
+        inputs_by_user = inputs.get(disease, {})
         all_inputs = list(inputs_by_user.values())
-        group_inputs = [inputs for user_id, inputs in inputs_by_user.items() if user_id in paired[disease]]
+        paired_ids = paired.get(disease, set())
+        group_inputs = [values for user_id, values in inputs_by_user.items() if user_id in paired_ids]
         model_file = read_model_file(disease)
         rows = (
             compare_groups(all_inputs, group_inputs, model_file["coefficients"])

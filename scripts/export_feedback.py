@@ -16,7 +16,13 @@
     is_latest는 검진일이 가장 늦은 쌍(같은 날이면 검진 행이 나중에 생긴 쌍)이고 사람 x 질환마다 1이 하나.
     같은 사람 안 순서 한 칸만 알려 주고 검진일이나 전체 순서는 남기지 않음 (재학습 비교의 단계 바뀜 기록용, #355)
 
-실행 (서버, 데모 시드와 같은 방식): EXPORT_PATH=/tmp/feedback.csv uv run python -m scripts.export_feedback
+치우침 요약: 쌍을 만든 그 사람 목록으로 같은 실행 안에서 별도 JSON(SELECTION_BIAS_PATH, 기본 /tmp/selection_bias.json)도 씀.
+  쌍 있는 사람 vs 전체 사용자 입력 SMD, 쌍 있는 사람 30명 미만이면 숫자 없음 (check_input_drift와 같은 계산, retrain.py --selection-bias가 읽음).
+  따로 실행하면 그사이 참여자가 바뀌어도 사람 수가 같으면 못 잡아서 한 번에 만듦 (#355). 사람 번호, user_id는 요약에 안 들어감
+
+실행 (서버, 데모 시드와 같은 방식):
+  EXPORT_PATH=/tmp/feedback.csv SELECTION_BIAS_PATH=/tmp/selection_bias.json uv run python -m scripts.export_feedback
+  서버 이미지에 scripts/가 없으면 check_input_drift.py도 같이 넣어야 함 (요약 계산을 가져다 씀)
 """
 
 import asyncio
@@ -45,6 +51,9 @@ FEEDBACK_AGREEMENT: Final = Agreement.MODEL_IMPROVEMENT  # 선택 동의 (#163, 
 MAX_GAP_DAYS: Final = 30
 TEST_EMAIL_DOMAIN: Final = "@example.com"
 DEFAULT_EXPORT_PATH: Final = "/tmp/feedback_pairs.csv"
+DEFAULT_SELECTION_BIAS_PATH: Final = (
+    "/tmp/selection_bias.json"  # 같은 실행의 치우침 요약 (집계만, retrain.py --selection-bias)
+)
 CSV_COLUMNS: Final = ("seq", "person", "disease", *FEATURE_NAMES, "label", "is_latest", "gap_days")
 
 SYSTOLIC_MIN: Final = 130
@@ -260,22 +269,42 @@ async def pairs_for_user(user_id: int, since: datetime) -> list[FeedbackPair]:
     return build_pairs(checkups, candidates_from_rows(rows, since))
 
 
-async def export(path: Path) -> dict[str, int]:
+def paired_users_by_disease(pairs_by_user: Mapping[int, Sequence[FeedbackPair]]) -> dict[Disease, set[int]]:
+    """질환마다 이번에 쌍이 1개 이상 생긴 사용자. 치우침 요약이 CSV와 같은 사람을 쓰게 함 (서버 안에서만, 파일엔 안 씀)."""
+    by_disease: dict[Disease, set[int]] = {Disease.DIABETES: set(), Disease.HYPERTENSION: set()}
+    for user_id, pairs in pairs_by_user.items():
+        for pair in pairs:
+            by_disease[pair.disease].add(user_id)
+    return by_disease
+
+
+async def export(path: Path, summary_path: Path | None = None) -> dict[str, int]:
+    """쌍 CSV를 path에 씀. summary_path를 주면 같은 사람 목록으로 치우침 요약 JSON도 씀 (retrain.py --selection-bias).
+
+    요약을 따로 실행(check_input_drift --summary)하면 그사이 참여자가 바뀌어도 사람 수가 같으면 못 잡음 (#355) →
+    이번에 쌍을 만든 그 사람들로 같은 실행 안에서 만듦. 요약은 CSV 칸이 아니라 별도 JSON(집계만, 보관 규칙이 다름).
+    """
     consents = await consent_times_by_user()
     users = await User.filter(id__in=list(consents), is_active=True).values_list("id", "email")
-    pairs_by_user: list[list[FeedbackPair]] = []
+    pairs_by_user: dict[int, list[FeedbackPair]] = {}
     skipped_test = 0
     for user_id, email in users:
         if is_test_account(email):
             skipped_test += 1
             continue
-        pairs_by_user.append(await pairs_for_user(user_id, consents[user_id]))
-    pairs = [pair for user_pairs in pairs_by_user for pair in user_pairs]
+        pairs_by_user[user_id] = await pairs_for_user(user_id, consents[user_id])
+    pairs = [pair for user_pairs in pairs_by_user.values() for pair in user_pairs]
 
     with path.open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=CSV_COLUMNS)
         writer.writeheader()
-        writer.writerows(to_csv_rows(pairs_by_user))
+        writer.writerows(to_csv_rows(list(pairs_by_user.values())))
+    if summary_path is not None:
+        # check_input_drift가 이 파일을 가져다 쓰므로(쌍 규칙) 위에서 가져오면 서로 물림 → 여기서 가져옴
+        from scripts.check_input_drift import selection_bias_summaries, write_summary
+
+        summaries = await selection_bias_summaries(paired_users_by_disease(pairs_by_user))
+        write_summary(summary_path, summaries, datetime.now(KST).date())
     return {
         "consented_users": len(consents),
         "skipped_test_accounts": skipped_test,
@@ -286,12 +315,13 @@ async def export(path: Path) -> dict[str, int]:
 
 async def main() -> None:
     path = Path(os.environ.get("EXPORT_PATH", DEFAULT_EXPORT_PATH))
+    summary_path = Path(os.environ.get("SELECTION_BIAS_PATH", DEFAULT_SELECTION_BIAS_PATH))
     await Tortoise.init(config=TORTOISE_ORM)
     try:
-        summary = await export(path)
+        summary = await export(path, summary_path)
     finally:
         await Tortoise.close_connections()
-    logger.info("재학습 쌍 뽑기 완료 (%s): %s", path, summary)  # 개수만, 건강정보는 로그에 안 남김
+    logger.info("재학습 쌍 뽑기 완료 (%s, 치우침 요약 %s): %s", path, summary_path, summary)  # 개수만
 
 
 if __name__ == "__main__":
