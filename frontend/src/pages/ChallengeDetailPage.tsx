@@ -8,6 +8,7 @@ import TopBar from '../components/common/TopBar'
 import { checkChallenge, dateInSeoul, readChallenge, readChallengeProgress, undoChallengeCheck, type ChallengeProgress } from '../api/challenges'
 import { isPairChallengeEnabled } from '../api/pairs'
 import { WEEKDAYS, WEEKDAY_LABEL, memberSummary, slots, weekStartOf, withToday } from '../challenges/progress'
+import { useSeoulToday } from '../challenges/seoulToday'
 import { monthDay, periodText, recordWeeks } from '../challenges/record'
 import '../components/challenge/challenge.css'
 import '../components/pair/pair.css'
@@ -32,8 +33,8 @@ export default function ChallengeDetailPage() {
   const [saveError, setSaveError] = useState('')
   const [saving, setSaving] = useState(false)
   const challengeId = Number(id)
-  // 화면 기준 날짜. 자정이 지난 뒤 누르면 이것만 바꿔서 버튼, 종료 여부, 진행도, 기록을 같이 다시 그림 (CodeRabbit, 지희 #353)
-  const [today, setToday] = useState(dateInSeoul)
+  // 화면 기준 날짜 (KST). 자정, 화면 복귀, 체크 응답 때 다시 확인 → 버튼, 시작과 종료 여부, 진행도, 기록이 같은 날짜로 (지희 #353)
+  const [today, refreshToday] = useSeoulToday()
   const thisWeek = weekStartOf(today)
   // 8-11 함께 채운 칸 (짝꿍 API와 같이 생김). 못 불러와도 상세는 그대로 보이게 카드만 뺌
   // 받은 챌린지 id와 같이 저장해서, 다른 챌린지로 넘어갔을 때 앞 챌린지 칸이 남지 않게 (#283 CodeRabbit)
@@ -76,7 +77,7 @@ export default function ChallengeDetailPage() {
     const day = dateInSeoul()
     // 화면을 그린 뒤 자정이 지났으면 쓰지 않고 오늘 기준으로 다시 그림 (어제 버튼으로 오늘 체크가 생기지 않게, CodeRabbit #353)
     if (day !== today) {
-      setToday(day)
+      refreshToday()
       setSaveError('날짜가 바뀌었어요. 오늘 기준으로 다시 확인하고 눌러 주세요.')
       return
     }
@@ -94,6 +95,7 @@ export default function ChallengeDetailPage() {
         return { ...current, myChecks, checkedToday: myChecks.includes(dateInSeoul()) }
       })
       setProgressKey((key) => key + 1)
+      refreshToday() // 응답이 자정을 넘겨 왔으면 화면도 새 날짜로
     } catch (problem) {
       setSaveError(problem instanceof Error ? problem.message : '완료 체크를 저장하지 못했어요.')
     } finally {

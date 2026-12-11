@@ -126,28 +126,45 @@ export function readChallenge(id: number) {
     endsOn,
     isOver,
     partners: partners[id] ? [partners[id].nickname] : [],
-    // 끝난 챌린지는 마지막 날까지만
-    myChecks: created ? (challenge.checked_today ? [dateInSeoul()] : []) : demoChecks(challenge, startsOn).filter((day) => endsOn === null || day <= endsOn),
+    // 끝난 챌린지는 마지막 날까지만, 체험 모드 날짜별 체크, 취소도 반영 (#353)
+    myChecks: withDateChecks(id, created ? [] : demoChecks(challenge, startsOn)).filter((day) => endsOn === null || day <= endsOn),
   }
 }
 
-export function checkChallenge(id: number) {
+// 체험 모드도 요청 날짜별로 기록을 남김 (지희 #353). 오늘이 아닌 날(자정 넘어 온 어제 요청 등)도 그 날짜로
+const addedChecks: Record<number, Set<string>> = {}
+const removedChecks: Record<number, Set<string>> = {}
+const setOf = (store: Record<number, Set<string>>, id: number) => (store[id] ??= new Set())
+
+/** 기본 데모 기록 + 날짜별로 체크, 취소한 것 */
+function withDateChecks(id: number, base: string[]): string[] {
+  const removed = setOf(removedChecks, id)
+  return [...new Set([...base.filter((day) => !removed.has(day)), ...setOf(addedChecks, id)])].sort()
+}
+
+export function checkChallenge(id: number, day = dateInSeoul()) {
   const challenge = findChallenge(id)
-  if (!challenge.checked_today) {
-    challenge.checked_today = true
-    challenge.this_week = { ...challenge.this_week, checked: challenge.this_week.checked + 1 }
+  const before = readChallenge(id).myChecks.includes(day)
+  setOf(addedChecks, id).add(day)
+  setOf(removedChecks, id).delete(day)
+  if (!before) {
+    if (weekStartOf(day) === weekStartOf(dateInSeoul())) challenge.this_week = { ...challenge.this_week, checked: challenge.this_week.checked + 1 }
     challenge.total_checked = (challenge.total_checked ?? 0) + 1 // 실제로 체크가 바뀔 때만 누적도 (#258 CodeRabbit)
   }
+  if (day === dateInSeoul()) challenge.checked_today = true
   return challenge.this_week
 }
 
-export function undoChallengeCheck(id: number) {
+export function undoChallengeCheck(id: number, day = dateInSeoul()) {
   const challenge = findChallenge(id)
-  if (challenge.checked_today) {
-    challenge.checked_today = false
-    challenge.this_week = { ...challenge.this_week, checked: Math.max(0, challenge.this_week.checked - 1) }
+  const before = readChallenge(id).myChecks.includes(day)
+  setOf(addedChecks, id).delete(day)
+  setOf(removedChecks, id).add(day)
+  if (before) {
+    if (weekStartOf(day) === weekStartOf(dateInSeoul())) challenge.this_week = { ...challenge.this_week, checked: Math.max(0, challenge.this_week.checked - 1) }
     challenge.total_checked = Math.max(0, (challenge.total_checked ?? 0) - 1)
   }
+  if (day === dateInSeoul()) challenge.checked_today = false
 }
 
 export function readNextChallenge(): NextChallenge | null {
