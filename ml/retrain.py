@@ -5,6 +5,8 @@
 """
 
 import argparse
+import hashlib
+import io
 import json
 import os
 from collections.abc import Callable, Mapping, Sequence
@@ -47,7 +49,6 @@ from ml.train import (
     SEED,
     DiseaseConfig,
     build_xy,
-    file_sha256,
     fit_coefficients,
     load_raw,
     select_target,
@@ -1458,19 +1459,21 @@ def run_from_files(
     bias_path: Path | None,
     exported_on: date,
     run_id: str,
-    out_dir: Path | None,
     knhanes_body: pd.DataFrame | None = None,
     bootstrap_rounds: int = BOOTSTRAP_ROUNDS,
     brier_rounds: int = BRIER_ROUNDS,
     check_rounds: int = N_BOOTSTRAP,
     seed: int = SEED,
-) -> tuple[RetrainResult, dict[str, Any], Path | None]:
-    """파일로 한 질환 재학습 비교. (결과, MLflow 기록 모양, 저장한 새 JSON 경로 또는 None).
+) -> tuple[RetrainResult, dict[str, Any], dict[str, Any] | None]:
+    """파일로 한 질환 재학습 비교. (결과, MLflow 기록 모양, 교체일 때 새 서버 JSON 또는 None).
 
     쌍 CSV 내용은 이 안에서만 쓰고 기록에는 파일 지문(sha256)과 집계만 남김.
+    파일은 한 번만 읽고, 그 바이트로 해시와 읽기를 같이 함 (다시 열면 그사이 덮어쓴 다른 파일의 지문이 남을 수 있음).
+    새 JSON 저장은 여기서 하지 않음 → MLflow 기록이 끝난 뒤 record_then_save가 저장.
     """
+    pairs_bytes = pairs_path.read_bytes()
     result, new_json = run_update_selection(
-        pd.read_csv(pairs_path),
+        pd.read_csv(io.BytesIO(pairs_bytes)),
         cfg,
         current_spec,
         knhanes_x,
@@ -1484,14 +1487,40 @@ def run_from_files(
         seed=seed,
     )
     record = mlflow_record(
-        result, disease=cfg.code, pairs_sha256=file_sha256(pairs_path), exported_on=exported_on.isoformat()
+        result,
+        disease=cfg.code,
+        pairs_sha256=hashlib.sha256(pairs_bytes).hexdigest(),
+        exported_on=exported_on.isoformat(),
     )
-    saved = None
-    if new_json is not None and out_dir is not None:
-        out_dir.mkdir(parents=True, exist_ok=True)
-        saved = out_dir / cfg.file_name
-        saved.write_text(json.dumps(new_json, ensure_ascii=False, indent=2), encoding="utf-8")
-    return result, record, saved
+    return result, record, new_json
+
+
+def record_then_save(
+    record: Mapping[str, Any],
+    new_json: Mapping[str, Any] | None,
+    cfg: DiseaseConfig,
+    out_dir: Path | None,
+    log_record: Callable[[Mapping[str, Any]], None],
+) -> Path | None:
+    """MLflow 기록(log_record)을 먼저 하고, 끝난 뒤에만 새 JSON을 out_dir에 저장. 저장한 경로 또는 None.
+
+    기록이 실패하면 예외가 그대로 올라가고 파일은 안 남음 (기록 없는 모델은 배포하지 않음, AGENTS.md).
+    """
+    log_record(record)
+    if new_json is None or out_dir is None:
+        return None
+    out_dir.mkdir(parents=True, exist_ok=True)
+    saved = out_dir / cfg.file_name
+    saved.write_text(json.dumps(new_json, ensure_ascii=False, indent=2), encoding="utf-8")
+    return saved
+
+
+def log_to_mlflow(record: Mapping[str, Any]) -> None:
+    """지금 열린 MLflow 실행에 기록 모양을 그대로 남김."""
+    mlflow.log_params(record["params"])
+    mlflow.log_metrics(record["metrics"])
+    mlflow.set_tags(record["tags"])
+    mlflow.log_dict(record["summary"], "retrain_summary.json")
 
 
 def body_from_target(target: pd.DataFrame) -> pd.DataFrame:
@@ -1525,7 +1554,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     current_spec = read_model_file(Disease(cfg.code))
     setup_mlflow()
     with mlflow.start_run(run_name=f"retrain:{cfg.code}") as run:
-        result, record, saved = run_from_files(
+        result, record, new_json = run_from_files(
             args.pairs,
             cfg=cfg,
             current_spec=current_spec,
@@ -1534,13 +1563,9 @@ def main(argv: Sequence[str] | None = None) -> None:
             bias_path=args.selection_bias,
             exported_on=args.exported_on,
             run_id=run.info.run_id,
-            out_dir=args.out_dir,
             knhanes_body=body_from_target(target),
         )
-        mlflow.log_params(record["params"])
-        mlflow.log_metrics(record["metrics"])
-        mlflow.set_tags(record["tags"])
-        mlflow.log_dict(record["summary"], "retrain_summary.json")
+        saved = record_then_save(record, new_json, cfg, args.out_dir, log_to_mlflow)
     print(summary_text(result, cfg))
     if saved is not None:
         print(f"새 모델 JSON: {saved} (레포 model_files 교체는 결과를 보고 PR)")

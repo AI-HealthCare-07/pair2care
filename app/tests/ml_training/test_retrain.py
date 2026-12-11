@@ -3,6 +3,7 @@
 CI test 작업은 app 그룹만 설치해서 sklearn, mlflow, pyreadstat이 없음 → 없으면 건너뜀. 로컬은 --group ml로 실행.
 """
 
+import hashlib
 import json
 import re
 from dataclasses import replace
@@ -31,6 +32,7 @@ from app.services.prediction.features import (  # noqa: E402
 )
 from app.services.prediction.health_age import estimate_health_age, factors_with_years, item_years  # noqa: E402
 from app.services.prediction.model import LogisticModel, read_model_file  # noqa: E402
+from ml import retrain as retrain_module  # noqa: E402
 from ml.evaluate import count_wrong_sign  # noqa: E402
 from ml.retrain import (  # noqa: E402
     CANDIDATE_NAMES,
@@ -79,6 +81,7 @@ from ml.retrain import (  # noqa: E402
     recalibrated_coefficients,
     record_health_age,
     record_overfitting,
+    record_then_save,
     reference_values,
     run_from_files,
     run_update_selection,
@@ -1643,8 +1646,9 @@ def test_parse_args_requires_exported_on_as_date() -> None:
         parse_args(["--pairs", "pairs.csv", "--disease", "cancer", "--exported-on", "2026-12-10"])
 
 
-def test_run_from_files_saves_new_json_only_when_replacing(tmp_path: Path) -> None:
-    # 파일 경로로 돌림: 쌍 CSV, 치우침 JSON → 결과, MLflow 기록 모양(파일 지문, 뽑은 날짜), 교체일 때만 --out-dir에 새 JSON
+def test_run_from_files_returns_new_json_only_when_replacing(tmp_path: Path) -> None:
+    # 파일 경로로 돌림: 쌍 CSV, 치우침 JSON → 결과, MLflow 기록 모양(파일 지문, 뽑은 날짜), 교체일 때만 새 JSON.
+    # 파일로 저장은 여기서 안 함 (MLflow 기록이 끝난 뒤 record_then_save가 저장, #355 리뷰)
     spec, knhanes_x, knhanes_y = make_run_spec()
     bias_path = tmp_path / "selection_bias.json"
     bias_path.write_text(json.dumps(no_bias_summary(RUN_PERSONS)), encoding="utf-8")
@@ -1662,17 +1666,64 @@ def test_run_from_files_saves_new_json_only_when_replacing(tmp_path: Path) -> No
         **FAST,
     }
 
-    replaced, record, saved = run_from_files(replace_csv, out_dir=tmp_path / "out_replace", **common)
-    kept, _, not_saved = run_from_files(keep_csv, out_dir=tmp_path / "out_keep", **common)
+    replaced, record, new_json = run_from_files(replace_csv, **common)
+    kept, _, no_json = run_from_files(keep_csv, **common)
 
     assert replaced.decision is Decision.REPLACE
     assert record["tags"]["pairs_sha256"] == file_sha256(replace_csv)
     assert record["tags"]["exported_on"] == "2026-12-10"
-    assert saved == tmp_path / "out_replace" / "diabetes.json"
-    assert json.loads(saved.read_text(encoding="utf-8"))["model_version"] == "diabetes_risk:v3"
+    assert new_json is not None and new_json["model_version"] == "diabetes_risk:v3"
     assert kept.decision is Decision.KEEP_CURRENT_BEST
-    assert not_saved is None
-    assert not (tmp_path / "out_keep").exists() or not any((tmp_path / "out_keep").iterdir())
+    assert no_json is None
+    assert set(tmp_path.iterdir()) == {bias_path, replace_csv, keep_csv}  # 아무 파일도 새로 안 씀
+
+
+def test_run_from_files_hashes_the_same_bytes_it_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 읽은 뒤 경로를 다시 열어 해시하면 그사이 덮어쓴 다른 파일의 지문이 남을 수 있음 (#355 리뷰)
+    # → 한 번 읽은 내용으로 해시와 읽기를 같이 함. 파일을 다시 여는 file_sha256은 부르지 않아야 함
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    pairs_csv = tmp_path / "pairs.csv"
+    make_run_pairs(spec, 50, shift=0.0, seed=79).to_csv(pairs_csv, index=False)
+    expected = hashlib.sha256(pairs_csv.read_bytes()).hexdigest()
+    monkeypatch.setattr(
+        retrain_module, "file_sha256", lambda path: pytest.fail("쌍 파일을 다시 열어 해시함"), raising=False
+    )
+
+    _, record, _ = run_from_files(
+        pairs_csv,
+        cfg=DISEASES["diabetes"],
+        current_spec=spec,
+        knhanes_x=knhanes_x,
+        knhanes_y=knhanes_y,
+        bias_path=None,
+        exported_on=date(2026, 12, 11),
+        run_id="retrain-run",
+        **FAST,
+    )
+
+    assert record["tags"]["pairs_sha256"] == expected
+
+
+def test_record_then_save_writes_json_only_after_logging(tmp_path: Path) -> None:
+    # MLflow 기록이 끝난 뒤에만 새 JSON을 저장 → 기록이 실패하면 파일이 안 남음 (#355 리뷰, 기록 없는 모델은 배포하지 않음)
+    record = {"params": {}, "metrics": {}, "tags": {}, "summary": {}}
+    new_json = {"model_version": "diabetes_risk:v3"}
+    cfg = DISEASES["diabetes"]
+
+    def failing_log(_: dict[str, Any]) -> None:
+        raise RuntimeError("기록 실패")
+
+    with pytest.raises(RuntimeError):
+        record_then_save(record, new_json, cfg, tmp_path / "fail", failing_log)
+    assert not (tmp_path / "fail").exists()
+
+    logged: list[dict[str, Any]] = []
+    saved = record_then_save(record, new_json, cfg, tmp_path / "ok", logged.append)
+    assert logged == [record]
+    assert saved == tmp_path / "ok" / "diabetes.json"
+    assert json.loads(saved.read_text(encoding="utf-8")) == new_json
+    assert record_then_save(record, None, cfg, tmp_path / "none", logged.append) is None  # 교체 아니면 기록만
+    assert not (tmp_path / "none").exists()
 
 
 def longest_list(value: Any) -> int:
@@ -1696,7 +1747,7 @@ def test_outputs_have_no_row_contents(tmp_path: Path, caplog: pytest.LogCaptureF
     bias_path.write_text(json.dumps(no_bias_summary(RUN_PERSONS)), encoding="utf-8")
     caplog.set_level("DEBUG")
 
-    result, record, saved = run_from_files(
+    result, record, new_json = run_from_files(
         pairs_csv,
         cfg=DISEASES["diabetes"],
         current_spec=spec,
@@ -1705,14 +1756,17 @@ def test_outputs_have_no_row_contents(tmp_path: Path, caplog: pytest.LogCaptureF
         bias_path=bias_path,
         exported_on=date(2026, 12, 10),
         run_id="retrain-run",
-        out_dir=tmp_path / "out",
         **FAST,
     )
 
     assert result.decision is Decision.REPLACE  # 기록 칸(판정, Brier, 단계 바뀜)이 다 차는 길로 확인
-    assert saved is not None
+    assert new_json is not None
     text = " ".join(
-        [json.dumps(record, ensure_ascii=False), summary_text(result, DISEASES["diabetes"]), saved.read_text("utf-8")]
+        [
+            json.dumps(record, ensure_ascii=False),
+            summary_text(result, DISEASES["diabetes"]),
+            json.dumps(new_json, ensure_ascii=False),
+        ]
     )
     numbers = set(re.findall(r"\d+(?:\.\d+)?", text))  # 낱말 일치 (확률 소수점 속 숫자는 안 걸림)
     assert numbers.isdisjoint({str(person) for person in rows["person"]})
