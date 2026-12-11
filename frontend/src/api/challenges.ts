@@ -109,6 +109,7 @@ export async function readChallenge(id: number, signal: AbortSignal) {
   if (!response.ok) throw await toApiError(response)
   const challenge: {
     id: number; title: string; status: string; times_per_week: number; mode: string;
+    challenge_template_id?: number | null; // 기본 습관 id, 직접 만든 거면 null (다시 도전하기용)
     starts_on: string; ends_on: string | null;
     my_started_on?: string | null; // 내 실제 참여 시작일 (#354, 서버 전엔 없음)
     ended_at?: string | null; // 8-8 end로 직접 끝낸 시각 (#354, 서버 전엔 없음)
@@ -121,6 +122,7 @@ export async function readChallenge(id: number, signal: AbortSignal) {
   return {
     id: challenge.id,
     title: challenge.title,
+    templateId: challenge.challenge_template_id ?? null,
     timesPerWeek: me?.times_per_week ?? challenge.times_per_week, // 내 개인 목표 (8-8 PATCH /me), 없으면 챌린지 기본값
     // 종료일이 지나도 서버 상태는 ACTIVE로 남아 있어서(12/10 기준) 날짜로도 막음, 서버도 기간 밖 체크는 409
     canCheck: !isOver && me?.status === 'JOINED',

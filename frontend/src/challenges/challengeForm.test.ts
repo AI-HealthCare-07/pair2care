@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Challenge, ChallengeTemplate } from '../api/challenges'
-import { availableTemplates, challengeSubText, clampTimesPerWeek, pastChallengeText, formErrors, toCreateRequest, type ChallengeForm } from './challengeForm'
+import { availableTemplates, challengeSubText, clampTimesPerWeek, pastChallengeText,
+  retryChallengePath, formErrors, toCreateRequest, type ChallengeForm } from './challengeForm'
 
 const TODAY = '2026-12-03'
 const form = (overrides: Partial<ChallengeForm> = {}): ChallengeForm => ({
@@ -135,5 +136,15 @@ describe('pastChallengeText (S-13 지난 챌린지, 12/11 확정, #354)', () => 
   it('종료일 없이 끝내면 표시 안 함', () => {
     const open = { ...base, ends_on: null, ended_at: '2026-12-10T12:00:00+09:00', end_type: 'EARLY' as const }
     expect(pastChallengeText(open).sub).toBe('11/17 ~ 12/10, 누적 9회')
+  })
+})
+
+describe('retryChallengePath (끝난 챌린지 다시 도전하기, #354)', () => {
+  it('기본 습관이면 그 습관과 주 목표로 만들기 ②', () => {
+    expect(retryChallengePath(4, 5)).toBe('/challenges/new?template=4&times=5')
+  })
+  it('주 목표는 1~7로 맞춤, 직접 만든 거면 습관 고르기부터', () => {
+    expect(retryChallengePath(1, 9)).toBe('/challenges/new?template=1&times=7')
+    expect(retryChallengePath(null, 3)).toBe('/challenges/new')
   })
 })

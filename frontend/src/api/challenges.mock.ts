@@ -119,6 +119,7 @@ export function readChallenge(id: number) {
   return {
     id,
     title: challenge.title,
+    templateId: challenge.challenge_template_id ?? null,
     timesPerWeek: challenge.this_week.target,
     canCheck: !challenge.decision_required && !isOver,
     checkedToday: challenge.checked_today,

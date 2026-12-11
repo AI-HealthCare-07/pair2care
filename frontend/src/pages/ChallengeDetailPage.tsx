@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { readCrisisNotice } from '../api/crisisNotice'
 import { hasPreviousEntry, withoutRouteState } from '../navigation/historyState'
 import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
@@ -9,6 +9,7 @@ import { checkChallenge, dateInSeoul, readChallenge, readChallengeProgress, undo
 import { isPairChallengeEnabled } from '../api/pairs'
 import { WEEKDAYS, WEEKDAY_LABEL, memberSummary, slots, weekStartOf, withToday } from '../challenges/progress'
 import { useSeoulToday } from '../challenges/seoulToday'
+import { retryChallengePath } from '../challenges/challengeForm'
 import { monthDay, periodText, recordWeeks } from '../challenges/record'
 import '../components/challenge/challenge.css'
 import '../components/pair/pair.css'
@@ -137,6 +138,12 @@ export default function ChallengeDetailPage() {
                 <p className="challenge-alert" role="alert">
                   {saveError}
                 </p>
+              )}
+              {/* 끝난 챌린지는 같은 습관, 같은 주 목표로 다시 시작 (#354 1차, 지희 리뷰) */}
+              {detail?.isOver && (
+                <Link className="ui-btn ui-btn--primary ui-btn--full" to={retryChallengePath(detail.templateId, detail.timesPerWeek)}>
+                  다시 도전하기
+                </Link>
               )}
             </>
           ) : (
