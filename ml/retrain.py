@@ -88,10 +88,15 @@ def select_pairs(pairs: pd.DataFrame, cfg: DiseaseConfig) -> PairData:
 def drop_invalid_rows(rows: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
     """학습에 못 쓰는 행을 빼고, 뺀 개수를 이유별로 돌려줌. 한 행은 한 이유로만 셈 (빈 칸 먼저, 그다음 정답 값).
 
-    - missing_value: 사람 번호, 질환, 입력 12개, 정답 중 빈 칸이 있음
+    - missing_value: 사람 번호, 질환, 입력 12개, 정답, 최신 쌍 표시 중 빈 칸이 있음
     - bad_label: 정답이 0, 1이 아님
+
+    칸 자체가 없으면(is_latest가 없는 옛 CSV 등) 바로 멈춤: 최신 쌍을 줄 순서로 대신 고르지 않음 (#355).
     """
-    needed = ["person", "disease", *FEATURE_NAMES, "label"]
+    needed = ["person", "disease", *FEATURE_NAMES, "label", "is_latest"]
+    absent = [name for name in needed if name not in rows.columns]
+    if absent:
+        raise ValueError(f"쌍 CSV에 칸이 없음: {', '.join(absent)} (scripts/export_feedback.py로 다시 뽑기)")
     is_missing = rows[needed].isna().any(axis=1)
     is_bad_label = ~is_missing & ~rows["label"].isin([0, 1])
     kept = rows[~is_missing & ~is_bad_label].copy()
@@ -103,9 +108,12 @@ def drop_duplicate_pairs(rows: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     """같은 사람, 같은 질환에서 입력과 정답이 똑같은 쌍은 첫 번째만 남기고, 뺀 개수를 돌려줌.
 
     정답이 다른 쌍(지난번 위험, 이번 정상)은 둘 다 남김 (12/8 섞인 사람은 양쪽에 셈).
+    똑같은 쌍 중에 최신 쌍(is_latest 1)이 있으면 그 쌍을 남김 (그 사람의 최신 쌍이 사라지지 않게). 줄 순서는 그대로.
     """
-    is_duplicate = rows.duplicated(subset=["person", "disease", *FEATURE_NAMES, "label"], keep="first")
-    return rows[~is_duplicate], int(is_duplicate.sum())
+    latest_first = rows.sort_values("is_latest", ascending=False, kind="stable")
+    is_duplicate = latest_first.duplicated(subset=["person", "disease", *FEATURE_NAMES, "label"], keep="first")
+    kept = latest_first[~is_duplicate].sort_index()
+    return kept, int(is_duplicate.sum())
 
 
 @dataclass(frozen=True)
@@ -252,7 +260,7 @@ class RetrainResult:
     chosen: str | None  # 고른 후보 이름 (판정 미룸이면 None)
     judgements: Mapping[str, Judgement]  # 기준별 판정 (고친 후보가 뽑혔을 때만)
     bias_smd: Mapping[str, float]  # 치우침으로 걸린 입력의 SMD
-    # 교체일 때만: 사용자 쌍(사람마다 마지막 쌍) / 국건영 전체의 위험 단계 바뀜
+    # 교체일 때만: 사용자 쌍(사람마다 최신 쌍, is_latest) / 국건영 전체의 위험 단계 바뀜
     level_changes_pairs: LevelChanges | None = None
     level_changes_knhanes: LevelChanges | None = None
     # MLflow 기록용 집계 (run_update_selection이 채움)
@@ -1423,10 +1431,9 @@ def run_update_selection(
     if result.decision is not Decision.REPLACE:
         return result, None
     new_spec = {"intercept": new_intercept, "coefficients": new_coefficients}
-    last_pair = ~data.person.duplicated(
-        keep="last"
-    ).to_numpy()  # 사용자 쌍은 사람마다 마지막 쌍 (지금 답에 가장 가까움)
-    pairs_x = data.x[last_pair]
+    # 사용자 쌍은 사람마다 최신 쌍 (지금 답에 가장 가까움). export가 행을 섞어서 줄 순서가 아니라 is_latest 칸으로 고름 (#355)
+    latest_pair = rows.loc[data.x.index, "is_latest"].to_numpy() == 1
+    pairs_x = data.x[latest_pair]
     result = replace(
         result,
         level_changes_pairs=level_changes(

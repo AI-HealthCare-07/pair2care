@@ -2,6 +2,7 @@
 
 import csv
 import random
+from collections import Counter
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -28,6 +29,7 @@ from scripts.export_feedback import (
     export,
     hypertension_label,
     is_test_account,
+    latest_flags,
     nearest_survey,
     pairs_for_user,
     to_csv_rows,
@@ -127,6 +129,48 @@ def test_build_pairs_one_pair_per_checkup_and_disease() -> None:
     pairs = build_pairs(checkups, [survey(DAY - timedelta(days=1)), survey(DAY - timedelta(days=7))])
     assert [(p.disease, p.label, p.gap_days) for p in pairs] == [(Disease.HYPERTENSION, 1, 1)]
     assert list(pairs[0].model_inputs) == list(FEATURE_NAMES)  # 학습과 같은 12개 입력
+
+
+def test_latest_flags_mark_the_latest_checkup_once_per_disease() -> None:
+    # 재학습 비교는 사람마다 지금 답에 가장 가까운 쌍 하나를 씀 (#355). 행을 섞어서 줄 순서로는 알 수 없으므로 칸으로 알려 줌
+    # 현영님 조건: 사람 x 질환마다 1이 딱 하나, 검진일이 가장 늦은 쌍, 같은 날이면 검진 행이 나중에 생긴 쌍
+    later = DAY + timedelta(days=5)
+    checkups = [
+        CheckupValues(DAY, 136, 86, 95, Decimal("5.4"), record_id=1),  # 고혈압, 당뇨 둘 다
+        CheckupValues(later, 120, 75, record_id=3),  # 혈압만 → 고혈압만 (당뇨 마지막은 위 검진)
+        CheckupValues(later, 140, 90, record_id=2),  # 같은 날, 먼저 생긴 행
+    ]
+    pairs = build_pairs(checkups, [survey(DAY)])
+
+    flags = latest_flags(pairs)
+
+    latest = [(p.disease, p.checked_on, p.record_id) for p, flag in zip(pairs, flags, strict=True) if flag == 1]
+    assert sorted(latest) == sorted([(Disease.DIABETES, DAY, 1), (Disease.HYPERTENSION, later, 3)])
+    assert set(flags) <= {0, 1}
+
+
+def test_csv_rows_have_is_latest_once_per_person_and_disease() -> None:
+    later = DAY + timedelta(days=3)
+    people = [
+        build_pairs(
+            [
+                CheckupValues(DAY, 136, 86, 95, Decimal("5.4"), record_id=10 * i + 1),
+                CheckupValues(later, 120, 75, record_id=10 * i + 2),
+            ],
+            [survey(DAY)],
+        )
+        for i in range(10)
+    ]
+
+    rows = to_csv_rows(people, random.Random(0))
+
+    ones = Counter((row["person"], row["disease"]) for row in rows if row["is_latest"] == 1)
+    keys = {(row["person"], row["disease"]) for row in rows}
+    assert set(ones) == keys and set(ones.values()) == {1}  # 사람 x 질환마다 딱 하나
+    assert all(row["is_latest"] in (0, 1) for row in rows)
+    for row in rows:  # 고혈압은 나중 검진(3일 뒤), 당뇨는 첫 검진만 있음
+        if row["is_latest"] == 1 and row["disease"] == Disease.HYPERTENSION.value:
+            assert row["gap_days"] == 3
 
 
 def pair_of(person: int, disease: Disease = Disease.DIABETES) -> FeedbackPair:

@@ -97,11 +97,11 @@ def make_pair_rows() -> pd.DataFrame:
     """export_feedback.py CSV와 같은 컬럼의 가짜 쌍 3개 (당뇨 2, 고혈압 1). 입력 컬럼은 일부러 거꾸로 둠."""
     inputs = {name: float(i) for i, name in enumerate(FEATURE_NAMES)}
     rows = [
-        {"seq": 1, "person": 1, "disease": "DIABETES", **inputs, "label": 1, "gap_days": 3},
-        {"seq": 2, "person": 2, "disease": "HYPERTENSION", **inputs, "label": 0, "gap_days": 5},
-        {"seq": 3, "person": 2, "disease": "DIABETES", **inputs, "label": 0, "gap_days": 5},
+        {"seq": 1, "person": 1, "disease": "DIABETES", **inputs, "label": 1, "is_latest": 1, "gap_days": 3},
+        {"seq": 2, "person": 2, "disease": "HYPERTENSION", **inputs, "label": 0, "is_latest": 1, "gap_days": 5},
+        {"seq": 3, "person": 2, "disease": "DIABETES", **inputs, "label": 0, "is_latest": 1, "gap_days": 5},
     ]
-    columns = ["seq", "person", "disease", *reversed(FEATURE_NAMES), "label", "gap_days"]
+    columns = ["seq", "person", "disease", *reversed(FEATURE_NAMES), "label", "is_latest", "gap_days"]
     return pd.DataFrame(rows, columns=columns)
 
 
@@ -1205,6 +1205,7 @@ def make_run_pairs(spec: dict[str, Any], n_persons: int, shift: float, seed: int
     rows.insert(0, "person", np.arange(1, n_persons + 1))
     rows.insert(0, "seq", np.arange(1, n_persons + 1))
     rows["label"] = label
+    rows["is_latest"] = 1  # 사람마다 쌍 1개라 모두 마지막 쌍
     rows["gap_days"] = 3
     return rows
 
@@ -1317,6 +1318,46 @@ def test_run_records_level_changes_for_pairs_and_knhanes_only_when_replacing() -
     assert replaced.level_changes_knhanes is not None and replaced.level_changes_knhanes.total == len(knhanes_x)
     assert replaced.level_changes_pairs.changed_rate > 0  # 절편이 1만큼 오르면 단계가 올라가는 사람이 생김
     assert kept.level_changes_pairs is None and kept.level_changes_knhanes is None
+
+
+def test_run_level_changes_use_is_latest_pair_not_row_order() -> None:
+    # export가 행을 섞어서 CSV의 마지막 줄이 그 사람의 최신 쌍이 아님 (#355 리뷰) → export_feedback의 is_latest 칸으로 고름.
+    # 앞 300명은 이전 쌍(is_latest 0)이 CSV 뒤쪽에 있음: 줄 순서로 고르면 이전 쌍의 입력으로 단계 바뀜을 잼
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    latest = make_run_pairs(spec, RUN_PERSONS, shift=1.0, seed=72)
+    earlier = make_run_pairs(spec, 300, shift=1.0, seed=74).assign(is_latest=0)
+    rows = pd.concat([latest, earlier], ignore_index=True)
+    rows["seq"] = np.arange(1, len(rows) + 1)
+
+    result, new_json = run_update_selection(
+        rows, DISEASES["diabetes"], spec, knhanes_x, knhanes_y, no_bias_summary(RUN_PERSONS), "retrain-run", **FAST
+    )
+
+    assert result.decision is Decision.REPLACE and new_json is not None, result.judgements
+    latest_x = latest[list(FEATURE_NAMES)]
+    expected = level_changes(server_probability(spec, latest_x), server_probability(new_json, latest_x))
+    assert result.level_changes_pairs == expected
+
+
+def test_drop_invalid_rows_requires_is_latest_column() -> None:
+    # 칸이 없는 옛 CSV면 최신 쌍을 알 수 없음 → 줄 순서로 대신 고르지 않고 바로 멈춤
+    rows = make_pair_rows().drop(columns="is_latest")
+
+    with pytest.raises(ValueError, match="is_latest"):
+        drop_invalid_rows(rows)
+
+
+def test_drop_duplicate_pairs_keeps_the_latest_of_identical_pairs() -> None:
+    # 같은 입력, 같은 정답이 두 번이면 하나만 남기는데, 남는 쪽이 최신 쌍이어야 그 사람의 최신 쌍이 사라지지 않음
+    rows = make_pair_rows()
+    earlier_copy = rows.iloc[[0]].assign(seq=4, is_latest=1)
+    rows.loc[0, "is_latest"] = 0
+    rows = pd.concat([rows, earlier_copy], ignore_index=True)
+
+    kept, removed = drop_duplicate_pairs(rows)
+
+    assert removed == 1
+    assert list(kept["seq"]) == [2, 3, 4]  # 최신 쌍(seq 4)이 남고 줄 순서는 그대로
 
 
 def test_run_returns_counts_for_the_record() -> None:
@@ -1497,6 +1538,7 @@ def pairs_to_rows(pairs: PairData) -> pd.DataFrame:
     rows.insert(0, "person", pairs.person.to_numpy())
     rows.insert(0, "seq", np.arange(1, len(rows) + 1))
     rows["label"] = pairs.y.to_numpy()
+    rows["is_latest"] = (~pairs.person.duplicated(keep="last")).astype(int).to_numpy()
     rows["gap_days"] = 3
     return rows
 
@@ -1857,6 +1899,7 @@ def test_run_does_not_replace_with_only_mixed_persons() -> None:
     rows.insert(0, "person", np.tile(np.arange(1, 101), 2))
     rows.insert(0, "seq", np.arange(1, 201))
     rows["label"] = [1] * 100 + [0] * 100
+    rows["is_latest"] = [0] * 100 + [1] * 100
     rows["gap_days"] = 3
     assert count_persons(rows["person"], rows["label"]) == PersonCounts(
         positive=100, negative=100, mixed=100, total=100
