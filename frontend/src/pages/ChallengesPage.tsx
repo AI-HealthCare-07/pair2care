@@ -142,7 +142,13 @@ export default function ChallengesPage() {
               const text = pastChallengeText(item)
               return (
                 <li key={item.id}>
-                  <ChallengeRow title={item.title} sub={text.sub} meta={text.meta} showCircle={false} onOpen={() => navigate(`/challenges/${item.id}`)} />
+                  <ChallengeRow
+                    title={item.title}
+                    sub={text.sub}
+                    meta={<WeekMeter total={item.total_weeks} achieved={item.achieved_weeks} label={text.meta} />}
+                    showCircle={false}
+                    onOpen={() => navigate(`/challenges/${item.id}`)}
+                  />
                 </li>
               )
             })}
@@ -152,3 +158,28 @@ export default function ChallengesPage() {
     </section>
   )
 }
+
+/** 주마다 칸 하나, 목표 채운 주만 칠함 (상세 "내 기록"의 주 단위와 같은 그림). 칸이 너무 많으면 막대로 */
+function WeekMeter({ total, achieved, label }: { total: number; achieved: number; label: string }) {
+  const allMet = total > 0 && achieved === total
+  return (
+    <span className="week-meter" role="img" aria-label={label}>
+      {total <= MAX_WEEK_CELLS ? (
+        <span className="week-meter__cells" aria-hidden="true">
+          {Array.from({ length: total }, (_, i) => (
+            <span key={i} className={`week-meter__cell${i < achieved ? ' is-met' : ''}`} />
+          ))}
+        </span>
+      ) : (
+        <span className="week-meter__bar" aria-hidden="true">
+          <span style={{ width: `${Math.round((achieved * 100) / total)}%` }} />
+        </span>
+      )}
+      <span className="week-meter__text" aria-hidden="true">
+        {allMet ? '모두 달성' : `${achieved}/${total}주`}
+      </span>
+    </span>
+  )
+}
+
+const MAX_WEEK_CELLS = 8 // 8주(두 달)까지는 칸, 넘으면 막대 (375px에서 한 줄에 들어가게)
