@@ -76,6 +76,7 @@ export interface SummaryMeal {
   days_logged: number
   kcal_avg: number
   sodium_avg_mg: number
+  sugar_avg_g?: number // 당뇨 식단 줄용 (12/11 추가, api.md 7-3). 서버 배포 전 응답엔 없어서 선택
 }
 
 /** 7-3 요약 중 화면이 쓰는 것 (나머지 필드는 api.md 7-3) */
@@ -125,7 +126,7 @@ export function mockDashboardSummary(name: string, weeklySurveyDone: boolean): D
     latest_risk: [mockRisk('DIABETES', 'LOW', 12), mockRisk('HYPERTENSION', 'CAUTION', 34)],
     managed_diseases: [],
     logs: { BLOOD_PRESSURE: { count: 4, avg_value: 131.2, avg_value2: 83.5, last_measured_at: '2026-12-10T07:40:00+09:00' } },
-    meal: { days_logged: 3, kcal_avg: 1450.5, sodium_avg_mg: 2310 },
+    meal: { days_logged: 3, kcal_avg: 1450.5, sodium_avg_mg: 2310, sugar_avg_g: 42.3 },
   }
   if (name === 'managed')
     return { ...base, priority_disease: 'DIABETES', managed_diseases: ['DIABETES'], latest_risk: [mockRisk('HYPERTENSION', 'HIGH', 61)] }
