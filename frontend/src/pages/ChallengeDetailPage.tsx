@@ -65,10 +65,15 @@ export default function ChallengeDetailPage() {
 
   async function toggleCheck() {
     if (!result?.canCheck || saving) return
-    setSaving(true)
-    setSaveError('')
     // 요청에 쓴 날짜로 달력도 고침 (자정 넘어 응답이 와도 같은 날, CodeRabbit #353)
     const day = dateInSeoul()
+    // 화면을 그린 뒤 자정이 지났으면 쓰지 않고 오늘 기준으로 다시 그림 (어제 버튼으로 오늘 체크가 생기지 않게, CodeRabbit #353)
+    if (day !== today) {
+      setSaveError('날짜가 바뀌었어요. 오늘 기준으로 다시 확인하고 눌러 주세요.')
+      return
+    }
+    setSaving(true)
+    setSaveError('')
     // 체크할지 취소할지도 그 날짜에 기록이 있는지로 (자정이 지난 화면에서 어제 값으로 뒤집지 않게, 지희 #353)
     const wasChecked = result.myChecks.includes(day)
     try {
