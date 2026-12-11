@@ -70,14 +70,16 @@ export function pastEndDay(item: PastChallenge): string {
 const monthDay = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`
 
 /**
- * S-13 지난 챌린지 한 줄 : 아래 "11/17 ~ 12/7, 누적 9회", 오른쪽 "4주 중 3주 달성"
- * 오른쪽은 끝난 방식이 아니라 얼마나 했는지. 직접 끝낸 것만 아래 줄에 "직접 마침" (12/11 지연, #354)
+ * S-13 지난 챌린지 한 줄 : 아래 "11/17 ~ 12/7, 누적 9회", 오른쪽 "4주 중 3주 달성" (다 채우면 "4주 모두 달성")
+ * 끝난 방식은 종료일을 정했는데 그 전에 내가 끝냈을 때만 "기간 전 마침". 기간이 다 됐거나 종료일 없이 끝낸 건 표시 안 함 (12/11 지연, #354)
  */
 export function pastChallengeText(item: PastChallenge): { sub: string; meta: string } {
   const sub = `${monthDay(item.starts_on)} ~ ${monthDay(pastEndDay(item))}, 누적 ${item.total_checked}회`
+  const beforeEnd = item.end_type === 'EARLY' && item.ends_on !== null
+  const allMet = item.total_weeks > 0 && item.achieved_weeks === item.total_weeks
   return {
-    sub: item.end_type === 'EARLY' ? `${sub}, 직접 마침` : sub,
-    meta: `${item.total_weeks}주 중 ${item.achieved_weeks}주 달성`,
+    sub: beforeEnd ? `${sub}, 기간 전 마침` : sub,
+    meta: allMet ? `${item.total_weeks}주 모두 달성` : `${item.total_weeks}주 중 ${item.achieved_weeks}주 달성`,
   }
 }
 

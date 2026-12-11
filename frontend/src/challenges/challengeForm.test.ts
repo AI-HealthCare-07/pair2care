@@ -113,13 +113,20 @@ describe('해 볼 수 있는 챌린지 (S-13)', () => {
   })
 })
 
-describe('pastChallengeText (S-13 지난 챌린지, #354)', () => {
+describe('pastChallengeText (S-13 지난 챌린지, 12/11 확정, #354)', () => {
   const base = { id: 9, title: '10분 걷기', starts_on: '2026-11-17', ends_on: '2026-12-07', ended_at: null, end_type: 'PERIOD_OVER' as const, total_checked: 9, streak_weeks: 2, total_weeks: 4, achieved_weeks: 3 }
-  it('기간이 다 되면 ends_on까지, 오른쪽은 목표 채운 주', () => {
+  it('기간이 다 되면 끝난 방식은 표시 안 하고 달성 주만', () => {
     expect(pastChallengeText(base)).toEqual({ sub: '11/17 ~ 12/7, 누적 9회', meta: '4주 중 3주 달성' })
   })
-  it('직접 끝냈으면 ended_at의 한국 날짜까지 (UTC로는 전날이어도), 아래 줄에 직접 마침', () => {
+  it('다 채우면 모두 달성', () => {
+    expect(pastChallengeText({ ...base, achieved_weeks: 4 }).meta).toBe('4주 모두 달성')
+  })
+  it('종료일 전에 끝내면 끝낸 한국 날짜까지 (UTC로는 전날이어도), 기간 전 마침', () => {
     const early = { ...base, ends_on: '2026-12-31', ended_at: '2026-12-10T16:30:00Z', end_type: 'EARLY' as const }
-    expect(pastChallengeText(early)).toEqual({ sub: '11/17 ~ 12/11, 누적 9회, 직접 마침', meta: '4주 중 3주 달성' })
+    expect(pastChallengeText(early).sub).toBe('11/17 ~ 12/11, 누적 9회, 기간 전 마침')
+  })
+  it('종료일 없이 끝내면 표시 안 함', () => {
+    const open = { ...base, ends_on: null, ended_at: '2026-12-10T12:00:00+09:00', end_type: 'EARLY' as const }
+    expect(pastChallengeText(open).sub).toBe('11/17 ~ 12/10, 누적 9회')
   })
 })
