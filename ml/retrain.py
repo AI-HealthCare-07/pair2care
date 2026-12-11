@@ -653,14 +653,24 @@ def choose_update(samples: Mapping[str, np.ndarray]) -> str:
     그 단순한 후보를 고름 (확실히 낫다고 말할 수 없으면 덜 고친 쪽, Davis 2019). 가장 좋은 게 ①이면 유지.
 
     samples에 없는 후보(한 회차라도 만들 수 없던 후보, brier_samples가 뺌)는 건너뜀.
+
+    마지막에 원래 모델 대비 확인을 하나 더 함 (Vergouwe 2017 closed testing: 원래 모델과 먼저 비교, 유의하지 않으면 유지):
+    고른 후보가 그대로 쓰기보다도 확실히 낫지 않으면(짝지은 차이 95% 구간 아래 끝 ≤ 0) 유지.
+    Davis 고르기만으로는 그대로 쓰기를 넘긴 뒤 흔들림이 큰 단순 후보가 가장 좋은 후보와 겹쳐서, 그대로 쓰기보다
+    나쁜 후보가 골라질 수 있음 (#355 리뷰, 합성 실험에서 그런 상황 2000번 중 2000번)
     """
     names = [name for name in CANDIDATE_NAMES if name in samples]
     best = min(names, key=lambda name: float(np.median(samples[name])))
+    picked = best
     for simpler in names[: names.index(best)]:
         lower, _ = percentile_interval(samples[simpler] - samples[best])
         if lower <= 0:
-            return simpler
-    return best
+            picked = simpler
+            break
+    if picked == "keep":
+        return picked
+    lower, _ = percentile_interval(samples["keep"] - samples[picked])
+    return picked if lower > 0 else "keep"
 
 
 @dataclass(frozen=True)

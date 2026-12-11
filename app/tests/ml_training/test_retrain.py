@@ -641,6 +641,34 @@ def test_choose_update_prefers_simpler_when_difference_interval_includes_zero() 
     assert choose_update(samples) == "intercept"
 
 
+def test_choose_update_never_picks_candidate_not_clearly_better_than_keep() -> None:
+    # #355 리뷰: 그대로 쓰기가 가장 좋은 후보(평균과 퍼짐)보다 확실히 나빠 넘어간 뒤, 평균만 맞추기가 흔들려서
+    # 가장 좋은 후보와 구간이 겹치면 Davis 고르기만으로는 평균만 맞추기가 골라짐(중앙값은 그대로 쓰기보다 나쁨).
+    # 그래서 고른 후보가 그대로 쓰기보다도 확실히 나은지 한 번 더 봄 (Vergouwe 2017 원래 모델 대비 확인) → 아니면 유지
+    rng = np.random.default_rng(21)
+    shared = rng.normal(0.2, 0.01, 1000)
+    samples = {
+        "keep": shared + rng.normal(0, 0.002, 1000),
+        "intercept": shared + 0.01 + rng.normal(0, 0.03, 1000),
+        "recalibrate": shared - 0.01 + rng.normal(0, 0.002, 1000),
+        "refit_with_knhanes": shared + 0.1 + rng.normal(0, 0.002, 1000),
+        "refit_pairs_only": shared + 0.1 + rng.normal(0, 0.002, 1000),
+    }
+    assert np.median(samples["intercept"]) > np.median(samples["keep"])  # 평균만 맞추기가 그대로보다 나쁜 상황
+
+    assert choose_update(samples) == "keep"
+
+
+def test_choose_update_still_picks_simpler_candidate_clearly_better_than_keep() -> None:
+    # 원래 모델 대비 확인을 더해도, 그대로 쓰기보다 확실히 나은 단순 후보는 그대로 골라짐 (바뀌어야 할 때는 바뀜)
+    samples = make_brier(
+        {"keep": 0.02, "intercept": 0.0002, "refit_with_knhanes": 0.0001, "refit_pairs_only": 0.0},
+        noise=0.001,
+    )
+
+    assert choose_update(samples) == "intercept"
+
+
 def make_calibration_case(shift: float, slope: float, seed: int) -> tuple[np.ndarray, pd.Series, pd.Series]:
     """가짜 모은 예측 3000명 × 2쌍. 실제 정답은 sigmoid(shift + slope × 예측 로짓)으로 만듦 (0, 1이면 잘 맞는 예측)."""
     rng = np.random.default_rng(seed)
