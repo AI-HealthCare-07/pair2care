@@ -59,6 +59,13 @@ def not_counted_lines(answer: str, results: list[ToolResult]) -> list[str]:
     return lines
 
 
+USAGES_NOTE = "chat_usages : 이 예외 전까지 쓴 LLM 사용량"
+
+
+def usages_of(exc: BaseException) -> list[Usage]:
+    return list(getattr(exc, "chat_usages", []))
+
+
 def facts_by_tool(results: list[ToolResult]) -> dict[str, list[Any]]:
     """Tool 이름으로 묶고 호출마다 리스트에 담음 (6절). 같은 Tool을 두 번 불러도 앞 결과가 덮이지 않음."""
     facts: dict[str, list[Any]] = {}
@@ -114,8 +121,20 @@ async def _input_gate(question: str, out: ChatAnswer) -> HoldReason | None:
 
 
 async def answer_question(ctx: ToolContext, question: str, history: list[dict[str, str]], llm: ChatLLM) -> ChatAnswer:
-    started = time.perf_counter()
     out = ChatAnswer(answer="")
+    try:
+        return await _answer(ctx, question, history, llm, out)
+    except Exception as exc:
+        # Tool, LLM 2회차가 터져도 앞서 쓴 사용량은 기록되게 예외에 실어 보냄 (워커가 재시도 전에 저장, #380 CodeRabbit)
+        exc.add_note(USAGES_NOTE)
+        exc.chat_usages = out.usages  # type: ignore[attr-defined]
+        raise
+
+
+async def _answer(
+    ctx: ToolContext, question: str, history: list[dict[str, str]], llm: ChatLLM, out: ChatAnswer
+) -> ChatAnswer:
+    started = time.perf_counter()
 
     def lap(step: str) -> None:
         out.timings_ms[step] = round((time.perf_counter() - started) * 1000)
