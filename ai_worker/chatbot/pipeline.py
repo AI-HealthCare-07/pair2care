@@ -59,6 +59,14 @@ def not_counted_lines(answer: str, results: list[ToolResult]) -> list[str]:
     return lines
 
 
+def facts_by_tool(results: list[ToolResult]) -> dict[str, list[Any]]:
+    """Tool 이름으로 묶고 호출마다 리스트에 담음 (6절). 같은 Tool을 두 번 불러도 앞 결과가 덮이지 않음."""
+    facts: dict[str, list[Any]] = {}
+    for result in results:
+        facts.setdefault(result.tool, []).append(result.facts)
+    return facts
+
+
 def _join(*parts: str | list[str]) -> str:
     lines: list[str] = []
     for part in parts:
@@ -150,10 +158,9 @@ async def answer_question(ctx: ToolContext, question: str, history: list[dict[st
         )
         return hold("no_evidence", _join(empty_lines))
 
-    # 8. 답 쓰기 (LLM 2회차). facts는 Tool 이름으로 묶음 (6절)
-    facts: dict[str, Any] = {result.tool: result.facts for result in ok}
+    # 8. 답 쓰기 (LLM 2회차)
     try:
-        answer, usage = await llm.write_answer(question, history, facts)
+        answer, usage = await llm.write_answer(question, history, facts_by_tool(ok))
     except ChatFormatError as exc:
         out.usages.append(exc.usage or Usage())
         out.guardrails.append(GuardrailCheck(G_CB_OUT_1, "output", "blocked", ("format",)))
