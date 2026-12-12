@@ -68,7 +68,8 @@ class ChatService:
             }
 
         task_id = str(uuid4())
-        count_key = daily_count_key(user_id, datetime.now(KST))
+        now = datetime.now(KST)  # 하루 횟수 날짜와 작업 created_at을 같은 시각으로 (자정에 갈리지 않게, #379 성은 리뷰)
+        count_key = daily_count_key(user_id, now)
         is_counted = False
         try:
             async with open_redis() as redis:
@@ -93,7 +94,9 @@ class ChatService:
                 await redis.set(
                     answer_key(task_id), json.dumps({"user_id": user_id, "status": "PENDING"}), ex=CHAT_TTL_SEC
                 )
-                task = TaskMessage(task_id=task_id, task_type=TaskType.CHATBOT_ANSWER, user_id=user_id, target_id=0)
+                task = TaskMessage(
+                    task_id=task_id, task_type=TaskType.CHATBOT_ANSWER, user_id=user_id, target_id=0, created_at=now
+                )
                 await redis.xadd(STREAM_KEY, {"payload": task.model_dump_json()})
         except RedisError as exc:
             # 4. 큐 등록 실패: 둔 키를 지우고 횟수도 되돌림. 정리도 실패할 수 있어서 503은 꼭 나가게 (TTL이 안전장치)
