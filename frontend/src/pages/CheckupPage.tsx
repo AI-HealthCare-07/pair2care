@@ -4,7 +4,7 @@
 //  - 보내기 전에 checkCheckup으로 범위까지 막고(서버 422는 칸별 문구가 없어서), 400은 서버 문구를 그대로 보여 줌
 //  - 저장하면 서버가 예측을 다시 계산 → S-09로. prediction_error면 검진은 저장됐다고 알리고 머묾
 //  - ?focus=fasting_glucose 처럼 오면 그 칸으로 바로 이동 (S-09 "검진 수치를 더 입력하면" 링크용, 접힌 칸이면 펼침)
-//  - "결과지 사진으로 채우기" : 4-6으로 읽은 값을 칸에 채움. 확인 필요 칸은 안내를 붙이고, 사용자가 고친 뒤 저장하면 source OCR (12/12)
+//  - "결과지 사진이나 PDF로 채우기" : 4-6으로 읽은 값을 칸에 채움. 확인 필요 칸은 안내를 붙이고, 사용자가 고친 뒤 저장하면 source OCR (12/12)
 // 빠진 것: 지난 검진 고치기(4-2·4-4, 마이)
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
@@ -21,11 +21,11 @@ import { CHECKUP_FIELDS, checkCheckup, isCheckupKey, type CheckupField, type Che
 
 const SAVE_FAILED = '저장하지 못했어요. 잠시 후 다시 시도해 주세요.'
 const PREDICTION_FAILED = '검진은 저장했어요. 위험도 계산만 잠깐 안 됐어요. 검진을 다시 저장하면 다시 계산돼요.'
-const PHOTO_FAILED = '사진을 읽지 못했어요. 다시 올리거나 직접 입력해 주세요.'
+const PHOTO_FAILED = '결과지를 읽지 못했어요. 다시 올리거나 직접 입력해 주세요.'
 const PHOTO_EMPTY = '결과지에서 수치를 찾지 못했어요. 직접 입력해 주세요.'
-const CHECK_HINT = '사진과 다르면 고쳐 주세요'
-// iOS는 accept에 jpeg가 있으면 HEIC를 jpg로 바꿔 줌 (서버는 jpg, png, webp만 받음, api.md 4-6-1)
-const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp'
+const CHECK_HINT = '결과지와 다르면 고쳐 주세요'
+// iOS는 accept에 jpeg가 있으면 HEIC를 jpg로 바꿔 줌. 건강in 등에서 받은 PDF도 됨 (api.md 4-6-1)
+const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf'
 
 export default function CheckupPage() {
   const navigate = useNavigate()
@@ -74,7 +74,7 @@ export default function CheckupPage() {
     setFromPhoto(foundCount > 0)
     setPhotoMessage(
       foundCount > 0
-        ? { text: `사진에서 ${foundCount}칸을 읽었어요. 원본과 비교해 확인한 뒤 저장해 주세요.`, isError: false }
+        ? { text: `결과지에서 ${foundCount}칸을 읽었어요. 원본과 비교해 확인한 뒤 저장해 주세요.`, isError: false }
         : { text: PHOTO_EMPTY, isError: true },
     )
   }
@@ -166,7 +166,7 @@ export default function CheckupPage() {
           onChange={(event) => void readPhoto(event)}
         />
         <Button type="button" variant="secondary" fullWidth loading={reading} onClick={() => photoInput.current?.click()}>
-          {reading ? '사진을 읽고 있어요' : '결과지 사진으로 채우기'}
+          {reading ? '결과지를 읽고 있어요' : '결과지 사진이나 PDF로 채우기'}
         </Button>
         {photoMessage && (
           <p className={photoMessage.isError ? 'record-form__error' : 'checkup-photo-note'} role={photoMessage.isError ? 'alert' : 'status'}>

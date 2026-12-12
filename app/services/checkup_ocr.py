@@ -1,6 +1,7 @@
-"""결과지 인식 사진 올리기, 읽은 값 받기 (api.md 4-6-1, 4-6-2). 읽기는 AI 워커가 함 (4-6-3).
+"""결과지 인식 사진이나 PDF 올리기, 읽은 값 받기 (api.md 4-6-1, 4-6-2). 읽기는 AI 워커가 함 (4-6-3).
 
-사진은 결과지라 이름, 주민번호가 있어서 Redis `ocr:img:{task_id}`에 10분만 두고 저장소에 남기지 않음.
+결과지는 이름, 주민번호가 있어서 Redis `ocr:img:{task_id}`에 10분만 두고 저장소에 남기지 않음.
+요즘 결과지는 건강in 등에서 PDF로 받는 경우가 많아 PDF도 받음. PDF는 앞부분만 확인하고 여는 건 워커 (API엔 PDF 라이브러리 없음).
 읽은 값도 DB에 저장하지 않음 (사용자가 확인한 값만 4-1로 저장).
 """
 
@@ -28,8 +29,9 @@ DAILY_COUNT_TTL_SEC: Final = 2 * 24 * 3600
 MAX_IMAGE_BYTES: Final = 10 * 1024 * 1024  # 10-1과 같음
 MAX_SIDE_PX: Final = 2000  # 글자를 읽어야 해서 식단(1,280)보다 크게
 ALLOWED_FORMATS: Final = frozenset({"JPEG", "PNG", "WEBP"})
-FORMAT_ERROR: Final = "jpg, png, webp 사진만 올릴 수 있어요."
-SIZE_ERROR: Final = "사진은 10MB까지 올릴 수 있어요."
+PDF_MAGIC: Final = b"%PDF-"
+FORMAT_ERROR: Final = "jpg, png, webp 사진이나 PDF만 올릴 수 있어요."
+SIZE_ERROR: Final = "파일은 10MB까지 올릴 수 있어요."
 LIMIT_ERROR: Final = "오늘 결과지 인식은 10번까지 할 수 있어요. 직접 입력해 주세요."
 QUEUE_ERROR: Final = "작업을 시작하지 못했어요. 잠시 후 다시 시도해 주세요."
 NOT_FOUND: Final = "결과를 찾을 수 없어요. 사진을 다시 올려 주세요."
@@ -64,8 +66,10 @@ async def read_upload(image: UploadFile) -> bytes:
     return data
 
 
-def normalize_image(data: bytes) -> bytes:
-    """방향을 바로잡고 긴 변 2,000px 아래로 줄여 jpg로 다시 씀 (GPS 같은 EXIF가 빠짐). 열 수 없으면 422."""
+def normalize_upload(data: bytes) -> bytes:
+    """PDF는 그대로. 사진은 방향을 바로잡고 긴 변 2,000px 아래로 줄여 jpg로 다시 씀 (GPS 같은 EXIF가 빠짐). 열 수 없으면 422."""
+    if data.startswith(PDF_MAGIC):
+        return data
     try:
         with Image.open(io.BytesIO(data)) as opened:
             if opened.format not in ALLOWED_FORMATS:
@@ -81,7 +85,7 @@ def normalize_image(data: bytes) -> bytes:
 
 class CheckupOcrService:
     async def upload(self, user_id: int, image: UploadFile) -> dict[str, Any]:
-        jpeg = normalize_image(await read_upload(image))
+        document = normalize_upload(await read_upload(image))
         task_id = str(uuid4())
         count_key = daily_count_key(user_id, datetime.now(KST))
         is_counted = False
@@ -96,7 +100,7 @@ class CheckupOcrService:
                     await redis.decr(count_key)
                     is_counted = False
                     raise AppError(status.HTTP_429_TOO_MANY_REQUESTS, LIMIT_ERROR, ErrorCode.CHECKUP_OCR_DAILY_LIMIT)
-                await redis.set(image_key(task_id), jpeg, ex=OCR_TTL_SEC)
+                await redis.set(image_key(task_id), document, ex=OCR_TTL_SEC)
                 await redis.set(
                     result_key(task_id), json.dumps({"user_id": user_id, "status": "PENDING"}), ex=OCR_TTL_SEC
                 )
@@ -138,4 +142,5 @@ class CheckupOcrService:
             "values": stored.get("values"),
             "needs_check": stored.get("needs_check", []),
             "found_count": stored.get("found_count", 0),
+            "reason": stored.get("reason"),
         }

@@ -1,5 +1,5 @@
 // frontend/src/api/checkupOcr.ts
-// 4-6 결과지 사진으로 검진 칸 채우기 (REQ-PROF-003). 올리면 202 → 워커가 읽음 → SSE task 이벤트(CHECKUP_OCR) → 4-6-2로 읽은 값
+// 4-6 결과지 사진이나 PDF로 검진 칸 채우기 (REQ-PROF-003). 건강in 등에서 받은 PDF도 됨. 올리면 202 → 워커가 읽음 → SSE task 이벤트(CHECKUP_OCR) → 4-6-2로 읽은 값
 //  - 읽은 값은 저장되지 않음. 화면이 칸을 채우고 사용자가 원본과 비교해 고친 뒤 4-1로 저장 (source: OCR)
 import { apiFetch, toApiError } from './client'
 import { waitForTask } from './events'
@@ -18,12 +18,17 @@ export type OcrRead =
 
 export const READ_FAILED = '사진을 읽지 못했어요. 다시 올리거나 직접 입력해 주세요.'
 export const READ_LATE = '사진을 읽는 데 오래 걸리고 있어요. 잠시 뒤 다시 올리거나 직접 입력해 주세요.'
+// 4-6-2 reason별 문장 (비밀번호 걸린 PDF는 열 수 없음)
+export const REASON_TEXT: Record<string, string> = {
+  PDF_LOCKED: '비밀번호가 걸린 PDF는 열 수 없어요. 결과지 화면을 캡처해서 올려 주세요.',
+}
 
 interface OcrBody {
   status: 'PENDING' | 'COMPLETED' | 'FAILED'
   values: OcrValues | null
   needs_check: OcrKey[]
   found_count: number
+  reason: string | null
 }
 
 /** 4-6-1 올리기 → 같은 작업 ID로 4-6-2 결과를 기다림. 413, 422, 429, 503은 ApiError(서버 문구) */
@@ -42,6 +47,7 @@ export async function readCheckupPhoto(image: File, signal?: AbortSignal): Promi
     if (!next.ok) throw await toApiError(next)
     const body = (await next.json()) as OcrBody
     if (body.status === 'FAILED' || (body.status === 'COMPLETED' && !body.values)) return { kind: 'failed', message: READ_FAILED }
+    if (body.status === 'COMPLETED' && body.reason) return { kind: 'failed', message: REASON_TEXT[body.reason] ?? READ_FAILED }
     if (body.status === 'COMPLETED' && body.values) {
       return { kind: 'done', values: body.values, needsCheck: body.needs_check, foundCount: body.found_count }
     }

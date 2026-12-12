@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { MAX_CHECKS, READ_FAILED, READ_LATE, readCheckupPhoto } from './checkupOcr'
+import { MAX_CHECKS, READ_FAILED, READ_LATE, REASON_TEXT, readCheckupPhoto } from './checkupOcr'
 import { apiFetch } from './client'
 import { waitForTask } from './events'
 
@@ -7,8 +7,8 @@ vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<typeof
 vi.mock('./events', () => ({ waitForTask: vi.fn() }))
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
-const result = (status: 'PENDING' | 'COMPLETED' | 'FAILED', values: object | null = null) =>
-  json(200, { task_id: 't1', status, values, needs_check: ['hba1c'], found_count: values ? 2 : 0 })
+const result = (status: 'PENDING' | 'COMPLETED' | 'FAILED', values: object | null = null, reason: string | null = null) =>
+  json(200, { task_id: 't1', status, values, needs_check: ['hba1c'], found_count: values ? 2 : 0, reason })
 const photo = new File(['x'], 'sheet.jpg', { type: 'image/jpeg' })
 
 describe('readCheckupPhoto (4-6-1, 4-6-2)', () => {
@@ -47,6 +47,16 @@ describe('readCheckupPhoto (4-6-1, 4-6-2)', () => {
     vi.mocked(apiFetch).mockReset().mockResolvedValueOnce(json(202, { task_id: 't1' })).mockImplementation(async () => result('PENDING'))
     expect(await readCheckupPhoto(photo)).toEqual({ kind: 'failed', message: READ_LATE })
     expect(apiFetch).toHaveBeenCalledTimes(1 + MAX_CHECKS)
+  })
+
+  it('비밀번호 걸린 PDF는 캡처해서 올리라는 문장', async () => {
+    vi.mocked(apiFetch)
+      .mockResolvedValueOnce(json(202, { task_id: 't1' }))
+      .mockResolvedValueOnce(result('COMPLETED', {}, 'PDF_LOCKED'))
+    expect(await readCheckupPhoto(new File(['%PDF-'], 'r.pdf', { type: 'application/pdf' }))).toEqual({
+      kind: 'failed',
+      message: REASON_TEXT.PDF_LOCKED,
+    })
   })
 
   it('하루 10번 초과(429)는 서버 문구로 던짐', async () => {

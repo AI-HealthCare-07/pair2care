@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from ai_worker.ocr.clova import OcrReader
+from ai_worker.ocr.document import PdfLockedError, read_words
 from ai_worker.ocr.fields import FIELDS, Values, in_range, to_value
 from ai_worker.ocr.layout import group_lines
 from ai_worker.ocr.llm_extract import ExtractError, Extractor
@@ -24,6 +25,7 @@ class OcrResult:
     usages: list[dict[str, int]] = field(default_factory=list)  # LLM 호출마다 (llm_usage_logs)
     is_llm_ok: bool = True
     timings_ms: dict[str, int] = field(default_factory=dict)
+    reason: str | None = None  # 읽지 못한 까닭이 정해진 때만 (PDF_LOCKED)
 
     @property
     def found_count(self) -> int:
@@ -71,7 +73,11 @@ async def read_checkup(image: bytes, today: date, reader: OcrReader, extractor: 
     def lap(step: str) -> None:
         timings[step] = round((time.perf_counter() - started) * 1000)
 
-    lines = mask_lines(group_lines(await reader.read(image)))
+    try:
+        words = await read_words(image, reader)
+    except PdfLockedError:
+        return OcrResult(dict.fromkeys(FIELDS), [], reason="PDF_LOCKED")
+    lines = mask_lines(group_lines(words))
     lap("ocr")
     regex_values = extract(lines)
     usages: list[dict[str, int]] = []

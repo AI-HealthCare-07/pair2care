@@ -13,7 +13,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from tortoise.contrib.test import TruncationTestCase
 
 from ai_worker.main import ensure_group, process_message
-from ai_worker.tests.test_ocr_pipeline import ROWS, FakeExtractor, FakeReader
+from ai_worker.tests.test_ocr_pipeline import ROWS, FakeExtractor, FakeReader, text_pdf
 from app.core import config
 from app.main import app
 from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
@@ -57,8 +57,10 @@ class TestCheckupOcr(TruncationTestCase):
         login = await self.client.post("/api/v1/auth/login", json={"email": email, "password": DEFAULT_PASSWORD})
         return f"Bearer {login.json()['access_token']}"
 
-    async def upload(self, data: bytes, name: str = "sheet.jpg") -> tuple[str, bytes, dict[bytes, bytes]]:
-        response = await self.client.post(OCR, files={"image": (name, data, "image/jpeg")})
+    async def upload(
+        self, data: bytes, name: str = "sheet.jpg", content_type: str = "image/jpeg"
+    ) -> tuple[str, bytes, dict[bytes, bytes]]:
+        response = await self.client.post(OCR, files={"image": (name, data, content_type)})
         assert response.status_code == 202, response.text
         task_id = response.json()["task_id"]
         self.task_ids.append(task_id)
@@ -108,6 +110,28 @@ class TestCheckupOcr(TruncationTestCase):
         assert await self.redis.exists(image_key(task_id)) == 0  # 사진은 읽자마자 지움
         logs = await LlmUsageLog.filter(user_id=self.user.id)
         assert [(log.feature, log.is_success) for log in logs] == [(LlmFeature.CHECKUP_OCR, True)]
+
+    async def test_pdf_is_kept_as_is_and_read(self) -> None:
+        pdf = text_pdf(ROWS)
+        task_id, message_id, fields = await self.upload(pdf, "result.pdf", "application/pdf")
+        assert await self.redis.get(image_key(task_id)) == pdf  # PDF는 다시 쓰지 않고 그대로
+        reader = FakeReader([])
+        reader.read = AsyncMock(side_effect=AssertionError("텍스트 PDF는 OCR 안 씀"))  # type: ignore[method-assign]
+        assert await self.process(message_id, fields, reader, FakeExtractor({})) == "COMPLETED"
+        body = (await self.client.get(f"{OCR}/{task_id}")).json()
+        assert body["found_count"] == 8 and body["reason"] is None
+
+    async def test_locked_pdf_reason_and_count_back(self) -> None:
+        import fitz  # type: ignore[import-untyped]
+
+        locked = fitz.open(stream=text_pdf(ROWS), filetype="pdf").tobytes(
+            encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="1234", owner_pw="owner"
+        )
+        task_id, message_id, fields = await self.upload(bytes(locked), "locked.pdf", "application/pdf")
+        assert await self.process(message_id, fields, FakeReader(ROWS), FakeExtractor({})) == "COMPLETED"
+        body = (await self.client.get(f"{OCR}/{task_id}")).json()
+        assert (body["reason"], body["found_count"]) == ("PDF_LOCKED", 0)
+        assert await self.redis.get(self.count_key) == b"0"  # 열지도 못한 PDF는 하루 횟수에서 뺌
 
     async def test_wrong_file_is_422_and_too_big_is_413(self) -> None:
         bad = await self.client.post(OCR, files={"image": ("a.txt", b"not image", "text/plain")})

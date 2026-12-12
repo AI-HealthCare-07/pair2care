@@ -164,3 +164,60 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert not result.is_llm_ok
         assert set(result.needs_check) == set(EXPECTED)  # 한쪽만 읽어서 모두 확인 필요
         assert result.usages == [{"input_tokens": 5}]
+
+
+def text_pdf(rows: list[list[str]], pages: int = 1) -> bytes:
+    """건강in에서 받은 것 같은 텍스트 PDF (가상). 표를 칸 위치에 맞춰 글자로 씀."""
+    import fitz  # type: ignore[import-untyped]
+
+    document = fitz.open()
+    for _ in range(pages):
+        page = document.new_page()
+        for row_index, row in enumerate(rows):
+            for column, cell in enumerate(row):
+                page.insert_text((60 + column * 130, 80 + row_index * 24), cell, fontsize=11, fontname="korea")
+    return bytes(document.tobytes())
+
+
+class CountingReader(FakeReader):
+    def __init__(self, rows: list[list[str]]) -> None:
+        super().__init__(rows)
+        self.calls = 0
+
+    async def read(self, image: bytes) -> list[OcrWord]:
+        self.calls += 1
+        return await super().read(image)
+
+
+class PdfTests(IsolatedAsyncioTestCase):
+    async def test_text_pdf_is_read_without_ocr(self) -> None:
+        # 텍스트 PDF는 CLOVA를 부르지 않고 PDF 안의 글자로 읽음 (같은 값, 비용 없음)
+        reader = CountingReader([])
+        result = await read_checkup(
+            text_pdf(ROWS), TODAY, reader, FakeExtractor(dict(EXPECTED, checked_on="2026-11-20"))
+        )
+        assert result.values == EXPECTED
+        assert reader.calls == 0
+        assert result.reason is None
+
+    async def test_scanned_pdf_pages_go_to_ocr(self) -> None:
+        # 글자가 없는 PDF(스캔)는 쪽을 그림으로 바꿔 쪽마다 CLOVA. 앞 3쪽까지만
+        import fitz  # type: ignore[import-untyped]
+
+        document = fitz.open()
+        for _ in range(4):
+            document.new_page().draw_rect(fitz.Rect(50, 50, 200, 200))  # 글자 없는 쪽
+        reader = CountingReader(ROWS)
+        result = await read_checkup(bytes(document.tobytes()), TODAY, reader, FakeExtractor({}))
+        assert reader.calls == 3
+        assert result.values["fasting_glucose"] == 108  # 첫 쪽 정규식 값 (같은 값이 다음 쪽에도 있지만 첫 값)
+
+    async def test_locked_pdf_is_reported_not_retried(self) -> None:
+        import fitz  # type: ignore[import-untyped]
+
+        document = fitz.open(stream=text_pdf(ROWS), filetype="pdf")
+        locked = document.tobytes(encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="800315", owner_pw="owner")
+        reader = CountingReader(ROWS)
+        result = await read_checkup(bytes(locked), TODAY, reader, FakeExtractor({}))
+        assert result.reason == "PDF_LOCKED"
+        assert result.found_count == 0 and reader.calls == 0 and result.usages == []

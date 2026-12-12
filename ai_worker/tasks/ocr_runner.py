@@ -51,11 +51,12 @@ async def run_checkup_ocr(
         image, datetime.now(KST).date(), reader or ClovaReader(), extractor or AnthropicExtractor()
     )
     default_logger.info(
-        "결과지 인식 task_id=%s found=%s needs_check=%s llm_ok=%s ms=%s",
+        "결과지 인식 task_id=%s found=%s needs_check=%s llm_ok=%s reason=%s ms=%s",
         task.task_id,
         result.found_count,
         ",".join(result.needs_check),
         result.is_llm_ok,
+        result.reason,
         result.timings_ms,
     )
     await _save_usage(task, result)
@@ -65,10 +66,13 @@ async def run_checkup_ocr(
         "values": {name: _json_value(value) for name, value in result.values.items()},
         "needs_check": result.needs_check,
         "found_count": result.found_count,
+        "reason": result.reason,
     }
     async with _redis() as redis:
         await redis.set(result_key(task.task_id), json.dumps(body), ex=OCR_TTL_SEC, xx=True)
-        await redis.delete(image_key(task.task_id))  # 결과지 사진은 읽자마자 지움
+        await redis.delete(image_key(task.task_id))  # 결과지 파일은 읽자마자 지움
+        if result.reason == "PDF_LOCKED":  # 열지도 못한 PDF는 하루 횟수에서 빼 줌 (4-6-3 2번)
+            await redis.decr(daily_count_key(task.user_id, task.created_at))
 
 
 async def _save_usage(task: TaskMessage, result: OcrResult) -> None:
