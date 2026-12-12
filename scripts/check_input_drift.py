@@ -27,9 +27,15 @@
   - 운영 서버 (#249 지연 리뷰): 운영 이미지에는 scripts/가 없어서 데모 시드(seed_demo_on_server.sh)처럼 잠깐 넣고 돌린 뒤 지움.
     맥에서 `scp scripts/__init__.py scripts/check_input_drift.py scripts/export_feedback.py ubuntu@<EC2>:~/project/drift/scripts/`
     뒤 EC2에서 (쌍 계산에 export_feedback.py가 같이 필요)
-    `cd ~/project && STAMP=$(date +%Y%m%d%H%M%S) && docker compose cp drift/scripts fastapi:/app/scripts && docker compose exec -T fastapi uv run --no-sync python -m scripts.check_input_drift --summary /tmp/selection_bias_$STAMP.json && docker compose cp fastapi:/tmp/selection_bias_$STAMP.json ./selection_bias_$STAMP.json; docker compose exec -T fastapi rm -rf /app/scripts /tmp/selection_bias_$STAMP.json; rm -rf drift`
+    `cd ~/project && { STAMP=$(date +%Y%m%d%H%M%S); { docker compose exec -T fastapi test -f /app/shared/atomic_file.py || { echo "이미지에 shared/atomic_file.py가 없음: #383 뒤 이미지를 배포한 다음 실행" >&2; false; }; } && docker compose cp drift/scripts fastapi:/app/scripts && docker compose exec -T fastapi uv run --no-sync python -m scripts.check_input_drift --summary /tmp/selection_bias_$STAMP.json && docker compose cp fastapi:/tmp/selection_bias_$STAMP.json ./selection_bias_$STAMP.json; STATUS=$?; docker compose exec -T fastapi rm -rf /app/scripts /tmp/selection_bias_$STAMP.json; rm -rf drift; [ "$STATUS" -eq 0 ] || { echo "실패(코드 $STATUS): 집계 JSON 없음, 넣은 파일은 지움" >&2; (exit "$STATUS"); }; }`
     집계 JSON은 실행마다 새 이름(STAMP)으로 만들고, 실행이 성공했을 때만 컨테이너 밖으로 꺼냄 (실패하면 지난번 파일을
     이번 결과로 잘못 쓰지 않게, #355 리뷰). 지우기는 성공, 실패와 상관없이 늘 함
+    전제: scripts/는 app/, shared/를 서버 fastapi 이미지에서 가져다 쓰므로, 복사하는 스크립트는 지금 떠 있는 이미지와
+    같은 시점 코드여야 함 (롤백했으면 스크립트도 그 시점으로). 맨 앞 test -f는 그중 #383에서 생긴 shared/atomic_file.py가
+    이미지에 있는지만 봄. 없으면(#383 전 이미지) 이유를 출력하고 아무것도 넣지 않고 멈춤 → 새 이미지 배포 뒤 실행 (#383 CodeRabbit)
+    어느 단계가 실패해도 정리는 하고, 마지막에 실패 메시지와 실패 코드로 끝남(정리 명령이 성공해도 전체가 성공으로 보이지 않게,
+    #383 CodeRabbit). cd가 실패하면 아무것도 지우지 않음. 실행 중 Ctrl+C로 끊으면 정리가 안 돌 수 있으니 그때는 EC2에서
+    `cd ~/project && { docker compose exec -T fastapi sh -c 'rm -rf /app/scripts /tmp/selection_bias_*.json'; rm -rf drift; }`만 다시 실행
 """
 
 import argparse
