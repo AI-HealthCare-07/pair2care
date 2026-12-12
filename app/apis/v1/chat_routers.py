@@ -14,11 +14,19 @@ chat_router = APIRouter(prefix="/chat", tags=["chat"])
 
 
 @chat_router.post("/questions")
-async def post_question(data: ChatQuestionRequest, user: Annotated[User, Depends(get_request_user)]) -> ORJSONResponse:
-    code, body = await ChatService().ask(user.id, data)  # 202 큐 등록, 200 위기 안내
+async def post_question(
+    data: ChatQuestionRequest,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[ChatService, Depends(ChatService)],
+) -> ORJSONResponse:
+    code, body = await service.ask(user.id, data)  # 202 큐 등록, 200 위기 안내
     return ORJSONResponse(body, status_code=code)
 
 
 @chat_router.get("/answers/{task_id}")
-async def get_answer(task_id: str, user: Annotated[User, Depends(get_request_user)]) -> dict:
-    return await ChatService().get_answer(user.id, task_id)
+async def get_answer(
+    task_id: str,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[ChatService, Depends(ChatService)],
+) -> dict:
+    return await service.get_answer(user.id, task_id)
