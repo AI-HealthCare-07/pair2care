@@ -95,6 +95,7 @@ from ml.retrain import (  # noqa: E402
 )
 from ml.retrain_compare import Criterion, Decision, DeferReason, Judgement  # noqa: E402
 from ml.train import DISEASES, file_sha256, fit_coefficients, server_probability  # noqa: E402
+from shared import atomic_file  # noqa: E402
 
 
 def make_pair_rows() -> pd.DataFrame:
@@ -1890,6 +1891,11 @@ def test_record_then_save_keeps_old_json_when_writing_fails(tmp_path: Path, monk
 
     assert old.read_text(encoding="utf-8") == '{"model_version": "diabetes_risk:v3"}'
     assert list(tmp_path.iterdir()) == [old]  # 임시 파일도 안 남음
+
+
+def test_retrain_uses_shared_atomic_write() -> None:
+    # 새 모델 JSON 저장은 scripts/export_feedback.py와 같은 shared/atomic_file.py 함수 (#376 리뷰: 같은 규칙이 두 곳에 있었음)
+    assert retrain_module.write_text_atomically is atomic_file.write_text_atomically
 
 
 def test_record_then_save_removes_only_our_leftover_copies(tmp_path: Path) -> None:
