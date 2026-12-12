@@ -16,7 +16,12 @@ from pydantic import ValidationError
 
 from ai_worker.chatbot.tool_base import ToolContext, ToolResult
 from ai_worker.chatbot.tools.risk_explain import RiskExplainArgs, RiskExplainTool
-from app.services.prediction.display_text import HIGH_MESSAGE_WITH_NORMAL_CHECKUP, NO_DATA_TEXT
+from app.services.prediction.display_text import (
+    CHECKUP_ADVICE,
+    HIGH_MESSAGE_WITH_NORMAL_CHECKUP,
+    LEVEL_MESSAGE,
+    NO_DATA_TEXT,
+)
 
 MODULE = "ai_worker.chatbot.tools.risk_explain"
 CTX = ToolContext(user_id=7, today=date(2026, 12, 12), now=datetime(2026, 12, 12, 9, 0))
@@ -226,7 +231,7 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
             bands=bands,
         )
         result = await self.run_tool(body, {51: detail(51, "CAUTION"), 52: detail(52, "HIGH")})
-        diabetes, hypertension = result.facts["diseases"]
+        hypertension, diabetes = result.facts["diseases"]  # 화면 카드 순서 (labels.ts DISEASE_ORDER)
         self.assertEqual(diabetes["checkup_lines"], ["공복혈당은 당뇨 전단계 범위예요"])
         self.assertEqual(diabetes["checkup_advice"], "보건소나 병원에서 한 번 확인해 보길 권해요")
         self.assertEqual(hypertension["level_message"], HIGH_MESSAGE_WITH_NORMAL_CHECKUP)
@@ -246,6 +251,85 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         self.assertIn("고혈압 위험도는 '높음' 단계예요.", text)
         self.assertIn("수축기 혈압이 매우 높아요. 가능한 빨리 진료를 받아 보세요.", text)  # 안전 문장은 기본 문장에도
         self.assertTrue(text.endswith("자세한 내용은 결과 화면에서 볼 수 있어요."))
+
+    async def test_diseases_follow_screen_order(self) -> None:
+        # 결과 화면 카드는 고혈압 → 당뇨 (labels.ts DISEASE_ORDER, #384 리뷰 대조)
+        result = await self.run_tool(latest())
+        self.assertEqual([item["disease"] for item in result.facts["diseases"]], ["고혈압", "당뇨"])
+
+    async def test_fallback_keeps_checkup_advice(self) -> None:
+        # 모델 낮음 + 검진 기준 높음이면 화면에 병원 권유가 있음 → 대체 답변에도 검진 줄 뒤에 (#384 CodeRabbit)
+        bands = {"checked_on": "2026-05-10", "blood_pressure": None, "fasting_glucose": "HIGH", "hba1c": None}
+        body = latest(predictions=[model_row("DIABETES", 51, "LOW"), criteria_row("DIABETES", "HIGH")], bands=bands)
+        result = await self.run_tool(body, {51: detail(51, "LOW")}, disease="DIABETES")
+        text = RiskExplainTool().fallback_text(result)
+        self.assertIn(f"공복혈당은 당뇨 범위예요.\n{CHECKUP_ADVICE}.", text)
+
+    async def test_old_checkup_is_not_used_for_level_message_or_advice(self) -> None:
+        # checkup_bands가 null(1년 넘은 검진)이면 화면은 기준표 행이 있어도 안 씀 (view.ts criteriaOf)
+        body = latest(predictions=[model_row("HYPERTENSION", 52, "HIGH"), criteria_row("HYPERTENSION", "LOW")])
+        result = await self.run_tool(body, {52: detail(52, "HIGH")}, disease="HYPERTENSION")
+        (item,) = result.facts["diseases"]
+        self.assertEqual(item["level_message"], LEVEL_MESSAGE["HIGH"])
+        body = latest(predictions=[model_row("DIABETES", 51, "LOW"), criteria_row("DIABETES", "HIGH")])
+        result = await self.run_tool(body, {51: detail(51, "LOW")}, disease="DIABETES")
+        self.assertNotIn("checkup_advice", result.facts["diseases"][0])
+
+    async def test_missing_with_managed_disease_does_not_promise_retry(self) -> None:
+        # 관리 중 질환이 있으면 화면은 FAILED(다시 계산 버튼)를 안 열고 "계산하지 못했어요" 카드만 (view.ts, #384 CodeRabbit)
+        result = await self.run_tool(latest(predictions=[], managed=["HYPERTENSION"]), disease="DIABETES")
+        self.assertEqual(result.reason, "PREDICTION_MISSING")
+        text = RiskExplainTool().fallback_text(result)
+        self.assertEqual(text, "당뇨는 이번에는 위험도 결과를 만들지 못했어요.")
+        self.assertNotIn("다시 시도", text)
+
+    async def test_failed_screen_keeps_retry_sentence(self) -> None:
+        # 예측 0개, 관리 중 0개면 화면이 FAILED + 다시 계산 버튼 → 한 질환만 물어도 다시 시도 안내
+        result = await self.run_tool(latest(predictions=[]), disease="DIABETES")
+        self.assertEqual(RiskExplainTool().fallback_text(result), NO_DATA_TEXT["PREDICTION_MISSING"])
+
+    async def test_managed_disease_keeps_its_checkup_lines(self) -> None:
+        # 관리 중 카드도 검진 줄은 보여 줌, 병원 권유는 없음 (DiseaseCard.tsx MANAGED). 매우 높음의 진료 권고가 빠지면 안 됨
+        bands = {
+            "checked_on": "2026-05-10",
+            "blood_pressure": {"band": "SEVERE", "systolic_bp": "SEVERE", "diastolic_bp": "SEVERE"},
+            "fasting_glucose": None,
+            "hba1c": None,
+        }
+        managed_line = (
+            "고혈압은 이미 진단받은 질환이라 위험도를 보여 드리지 않아요. 담당 의료진과 꾸준히 관리해 보세요."
+        )
+        severe_line = "혈압이 매우 높아요. 가능한 빨리 진료를 받아 보세요."
+        body = latest(predictions=[model_row("DIABETES", 51)], managed=["HYPERTENSION"], bands=bands)
+        result = await self.run_tool(body)
+        self.assertEqual(result.facts["not_counted"], [managed_line, severe_line])
+        result = await self.run_tool(body, disease="HYPERTENSION")
+        text = RiskExplainTool().fallback_text(result)
+        self.assertEqual(text, f"{NO_DATA_TEXT['MANAGED_DISEASE']}\n{severe_line}")
+        self.assertNotIn(CHECKUP_ADVICE, text)
+
+    async def test_age_out_of_range_keeps_general_checkup(self) -> None:
+        # 나이 범위 밖도 화면은 일반 안내 + 검진 카드(고혈압 → 당뇨 줄, 권유) (view.ts generalCheckup). 임신 중은 검진 카드 없음
+        bands = {
+            "checked_on": "2026-05-10",
+            "blood_pressure": {"band": "HIGH", "systolic_bp": "HIGH", "diastolic_bp": "PRE"},
+            "fasting_glucose": "HIGH",
+            "hba1c": None,
+        }
+        criteria = [criteria_row("HYPERTENSION", "HIGH"), criteria_row("DIABETES", "HIGH")]
+        result = await self.run_tool(latest(predictions=criteria, skipped="AGE_OUT_OF_RANGE", bands=bands))
+        self.assertEqual(result.reason, "AGE_OUT_OF_RANGE")
+        self.assertEqual(
+            RiskExplainTool().fallback_text(result).split("\n"),
+            [
+                NO_DATA_TEXT["AGE_OUT_OF_RANGE"],
+                "혈압은 고혈압 범위예요.",
+                "공복혈당은 당뇨 범위예요.",
+                f"{CHECKUP_ADVICE}.",
+            ],
+        )
+        result = await self.run_tool(latest(predictions=[], skipped="PREGNANT", bands=bands))
+        self.assertEqual(RiskExplainTool().fallback_text(result), NO_DATA_TEXT["PREGNANT"])
 
 
 def test_args_allow_only_two_diseases_and_no_user() -> None:

@@ -32,7 +32,7 @@ from app.services.prediction.display_text import (
 )
 from app.services.prediction.service import PredictionQueryService
 
-DISEASE_ORDER: Final = ("DIABETES", "HYPERTENSION")  # 화면 카드 순서
+DISEASE_ORDER: Final = ("HYPERTENSION", "DIABETES")  # 화면 카드 순서 (labels.ts DISEASE_ORDER)
 FACTOR_LIMIT: Final = 3  # 화면 요인 카드와 같게 (view.ts factorLines)
 
 
@@ -43,6 +43,31 @@ class RiskExplainArgs(ToolArgs):
 
 def _row(latest: dict[str, Any], disease: str, method: str) -> dict[str, Any] | None:
     return next((p for p in latest["predictions"] if p["disease"] == disease and p["method"] == method), None)
+
+
+def _criteria_level(latest: dict[str, Any], disease: str) -> str | None:
+    """그 질환 검진 기준표 단계. checkup_bands가 null(1년 넘은 검진)이면 행이 있어도 안 씀 (view.ts criteriaOf)."""
+    if not latest.get("checkup_bands"):
+        return None
+    row = _row(latest, disease, "CHECKUP_CRITERIA")
+    return row["level"] if row else None
+
+
+def _sentences(lines: list[str]) -> list[str]:
+    """화면 줄(마침표 없음) → 답에 붙일 문장."""
+    return [f"{line}." for line in lines]
+
+
+def _general_checkup(latest: dict[str, Any]) -> list[str]:
+    """나이 범위 밖 일반 안내의 검진 카드 줄 (view.ts generalCheckup). 고혈압 → 당뇨 줄, 한 질환이라도 권유면 끝에 권유."""
+    bands = latest.get("checkup_bands")
+    lines = [line for disease in DISEASE_ORDER for line in checkup_lines(disease, bands)]
+    if not lines:
+        return []
+    advice = any(
+        shows_checkup_advice(disease, _criteria_level(latest, disease), None, bands) for disease in DISEASE_ORDER
+    )
+    return _sentences(lines) + ([f"{CHECKUP_ADVICE}."] if advice else [])
 
 
 def disease_facts(
@@ -92,6 +117,75 @@ def disease_facts(
     return facts
 
 
+def _managed_checkup(latest: dict[str, Any], disease: str) -> list[str]:
+    """관리 중 질환의 검진 줄. 화면 관리 중 카드도 검진 줄은 보여 줌, 병원 권유는 없음 (DiseaseCard.tsx MANAGED).
+    혈압 매우 높음의 진료 권고가 빠지지 않게 (#384 리뷰 대조)."""
+    return _sentences(checkup_lines(disease, latest.get("checkup_bands")))
+
+
+def _skipped_facts(latest: dict[str, Any]) -> dict[str, Any]:
+    """임신 중, 나이 범위 밖. 나이 범위 밖은 화면처럼 검진 줄도 (임신 중은 화면에 검진 카드 없음, api.md 5-1)."""
+    skipped = latest["skipped_reason"]
+    general = _general_checkup(latest) if skipped == "AGE_OUT_OF_RANGE" else []
+    return {"lines": [NO_DATA_TEXT[skipped], *general]} if general else {}
+
+
+async def _collect(
+    service: PredictionQueryService, user: User, latest: dict[str, Any], diseases: list[str]
+) -> tuple[list[dict[str, Any]], list[tuple[str, NoDataReason]]]:
+    """질환마다 결과 facts 한 칸, 또는 결과가 없는 이유."""
+    items: list[dict[str, Any]] = []
+    missing: list[tuple[str, NoDataReason]] = []
+    for disease in diseases:
+        if disease in latest["managed_diseases"]:
+            missing.append((disease, "MANAGED_DISEASE"))
+            continue
+        model_row = _row(latest, disease, "MODEL")
+        if model_row is None:
+            missing.append((disease, "PREDICTION_MISSING"))
+            continue
+        detail = await service.get_detail(user, model_row["id"])
+        items.append(disease_facts(disease, detail, _criteria_level(latest, disease), latest.get("checkup_bands")))
+    return items, missing
+
+
+def _missing_lines(latest: dict[str, Any], missing: list[tuple[str, NoDataReason]]) -> list[str]:
+    """결과가 없는 질환마다 한 줄 + 관리 중이면 그 질환 검진 줄."""
+    lines: list[str] = []
+    for disease, reason in missing:
+        lines.append(not_shown_text(disease, reason))
+        if reason == "MANAGED_DISEASE":
+            lines += _managed_checkup(latest, disease)
+    return lines
+
+
+def _no_result_lines(latest: dict[str, Any], missing: list[tuple[str, NoDataReason]]) -> list[str]:
+    """결과 있는 질환이 0개일 때 답 줄 (fallback_text가 씀, LLM에는 안 감).
+
+    이유가 하나면 화면과 같은 문장 한 번(+ 관리 중 검진 줄). 질환마다 이유가 다르면 질환별 문장.
+    예측 실패의 다시 계산 안내는 화면이 FAILED(예측 0개, 관리 중 0개)일 때만, 그래야 다시 계산 버튼이 있음
+    (view.ts buildPredictionView, #384 CodeRabbit). 아니면 질환별 문장("이번에는 위험도 결과를 만들지 못했어요.")
+    """
+    reasons = {reason for _, reason in missing}
+    reason = missing[0][1]
+    can_retry = not latest["predictions"] and not latest["managed_diseases"]
+    if len(reasons) > 1 or (reason == "PREDICTION_MISSING" and not can_retry):
+        return _missing_lines(latest, missing)
+    if reason == "MANAGED_DISEASE":
+        return [NO_DATA_TEXT[reason], *(line for disease, _ in missing for line in _managed_checkup(latest, disease))]
+    return [NO_DATA_TEXT[reason]]
+
+
+def _ok_facts(latest: dict[str, Any], items: list[dict[str, Any]], not_counted: list[str]) -> dict[str, Any]:
+    facts: dict[str, Any] = {"diseases": items}
+    bands = latest.get("checkup_bands")
+    if any("checkup_lines" in item for item in items) and bands and bands.get("checked_on"):
+        facts["checkup_date"] = checkup_date_text(bands["checked_on"])
+    if not_counted:
+        facts["not_counted"] = not_counted  # 결과가 없는 질환 줄. 공통 틀이 답 끝에 붙임
+    return facts
+
+
 class RiskExplainTool:
     name: ClassVar[str] = "risk_explain"  # 공통 틀이 이 이름일 때만 "위험도", "위험 단계", "건강 나이"를 풀어 줌
     description: ClassVar[str] = (
@@ -120,48 +214,25 @@ class RiskExplainTool:
                 return ToolResult(self.name, "no_data", reason="NO_SURVEY")
             raise
         if latest["skipped_reason"]:  # 임신 중, 나이 범위 밖 → 두 질환 다 예측 안 함
-            return ToolResult(self.name, "no_data", reason=latest["skipped_reason"])
+            return ToolResult(self.name, "no_data", _skipped_facts(latest), reason=latest["skipped_reason"])
 
-        bands = latest.get("checkup_bands")
-        diseases = [args.disease] if args.disease else list(DISEASE_ORDER)
-        items: list[dict[str, Any]] = []
-        missing: list[tuple[str, NoDataReason]] = []  # 결과가 없는 질환과 이유
-        for disease in diseases:
-            if disease in latest["managed_diseases"]:
-                missing.append((disease, "MANAGED_DISEASE"))
-                continue
-            model_row = _row(latest, disease, "MODEL")
-            if model_row is None:
-                missing.append((disease, "PREDICTION_MISSING"))
-                continue
-            detail = await service.get_detail(user, model_row["id"])
-            criteria_row = _row(latest, disease, "CHECKUP_CRITERIA")
-            checkup_level = criteria_row["level"] if criteria_row else None
-            items.append(disease_facts(disease, detail, checkup_level, bands))
-
-        lines = [not_shown_text(disease, reason) for disease, reason in missing]
+        diseases: list[str] = [args.disease] if args.disease else list(DISEASE_ORDER)
+        items, missing = await _collect(service, user, latest, diseases)
         if not items:
-            reasons = {reason for _, reason in missing}
-            # 이유가 하나면 화면과 같은 문장, 질환마다 다르면 질환별 문장 (fallback_text가 씀, LLM에는 안 감)
-            no_data_facts = {} if len(reasons) == 1 else {"lines": lines}
-            return ToolResult(self.name, "no_data", no_data_facts, reason=missing[0][1])
-
-        facts: dict[str, Any] = {"diseases": items}
-        if any("checkup_lines" in item for item in items) and bands and bands.get("checked_on"):
-            facts["checkup_date"] = checkup_date_text(bands["checked_on"])
-        if lines:
-            facts["not_counted"] = lines  # 결과가 없는 질환 한 줄. 공통 틀이 답 끝에 붙임
-        return ToolResult(self.name, "ok", facts)
+            return ToolResult(self.name, "no_data", {"lines": _no_result_lines(latest, missing)}, reason=missing[0][1])
+        return ToolResult(self.name, "ok", _ok_facts(latest, items, _missing_lines(latest, missing)))
 
     def fallback_text(self, result: ToolResult) -> str:
         if result.status == "no_data":
             if result.facts.get("lines"):
                 return "\n".join(result.facts["lines"])
-            return NO_DATA_TEXT[str(result.reason)]
+            return NO_DATA_TEXT[str(result.reason)]  # 설문 없음, 임신 중, 검진 줄 없는 나이 범위 밖
         lines: list[str] = []
         for item in result.facts["diseases"]:
             lines.append(f"{item['disease']} 위험도는 '{item['level_label']}' 단계예요. {item['level_message']}.")
-            lines += [f"{line}." for line in item.get("checkup_lines", [])]
+            lines += _sentences(item.get("checkup_lines", []))
+            if item.get("checkup_advice"):  # 화면처럼 검진 줄 뒤에 (#384 CodeRabbit)
+                lines.append(f"{item['checkup_advice']}.")
         lines.append("자세한 내용은 결과 화면에서 볼 수 있어요.")
         return "\n".join(lines)
 
