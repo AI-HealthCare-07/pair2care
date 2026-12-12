@@ -120,7 +120,7 @@ class AnthropicChat:
     ) -> tuple[str, Usage]:
         prompt = json.dumps({"question": question, "facts": facts}, ensure_ascii=False, default=str)
         message = await self._create(
-            max_tokens=600,
+            max_tokens=1024,  # 한국어는 토큰이 많아 300자 + JSON이 600을 넘기도 함 (12/12 실제 혈압 질문에서 잘림)
             system=_system(ANSWER_PROMPT),
             messages=[*history_messages(history), {"role": "user", "content": prompt}],
         )
