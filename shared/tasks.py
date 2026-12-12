@@ -16,6 +16,7 @@ DEAD_LETTER_KEY = "ai:tasks:dead"  # 실패한 작업 모아두는 Stream
 class TaskType(StrEnum):
     MEAL_CLASSIFY = "MEAL_CLASSIFY"  # 식단 분류
     RECOMMEND_LLM = "RECOMMEND_LLM"  # LLM 추천
+    CHATBOT_ANSWER = "CHATBOT_ANSWER"  # 챗봇 답 (target_id=0, 질문 글은 Redis chat:q에)
 
 
 class TaskMessage(BaseModel):
