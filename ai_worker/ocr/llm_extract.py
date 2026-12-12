@@ -41,15 +41,24 @@ class AnthropicExtractor:
             raise RuntimeError("ANTHROPIC_API_KEY가 설정되지 않았어")
         from anthropic import AsyncAnthropic
 
-        async with asyncio.timeout(60), _SEMAPHORE, AsyncAnthropic(timeout=40.0, max_retries=0) as client:
-            message = await client.messages.create(
-                model=MODEL,
-                max_tokens=512,
-                system=[
-                    {"type": "text", "text": PROMPT.read_text(encoding="utf-8"), "cache_control": {"type": "ephemeral"}}
-                ],
-                messages=[{"role": "user", "content": "\n".join(lines)}],
-            )
+        try:
+            async with asyncio.timeout(60), _SEMAPHORE, AsyncAnthropic(timeout=40.0, max_retries=0) as client:
+                message = await client.messages.create(
+                    model=MODEL,
+                    max_tokens=512,
+                    system=[
+                        {
+                            "type": "text",
+                            "text": PROMPT.read_text(encoding="utf-8"),
+                            "cache_control": {"type": "ephemeral"},
+                        }
+                    ],
+                    messages=[{"role": "user", "content": "\n".join(lines)}],
+                )
+        except (
+            Exception
+        ) as exc:  # 시간 초과, SDK 오류도 정규식 값으로 결과를 냄 (4-6-3, #382 CodeRabbit). 취소는 그대로
+            raise ExtractError(f"요청 실패 {type(exc).__name__}") from exc
         usage = message.usage
         tokens = {
             "input_tokens": usage.input_tokens or 0,

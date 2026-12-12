@@ -16,6 +16,11 @@ from ai_worker.ocr.masking import mask_lines
 from ai_worker.ocr.regex_extract import extract
 
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_DATE = re.compile(r"(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})")
+# 검사 이름, 표 제목에 들어가는 말 (값이 다른 줄에 있어도 LLM이 어느 칸인지 알게)
+_TABLE_WORDS = re.compile(
+    "혈압|수축기|이완기|혈당|허리|중성지방|콜레스테롤|HDL|TG|당화|A1c|검진일|결과|참고", re.IGNORECASE
+)
 
 
 @dataclass
@@ -43,11 +48,28 @@ def numbers_in(lines: list[str]) -> set[Decimal]:
     return found
 
 
-def grounded(field: str, value: Any, numbers: set[Decimal]) -> bool:
-    """LLM 값이 원문에 있는 숫자인가. 날짜는 연, 월, 일 숫자가 모두 있어야 함."""
+def grounded(field: str, value: Any, numbers: set[Decimal], lines: list[str] | None = None) -> bool:
+    """LLM 값이 원문에 있는 숫자인가. 날짜는 원문의 날짜 꼴(2026.11.20, 2026-11-20, 2026년 11월 20일)과 맞아야 함."""
     if field == "checked_on":
-        return all(Decimal(part).normalize() in numbers for part in (value.year, value.month, value.day))
+        return value in dates_in(lines or [])
     return Decimal(value).normalize() in numbers
+
+
+def dates_in(lines: list[str]) -> set[date]:
+    """원문 날짜. 점 날짜는 numbers_in에서 2026.11 같은 소수로 갈려서 따로 읽음 (#382 CodeRabbit)."""
+    found = set()
+    for year, month, day in _DATE.findall(" ".join(lines)):
+        try:
+            found.add(date(int(year), int(month), int(day)))
+        except ValueError:
+            continue
+    return found
+
+
+def llm_lines(lines: list[str]) -> list[str]:
+    """LLM에 보낼 줄 : 숫자 있는 줄 + 검사 이름이나 표 제목 줄 (이름과 값이 다른 줄인 표, #382 CodeRabbit).
+    설명 문장만 있는 줄은 뺌 (20쪽 종합검진도 입력이 짧아짐)."""
+    return [line for line in lines if any(ch.isdigit() for ch in line) or _TABLE_WORDS.search(line)]
 
 
 def merge(regex_values: Values, llm_values: Values) -> tuple[Values, list[str]]:
@@ -86,13 +108,13 @@ async def read_checkup(image: bytes, today: date, reader: OcrReader, extractor: 
     is_llm_ok = True
     try:
         # 숫자 없는 줄(설명 문장)은 빼고 보냄. 20쪽짜리 종합검진도 입력이 짧아짐
-        raw, usage = await extractor.extract([line for line in lines if any(ch.isdigit() for ch in line)])
+        raw, usage = await extractor.extract(llm_lines(lines))
         usages.append(usage)
         numbers = numbers_in(lines)
         llm_values: Values = {}
         for name in FIELDS:
             value = to_value(name, raw.get(name))
-            llm_values[name] = value if value is not None and grounded(name, value, numbers) else None
+            llm_values[name] = value if value is not None and grounded(name, value, numbers, lines) else None
     except ExtractError as exc:
         is_llm_ok = False
         usages.append(exc.usage or {})

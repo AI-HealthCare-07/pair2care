@@ -40,13 +40,13 @@ async def run_checkup_ocr(
     async with _redis() as redis:
         image = await redis.get(image_key(task.task_id))
         raw = await redis.get(result_key(task.task_id))
+        if raw is None or json.loads(raw).get("status") != "PENDING":
+            return  # 이미 끝남 (결과를 쓰고 ACK 전에 멈춰 다시 온 메시지 등). 끝난 결과는 건드리지 않음 (#382 CodeRabbit)
         if image is None:
-            # 10분 지남 : 결과를 지워 4-6-2는 404, 발행은 FAILED. 되돌릴 횟수는 결과 키가 남아 있던 때만 (재배달로 두 번 안 뺌)
+            # 10분 지남 : 결과를 지워 4-6-2는 404, 발행은 FAILED. 결과 키를 지운 쪽만 횟수를 되돌림 (재배달로 두 번 안 뺌)
             if await redis.delete(result_key(task.task_id)):
                 await redis.decr(daily_count_key(task.user_id, task.created_at))
             return
-        if raw is None or json.loads(raw).get("status") != "PENDING":
-            return  # 다른 워커가 이미 끝냄
     result = await read_checkup(
         image, datetime.now(KST).date(), reader or ClovaReader(), extractor or AnthropicExtractor()
     )

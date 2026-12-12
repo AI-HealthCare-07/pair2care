@@ -12,7 +12,7 @@
 import asyncio
 import unicodedata
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 
 from ai_worker.ocr.clova import OcrReader, OcrWord
 
@@ -21,9 +21,10 @@ MAX_TEXT_PAGES: Final = 20  # 글자 꺼내기는 공짜. 종합검진은 수치
 MAX_SCAN_PAGES: Final = 3  # 스캔 PDF는 쪽마다 CLOVA라 앞쪽만
 MIN_LETTERS: Final = 20  # 이보다 글자가 적은 쪽은 깨졌는지 따지지 않음
 MIN_READABLE: Final = 0.7
-MIN_TEXT_WORDS: Final = 10  # 이보다 적으면 글자가 없는 스캔 PDF로 봄
+MIN_TEXT_WORDS: Final = 10  # 쪽 글자가 이보다 적고 그림이 있으면 스캔 쪽으로 봄
 PAGE_GAP: Final = 100
 RENDER_DPI: Final = 200
+MAX_RENDER_SIDE: Final = 3000  # 픽셀. A4 200dpi는 약 2339
 
 
 class PdfLockedError(Exception):
@@ -37,48 +38,66 @@ class ReadWords:
 
 
 def is_garbled(text: str) -> bool:
-    """한글, 영숫자, 문장부호, 기호가 아닌 글자(캐나다 음절 문자, 확장 라틴 등)가 많으면 깨진 쪽."""
+    """한글, 영숫자, 문장부호, 기호가 아닌 글자(캐나다 음절 문자, 확장 라틴, U+FFFD 등)가 많으면 깨진 쪽."""
     letters = [ch for ch in text if not ch.isspace() and not ch.isdigit()]
     if len(letters) < MIN_LETTERS:
         return False
-    readable = sum("가" <= ch <= "힣" or ch.isascii() or unicodedata.category(ch)[0] in "PS" for ch in letters)
+    readable = sum(_is_readable(ch) for ch in letters)
     return readable / len(letters) < MIN_READABLE
 
 
-def _pdf_text_words(data: bytes) -> tuple[ReadWords, list[bytes]]:
-    """(텍스트 PDF의 글자, 스캔 PDF면 그릴 쪽 jpg들). 스캔이면 글자는 비어 있음."""
+def _is_readable(ch: str) -> bool:
+    if ch == "\ufffd":  # 바꿀 수 없는 글자 표시. 기호(So)라도 깨진 글자로 셈 (#382 CodeRabbit)
+        return False
+    return "가" <= ch <= "힣" or ch.isascii() or unicodedata.category(ch)[0] in "PS"
+
+
+def _render(page: Any) -> tuple[bytes, float]:
+    """쪽 → jpg와 배율(픽셀/pt). 긴 변이 MAX_RENDER_SIDE를 넘지 않게 (큰 MediaBox로 메모리 폭주 막기, #382 CodeRabbit)."""
+    import fitz  # type: ignore[import-untyped]
+
+    zoom = min(RENDER_DPI / 72, MAX_RENDER_SIDE / max(page.rect.width, page.rect.height, 1))
+    return page.get_pixmap(matrix=fitz.Matrix(zoom, zoom)).tobytes("jpg"), zoom
+
+
+def _pdf_words(data: bytes) -> tuple[ReadWords, list[tuple[float, bytes, float]]]:
+    """(글자가 있는 쪽의 글자, OCR할 스캔 쪽 [(y 오프셋, jpg, 배율)]). 쪽마다 따로 판정 (#382 CodeRabbit).
+
+    스캔 쪽(글자가 거의 없고 그림이 있는 쪽)은 앞 MAX_SCAN_PAGES쪽 안에서만, 깨진 쪽이 없을 때만 OCR
+    (깨진 PDF는 캡처 안내, 뒤쪽 영상 사진에 CLOVA를 쓰지 않음).
+    """
     import fitz  # type: ignore[import-untyped]  # 워커(ai 그룹)에만 있고 타입 정보가 없음. API는 PDF를 열지 않음
 
     with fitz.open(stream=data, filetype="pdf") as document:
         if document.needs_pass:
             raise PdfLockedError
-        pages = [document[index] for index in range(min(len(document), MAX_TEXT_PAGES))]
         words: list[OcrWord] = []
         has_garbled_pages = False
+        scan_pages: list[tuple[float, Any]] = []
         offset = 0.0
-        for page in pages:
+        for index in range(min(len(document), MAX_TEXT_PAGES)):
+            page = document[index]
+            page_words = page.get_text("words")
             if is_garbled(page.get_text()):
                 has_garbled_pages = True
+            elif len(page_words) < MIN_TEXT_WORDS and index < MAX_SCAN_PAGES and page.get_images():
+                scan_pages.append((offset, page))
             else:
-                for x0, y0, x1, y1, text, *_ in page.get_text("words"):
-                    words.append(OcrWord(text, x0, y0 + offset, x1, y1 + offset))
+                words += [OcrWord(text, x0, y0 + offset, x1, y1 + offset) for x0, y0, x1, y1, text, *_ in page_words]
             offset += page.rect.height + PAGE_GAP
-        if len(words) >= MIN_TEXT_WORDS or has_garbled_pages:
-            return ReadWords(words, has_garbled_pages), []
-        scan_pages = pages[:MAX_SCAN_PAGES]
-        return ReadWords([]), [page.get_pixmap(dpi=RENDER_DPI).tobytes("jpg") for page in scan_pages]
+        if has_garbled_pages:
+            scan_pages = []
+        return ReadWords(words, has_garbled_pages), [(at, *_render(page)) for at, page in scan_pages]
 
 
 async def read_words(data: bytes, reader: OcrReader) -> ReadWords:
     if not data.startswith(PDF_MAGIC):
         return ReadWords(await reader.read(data))
-    text, scanned_pages = await asyncio.to_thread(_pdf_text_words, data)  # PDF 열기, 그리기는 CPU 일이라 스레드로
-    if not scanned_pages:
-        return text
-    words: list[OcrWord] = []
-    offset = 0.0
-    for page_image in scanned_pages:
-        page_words = await reader.read(page_image)
-        words += [OcrWord(word.text, word.x0, word.y0 + offset, word.x1, word.y1 + offset) for word in page_words]
-        offset += max((word.y1 for word in page_words), default=0) + PAGE_GAP
-    return ReadWords(words)
+    read, scan_pages = await asyncio.to_thread(_pdf_words, data)  # PDF 열기, 그리기는 CPU 일이라 스레드로
+    for offset, page_image, zoom in scan_pages:
+        # OCR 좌표는 픽셀이라 pt로 되돌려 그 쪽 자리에 둠 (다른 쪽 글자와 한 줄로 묶이지 않게)
+        read.words += [
+            OcrWord(word.text, word.x0 / zoom, word.y0 / zoom + offset, word.x1 / zoom, word.y1 / zoom + offset)
+            for word in await reader.read(page_image)
+        ]
+    return read

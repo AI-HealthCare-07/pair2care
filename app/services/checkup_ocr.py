@@ -75,7 +75,7 @@ def normalize_upload(data: bytes) -> bytes:
             if opened.format not in ALLOWED_FORMATS:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, FORMAT_ERROR)
             picture = ImageOps.exif_transpose(opened).convert("RGB")
-    except (UnidentifiedImageError, OSError) as exc:
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:  # 픽셀 폭탄도 422 (#382 CodeRabbit)
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, FORMAT_ERROR) from exc
     picture.thumbnail((MAX_SIDE_PX, MAX_SIDE_PX))
     out = io.BytesIO()
@@ -87,7 +87,8 @@ class CheckupOcrService:
     async def upload(self, user_id: int, image: UploadFile) -> dict[str, Any]:
         document = normalize_upload(await read_upload(image))
         task_id = str(uuid4())
-        count_key = daily_count_key(user_id, datetime.now(KST))
+        now = datetime.now(KST)  # 하루 횟수 날짜와 작업 created_at을 같은 시각으로 (자정에 갈리지 않게)
+        count_key = daily_count_key(user_id, now)
         is_counted = False
         try:
             async with open_redis() as redis:
@@ -104,7 +105,9 @@ class CheckupOcrService:
                 await redis.set(
                     result_key(task_id), json.dumps({"user_id": user_id, "status": "PENDING"}), ex=OCR_TTL_SEC
                 )
-                task = TaskMessage(task_id=task_id, task_type=TaskType.CHECKUP_OCR, user_id=user_id, target_id=0)
+                task = TaskMessage(
+                    task_id=task_id, task_type=TaskType.CHECKUP_OCR, user_id=user_id, target_id=0, created_at=now
+                )
                 await redis.xadd(STREAM_KEY, {"payload": task.model_dump_json()})
         except RedisError as exc:
             await self._cleanup(task_id, count_key if is_counted else None)

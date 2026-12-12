@@ -51,13 +51,13 @@ def to_value(field: str, raw: Any) -> Any:
             return None
     try:
         number = Decimal(str(raw).replace(",", ""))
+        if not number.is_finite():
+            return None
+        if field in DECIMAL_FIELDS:  # "1e27" 같은 값은 quantize에서 InvalidOperation → 그 칸만 비움 (#382 CodeRabbit)
+            return number.quantize(Decimal("0.1")) if number == number.quantize(Decimal("0.1")) else None
+        return int(number) if number == int(number) else None
     except InvalidOperation:
         return None
-    if not number.is_finite():
-        return None
-    if field in DECIMAL_FIELDS:
-        return number.quantize(Decimal("0.1")) if number == number.quantize(Decimal("0.1")) else None
-    return int(number) if number == int(number) else None
 
 
 def in_range(values: Values, today: date) -> Values:

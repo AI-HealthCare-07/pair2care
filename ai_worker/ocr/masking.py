@@ -21,6 +21,9 @@ PERSONAL_LABELS: Final = (
 )
 _RRN = re.compile(r"\d{6}\s*-\s*[1-8*][\d*]{0,6}")  # 주민등록번호 (뒷자리 가림 포함)
 _PHONE = re.compile(r"0\d{1,2}\s*[-.)]\s*\d{3,4}\s*[-.]\s*\d{4}")
+# 구분자 없이 붙은 주민번호(13자리), 휴대폰(010 + 8자리). 검진 수치는 이렇게 길지 않음 (#382 CodeRabbit)
+_RRN_PLAIN = re.compile(r"(?<!\d)\d{6}[1-8]\d{6}(?!\d)")
+_PHONE_PLAIN = re.compile(r"(?<!\d)01[016789]\d{7,8}(?!\d)")
 _EMAIL = re.compile(r"\S+@\S+")
 # 결과지 머리말은 "성명 … 생년월일 … 검진일 2025년 08월 02일"이 한 줄이라, 그 줄을 빼도 검진일 조각만은 남김 (생년월일은 안 남김)
 _CHECKED_ON = re.compile(
@@ -37,7 +40,7 @@ def mask_lines(lines: list[str]) -> list[str]:
             if checked_on := _CHECKED_ON.search(line):
                 masked.append(checked_on.group())
             continue
-        for pattern in (_RRN, _PHONE, _EMAIL):
+        for pattern in (_RRN, _PHONE, _RRN_PLAIN, _PHONE_PLAIN, _EMAIL):
             line = pattern.sub(MASK, line)
         masked.append(line)
     return masked

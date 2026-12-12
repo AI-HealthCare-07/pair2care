@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 from ai_worker.ocr.clova import OcrWord, words_from_response
 from ai_worker.ocr.document import is_garbled
-from ai_worker.ocr.fields import in_range
+from ai_worker.ocr.fields import in_range, to_value
 from ai_worker.ocr.layout import group_lines
 from ai_worker.ocr.llm_extract import ExtractError, parse
 from ai_worker.ocr.masking import mask_lines
@@ -181,6 +181,14 @@ def text_pdf(rows: list[list[str]], pages: int = 1) -> bytes:
     return bytes(document.tobytes())
 
 
+def scan_pixmap() -> Any:
+    import fitz  # type: ignore[import-untyped]
+
+    pixmap = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 20, 20), False)
+    pixmap.clear_with(200)
+    return pixmap
+
+
 class CountingReader(FakeReader):
     def __init__(self, rows: list[list[str]]) -> None:
         super().__init__(rows)
@@ -208,11 +216,31 @@ class PdfTests(IsolatedAsyncioTestCase):
 
         document = fitz.open()
         for _ in range(4):
-            document.new_page().draw_rect(fitz.Rect(50, 50, 200, 200))  # 글자 없는 쪽
+            document.new_page().insert_image(fitz.Rect(50, 50, 200, 200), pixmap=scan_pixmap())  # 글자 없이 그림만
         reader = CountingReader(ROWS)
         result = await read_checkup(bytes(document.tobytes()), TODAY, reader, FakeExtractor({}))
         assert reader.calls == 3
         assert result.values["fasting_glucose"] == 108  # 첫 쪽 정규식 값 (같은 값이 다음 쪽에도 있지만 첫 값)
+
+    async def test_text_page_and_scanned_page_are_both_read(self) -> None:
+        # 1쪽은 글자, 2쪽은 스캔 그림이면 둘 다 읽음 (쪽마다 판정, #382 CodeRabbit)
+        import fitz  # type: ignore[import-untyped]
+
+        document = fitz.open(stream=text_pdf([["허리둘레", "91.0", "cm"], *[["안내", "문장"]] * 5]), filetype="pdf")
+        document.new_page().insert_image(fitz.Rect(50, 50, 200, 200), pixmap=scan_pixmap())
+        reader = CountingReader([["공복혈당", "108", "mg/dL"]])
+        result = await read_checkup(bytes(document.tobytes()), TODAY, reader, FakeExtractor({}))
+        assert reader.calls == 1
+        assert (result.values["waist_cm"], result.values["fasting_glucose"]) == (Decimal("91.0"), 108)
+
+    def test_huge_page_is_rendered_small(self) -> None:
+        import fitz  # type: ignore[import-untyped]
+
+        from ai_worker.ocr.document import MAX_RENDER_SIDE, _render
+
+        page = fitz.open().new_page(width=14400, height=14400)
+        image, zoom = _render(page)
+        assert round(14400 * zoom) <= MAX_RENDER_SIDE
 
     async def test_locked_pdf_is_reported_not_retried(self) -> None:
         import fitz  # type: ignore[import-untyped]
@@ -274,3 +302,52 @@ class HeaderLineTests(TestCase):
         # 현재결과 | 이전결과 | 참고치 표 (종합검진 결과지 꼴)
         values = extract(["공복혈당 87 93 70 ~ 99 mg/dL", "HbA1C(당화혈색소) 5.1 5.3 4.0 ~ 6.4 %"])
         assert (values["fasting_glucose"], values["hba1c"]) == (87, Decimal("5.1"))
+
+
+class ReviewFixTests(IsolatedAsyncioTestCase):
+    """#382 CodeRabbit 리뷰에서 고친 것."""
+
+    def test_huge_number_is_none_not_crash(self) -> None:
+        assert to_value("waist_cm", "1e27") is None and to_value("waist_cm", "88.5") == Decimal("88.5")
+
+    def test_spaced_reference_and_range_are_not_values(self) -> None:
+        assert extract(["공복혈당 < 100"])["fasting_glucose"] is None
+        assert extract(["허리둘레 70-99 cm"])["waist_cm"] is None
+        assert extract(["공복혈당 108 mg/dL <100", "중성지방 60 ~ 149 132"])["fasting_glucose"] == 108
+        assert extract(["중성지방 60 ~ 149 132"])["triglyceride"] == 132
+
+    def test_plain_rrn_and_phone_are_masked(self) -> None:
+        assert mask_lines(["비고 8003151234567", "비고 01012345678", "공복혈당 108"]) == [
+            "비고 [가림]",
+            "비고 [가림]",
+            "공복혈당 108",
+        ]
+
+    def test_replacement_char_counts_as_garbled(self) -> None:
+        assert is_garbled("�" * 30 + " 혈압")
+
+    def test_layout_is_same_with_running_center(self) -> None:
+        words = [
+            OcrWord(str(index), index * 10, 100 + index % 3, index * 10 + 8, 112 + index % 3) for index in range(500)
+        ]
+        assert len(group_lines(words)) == 1
+
+    async def test_llm_request_error_falls_back_to_regex(self) -> None:
+        result = await read_checkup(
+            b"img", TODAY, FakeReader(ROWS), FakeExtractor(ExtractError("요청 실패 TimeoutError"))
+        )
+        assert not result.is_llm_ok and result.values["fasting_glucose"] == 108
+
+    async def test_dotted_date_is_grounded_and_label_lines_reach_llm(self) -> None:
+        rows = [
+            ["검진일", "2026.11.20"],
+            ["검사 항목", "현재결과"],
+            ["공복혈당"],
+            ["108", "mg/dL"],
+            ["이 검사는 공복에 합니다"],
+        ]
+        extractor = FakeExtractor({"checked_on": "2026-11-20"})
+        result = await read_checkup(b"img", TODAY, FakeReader(rows), extractor)
+        assert result.values["checked_on"] == date(2026, 11, 20) and "checked_on" not in result.needs_check
+        assert "검사 항목 현재결과" in extractor.seen and "공복혈당" in extractor.seen  # 이름만 있는 줄도 보냄
+        assert "이 검사는 공복에 합니다" not in extractor.seen  # 설명 문장은 뺌

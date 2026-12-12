@@ -40,6 +40,8 @@ OTHER_LABELS: Final = (
 _REFERENCE_AFTER = r"(?!\s*(?:미만|이상|이하|초과|~)|\d|\.\d)"
 _NUMBER = re.compile(r"(?<![<>≤≥=~\d.,])(\d+(?:\.\d+)?)" + _REFERENCE_AFTER)
 _BP = re.compile(r"(?<![<>≤≥=~\d.])(\d{2,3})\s*/\s*(\d{2,3})" + _REFERENCE_AFTER)
+# 공백 있는 비교식("< 100")과 범위 양쪽("70-99", "60 ~ 90")은 값을 찾기 전에 지움 (#382 CodeRabbit)
+_REFERENCE = re.compile(r"[<>≤≥]=?\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*[~～\-–]\s*\d+(?:\.\d+)?")
 _DATE = re.compile(r"(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})")
 
 _KIND_OF: Final[dict[str, str]] = {
@@ -85,6 +87,8 @@ def extract(lines: list[str]) -> Values:
     found: Values = dict.fromkeys(FIELDS)
     for line in lines:
         for kind, rest in segments(line):
+            if kind != "date":
+                rest = _REFERENCE.sub(" ", rest)
             if kind == "date" and found["checked_on"] is None:
                 found["checked_on"] = _date(rest)
             elif kind == "bp" and found["systolic_bp"] is None and (match := _BP.search(rest)):

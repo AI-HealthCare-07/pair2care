@@ -13,7 +13,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { dateInSeoul } from '../api/challenges'
 import { readCheckupPhoto, type OcrKey, type OcrValues } from '../api/checkupOcr'
 import { createCheckup } from '../api/checkups'
-import { hasServerDetail } from '../api/client'
+import { ApiError, DEFAULT_ERROR_DETAIL, hasServerDetail } from '../api/client'
 import Button from '../components/common/Button'
 import Input from '../components/common/Input'
 import TopBar from '../components/common/TopBar'
@@ -27,6 +27,13 @@ const PHOTO_EMPTY = '결과지에서 수치를 찾지 못했어요. 직접 입�
 const CHECK_HINT = '결과지와 다르면 고쳐 주세요'
 // iOS는 accept에 jpeg가 있으면 HEIC를 jpg로 바꿔 줌. 건강in 등에서 받은 PDF도 됨 (api.md 4-6-1)
 const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf'
+
+// 4-6-1의 413(10MB), 429(하루 10번), 503 문장도 그대로 보여 줌 (#382 CodeRabbit)
+function uploadErrorText(error: unknown) {
+  if (hasServerDetail(error)) return error.message
+  if (error instanceof ApiError && [413, 429, 503].includes(error.status) && error.message !== DEFAULT_ERROR_DETAIL) return error.message
+  return PHOTO_FAILED
+}
 
 function photoNote(foundCount: number, newCount: number, hasEmpty: boolean) {
   if (foundCount === 0) return { text: PHOTO_EMPTY, isError: true }
@@ -51,6 +58,13 @@ export default function CheckupPage() {
   const [needsCheck, setNeedsCheck] = useState<ReadonlySet<OcrKey>>(new Set())
   const [fromPhoto, setFromPhoto] = useState(false)
   const [dateFromPhoto, setDateFromPhoto] = useState(false)
+  // 결과지를 읽는 동안 바뀐 칸을 보려고 최신 값을 ref로도 들고 있음
+  const textsRef = useRef(texts)
+  const checkedOnRef = useRef(checkedOn)
+  useEffect(() => {
+    textsRef.current = texts
+    checkedOnRef.current = checkedOn
+  }, [texts, checkedOn])
   const photoInput = useRef<HTMLInputElement>(null)
   const reader = useRef<AbortController | null>(null)
   const [saving, setSaving] = useState(false)
@@ -71,18 +85,16 @@ export default function CheckupPage() {
   }
 
   function fillFromPhoto(values: OcrValues, check: OcrKey[], foundCount: number) {
-    // 이미 값이 있는 칸(앞서 올린 쪽, 직접 쓴 값)은 그대로 두고 빈 칸만 채움
+    // 응답을 기다리는 동안 사용자가 칸을 고쳤을 수 있어서, 지금 칸 상태(ref)를 기준으로 빈 칸만 채움 (#382 CodeRabbit)
+    const current = textsRef.current
     const filled: Partial<Record<CheckupKey, string>> = {}
     for (const field of CHECKUP_FIELDS) {
       const value = values[field.key]
-      if (value !== null && value !== undefined && !texts[field.key]?.trim()) filled[field.key] = String(value)
+      if (value !== null && value !== undefined && !current[field.key]?.trim()) filled[field.key] = String(value)
     }
-    const isDateFilled = typeof values.checked_on === 'string' && !dateFromPhoto
-    setTexts((prev) => {
-      const next = { ...prev }
-      for (const [key, value] of Object.entries(filled) as [CheckupKey, string][]) if (!prev[key]?.trim()) next[key] = value
-      return next
-    })
+    // 날짜는 사진으로 아직 안 채웠거나 사용자가 지웠으면 채움
+    const isDateFilled = typeof values.checked_on === 'string' && (!dateFromPhoto || !checkedOnRef.current)
+    setTexts((prev) => ({ ...prev, ...filled }))
     if (isDateFilled) {
       setCheckedOn(values.checked_on as string)
       setDateFromPhoto(true)
@@ -90,9 +102,10 @@ export default function CheckupPage() {
     if (CHECKUP_FIELDS.some((field) => field.more && filled[field.key] !== undefined)) setShowMore(true)
     const newKeys = new Set<OcrKey>(Object.keys(filled) as OcrKey[])
     if (isDateFilled) newKeys.add('checked_on')
+    // 새로 채운 칸만 확인 표시를 더함. 남겨 둔 칸의 표시는 그대로
     setNeedsCheck((prev) => new Set([...prev, ...check.filter((key) => newKeys.has(key))]))
     if (newKeys.size > 0) setFromPhoto(true)
-    const hasEmpty = CHECKUP_FIELDS.some((field) => !texts[field.key]?.trim() && filled[field.key] === undefined)
+    const hasEmpty = CHECKUP_FIELDS.some((field) => !current[field.key]?.trim() && filled[field.key] === undefined)
     setPhotoMessage(photoNote(foundCount, newKeys.size, hasEmpty))
   }
 
@@ -110,7 +123,7 @@ export default function CheckupPage() {
       else setPhotoMessage({ text: read.message, isError: true })
     } catch (error) {
       if (reader.current.signal.aborted) return
-      setPhotoMessage({ text: hasServerDetail(error) ? error.message : PHOTO_FAILED, isError: true })
+      setPhotoMessage({ text: uploadErrorText(error), isError: true })
     } finally {
       setReading(false)
     }

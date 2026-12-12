@@ -11,14 +11,13 @@ def group_lines(words: list[OcrWord]) -> list[str]:
         return []
     tolerance = median(word.y1 - word.y0 for word in words) / 2
     lines: list[list[OcrWord]] = []
+    center_sum = 0.0  # 마지막 줄의 세로 가운데 합. 한 줄에 단어가 많아도 매번 다시 더하지 않음 (#382 CodeRabbit)
     for word in sorted(words, key=lambda item: (item.y0 + item.y1) / 2):
         center = (word.y0 + word.y1) / 2
-        if lines and abs(center - _center(lines[-1])) <= tolerance:
+        if lines and abs(center - center_sum / len(lines[-1])) <= tolerance:
             lines[-1].append(word)
+            center_sum += center
         else:
             lines.append([word])
+            center_sum = center
     return [" ".join(word.text for word in sorted(line, key=lambda item: item.x0)) for line in lines]
-
-
-def _center(line: list[OcrWord]) -> float:
-    return sum((word.y0 + word.y1) / 2 for word in line) / len(line)

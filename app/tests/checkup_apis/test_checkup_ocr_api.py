@@ -111,6 +111,19 @@ class TestCheckupOcr(TruncationTestCase):
         logs = await LlmUsageLog.filter(user_id=self.user.id)
         assert [(log.feature, log.is_success) for log in logs] == [(LlmFeature.CHECKUP_OCR, True)]
 
+    async def test_redelivered_completed_task_keeps_result(self) -> None:
+        # 결과를 쓰고 ACK 전에 멈춰 같은 메시지가 다시 와도 끝난 결과와 횟수를 건드리지 않음 (#382 CodeRabbit)
+        task_id, message_id, fields = await self.upload(jpeg())
+        assert await self.process(message_id, fields, FakeReader(ROWS), FakeExtractor({})) == "COMPLETED"
+        assert await self.process(message_id, fields, FakeReader(ROWS), FakeExtractor({})) == "COMPLETED"
+        assert (await self.client.get(f"{OCR}/{task_id}")).json()["found_count"] == 8
+        assert await self.redis.get(self.count_key) == b"1"
+
+    async def test_pixel_bomb_is_422(self) -> None:
+        with patch("app.services.checkup_ocr.Image.open", side_effect=Image.DecompressionBombError("too many pixels")):
+            response = await self.client.post(OCR, files={"image": ("s.png", jpeg(), "image/png")})
+        assert response.status_code == 422
+
     async def test_pdf_is_kept_as_is_and_read(self) -> None:
         pdf = text_pdf(ROWS)
         task_id, message_id, fields = await self.upload(pdf, "result.pdf", "application/pdf")
