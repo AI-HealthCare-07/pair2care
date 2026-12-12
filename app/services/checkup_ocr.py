@@ -1,0 +1,141 @@
+"""결과지 인식 사진 올리기, 읽은 값 받기 (api.md 4-6-1, 4-6-2). 읽기는 AI 워커가 함 (4-6-3).
+
+사진은 결과지라 이름, 주민번호가 있어서 Redis `ocr:img:{task_id}`에 10분만 두고 저장소에 남기지 않음.
+읽은 값도 DB에 저장하지 않음 (사용자가 확인한 값만 4-1로 저장).
+"""
+
+import io
+import json
+from datetime import datetime
+from typing import Any, Final
+from uuid import uuid4
+
+from fastapi import HTTPException, UploadFile, status
+from PIL import Image, ImageOps, UnidentifiedImageError
+from redis.asyncio import Redis
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
+from redis.exceptions import RedisError
+
+from app.core import config
+from app.core.exceptions import AppError, ErrorCode
+from app.core.logger import default_logger as logger
+from shared.tasks import KST, STREAM_KEY, TaskMessage, TaskType
+
+OCR_TTL_SEC: Final = 600
+DAILY_LIMIT: Final = 10
+DAILY_COUNT_TTL_SEC: Final = 2 * 24 * 3600
+MAX_IMAGE_BYTES: Final = 10 * 1024 * 1024  # 10-1과 같음
+MAX_SIDE_PX: Final = 2000  # 글자를 읽어야 해서 식단(1,280)보다 크게
+ALLOWED_FORMATS: Final = frozenset({"JPEG", "PNG", "WEBP"})
+FORMAT_ERROR: Final = "jpg, png, webp 사진만 올릴 수 있어요."
+SIZE_ERROR: Final = "사진은 10MB까지 올릴 수 있어요."
+LIMIT_ERROR: Final = "오늘 결과지 인식은 10번까지 할 수 있어요. 직접 입력해 주세요."
+QUEUE_ERROR: Final = "작업을 시작하지 못했어요. 잠시 후 다시 시도해 주세요."
+NOT_FOUND: Final = "결과를 찾을 수 없어요. 사진을 다시 올려 주세요."
+
+
+def image_key(task_id: str) -> str:
+    return f"ocr:img:{task_id}"
+
+
+def result_key(task_id: str) -> str:
+    return f"ocr:a:{task_id}"
+
+
+def daily_count_key(user_id: int, now: datetime) -> str:
+    return f"ocr:count:{user_id}:{now.astimezone(KST):%Y%m%d}"
+
+
+def open_redis() -> Redis:
+    return Redis(
+        host=config.REDIS_HOST,
+        port=config.REDIS_PORT,
+        socket_connect_timeout=2,
+        socket_timeout=2,
+        retry=Retry(NoBackoff(), 0),
+    )
+
+
+async def read_upload(image: UploadFile) -> bytes:
+    data = await image.read(MAX_IMAGE_BYTES + 1)
+    if len(data) > MAX_IMAGE_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, SIZE_ERROR)
+    return data
+
+
+def normalize_image(data: bytes) -> bytes:
+    """방향을 바로잡고 긴 변 2,000px 아래로 줄여 jpg로 다시 씀 (GPS 같은 EXIF가 빠짐). 열 수 없으면 422."""
+    try:
+        with Image.open(io.BytesIO(data)) as opened:
+            if opened.format not in ALLOWED_FORMATS:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, FORMAT_ERROR)
+            picture = ImageOps.exif_transpose(opened).convert("RGB")
+    except (UnidentifiedImageError, OSError) as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, FORMAT_ERROR) from exc
+    picture.thumbnail((MAX_SIDE_PX, MAX_SIDE_PX))
+    out = io.BytesIO()
+    picture.save(out, format="JPEG", quality=90)
+    return out.getvalue()
+
+
+class CheckupOcrService:
+    async def upload(self, user_id: int, image: UploadFile) -> dict[str, Any]:
+        jpeg = normalize_image(await read_upload(image))
+        task_id = str(uuid4())
+        count_key = daily_count_key(user_id, datetime.now(KST))
+        is_counted = False
+        try:
+            async with open_redis() as redis:
+                # 먼저 올리고 넘으면 되돌림 (동시에 와도 11번째부터 막힘)
+                count = await redis.incr(count_key)
+                is_counted = True
+                if count == 1:
+                    await redis.expire(count_key, DAILY_COUNT_TTL_SEC)
+                if count > DAILY_LIMIT:
+                    await redis.decr(count_key)
+                    is_counted = False
+                    raise AppError(status.HTTP_429_TOO_MANY_REQUESTS, LIMIT_ERROR, ErrorCode.CHECKUP_OCR_DAILY_LIMIT)
+                await redis.set(image_key(task_id), jpeg, ex=OCR_TTL_SEC)
+                await redis.set(
+                    result_key(task_id), json.dumps({"user_id": user_id, "status": "PENDING"}), ex=OCR_TTL_SEC
+                )
+                task = TaskMessage(task_id=task_id, task_type=TaskType.CHECKUP_OCR, user_id=user_id, target_id=0)
+                await redis.xadd(STREAM_KEY, {"payload": task.model_dump_json()})
+        except RedisError as exc:
+            await self._cleanup(task_id, count_key if is_counted else None)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_ERROR) from exc
+        return {"task_id": task_id, "status": "PENDING"}
+
+    @staticmethod
+    async def _cleanup(task_id: str, count_key: str | None) -> None:
+        # 키 삭제와 횟수 되돌리기를 따로 시도 (#379 CodeRabbit과 같은 규칙). 사진 키는 TTL 10분이 안전장치
+        try:
+            async with open_redis() as redis:
+                await redis.delete(image_key(task_id), result_key(task_id))
+        except RedisError:
+            logger.warning("결과지 인식 키 정리 실패 (task_id=%s), TTL 10분 뒤 지워짐", task_id)
+        if count_key is None:
+            return
+        try:
+            async with open_redis() as redis:
+                await redis.decr(count_key)
+        except RedisError:
+            logger.warning("결과지 인식 하루 횟수 되돌리기 실패 (task_id=%s)", task_id)
+
+    async def get_result(self, user_id: int, task_id: str) -> dict[str, Any]:
+        try:
+            async with open_redis() as redis:
+                raw = await redis.get(result_key(task_id))
+        except RedisError as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_ERROR) from exc
+        stored = json.loads(raw) if raw else None
+        if stored is None or stored.get("user_id") != user_id:  # 지났거나 남의 것은 같은 404
+            raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND)
+        return {
+            "task_id": task_id,
+            "status": stored["status"],
+            "values": stored.get("values"),
+            "needs_check": stored.get("needs_check", []),
+            "found_count": stored.get("found_count", 0),
+        }

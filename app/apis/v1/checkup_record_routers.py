@@ -2,12 +2,13 @@
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
 from fastapi.responses import ORJSONResponse
 
 from app.dependencies.security import get_request_user
 from app.dtos.checkup_records import CheckupRecordCreateRequest, CheckupRecordUpdateRequest
 from app.models.users import User
+from app.services.checkup_ocr import CheckupOcrService
 from app.services.checkup_records import DEFAULT_LIMIT, MAX_LIMIT, CheckupRecordService
 
 checkup_record_router = APIRouter(prefix="/checkup-records", tags=["checkup-records"])
@@ -21,6 +22,26 @@ async def create_checkup_record(
 ) -> ORJSONResponse:
     """4-1 저장 → 최근 설문으로 다시 예측."""
     return ORJSONResponse(await service.create(user, data), status_code=status.HTTP_201_CREATED)
+
+
+@checkup_record_router.post("/ocr", status_code=status.HTTP_202_ACCEPTED)
+async def upload_checkup_photo(
+    image: Annotated[UploadFile, File()],
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[CheckupOcrService, Depends(CheckupOcrService)],
+) -> dict[str, Any]:
+    """4-6-1 결과지 사진 올리기 → 워커가 읽음."""
+    return await service.upload(user.id, image)
+
+
+@checkup_record_router.get("/ocr/{task_id}")
+async def get_checkup_ocr_result(
+    task_id: str,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[CheckupOcrService, Depends(CheckupOcrService)],
+) -> dict[str, Any]:
+    """4-6-2 읽은 값 받기 (저장 안 함, 사용자가 확인 뒤 4-1로 저장)."""
+    return await service.get_result(user.id, task_id)
 
 
 @checkup_record_router.get("")

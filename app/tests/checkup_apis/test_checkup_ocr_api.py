@@ -1,0 +1,163 @@
+"""4-6 결과지 인식 : 사진 올리기 → Redis Stream → 워커 → 읽은 값 받기 (CLOVA, LLM은 스텁, 가상 결과지)."""
+
+import asyncio
+import io
+import json
+from datetime import datetime
+from unittest.mock import AsyncMock, patch
+
+from httpx import ASGITransport, AsyncClient
+from PIL import Image
+from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
+from tortoise.contrib.test import TruncationTestCase
+
+from ai_worker.main import ensure_group, process_message
+from ai_worker.tests.test_ocr_pipeline import ROWS, FakeExtractor, FakeReader
+from app.core import config
+from app.main import app
+from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
+from app.models.users import User
+from app.services.checkup_ocr import DAILY_LIMIT, MAX_IMAGE_BYTES, daily_count_key, image_key, result_key
+from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
+from shared.tasks import GROUP_NAME, KST, RESULT_CHANNEL, STREAM_KEY, TaskMessage, TaskType
+
+OCR = "/api/v1/checkup-records/ocr"
+EMAIL = "ocr@example.com"
+
+
+def jpeg(size: tuple[int, int] = (300, 200)) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, "white").save(out, format="JPEG")
+    return out.getvalue()
+
+
+class TestCheckupOcr(TruncationTestCase):
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.client = await self.enterAsyncContext(
+            AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+        )
+        self.client.headers["Authorization"] = await self.login(EMAIL)
+        self.user = await User.get(email=EMAIL)
+        self.redis = await self.enterAsyncContext(Redis(host=config.REDIS_HOST, port=config.REDIS_PORT))
+        await ensure_group(self.redis)
+        self.count_key = daily_count_key(self.user.id, datetime.now(KST))
+        await self.redis.delete(self.count_key)
+        self.task_ids: list[str] = []
+
+    async def asyncTearDown(self) -> None:
+        await self.redis.delete(self.count_key)
+        for task_id in self.task_ids:  # 사진, 결과 키를 남기지 않음 (TTL 10분 전에 다음 실행과 안 섞이게)
+            await self.redis.delete(image_key(task_id), result_key(task_id))
+        await super().asyncTearDown()
+
+    async def login(self, email: str) -> str:
+        assert (await self.client.post("/api/v1/auth/signup", json=make_signup_data(email))).status_code == 201
+        login = await self.client.post("/api/v1/auth/login", json={"email": email, "password": DEFAULT_PASSWORD})
+        return f"Bearer {login.json()['access_token']}"
+
+    async def upload(self, data: bytes, name: str = "sheet.jpg") -> tuple[str, bytes, dict[bytes, bytes]]:
+        response = await self.client.post(OCR, files={"image": (name, data, "image/jpeg")})
+        assert response.status_code == 202, response.text
+        task_id = response.json()["task_id"]
+        self.task_ids.append(task_id)
+        # 다른 테스트가 남긴 메시지는 건너뛰고 이 사진의 메시지를 찾음
+        while True:
+            streams = await self.redis.xreadgroup(GROUP_NAME, "ocr-test", {STREAM_KEY: ">"}, count=1, block=2000)
+            assert streams
+            message_id, fields = streams[0][1][0]
+            if json.loads(fields[b"payload"])["task_id"] == task_id:
+                return task_id, message_id, fields
+            await self.redis.xack(STREAM_KEY, GROUP_NAME, message_id)
+
+    async def process(self, message_id: bytes, fields: dict[bytes, bytes], reader: object, extractor: object) -> str:
+        decoded = {key.decode(): value.decode() for key, value in fields.items()}
+        with (
+            patch("ai_worker.tasks.ocr_runner.ClovaReader", return_value=reader),
+            patch("ai_worker.tasks.ocr_runner.AnthropicExtractor", return_value=extractor),
+        ):
+            async with Redis(host=config.REDIS_HOST, port=config.REDIS_PORT, decode_responses=True) as redis:
+                async with redis.pubsub() as results:
+                    await results.subscribe(RESULT_CHANNEL)
+                    await process_message(redis, message_id.decode(), decoded)
+                    async with asyncio.timeout(3):
+                        async for event in results.listen():
+                            if event["type"] == "message":
+                                return str(json.loads(event["data"])["status"])
+        raise AssertionError("발행 없음")
+
+    async def test_upload_read_and_result(self) -> None:
+        task_id, message_id, fields = await self.upload(jpeg((2400, 1200)))
+        task = TaskMessage.model_validate_json(fields[b"payload"])
+        assert (task.task_type, task.user_id, task.target_id) == (TaskType.CHECKUP_OCR, self.user.id, 0)
+        stored = await self.redis.get(image_key(task_id))
+        assert stored is not None and max(Image.open(io.BytesIO(stored)).size) == 2000  # 줄여서 jpg로
+        assert 0 < await self.redis.ttl(image_key(task_id)) <= 600
+
+        pending = (await self.client.get(f"{OCR}/{task_id}")).json()
+        assert (pending["status"], pending["values"]) == ("PENDING", None)
+
+        llm = {"checked_on": "2026-11-20", "systolic_bp": 134, "diastolic_bp": 86, "fasting_glucose": 108}
+        assert await self.process(message_id, fields, FakeReader(ROWS), FakeExtractor(llm)) == "COMPLETED"
+        body = (await self.client.get(f"{OCR}/{task_id}")).json()
+        assert body["status"] == "COMPLETED" and body["found_count"] == 8
+        assert body["values"]["systolic_bp"] == 134 and body["values"]["hba1c"] == 5.8
+        assert body["values"]["checked_on"] == "2026-11-20"
+        assert set(body["needs_check"]) == {"waist_cm", "triglyceride", "hdl_cholesterol", "hba1c"}  # LLM이 빠뜨린 칸
+        assert await self.redis.exists(image_key(task_id)) == 0  # 사진은 읽자마자 지움
+        logs = await LlmUsageLog.filter(user_id=self.user.id)
+        assert [(log.feature, log.is_success) for log in logs] == [(LlmFeature.CHECKUP_OCR, True)]
+
+    async def test_wrong_file_is_422_and_too_big_is_413(self) -> None:
+        bad = await self.client.post(OCR, files={"image": ("a.txt", b"not image", "text/plain")})
+        assert bad.status_code == 422
+        gif = io.BytesIO()
+        Image.new("RGB", (10, 10)).save(gif, format="GIF")
+        assert (await self.client.post(OCR, files={"image": ("a.gif", gif.getvalue(), "image/gif")})).status_code == 422
+        big = await self.client.post(OCR, files={"image": ("big.jpg", b"0" * (MAX_IMAGE_BYTES + 1), "image/jpeg")})
+        assert big.status_code == 413
+        assert await self.redis.get(self.count_key) is None  # 검사에서 막히면 횟수도 안 씀
+
+    async def test_daily_limit_and_queue_failure(self) -> None:
+        await self.redis.set(self.count_key, DAILY_LIMIT)
+        limited = await self.client.post(OCR, files={"image": ("s.jpg", jpeg(), "image/jpeg")})
+        assert limited.status_code == 429 and limited.json()["code"] == "CHECKUP_OCR_DAILY_LIMIT"
+        assert await self.redis.get(self.count_key) == str(DAILY_LIMIT).encode()
+
+        await self.redis.set(self.count_key, 0)
+        with (
+            patch("app.services.checkup_ocr.uuid4", return_value="ocr-queue-failure"),
+            patch.object(Redis, "xadd", AsyncMock(side_effect=RedisConnectionError("down"))),
+        ):
+            failed = await self.client.post(OCR, files={"image": ("s.jpg", jpeg(), "image/jpeg")})
+        assert failed.status_code == 503
+        assert await self.redis.exists(image_key("ocr-queue-failure"), result_key("ocr-queue-failure")) == 0
+        assert await self.redis.get(self.count_key) == b"0"
+
+    async def test_others_task_is_404(self) -> None:
+        task_id, message_id, _ = await self.upload(jpeg())
+        other = await self.login("ocr-other@example.com")
+        foreign = await self.client.get(f"{OCR}/{task_id}", headers={"Authorization": other})
+        unknown = await self.client.get(f"{OCR}/no-such-task")
+        assert foreign.status_code == unknown.status_code == 404
+        await self.redis.xack(STREAM_KEY, GROUP_NAME, message_id)
+
+    async def test_expired_photo_is_failed_and_404(self) -> None:
+        task_id, message_id, fields = await self.upload(jpeg())
+        await self.redis.delete(image_key(task_id))  # 10분 지난 것처럼
+        assert await self.process(message_id, fields, FakeReader(ROWS), FakeExtractor({})) == "FAILED"
+        assert (await self.client.get(f"{OCR}/{task_id}")).status_code == 404
+        assert await self.redis.get(self.count_key) == b"0"
+
+    async def test_three_failures_publish_failed(self) -> None:
+        task_id, message_id, fields = await self.upload(jpeg())
+        broken = FakeReader(ROWS)
+        broken.read = AsyncMock(side_effect=RuntimeError("CLOVA down"))  # type: ignore[method-assign]
+        with patch("ai_worker.main.asyncio.sleep", AsyncMock()):
+            assert await self.process(message_id, fields, broken, FakeExtractor({})) == "FAILED"
+        body = (await self.client.get(f"{OCR}/{task_id}")).json()
+        assert (body["status"], body["values"]) == ("FAILED", None)
+        assert await self.redis.exists(image_key(task_id)) == 0
+        assert await self.redis.get(self.count_key) == b"0"
+        await self.redis.xdel("ai:tasks:dead", *[i for i, _ in await self.redis.xrevrange("ai:tasks:dead", count=1)])

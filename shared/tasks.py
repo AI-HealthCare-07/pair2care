@@ -16,6 +16,7 @@ DEAD_LETTER_KEY = "ai:tasks:dead"  # 실패한 작업 모아두는 Stream
 class TaskType(StrEnum):
     MEAL_CLASSIFY = "MEAL_CLASSIFY"  # 식단 분류
     RECOMMEND_LLM = "RECOMMEND_LLM"  # LLM 추천
+    CHECKUP_OCR = "CHECKUP_OCR"  # 결과지 인식 (target_id=0, 사진은 Redis ocr:img에)
 
 
 class TaskMessage(BaseModel):

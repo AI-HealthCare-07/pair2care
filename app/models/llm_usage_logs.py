@@ -13,6 +13,7 @@ class LlmFeature(StrEnum):
     WEEKLY_REPORT = "WEEKLY_REPORT"
     MEAL_VISION = "MEAL_VISION"
     RAG_EMBEDDING = "RAG_EMBEDDING"
+    CHECKUP_OCR = "CHECKUP_OCR"  # 결과지 인식 LLM 형식 맞춤 (4-6-3). 칸 길이 16 안이라 마이그레이션 없음
 
 
 class LlmUsageLog(models.Model):

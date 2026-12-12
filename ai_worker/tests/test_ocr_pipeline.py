@@ -1,0 +1,166 @@
+"""결과지 인식 파이프라인 (ai_worker/ocr). 실제 CLOVA, LLM 없이 가상 결과지 글자와 스텁으로 확인함 (가상 데이터만)."""
+
+from datetime import date
+from decimal import Decimal
+from typing import Any
+from unittest import IsolatedAsyncioTestCase, TestCase
+
+from ai_worker.ocr.clova import OcrWord, words_from_response
+from ai_worker.ocr.fields import in_range
+from ai_worker.ocr.layout import group_lines
+from ai_worker.ocr.llm_extract import ExtractError, parse
+from ai_worker.ocr.masking import mask_lines
+from ai_worker.ocr.pipeline import read_checkup
+from ai_worker.ocr.regex_extract import extract
+
+TODAY = date(2026, 12, 12)
+ROWS = [
+    ["성명", "홍길동"],
+    ["주민등록번호", "800315-1******"],
+    ["연락처", "010-1234-5678"],
+    ["검진일", "2026년 11월 20일"],
+    ["허리둘레", "91.0", "cm", "<90"],
+    ["혈압(최고/최저)", "134/86", "mmHg", "<120/80"],
+    ["공복혈당", "108", "mg/dL", "<100"],
+    ["총콜레스테롤", "212", "mg/dL", "<200"],
+    ["HDL 콜레스테롤", "44", "mg/dL", ">=60"],
+    ["중성지방", "162", "mg/dL", "<150"],
+    ["LDL 콜레스테롤", "136", "mg/dL", "<130"],
+    ["당화혈색소", "5.8", "%", "<5.7"],
+]
+EXPECTED = {
+    "checked_on": date(2026, 11, 20),
+    "systolic_bp": 134,
+    "diastolic_bp": 86,
+    "fasting_glucose": 108,
+    "waist_cm": Decimal("91.0"),
+    "triglyceride": 162,
+    "hdl_cholesterol": 44,
+    "hba1c": Decimal("5.8"),
+}
+
+
+def table_words(rows: list[list[str]]) -> list[OcrWord]:
+    """CLOVA처럼 열 단위 순서로 (이름 열 전부 → 값 열 전부 → ...). 줄마다 y를 조금씩 흔듦."""
+    words = []
+    for column in range(4):
+        for row_index, row in enumerate(rows):
+            if column < len(row):
+                y = 100 + row_index * 50 + (column % 2) * 3
+                words.append(OcrWord(row[column], 80 + column * 250, y, 80 + column * 250 + 100, y + 30))
+    return words
+
+
+class FakeReader:
+    def __init__(self, rows: list[list[str]]) -> None:
+        self.rows = rows
+
+    async def read(self, image: bytes) -> list[OcrWord]:
+        return table_words(self.rows)
+
+
+class FakeExtractor:
+    def __init__(self, answer: dict[str, Any] | Exception) -> None:
+        self.answer = answer
+        self.seen: list[str] = []
+
+    async def extract(self, lines: list[str]) -> tuple[dict[str, Any], dict[str, int]]:
+        self.seen = lines
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer, {"input_tokens": 10}
+
+
+class LayoutMaskRegexTests(TestCase):
+    def test_columns_become_rows_and_personal_lines_are_removed(self) -> None:
+        lines = group_lines(table_words(ROWS))
+        assert lines[5] == "혈압(최고/최저) 134/86 mmHg <120/80"
+        masked = mask_lines(lines)
+        joined = "\n".join(masked)
+        for secret in ("홍길동", "800315", "010-1234"):
+            assert secret not in joined
+        assert "검진일 2026년 11월 20일" in masked
+
+    def test_inline_personal_patterns_are_masked(self) -> None:
+        assert mask_lines(["비고 800315-1234567 문의 02-123-4567"]) == ["비고 [가림] 문의 [가림]"]
+
+    def test_regex_reads_values_not_reference_ranges(self) -> None:
+        assert extract(mask_lines(group_lines(table_words(ROWS)))) == EXPECTED
+
+    def test_regex_split_blood_pressure_and_similar_tests(self) -> None:
+        lines = ["이완기 혈압 82 mmHg", "수축기 혈압 128 mmHg", "식후혈당 160", "공복 혈당 99", "LDL 140", "TG 210"]
+        found = extract(lines)
+        assert (found["systolic_bp"], found["diastolic_bp"]) == (128, 82)
+        assert found["fasting_glucose"] == 99  # 식후혈당 줄은 건너뜀
+        assert found["triglyceride"] == 210
+        assert found["hdl_cholesterol"] is None  # LDL은 HDL이 아님
+
+    def test_regex_two_items_per_line_and_reference_first(self) -> None:
+        # 좌우 두 표 : 한 줄에 항목이 둘. 참고치가 앞 : "90 미만"은 값이 아님 (12/12 벤치에서 찾은 실패)
+        found = extract(
+            [
+                "혈압(최고/최저) 146/63 LDL 콜레스테롤 126",
+                "허리둘레 90 미만 72.0 cm",
+                "공복혈당 100 미만 144",
+                "혈색소 13~16.5 12.4 당화혈색소 5.7 미만 6.1",
+            ]
+        )
+        assert (found["systolic_bp"], found["diastolic_bp"]) == (146, 63)
+        assert found["waist_cm"] == Decimal("72.0") and found["fasting_glucose"] == 144
+        assert found["hba1c"] == Decimal("6.1")
+        assert found["hdl_cholesterol"] is None  # LDL 조각의 126은 HDL로 안 감
+
+    def test_range_and_blood_pressure_order(self) -> None:
+        values = dict(EXPECTED, fasting_glucose=999, checked_on=date(2027, 1, 1))
+        checked = in_range(values, TODAY)
+        assert checked["fasting_glucose"] is None and checked["checked_on"] is None
+        flipped = in_range(dict(EXPECTED, systolic_bp=80, diastolic_bp=90), TODAY)
+        assert flipped["systolic_bp"] is None and flipped["diastolic_bp"] is None
+
+    def test_parse_and_clova_failure(self) -> None:
+        assert parse('```json\n{"hba1c": 5.8, "name": "x"}\n```')["hba1c"] == 5.8
+        with self.assertRaises(ExtractError):
+            parse("모르겠어요")
+        with self.assertRaises(RuntimeError):
+            words_from_response({"images": [{"inferResult": "ERROR"}]})
+
+
+class PipelineTests(IsolatedAsyncioTestCase):
+    async def test_regex_and_llm_agree(self) -> None:
+        llm = {key: (str(value) if isinstance(value, date) else value) for key, value in EXPECTED.items()}
+        extractor = FakeExtractor(llm)
+        result = await read_checkup(b"jpg", TODAY, FakeReader(ROWS), extractor)
+        assert result.values == EXPECTED
+        assert result.needs_check == [] and result.found_count == 8
+        assert not any("홍길동" in line for line in extractor.seen)  # LLM엔 마스킹된 줄만
+
+    async def test_llm_number_not_in_text_is_dropped(self) -> None:
+        # LLM이 원문에 없는 숫자(110)를 내면 버리고 정규식 값을 쓰되 확인 필요로 표시
+        llm = dict(EXPECTED, checked_on="2026-11-20", fasting_glucose=110)
+        result = await read_checkup(b"jpg", TODAY, FakeReader(ROWS), FakeExtractor(llm))
+        assert result.values["fasting_glucose"] == 108
+        assert result.needs_check == ["fasting_glucose"]
+
+    async def test_llm_value_wins_when_both_differ(self) -> None:
+        # 둘 다 원문 숫자인데 다르면 LLM 값 + 확인 필요 (벤치에서 LLM이 더 정확)
+        rows = [*ROWS[:6], ["공복혈당", "100 미만", "108"], *ROWS[7:]]
+        llm = dict(EXPECTED, checked_on="2026-11-20", waist_cm=90)  # 원문에 있는 다른 숫자(참고치 90)
+        result = await read_checkup(b"jpg", TODAY, FakeReader(rows), FakeExtractor(llm))
+        assert result.values["waist_cm"] == Decimal("90.0")
+        assert result.needs_check == ["waist_cm"]
+
+    async def test_llm_fills_what_regex_missed(self) -> None:
+        rows = [["검진일", "2026.11.20"], ["혈압", "수치", "134", "86"]]  # 정규식이 못 읽는 모양
+        llm = {"checked_on": "2026-11-20", "systolic_bp": 134, "diastolic_bp": 86}
+        result = await read_checkup(b"jpg", TODAY, FakeReader(rows), FakeExtractor(llm))
+        assert (result.values["systolic_bp"], result.values["diastolic_bp"]) == (134, 86)
+        assert {"systolic_bp", "diastolic_bp"} <= set(result.needs_check)
+
+    async def test_llm_failure_keeps_regex_values(self) -> None:
+        error = ExtractError("x")
+        error.usage = {"input_tokens": 5}
+        result = await read_checkup(b"jpg", TODAY, FakeReader(ROWS), FakeExtractor(error))
+        assert result.values == EXPECTED
+        assert not result.is_llm_ok
+        assert set(result.needs_check) == set(EXPECTED)  # 한쪽만 읽어서 모두 확인 필요
+        assert result.usages == [{"input_tokens": 5}]

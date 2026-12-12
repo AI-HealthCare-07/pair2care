@@ -1,0 +1,66 @@
+"""LLM 형식 맞춤 (4-6-3 5번, 멘토링 11/17). 마스킹된 줄만 보냄. 테스트는 스텁."""
+
+import asyncio
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any, Protocol
+
+from ai_worker.ocr.fields import FIELDS
+
+MODEL = os.getenv("CLAUDE_MODEL", "claude-haiku-5-5")
+PROMPT = Path(__file__).resolve().parent.parent / "prompts" / "checkup_ocr.txt"
+_SEMAPHORE = asyncio.Semaphore(3)
+
+
+class ExtractError(RuntimeError):
+    """LLM 답이 JSON 칸 모양이 아님. 정규식 값만으로 결과를 냄."""
+
+    usage: dict[str, int] | None = None
+
+
+class Extractor(Protocol):
+    async def extract(self, lines: list[str]) -> tuple[dict[str, Any], dict[str, int]]: ...
+
+
+def parse(text: str) -> dict[str, Any]:
+    content = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    try:
+        body = json.loads(content)
+    except ValueError as exc:
+        raise ExtractError("JSON이 아님") from exc
+    if not isinstance(body, dict):
+        raise ExtractError("객체가 아님")
+    return {field: body.get(field) for field in FIELDS}  # 모르는 키는 버림
+
+
+class AnthropicExtractor:
+    async def extract(self, lines: list[str]) -> tuple[dict[str, Any], dict[str, int]]:
+        if not os.getenv("ANTHROPIC_API_KEY"):
+            raise RuntimeError("ANTHROPIC_API_KEY가 설정되지 않았어")
+        from anthropic import AsyncAnthropic
+
+        async with asyncio.timeout(60), _SEMAPHORE, AsyncAnthropic(timeout=40.0, max_retries=0) as client:
+            message = await client.messages.create(
+                model=MODEL,
+                max_tokens=512,
+                system=[
+                    {"type": "text", "text": PROMPT.read_text(encoding="utf-8"), "cache_control": {"type": "ephemeral"}}
+                ],
+                messages=[{"role": "user", "content": "\n".join(lines)}],
+            )
+        usage = message.usage
+        tokens = {
+            "input_tokens": usage.input_tokens or 0,
+            "output_tokens": usage.output_tokens or 0,
+            "cache_creation_tokens": getattr(usage, "cache_creation_input_tokens", 0) or 0,
+            "cache_read_tokens": getattr(usage, "cache_read_input_tokens", 0) or 0,
+        }
+        try:
+            if message.stop_reason == "max_tokens":
+                raise ExtractError("max_tokens로 잘림")
+            return parse("".join(block.text for block in message.content if block.type == "text")), tokens
+        except ExtractError as exc:
+            exc.usage = tokens
+            raise

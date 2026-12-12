@@ -144,3 +144,8 @@
 .weekly-survey__done { font-size: 14px; font-weight: 700; color: var(--color-primary); }
 .trend-note__title { margin: 0; font-weight: 700; color: var(--color-primary); } /* 낮아졌을 때만 나오는 문구라 파랑 (12/4) */
 .trend-note .change-list__row { border-top-color: rgba(0, 0, 0, 0.08); }
+
+/* S-07 결과지 사진으로 채우기 (4-6) : 읽은 결과 안내, 원본과 확인할 칸 */
+.checkup-photo-note { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--color-surface); border: 1px solid var(--color-line); color: var(--color-text); font-size: 15px; line-height: 1.5; word-break: keep-all; }
+.checkup-field--check .ui-field__input { border-color: var(--color-warn-line); background: var(--color-warn-bg); }
+.checkup-field--check .ui-field__note { color: var(--color-warn-text); }

@@ -15,8 +15,8 @@ import { API_BASE, apiFetch } from './client'
 /** 12-6 task 이벤트 (결과 내용은 없음 → 받으면 해당 조회 API로 다시 읽음) */
 export interface TaskEvent {
   task_id: string
-  task_type: 'MEAL_CLASSIFY' | 'RECOMMEND_LLM'
-  target_id: number // 식단이면 meals id, 추천이면 recommendations id
+  task_type: 'MEAL_CLASSIFY' | 'RECOMMEND_LLM' | 'CHECKUP_OCR'
+  target_id: number // 식단이면 meals id, 추천이면 recommendations id, 결과지 인식은 0 (작업 ID로 찾음)
   status: 'COMPLETED' | 'FAILED'
 }
 
