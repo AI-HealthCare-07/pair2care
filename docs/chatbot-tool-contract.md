@@ -183,13 +183,54 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 
 ## 6. 위험도 Tool은 이렇게 (성은님)
 
-- 인자 : `disease: Literal["HYPERTENSION", "DIABETES"] | None` 하나면 충분해 보임
-- `run` 안에서 지금 예측 상세(`prediction/views.py`의 `build_detail`, `stored_factors`, `service.py`의 `summarize`)를 불러 점수, 단계, 요인 문장, 건강 나이를 facts에 넣음
-- **facts는 화면에 보이는 그대로** : 점수(퍼센트), 단계, 요인 구간("+5~9살"), 건강 나이("50대 수준"), 지난번 비교는 `previous.change`(UP, DOWN)와 `changed_inputs`(그 질환 점수에 들어가는 값만, api.md 5-3). 화면과 다른 숫자를 챗봇이 말하지 않게 함
-- **"낮아졌어요", "높아졌어요"는 달라진 응답과 같이** : `previous.change`가 UP, DOWN일 때만 말하고, `changed_inputs`로 무엇이 바뀌었는지 같이 말함. SAME이나 null이면 오르내림을 말하지 않음 (REQ-NFR-003, 화면 S-09와 같은 기준, CodeRabbit 리뷰)
-- 퍼센트 : 12/9 팀 회의에서 화면에 보여 주기로 정해서 facts에도 넣음 (멘토링 Q1 답 반영)
-- **요인 문장 위치** : 지금 문장은 서버가 아니라 프론트 상수(`frontend/src/prediction/labels.ts`의 `FACTOR_TEXT` 14개, 옛 문장 `LEGACY_AVERAGE_TEXT` 3개)에 있고, 5-3은 feature 코드, 방향, years만 줌. 챗봇이 화면과 같은 문장을 쓰려면 서버에도 같은 문장이 필요함. 안 : 백엔드 한 곳으로 옮기고 프론트는 받아 쓰기. 정할 것 5(코드 위치)와 같이 12/10에 정함
-- 예측이 없는 경우는 `no_data` + `reason` (`NO_SURVEY`, `MANAGED_DISEASE`, `PREGNANT`, `AGE_OUT_OF_RANGE`)
+> 12/12 실제 코드(`ai_worker/chatbot/tools/risk_explain.py`)에 맞춰 다시 씀. 아래 표는 코드의 분기를 하나씩 옮긴 것
+
+- 인자 : `disease: Literal["DIABETES", "HYPERTENSION"] | None`. 없으면 두 질환(고혈압, 당뇨 순서. 화면 카드 순서 `labels.ts` DISEASE_ORDER)을 한 번에 돌려줌. 같은 Tool을 두 번 부르면 공통 틀이 facts를 Tool 이름으로 묶어서 앞 결과가 덮이기 때문
+- 조회 : 5-2, 5-3 API와 같은 함수(`PredictionQueryService.get_latest`, `get_detail`)를 그대로 부름. 문장은 화면 문구 서버 사본(`app/services/prediction/display_text.py`)만 써서 화면과 다른 말을 하지 않게 함
+
+**결과가 나뉘는 경우** (`run`)
+
+| 경우 | status, reason | facts | 답 |
+| --- | --- | --- | --- |
+| 설문 없음 (5-2가 404) | `no_data`, `NO_SURVEY` | 없음 | `fallback_text` : 설문 안내 문장 |
+| 5-2가 404 말고 다른 오류 | 예외를 그대로 올림 | | 공통 틀이 재시도, 실패 기록 (4절 8번) |
+| 임신 중 (5-2 `skipped_reason`) | `no_data`, `PREGNANT` | 없음 | `fallback_text` : 그 이유 문장 (화면도 검진 카드 없음) |
+| 나이 범위 밖 (5-2 `skipped_reason`) | `no_data`, `AGE_OUT_OF_RANGE` | 검진 줄이 있으면 `lines` : 이유 문장 + 고혈압 → 당뇨 검진 줄 + 병원 권유(한 질환이라도 해당하면) | `fallback_text` : 이유 문장, 검진 줄이 있으면 `lines` 그대로 (`view.ts` generalCheckup) |
+| 질환마다 : 이미 진단받은 질환 (`managed_diseases`) | 그 질환은 결과 없음 `MANAGED_DISEASE` | | 아래 줄로. 그 질환 검진 줄도 같이(병원 권유는 없음, `DiseaseCard.tsx` 관리 중 카드) |
+| 질환마다 : 모델 예측 행이 없음 (예측 실패) | 그 질환은 결과 없음 `PREDICTION_MISSING` (12/12 추가) | | 아래 줄로 |
+| 질환마다 : 모델 예측 행이 있음 | 그 질환은 결과 있음 | `diseases[]`에 한 칸 | |
+| 결과 있는 질환이 0개, 이유가 한 가지 (예측 실패면 화면이 FAILED일 때만) | `no_data`, 그 이유 | `lines` : 그 이유 문장 한 번 + 관리 중 질환 검진 줄 | `fallback_text` : `lines` 그대로 |
+| 결과 있는 질환이 0개, 질환마다 이유가 다름, 또는 예측 실패인데 화면이 FAILED가 아님 | `no_data`, 첫 질환 이유 | `lines` : 질환별 한 줄 (+ 관리 중 질환 검진 줄) | `fallback_text` : `lines` 그대로 (진단받은 분께 "결과를 못 만들었어요"만 나가지 않게) |
+| 결과 있는 질환이 1개 이상 | `ok` | `diseases`, 결과 없는 질환이 있으면 `not_counted` | LLM 답. 검사에 걸리면 `fallback_text` |
+
+- `not_counted`, `lines`의 질환별 한 줄 : "고혈압은 이미 진단받은 질환이라 위험도를 보여 드리지 않아요. …", "당뇨는 이번에는 위험도 결과를 만들지 못했어요." (`not_shown_text`). 관리 중 질환은 바로 뒤에 그 질환 검진 줄(예 "혈압이 매우 높아요. 가능한 빨리 진료를 받아 보세요."). `not_counted`는 공통 틀이 답 끝에 붙임 (7절)
+- 다시 계산 안내("결과 화면에서 다시 시도해 볼 수 있어요", `NO_DATA_TEXT`)는 화면이 FAILED(다시 계산 버튼)일 때만 : 예측 행 0개이고 관리 중 질환 0개 (`view.ts` buildPredictionView). 관리 중 질환이 있으면 화면은 "계산하지 못했어요" 카드만 있고 버튼이 없어서 "이번에는 위험도 결과를 만들지 못했어요."만 (#384 리뷰)
+
+**`diseases[]` 한 칸에 넣는 것** (`disease_facts`, status `ok`일 때)
+
+| 키 | 언제 들어가나 | 값 | 화면 기준 |
+| --- | --- | --- | --- |
+| `disease`, `level`, `level_label` | 항상 | "당뇨", `CAUTION`, "주의" | 질환 카드 |
+| `level_message` | 항상 | 단계 한 줄. 모델 HIGH인데 그 질환 검진 기준(`CHECKUP_CRITERIA` 행)이 LOW면 바뀐 문장. 기준표 행은 `checkup_bands`가 있을 때만 씀(1년 넘은 검진이면 null, `view.ts` criteriaOf) | `view.ts` levelMessage |
+| `health_age`, `health_age_compare` | 5-3 `health_age`가 있을 때. 범위 밖이면 "30세 미만 수준", "69세 초과 수준" | "50대 수준", "실제 나이보다 높게 나왔어요" | 건강 나이 카드 |
+| `factors[]` | 문장이 있는 요인이 하나라도 있을 때, 최대 3개 | `{"text": "체중(BMI)이 같은 성별 평균보다 높아요", "years": "+5~9살"}`. 5-3 `years`가 없으면 `text`만 | 요인 카드 |
+| `change`, `change_title`, `changed_inputs` | 5-3 `previous.change`가 UP, DOWN일 때만. SAME, null이면 셋 다 없음 | `DOWN`, "지난번보다 위험도가 낮아졌어요.", ["체중 80 → 78.2kg"] | 지난번 비교 (REQ-NFR-003, S-09) |
+| `checkup_lines` | 그 질환 검진 값이 있을 때 | 고혈압 = 혈압 한 줄, 당뇨 = 넣은 값마다 (공복혈당 → 당화혈색소) | `view.ts` checkupLines |
+| `checkup_advice` | 그 질환 검진 기준(위와 같이 `checkup_bands`가 있을 때만)이 LOW, 없음이 아니고, 모델이 HIGH가 아니고, 고혈압 혈압 매우 높음이 아닐 때 | "보건소나 병원에서 한 번 확인해 보길 권해요" | `view.ts` shouldShowAdvice |
+
+- `checkup_date` (facts 맨 위) : `checkup_lines`가 있는 질환이 하나라도 있고 검진 날짜가 있을 때. "2026년 5월 10일"처럼 한국어 날짜로 (날짜 단위는 숫자 대조에서 빠짐)
+- **넣지 않는 것** : 점수 숫자(퍼센트), 지난번 점수, 실제 나이, 검진 수치 원값, 계수, `user_id`
+  - 12/9에 이 절에 "퍼센트도 facts에 넣음"으로 적었던 것을 12/12에 바꿈. 이유 : 지금 질환 카드는 게이지만 보이고 숫자는 화면 글로 안 나옴(`DiseaseCard.tsx`), 12/11 법률 검토에서 개인 판정 문구는 못 쓰고 통계 문구로 바꿀지 팀 결정 전. 문구가 정해지면 그 문장을 facts에 넣음
+
+**`fallback_text`**
+
+| 경우 | 문장 |
+| --- | --- |
+| `no_data` + `lines` 있음 | `lines`를 줄마다 |
+| `no_data` | 그 이유의 화면 문장 (`NO_DATA_TEXT`) |
+| `ok` | 질환마다 "당뇨 위험도는 '주의' 단계예요. (단계 한 줄)." + 검진 줄 + `checkup_advice`(있을 때, #384 리뷰), 끝에 "자세한 내용은 결과 화면에서 볼 수 있어요." (`not_counted`는 공통 틀이 붙이므로 안 넣음) |
+
+- `forbidden_phrases` : "확률", "걸릴" (개인 판정, 앞날 예측 말. 12/11 법률 검토)
 - "위험도", "위험 단계", "건강 나이"는 이 Tool 답에서는 써도 됨 (7번 금지 목록 참고)
 
 ## 7. 공통 틀이 대신 해 주는 것 (Tool 담당은 안 해도 됨)
@@ -212,6 +253,6 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 - 정할 것 4 : 숫자 대조 범위 세부 (정수 반올림 허용, 문자열 속 숫자 모으는 방식)
 - 정할 것 5 : 코드 위치 최종 (지금은 워커로 가정), 요인 문장을 서버로 옮길 곳
 - 의도 분류 방식 : 규칙, 하이쿠, 가드레일 전용 모델 비교 (12/11)
-- `NoDataReason` 목록 : Tool 담당이 필요한 이유 추가 (식단 `FOOD_NOT_SELECTED`, `MEAL_ANALYZING` 12/9 추가, 챌린지 `NO_CHALLENGE`, `NO_CHALLENGE_IN_PERIOD` 12/10 지희 요청)
+- `NoDataReason` 목록 : Tool 담당이 필요한 이유 추가 (식단 `FOOD_NOT_SELECTED`, `MEAL_ANALYZING` 12/9 추가, 챌린지 `NO_CHALLENGE`, `NO_CHALLENGE_IN_PERIOD` 12/10 지희 요청, 위험도 `PREDICTION_MISSING` 12/12 성은)
 - 정할 것 10 : 한 질문에 Tool 둘이 걸릴 때 (성은님 의견)
 - Tool 하나가 한 번에 돌려줄 facts 크기 상한 (2KB 정도 생각 중)

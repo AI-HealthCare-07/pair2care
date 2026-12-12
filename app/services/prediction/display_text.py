@@ -122,7 +122,17 @@ NO_DATA_TEXT: Final = {
     "PREGNANT": "임신 중에는 몸 상태가 달라져 위험도가 정확하지 않아요. 담당 의료진과 먼저 상의해 주세요.",
     "AGE_OUT_OF_RANGE": "입력하신 나이에서는 위험도를 보여 드리기 어려워요. 위험도는 만 30~69세를 대상으로 만들었어요.",
     "NO_SURVEY": "아직 설문 기록이 없어요. 설문을 하면 위험도를 볼 수 있어요.",
+    # 화면 MISSING/FAILED 카드와 같은 경우(예측 행이 없음). "계산" 대신 사용자 말로 (12/9 규칙, 12/12 추가)
+    "PREDICTION_MISSING": "이번에는 위험도 결과를 만들지 못했어요. 결과 화면에서 다시 시도해 볼 수 있어요.",
 }
+# 두 질환 중 하나만 결과가 없을 때 그 질환 한 줄 (챗봇 not_counted, 12/12). 화면은 카드 제목이 질환 이름이라 문장에 질환을 붙임
+_TOPIC: Final = {"DIABETES": "당뇨는", "HYPERTENSION": "고혈압은"}
+_NOT_SHOWN_TEXT: Final = {
+    "MANAGED_DISEASE": "이미 진단받은 질환이라 위험도를 보여 드리지 않아요. 담당 의료진과 꾸준히 관리해 보세요.",
+    "PREDICTION_MISSING": "이번에는 위험도 결과를 만들지 못했어요.",
+}
+# 병원 권유 줄 (labels.ts CHECKUP_ADVICE, 단계 HIGH 한 줄과 같은 글)
+CHECKUP_ADVICE: Final = LEVEL_MESSAGE["HIGH"]
 
 
 def factor_text(feature: str, direction: str, years: int | None) -> str | None:
@@ -216,3 +226,45 @@ def blood_pressure_text(blood_pressure: Mapping[str, Any]) -> str:
         return text
     name = "수축기 혈압" if has_systolic else "이완기 혈압"
     return name + text[len("혈압") :]
+
+
+def not_shown_text(disease: str, reason: str) -> str:
+    """한 질환만 결과가 없을 때 그 질환 한 줄. 예: "고혈압은 이미 진단받은 질환이라 위험도를 보여 드리지 않아요. …"."""
+    return f"{_TOPIC[disease]} {_NOT_SHOWN_TEXT[reason]}"
+
+
+def level_message(model_level: str, checkup_level: str | None) -> str:
+    """단계 한 줄 (view.ts levelMessage): 모델 HIGH + 그 질환 검진 기준표 LOW면 병원 권유 대신 HIGH_MESSAGE_WITH_NORMAL_CHECKUP."""
+    if model_level == "HIGH" and checkup_level == "LOW":
+        return HIGH_MESSAGE_WITH_NORMAL_CHECKUP
+    return LEVEL_MESSAGE[model_level]
+
+
+def checkup_lines(disease: str, bands: Mapping[str, Any] | None) -> list[str]:
+    """그 질환의 검진 줄 (view.ts checkupLines). 고혈압 = 혈압 한 줄, 당뇨 = 넣은 값마다(공복혈당 → 당화혈색소)."""
+    if not bands:
+        return []
+    if disease == "HYPERTENSION":
+        blood_pressure = bands.get("blood_pressure")
+        return [blood_pressure_text(blood_pressure)] if blood_pressure else []
+    return [GLUCOSE_BAND_TEXT[key][bands[key]] for key in ("fasting_glucose", "hba1c") if bands.get(key)]
+
+
+def shows_checkup_advice(
+    disease: str, checkup_level: str | None, model_level: str | None, bands: Mapping[str, Any] | None
+) -> bool:
+    """병원 권유 줄을 붙일지 (view.ts shouldShowAdvice).
+
+    그 질환 기준표가 CAUTION, HIGH일 때만. 모델도 HIGH면 단계 한 줄과 같은 말이라 생략,
+    고혈압 SEVERE면 "가능한 빨리 진료를"이 이미 있어서 생략.
+    """
+    if checkup_level is None or checkup_level == "LOW" or model_level == "HIGH":
+        return False
+    blood_pressure = (bands or {}).get("blood_pressure") or {}
+    return not (disease == "HYPERTENSION" and blood_pressure.get("band") == "SEVERE")
+
+
+def checkup_date_text(checked_on: str) -> str:
+    """검진 날짜 "2026-05-10" → "2026년 5월 10일" (챗봇 숫자 대조가 날짜 단위는 건너뜀. 화면은 "2026.05.10")."""
+    year, month, day = (int(part) for part in checked_on.split("-"))
+    return f"{year}년 {month}월 {day}일"
