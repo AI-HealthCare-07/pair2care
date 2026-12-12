@@ -23,6 +23,7 @@
 실행 (서버, 데모 시드와 같은 방식):
   EXPORT_PATH=/tmp/feedback.csv SELECTION_BIAS_PATH=/tmp/selection_bias.json uv run python -m scripts.export_feedback
   서버 이미지에 scripts/가 없으면 check_input_drift.py도 같이 넣어야 함 (요약 계산을 가져다 씀)
+  shared/atomic_file.py는 넣지 않고 이미지에 든 것을 씀 → #383 뒤 이미지에서만 돎. 복사 명령과 확인 줄은 check_input_drift.py docstring
 """
 
 import asyncio
