@@ -4,13 +4,16 @@
 //  - 보내기 전에 checkCheckup으로 범위까지 막고(서버 422는 칸별 문구가 없어서), 400은 서버 문구를 그대로 보여 줌
 //  - 저장하면 서버가 예측을 다시 계산 → S-09로. prediction_error면 검진은 저장됐다고 알리고 머묾
 //  - ?focus=fasting_glucose 처럼 오면 그 칸으로 바로 이동 (S-09 "검진 수치를 더 입력하면" 링크용, 접힌 칸이면 펼침)
-// 빠진 것: 결과지 사진으로 채우기(S-08 OCR, 12/4 이후 김지연), 지난 검진 고치기(4-2·4-4, 마이)
+//  - "결과지 사진이나 PDF로 채우기" : 4-6으로 읽은 값을 칸에 채움. 확인 필요 칸은 안내를 붙이고, 사용자가 고친 뒤 저장하면 source OCR (12/12)
+//    두 번째부터는 빈 칸만 채움 : 종합검진은 수치가 여러 쪽에 흩어져 있어 쪽마다 캡처해 올림
+// 빠진 것: 지난 검진 고치기(4-2·4-4, 마이)
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { dateInSeoul } from '../api/challenges'
+import { readCheckupPhoto, type OcrKey, type OcrValues } from '../api/checkupOcr'
 import { createCheckup } from '../api/checkups'
-import { hasServerDetail } from '../api/client'
+import { ApiError, DEFAULT_ERROR_DETAIL, hasServerDetail } from '../api/client'
 import Button from '../components/common/Button'
 import Input from '../components/common/Input'
 import TopBar from '../components/common/TopBar'
@@ -19,7 +22,25 @@ import { CHECKUP_FIELDS, checkCheckup, isCheckupKey, type CheckupField, type Che
 
 const SAVE_FAILED = '저장하지 못했어요. 잠시 후 다시 시도해 주세요.'
 const PREDICTION_FAILED = '검진은 저장했어요. 위험도 계산만 잠깐 안 됐어요. 검진을 다시 저장하면 다시 계산돼요.'
-const PHOTO_SOON = '결과지 사진으로 채우기는 준비 중이에요. 지금은 직접 입력해 주세요.'
+const PHOTO_FAILED = '결과지를 읽지 못했어요. 다시 올리거나 직접 입력해 주세요.'
+const PHOTO_EMPTY = '결과지에서 수치를 찾지 못했어요. 직접 입력해 주세요.'
+const CHECK_HINT = '결과지와 다르면 고쳐 주세요'
+// iOS는 accept에 jpeg가 있으면 HEIC를 jpg로 바꿔 줌. 건강in 등에서 받은 PDF도 됨 (api.md 4-6-1)
+const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf'
+
+// 4-6-1의 413(10MB), 429(하루 10번), 503 문장도 그대로 보여 줌 (#382 CodeRabbit)
+function uploadErrorText(error: unknown) {
+  if (hasServerDetail(error)) return error.message
+  if (error instanceof ApiError && [413, 429, 503].includes(error.status) && error.message !== DEFAULT_ERROR_DETAIL) return error.message
+  return PHOTO_FAILED
+}
+
+function photoNote(foundCount: number, newCount: number, hasEmpty: boolean) {
+  if (foundCount === 0) return { text: PHOTO_EMPTY, isError: true }
+  if (newCount === 0) return { text: '새로 채울 빈 칸이 없어요. 이미 채운 칸은 그대로 뒀어요.', isError: false }
+  const more = hasEmpty ? ' 빈 칸은 다른 쪽을 캡처해 올리면 이어서 채워요.' : ''
+  return { text: `결과지에서 ${newCount}칸을 채웠어요. 원본과 비교해 확인한 뒤 저장해 주세요.${more}`, isError: false }
+}
 
 export default function CheckupPage() {
   const navigate = useNavigate()
@@ -32,11 +53,26 @@ export default function CheckupPage() {
   const [showMore, setShowMore] = useState(() => CHECKUP_FIELDS.some((field) => field.more && field.key === focusKey))
   const [fieldError, setFieldError] = useState<{ key: CheckupKey | 'checked_on'; message: string } | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
-  const [photoNote, setPhotoNote] = useState(false)
+  const [reading, setReading] = useState(false)
+  const [photoMessage, setPhotoMessage] = useState<{ text: string; isError: boolean } | null>(null)
+  const [needsCheck, setNeedsCheck] = useState<ReadonlySet<OcrKey>>(new Set())
+  const [fromPhoto, setFromPhoto] = useState(false)
+  const [dateFromPhoto, setDateFromPhoto] = useState(false)
+  // 결과지를 읽는 동안 바뀐 칸을 보려고 최신 값을 ref로도 들고 있음
+  const textsRef = useRef(texts)
+  const checkedOnRef = useRef(checkedOn)
+  useEffect(() => {
+    textsRef.current = texts
+    checkedOnRef.current = checkedOn
+  }, [texts, checkedOn])
+  const photoInput = useRef<HTMLInputElement>(null)
+  const reader = useRef<AbortController | null>(null)
   const [saving, setSaving] = useState(false)
 
   // 앱 안에서 들어왔으면 뒤로, 주소로 바로 열었으면 홈으로
   const back = () => (location.key === 'default' ? navigate('/home', { replace: true }) : navigate(-1))
+
+  useEffect(() => () => reader.current?.abort(), []) // 화면을 떠나면 기다리던 결과는 버림
 
   useEffect(() => {
     if (isCheckupKey(focusKey)) document.getElementById(`checkup-${focusKey}`)?.focus()
@@ -46,6 +82,51 @@ export default function CheckupPage() {
     if (CHECKUP_FIELDS.some((field) => field.more && field.key === key)) setShowMore(true)
     // 펼친 뒤 그려진 칸에 포커스
     requestAnimationFrame(() => document.getElementById(`checkup-${key}`)?.focus())
+  }
+
+  function fillFromPhoto(values: OcrValues, check: OcrKey[], foundCount: number) {
+    // 응답을 기다리는 동안 사용자가 칸을 고쳤을 수 있어서, 지금 칸 상태(ref)를 기준으로 빈 칸만 채움 (#382 CodeRabbit)
+    const current = textsRef.current
+    const filled: Partial<Record<CheckupKey, string>> = {}
+    for (const field of CHECKUP_FIELDS) {
+      const value = values[field.key]
+      if (value !== null && value !== undefined && !current[field.key]?.trim()) filled[field.key] = String(value)
+    }
+    // 날짜는 사진으로 아직 안 채웠거나 사용자가 지웠으면 채움
+    const isDateFilled = typeof values.checked_on === 'string' && (!dateFromPhoto || !checkedOnRef.current)
+    setTexts((prev) => ({ ...prev, ...filled }))
+    if (isDateFilled) {
+      setCheckedOn(values.checked_on as string)
+      setDateFromPhoto(true)
+    }
+    if (CHECKUP_FIELDS.some((field) => field.more && filled[field.key] !== undefined)) setShowMore(true)
+    const newKeys = new Set<OcrKey>(Object.keys(filled) as OcrKey[])
+    if (isDateFilled) newKeys.add('checked_on')
+    // 새로 채운 칸만 확인 표시를 더함. 남겨 둔 칸의 표시는 그대로
+    setNeedsCheck((prev) => new Set([...prev, ...check.filter((key) => newKeys.has(key))]))
+    if (newKeys.size > 0) setFromPhoto(true)
+    const hasEmpty = CHECKUP_FIELDS.some((field) => !current[field.key]?.trim() && filled[field.key] === undefined)
+    setPhotoMessage(photoNote(foundCount, newKeys.size, hasEmpty))
+  }
+
+  async function readPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = '' // 같은 사진을 다시 골라도 change가 오게
+    if (!file || reading) return
+    setReading(true)
+    setPhotoMessage(null)
+    setFieldError(null)
+    reader.current = new AbortController()
+    try {
+      const read = await readCheckupPhoto(file, reader.current.signal)
+      if (read.kind === 'done') fillFromPhoto(read.values, read.needsCheck, read.foundCount)
+      else setPhotoMessage({ text: read.message, isError: true })
+    } catch (error) {
+      if (reader.current.signal.aborted) return
+      setPhotoMessage({ text: uploadErrorText(error), isError: true })
+    } finally {
+      setReading(false)
+    }
   }
 
   async function submit(event: FormEvent) {
@@ -65,7 +146,7 @@ export default function CheckupPage() {
     }
     setSaving(true)
     try {
-      const saved = await createCheckup(check.checkedOn, check.values)
+      const saved = await createCheckup(check.checkedOn, check.values, fromPhoto ? 'OCR' : 'MANUAL')
       if (saved.predictionError) {
         setFormError(PREDICTION_FAILED)
         setSaving(false)
@@ -88,6 +169,8 @@ export default function CheckupPage() {
       value={texts[field.key] ?? ''}
       onChange={(event) => setTexts((prev) => ({ ...prev, [field.key]: event.target.value }))}
       error={fieldError?.key === field.key ? fieldError.message : undefined}
+      hint={needsCheck.has(field.key) ? CHECK_HINT : undefined}
+      className={needsCheck.has(field.key) ? 'checkup-field--check' : undefined}
     />
   )
   const [systolic, diastolic, ...basic] = CHECKUP_FIELDS.filter((field) => !field.more)
@@ -103,12 +186,21 @@ export default function CheckupPage() {
         </h2>
         <p className="record-muted">없어도 괜찮아요. 설문만으로도 위험도를 볼 수 있어요.</p>
 
-        <Button type="button" variant="secondary" fullWidth onClick={() => setPhotoNote(true)}>
-          결과지 사진으로 채우기
+        <input
+          ref={photoInput}
+          type="file"
+          accept={PHOTO_ACCEPT}
+          hidden
+          aria-hidden="true"
+          tabIndex={-1}
+          onChange={(event) => void readPhoto(event)}
+        />
+        <Button type="button" variant="secondary" fullWidth loading={reading} onClick={() => photoInput.current?.click()}>
+          {reading ? '결과지를 읽고 있어요' : '결과지 사진이나 PDF로 채우기'}
         </Button>
-        {photoNote && (
-          <p className="record-muted" role="status">
-            {PHOTO_SOON}
+        {photoMessage && (
+          <p className={photoMessage.isError ? 'record-form__error' : 'checkup-photo-note'} role={photoMessage.isError ? 'alert' : 'status'}>
+            {photoMessage.text}
           </p>
         )}
 
@@ -120,6 +212,8 @@ export default function CheckupPage() {
           max={today}
           onChange={(event) => setCheckedOn(event.target.value)}
           error={fieldError?.key === 'checked_on' ? fieldError.message : undefined}
+          hint={needsCheck.has('checked_on') ? CHECK_HINT : undefined}
+          className={needsCheck.has('checked_on') ? 'checkup-field--check' : undefined}
         />
 
         <div className="record-form__pair">

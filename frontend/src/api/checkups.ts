@@ -11,11 +11,12 @@ export interface SavedCheckup {
 }
 
 /** 4-1 저장 → 서버가 예측을 다시 계산. 400은 ApiError(서버 문구) */
-export async function createCheckup(checkedOn: string, values: CheckupValues): Promise<SavedCheckup> {
+export async function createCheckup(checkedOn: string, values: CheckupValues, source: 'MANUAL' | 'OCR' = 'MANUAL'): Promise<SavedCheckup> {
   if (useMock) return { predictionError: false }
   const res = await apiFetch('/checkup-records', {
     method: 'POST',
-    body: JSON.stringify({ checked_on: checkedOn, ...values }),
+    // source OCR : 결과지 사진(4-6)으로 채운 값을 사용자가 확인해 저장
+    body: JSON.stringify({ checked_on: checkedOn, ...values, source }),
   })
   if (!res.ok) throw await toApiError(res)
   const body = (await res.json()) as { prediction_error?: boolean }

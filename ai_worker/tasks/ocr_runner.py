@@ -1,0 +1,108 @@
+"""결과지 인식 작업 (api.md 4-6-3). 사진 읽기 → 파이프라인 → ocr:a에 결과 → 사진 지움 → 사용량 기록.
+
+결과 발행(ai:results)과 ACK는 main.finish_message가 ocr_status로 상태를 읽어 함.
+로그에는 읽은 칸 수, 확인 필요 칸 이름, 단계별 ms만 (글자, 수치 없음).
+"""
+
+import json
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from redis.asyncio import Redis
+from tortoise import Tortoise
+
+from ai_worker.core import config, default_logger
+from ai_worker.ocr.clova import ClovaReader, OcrReader
+from ai_worker.ocr.llm_extract import MODEL, AnthropicExtractor, Extractor
+from ai_worker.ocr.pipeline import OcrResult, read_checkup
+from app.core.db.databases import TORTOISE_ORM
+from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
+from app.services.checkup_ocr import OCR_TTL_SEC, daily_count_key, image_key, result_key
+from shared.tasks import KST, TaskMessage
+
+
+def _redis() -> Redis:
+    return Redis(host=config.REDIS_HOST, port=config.REDIS_PORT, socket_timeout=5, socket_connect_timeout=2)
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return float(value)
+    return value
+
+
+async def run_checkup_ocr(
+    task: TaskMessage, reader: OcrReader | None = None, extractor: Extractor | None = None
+) -> None:
+    async with _redis() as redis:
+        image = await redis.get(image_key(task.task_id))
+        raw = await redis.get(result_key(task.task_id))
+        if raw is None or json.loads(raw).get("status") != "PENDING":
+            return  # 이미 끝남 (결과를 쓰고 ACK 전에 멈춰 다시 온 메시지 등). 끝난 결과는 건드리지 않음 (#382 CodeRabbit)
+        if image is None:
+            # 10분 지남 : 결과를 지워 4-6-2는 404, 발행은 FAILED. 결과 키를 지운 쪽만 횟수를 되돌림 (재배달로 두 번 안 뺌)
+            if await redis.delete(result_key(task.task_id)):
+                await redis.decr(daily_count_key(task.user_id, task.created_at))
+            return
+    result = await read_checkup(
+        image, datetime.now(KST).date(), reader or ClovaReader(), extractor or AnthropicExtractor()
+    )
+    default_logger.info(
+        "결과지 인식 task_id=%s found=%s needs_check=%s llm_ok=%s reason=%s ms=%s",
+        task.task_id,
+        result.found_count,
+        ",".join(result.needs_check),
+        result.is_llm_ok,
+        result.reason,
+        result.timings_ms,
+    )
+    await _save_usage(task, result)
+    body = {
+        "user_id": task.user_id,
+        "status": "COMPLETED",
+        "values": {name: _json_value(value) for name, value in result.values.items()},
+        "needs_check": result.needs_check,
+        "found_count": result.found_count,
+        "reason": result.reason,
+    }
+    async with _redis() as redis:
+        await redis.set(result_key(task.task_id), json.dumps(body), ex=OCR_TTL_SEC, xx=True)
+        await redis.delete(image_key(task.task_id))  # 결과지 파일은 읽자마자 지움
+        if result.reason == "PDF_LOCKED":  # 열지도 못한 PDF는 하루 횟수에서 빼 줌 (4-6-3 2번)
+            await redis.decr(daily_count_key(task.user_id, task.created_at))
+
+
+async def _save_usage(task: TaskMessage, result: OcrResult) -> None:
+    if not result.usages:
+        return
+    if LlmUsageLog._meta.default_connection is None:
+        await Tortoise.init(config=TORTOISE_ORM)
+    for usage in result.usages:
+        await LlmUsageLog.create(
+            user_id=task.user_id,
+            feature=LlmFeature.CHECKUP_OCR,
+            model=MODEL,
+            input_tokens=usage.get("input_tokens", 0),
+            output_tokens=usage.get("output_tokens", 0),
+            cache_creation_tokens=usage.get("cache_creation_tokens", 0),
+            cache_read_tokens=usage.get("cache_read_tokens", 0),
+            is_success=result.is_llm_ok,
+        )
+
+
+async def ocr_status(task: TaskMessage, *, mark_failed: bool = False) -> str:
+    """발행할 상태. 결과가 없으면(10분 지남) FAILED. 3번 다 실패면 FAILED로 쓰고 하루 횟수를 1 되돌리고 사진을 지움."""
+    async with _redis() as redis:
+        raw = await redis.get(result_key(task.task_id))
+        if raw is None:
+            return "FAILED"
+        stored = json.loads(raw)
+        if mark_failed and stored.get("status") == "PENDING":
+            stored["status"] = "FAILED"
+            await redis.set(result_key(task.task_id), json.dumps(stored), xx=True, keepttl=True)
+            await redis.decr(daily_count_key(task.user_id, task.created_at))
+            await redis.delete(image_key(task.task_id))
+        return str(stored.get("status"))
