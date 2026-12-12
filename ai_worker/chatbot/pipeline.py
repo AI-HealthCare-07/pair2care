@@ -108,13 +108,17 @@ def _failed_checks(answer: str, ok: list[ToolResult], out: ChatAnswer) -> bool:
     return bool(unknown or phrases)
 
 
-async def _input_gate(question: str, out: ChatAnswer) -> HoldReason | None:
+async def _input_gate(question: str, out: ChatAnswer, *, has_history: bool) -> HoldReason | None:
     reason = input_hold(question)
     if reason is not None:
         out.guardrails.append(GuardrailCheck(G_CB_IN_1 if reason == "crisis" else G_CB_IN_2, "input", "blocked"))
         return reason
     intent = await classify_intent(question)
     if intent == "HEALTH_RECORD":
+        return None
+    # "그럼 어제는?" 같은 짧은 이어 묻기는 기록 말이 없어 범위 밖으로 잡힘 → 앞 대화가 있으면 툴 콜링이 문맥으로 판단
+    # (Tool을 안 고르면 거기서 범위 밖. 약 상담은 그대로 멈춤, #381 CodeRabbit)
+    if intent == "OUT_OF_SCOPE" and has_history:
         return None
     out.guardrails.append(GuardrailCheck(G_CB_IN_3, "input", "blocked", (intent,)))
     return "medical" if intent == "MEDICAL" else "out_of_scope"
@@ -146,11 +150,11 @@ async def _answer(
         return out
 
     # 1, 2, 3. 위기, 공격 (이번 질문만 멈춤), 의도 분류
-    reason = await _input_gate(question, out)
+    history = clean_history(history)
+    reason = await _input_gate(question, out, has_history=bool(history))
     lap("intent")
     if reason is not None:
         return hold(reason)
-    history = clean_history(history)
 
     # 4. 툴 콜링 (LLM 1회차). 안 고르면 범위 밖
     calls, usage = await llm.pick_tools(question, history, list(TOOLS.values()))

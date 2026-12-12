@@ -38,16 +38,17 @@ export default function ChatPage() {
 
   async function ask(text: string) {
     const question = text.trim()
-    if (!question || pending) return
+    if (!question || pending || rechecking !== null) return // 다시 확인하는 중엔 새 질문을 막음 (취소가 엉키지 않게)
     setDraft('')
     setError(null)
     setPending(question)
-    controller.current = new AbortController()
+    const current = new AbortController() // 끝날 때 ref가 아니라 이 요청의 신호를 봄 (#381 CodeRabbit)
+    controller.current = current
     try {
-      const answer = await askQuestion(question, turns, controller.current.signal)
+      const answer = await askQuestion(question, turns, current.signal)
       setTurns((prev) => [...prev, { question, ...answer }])
     } catch (problem) {
-      if (controller.current.signal.aborted) return
+      if (current.signal.aborted) return
       setError(problem instanceof ApiError ? problem.message : '답을 받지 못했어요. 잠시 후 다시 물어봐 주세요.')
       setDraft(question) // 다시 보내기 쉽게 되돌려 둠
     } finally {
@@ -60,12 +61,13 @@ export default function ChatPage() {
     if (pending || rechecking !== null) return
     setError(null)
     setRechecking(index)
-    controller.current = new AbortController()
+    const current = new AbortController()
+    controller.current = current
     try {
-      const answer = await waitAnswer(taskId, controller.current.signal)
+      const answer = await waitAnswer(taskId, current.signal)
       setTurns((prev) => prev.map((turn, at) => (at === index ? { question: turn.question, ...answer } : turn)))
     } catch (problem) {
-      if (controller.current.signal.aborted) return
+      if (current.signal.aborted) return
       setError(problem instanceof ApiError ? problem.message : '답을 받지 못했어요. 잠시 후 다시 물어봐 주세요.')
     } finally {
       setRechecking(null)
@@ -153,7 +155,7 @@ export default function ChatPage() {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
         />
-        <Button type="submit" className="chat-form__send" aria-label="보내기" loading={pending !== null} disabled={!draft.trim()}>
+        <Button type="submit" className="chat-form__send" aria-label="보내기" loading={pending !== null} disabled={!draft.trim() || rechecking !== null}>
           {/* 종이비행기 (12/11 지연) */}
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M22 2 11 13" />
