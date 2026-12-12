@@ -49,13 +49,13 @@ describe('readCheckupPhoto (4-6-1, 4-6-2)', () => {
     expect(apiFetch).toHaveBeenCalledTimes(1 + MAX_CHECKS)
   })
 
-  it('비밀번호 걸린 PDF는 캡처해서 올리라는 문장', async () => {
+  it.each(['PDF_LOCKED', 'PDF_UNREADABLE'])('%s PDF는 캡처해서 올리라는 문장', async (reason) => {
     vi.mocked(apiFetch)
       .mockResolvedValueOnce(json(202, { task_id: 't1' }))
-      .mockResolvedValueOnce(result('COMPLETED', {}, 'PDF_LOCKED'))
+      .mockResolvedValueOnce(result('COMPLETED', {}, reason))
     expect(await readCheckupPhoto(new File(['%PDF-'], 'r.pdf', { type: 'application/pdf' }))).toEqual({
       kind: 'failed',
-      message: REASON_TEXT.PDF_LOCKED,
+      message: REASON_TEXT[reason],
     })
   })
 

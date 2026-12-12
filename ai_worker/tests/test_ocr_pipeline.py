@@ -4,8 +4,10 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 from unittest import IsolatedAsyncioTestCase, TestCase
+from unittest.mock import AsyncMock, patch
 
 from ai_worker.ocr.clova import OcrWord, words_from_response
+from ai_worker.ocr.document import is_garbled
 from ai_worker.ocr.fields import in_range
 from ai_worker.ocr.layout import group_lines
 from ai_worker.ocr.llm_extract import ExtractError, parse
@@ -221,3 +223,54 @@ class PdfTests(IsolatedAsyncioTestCase):
         result = await read_checkup(bytes(locked), TODAY, reader, FakeExtractor({}))
         assert result.reason == "PDF_LOCKED"
         assert result.found_count == 0 and reader.calls == 0 and result.usages == []
+
+
+GARBLED_MARK = "GARBLEDPAGE"
+
+
+def garbled_pdf(good_rows: list[list[str]] | None = None) -> bytes:
+    """깨진 쪽 하나 + (있으면) 멀쩡한 쪽. 깨진 글자는 테스트 폰트로 못 그려서, 표시 글자로 is_garbled를 바꿔 끼움."""
+    import fitz  # type: ignore[import-untyped]
+
+    document = fitz.open()
+    page = document.new_page()
+    for line_no in range(10):
+        page.insert_text((60, 80 + line_no * 24), f"{GARBLED_MARK} 공복혈당 124 121", fontsize=11, fontname="korea")
+    if good_rows:
+        good = document.new_page()
+        for row_index, row in enumerate(good_rows):
+            for column, cell in enumerate(row):
+                good.insert_text((60 + column * 130, 80 + row_index * 24), cell, fontsize=11, fontname="korea")
+    return bytes(document.tobytes())
+
+
+@patch("ai_worker.ocr.document.is_garbled", lambda text: GARBLED_MARK in text)
+class GarbledPdfTests(IsolatedAsyncioTestCase):
+    async def test_garbled_pdf_asks_for_capture_without_llm(self) -> None:
+        extractor = FakeExtractor(EXPECTED)
+        extractor.extract = AsyncMock(side_effect=AssertionError("깨진 글자는 LLM에 안 보냄"))  # type: ignore[method-assign]
+        result = await read_checkup(garbled_pdf(), TODAY, CountingReader([]), extractor)
+        assert result.reason == "PDF_UNREADABLE" and result.found_count == 0
+
+    async def test_good_pages_still_read_when_some_are_garbled(self) -> None:
+        result = await read_checkup(garbled_pdf(ROWS), TODAY, CountingReader([]), FakeExtractor({}))
+        assert result.reason is None
+        assert result.values["fasting_glucose"] == 108  # 깨진 쪽의 124는 안 읽음
+
+
+class IsGarbledTests(TestCase):
+    def test_is_garbled(self) -> None:
+        assert is_garbled("ᖒ໦ ᔾ ᬵᯝ áḥᯝ ⧌ ❳ᱸ ĞĂůƚŚ ƉƌŽŵŽƟŽŶͲ DĞĚŝĐĂů ǆĂŵŝŶĂƟŽŶ")
+        assert not is_garbled("혈액 검사 결과 요산 증가가 관찰됩니다. 공복혈당 87 mg/dL (70~99) ↑ ※")
+
+
+class HeaderLineTests(TestCase):
+    def test_checked_on_survives_header_masking_but_birthdate_does_not(self) -> None:
+        line = "성명: 가나다 생년월일: 1983년 06월 12일 검진일: 2025년 08월 02일"
+        assert mask_lines([line]) == ["검진일: 2025년 08월 02일"]
+        assert extract(mask_lines([line]))["checked_on"] == date(2025, 8, 2)
+
+    def test_current_result_not_previous(self) -> None:
+        # 현재결과 | 이전결과 | 참고치 표 (종합검진 결과지 꼴)
+        values = extract(["공복혈당 87 93 70 ~ 99 mg/dL", "HbA1C(당화혈색소) 5.1 5.3 4.0 ~ 6.4 %"])
+        assert (values["fasting_glucose"], values["hba1c"]) == (87, Decimal("5.1"))

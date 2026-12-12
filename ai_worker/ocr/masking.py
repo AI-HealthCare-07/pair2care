@@ -22,6 +22,10 @@ PERSONAL_LABELS: Final = (
 _RRN = re.compile(r"\d{6}\s*-\s*[1-8*][\d*]{0,6}")  # 주민등록번호 (뒷자리 가림 포함)
 _PHONE = re.compile(r"0\d{1,2}\s*[-.)]\s*\d{3,4}\s*[-.]\s*\d{4}")
 _EMAIL = re.compile(r"\S+@\S+")
+# 결과지 머리말은 "성명 … 생년월일 … 검진일 2025년 08월 02일"이 한 줄이라, 그 줄을 빼도 검진일 조각만은 남김 (생년월일은 안 남김)
+_CHECKED_ON = re.compile(
+    r"(?:검\s*진\s*일\s*자?|수\s*검\s*일|검\s*사\s*일)\s*[:：]?\s*20\d{2}\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2}\s*일?"
+)
 MASK: Final = "[가림]"
 
 
@@ -30,6 +34,8 @@ def mask_lines(lines: list[str]) -> list[str]:
     for line in lines:
         compact = "".join(line.split())
         if any(label in compact for label in PERSONAL_LABELS):
+            if checked_on := _CHECKED_ON.search(line):
+                masked.append(checked_on.group())
             continue
         for pattern in (_RRN, _PHONE, _EMAIL):
             line = pattern.sub(MASK, line)

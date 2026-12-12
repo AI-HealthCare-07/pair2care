@@ -21,6 +21,7 @@ export const READ_LATE = '사진을 읽는 데 오래 걸리고 있어요. 잠�
 // 4-6-2 reason별 문장 (비밀번호 걸린 PDF는 열 수 없음)
 export const REASON_TEXT: Record<string, string> = {
   PDF_LOCKED: '비밀번호가 걸린 PDF는 열 수 없어요. 결과지 화면을 캡처해서 올려 주세요.',
+  PDF_UNREADABLE: '이 PDF는 글자를 꺼낼 수 없게 만들어져 있어요. 수치 표가 있는 쪽을 캡처해서 한 장씩 올려 주세요.',
 }
 
 interface OcrBody {

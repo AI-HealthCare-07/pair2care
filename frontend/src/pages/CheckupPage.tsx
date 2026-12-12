@@ -5,6 +5,7 @@
 //  - 저장하면 서버가 예측을 다시 계산 → S-09로. prediction_error면 검진은 저장됐다고 알리고 머묾
 //  - ?focus=fasting_glucose 처럼 오면 그 칸으로 바로 이동 (S-09 "검진 수치를 더 입력하면" 링크용, 접힌 칸이면 펼침)
 //  - "결과지 사진이나 PDF로 채우기" : 4-6으로 읽은 값을 칸에 채움. 확인 필요 칸은 안내를 붙이고, 사용자가 고친 뒤 저장하면 source OCR (12/12)
+//    두 번째부터는 빈 칸만 채움 : 종합검진은 수치가 여러 쪽에 흩어져 있어 쪽마다 캡처해 올림
 // 빠진 것: 지난 검진 고치기(4-2·4-4, 마이)
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
@@ -27,6 +28,13 @@ const CHECK_HINT = '결과지와 다르면 고쳐 주세요'
 // iOS는 accept에 jpeg가 있으면 HEIC를 jpg로 바꿔 줌. 건강in 등에서 받은 PDF도 됨 (api.md 4-6-1)
 const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf'
 
+function photoNote(foundCount: number, newCount: number, hasEmpty: boolean) {
+  if (foundCount === 0) return { text: PHOTO_EMPTY, isError: true }
+  if (newCount === 0) return { text: '새로 채울 빈 칸이 없어요. 이미 채운 칸은 그대로 뒀어요.', isError: false }
+  const more = hasEmpty ? ' 빈 칸은 다른 쪽을 캡처해 올리면 이어서 채워요.' : ''
+  return { text: `결과지에서 ${newCount}칸을 채웠어요. 원본과 비교해 확인한 뒤 저장해 주세요.${more}`, isError: false }
+}
+
 export default function CheckupPage() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -42,6 +50,7 @@ export default function CheckupPage() {
   const [photoMessage, setPhotoMessage] = useState<{ text: string; isError: boolean } | null>(null)
   const [needsCheck, setNeedsCheck] = useState<ReadonlySet<OcrKey>>(new Set())
   const [fromPhoto, setFromPhoto] = useState(false)
+  const [dateFromPhoto, setDateFromPhoto] = useState(false)
   const photoInput = useRef<HTMLInputElement>(null)
   const reader = useRef<AbortController | null>(null)
   const [saving, setSaving] = useState(false)
@@ -62,21 +71,29 @@ export default function CheckupPage() {
   }
 
   function fillFromPhoto(values: OcrValues, check: OcrKey[], foundCount: number) {
+    // 이미 값이 있는 칸(앞서 올린 쪽, 직접 쓴 값)은 그대로 두고 빈 칸만 채움
     const filled: Partial<Record<CheckupKey, string>> = {}
     for (const field of CHECKUP_FIELDS) {
       const value = values[field.key]
-      if (value !== null && value !== undefined) filled[field.key] = String(value)
+      if (value !== null && value !== undefined && !texts[field.key]?.trim()) filled[field.key] = String(value)
     }
-    setTexts((prev) => ({ ...prev, ...filled }))
-    if (typeof values.checked_on === 'string') setCheckedOn(values.checked_on)
+    const isDateFilled = typeof values.checked_on === 'string' && !dateFromPhoto
+    setTexts((prev) => {
+      const next = { ...prev }
+      for (const [key, value] of Object.entries(filled) as [CheckupKey, string][]) if (!prev[key]?.trim()) next[key] = value
+      return next
+    })
+    if (isDateFilled) {
+      setCheckedOn(values.checked_on as string)
+      setDateFromPhoto(true)
+    }
     if (CHECKUP_FIELDS.some((field) => field.more && filled[field.key] !== undefined)) setShowMore(true)
-    setNeedsCheck(new Set(check))
-    setFromPhoto(foundCount > 0)
-    setPhotoMessage(
-      foundCount > 0
-        ? { text: `결과지에서 ${foundCount}칸을 읽었어요. 원본과 비교해 확인한 뒤 저장해 주세요.`, isError: false }
-        : { text: PHOTO_EMPTY, isError: true },
-    )
+    const newKeys = new Set<OcrKey>(Object.keys(filled) as OcrKey[])
+    if (isDateFilled) newKeys.add('checked_on')
+    setNeedsCheck((prev) => new Set([...prev, ...check.filter((key) => newKeys.has(key))]))
+    if (newKeys.size > 0) setFromPhoto(true)
+    const hasEmpty = CHECKUP_FIELDS.some((field) => !texts[field.key]?.trim() && filled[field.key] === undefined)
+    setPhotoMessage(photoNote(foundCount, newKeys.size, hasEmpty))
   }
 
   async function readPhoto(event: ChangeEvent<HTMLInputElement>) {

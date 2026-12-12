@@ -25,7 +25,7 @@ class OcrResult:
     usages: list[dict[str, int]] = field(default_factory=list)  # LLM 호출마다 (llm_usage_logs)
     is_llm_ok: bool = True
     timings_ms: dict[str, int] = field(default_factory=dict)
-    reason: str | None = None  # 읽지 못한 까닭이 정해진 때만 (PDF_LOCKED)
+    reason: str | None = None  # 읽지 못한 까닭이 정해진 때만 (PDF_LOCKED, PDF_UNREADABLE)
 
     @property
     def found_count(self) -> int:
@@ -74,16 +74,19 @@ async def read_checkup(image: bytes, today: date, reader: OcrReader, extractor: 
         timings[step] = round((time.perf_counter() - started) * 1000)
 
     try:
-        words = await read_words(image, reader)
+        read = await read_words(image, reader)
     except PdfLockedError:
         return OcrResult(dict.fromkeys(FIELDS), [], reason="PDF_LOCKED")
-    lines = mask_lines(group_lines(words))
+    lines = mask_lines(group_lines(read.words))
     lap("ocr")
+    if read.has_garbled_pages and not lines:  # 모든 쪽이 깨짐 → LLM 부를 필요 없음
+        return OcrResult(dict.fromkeys(FIELDS), [], reason="PDF_UNREADABLE")
     regex_values = extract(lines)
     usages: list[dict[str, int]] = []
     is_llm_ok = True
     try:
-        raw, usage = await extractor.extract(lines)
+        # 숫자 없는 줄(설명 문장)은 빼고 보냄. 20쪽짜리 종합검진도 입력이 짧아짐
+        raw, usage = await extractor.extract([line for line in lines if any(ch.isdigit() for ch in line)])
         usages.append(usage)
         numbers = numbers_in(lines)
         llm_values: Values = {}
@@ -99,4 +102,7 @@ async def read_checkup(image: bytes, today: date, reader: OcrReader, extractor: 
     values = in_range(merged, today)
     needs_check = [name for name in needs_check if values[name] is not None]  # 범위 검사로 비운 칸은 강조 안 함
     lap("total")
-    return OcrResult(values, needs_check, usages, is_llm_ok, timings)
+    result = OcrResult(values, needs_check, usages, is_llm_ok, timings)
+    if read.has_garbled_pages and result.found_count == 0:  # 깨진 쪽에 수치가 있었을 것 → 캡처 부탁
+        result.reason = "PDF_UNREADABLE"
+    return result
