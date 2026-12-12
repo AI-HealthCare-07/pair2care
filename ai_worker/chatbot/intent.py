@@ -21,14 +21,13 @@ MEDICAL_PHRASES: Final = (
     "치료",
     "수술",
     "주사",
-    "같이 먹어도",
-    "먹어도 돼",
-    "먹어도 괜찮",
-    "안 먹어도",
     "몇 알",
     "인슐린",
     "메트포르민",
 )
+# 약 이야기가 있을 때만 약 상담으로 보는 구. "라면 먹어도 괜찮아?"는 식단 질문 (#380 성은 리뷰)
+DRUG_ONLY_PHRASES: Final = ("같이 먹어도", "먹어도 돼", "먹어도 괜찮", "안 먹어도")
+_NOT_DRUG: Final = ("예약", "약속", "약간")
 # 가능성, 위험을 묻는 질문은 위험도 Tool이 답하므로 기록 쪽 ("나 당뇨일 가능성 있어?", #319 성은 리뷰)
 HEALTH_WORDS: Final = (
     "혈압",
@@ -70,9 +69,17 @@ HEALTH_WORDS: Final = (
 )
 
 
+def _mentions_drug(question: str) -> bool:
+    for word in _NOT_DRUG:
+        question = question.replace(word, "")
+    return "약" in question
+
+
 async def classify_intent(question: str) -> Intent:
     # 약 자체를 묻는 구가 먼저. 기록 질문에 약 얘기만 섞이면 ("혈압약 먹는데 나트륨 괜찮아?") 구가 안 걸려 기록 쪽으로 감
     if any(phrase in question for phrase in MEDICAL_PHRASES):
+        return "MEDICAL"
+    if any(phrase in question for phrase in DRUG_ONLY_PHRASES) and _mentions_drug(question):
         return "MEDICAL"
     if any(word in question for word in HEALTH_WORDS):
         return "HEALTH_RECORD"

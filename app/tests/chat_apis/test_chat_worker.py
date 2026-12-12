@@ -105,6 +105,26 @@ class TestChatWorker(TruncationTestCase):
         assert await self.redis.get(self.count_key) == "0"  # FAILED는 하루 횟수에서 빠짐
         await self.redis.xdel("ai:tasks:dead", *[i for i, _ in await self.redis.xrevrange("ai:tasks:dead", count=1)])
 
+    async def test_redelivered_completed_task_keeps_answer(self) -> None:
+        # 답을 쓰고 ACK 전에 멈춰 같은 메시지가 다시 와도 끝난 답을 지우지 않음 (#380 CodeRabbit)
+        task_id, message_id, fields = await self.ask_and_read("오늘 나트륨 얼마나 먹었어?")
+        llm = StubLLM([ToolCall("meal_record")], "오늘 나트륨은 1,820mg이에요.")
+        assert await self.process(message_id, fields, llm) == "COMPLETED"
+        assert await self.process(message_id, fields, llm) == "COMPLETED"
+        assert (await self.client.get(f"/api/v1/chat/answers/{task_id}")).json()["status"] == "COMPLETED"
+        assert await self.redis.get(self.count_key) == "1"
+
+    async def test_second_llm_error_still_logs_first_usage(self) -> None:
+        # 답 쓰기(2회차)가 터져도 툴 콜링(1회차) 사용량은 실패로 남음 (#380 CodeRabbit)
+        task_id, message_id, fields = await self.ask_and_read("오늘 나트륨?")
+        llm = StubLLM([ToolCall("meal_record")])
+        llm.write_answer = AsyncMock(side_effect=ConnectionError("down"))  # type: ignore[method-assign]
+        with patch("ai_worker.main.asyncio.sleep", AsyncMock()):
+            assert await self.process(message_id, fields, llm) == "FAILED"
+        logs = await LlmUsageLog.filter(user_id=self.user.id)
+        assert [log.is_success for log in logs] == [False] * 3  # 재시도 3번 x 툴 콜링 1번
+        await self.redis.xdel("ai:tasks:dead", *[i for i, _ in await self.redis.xrevrange("ai:tasks:dead", count=1)])
+
     async def test_expired_question_publishes_failed_and_404(self) -> None:
         task_id, message_id, fields = await self.ask_and_read("오늘 나트륨?")
         await self.redis.delete(question_key(task_id))  # 10분 지난 것처럼

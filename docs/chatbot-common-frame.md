@@ -112,7 +112,7 @@ ai_worker/prompts/chatbot_tools.txt, chatbot_answer.txt
 예 "지난주 혈압이랑 내 위험도 같이 알려 줘"
 
 - 한 질문에 Tool은 **최대 2개**. 툴 콜링 1회차에서 `tool_use`가 둘 오면 둘 다 실행, 셋 이상이면 앞의 둘만
-- facts는 Tool 이름으로 묶어 넘김 : `{"record_review": {...}, "risk_explain": {...}}`
+- facts는 Tool 이름으로 묶고, 호출마다 리스트에 담아 넘김 : `{"record_review": [{...}], "risk_explain": [{...}, {...}]}`. 같은 Tool을 두 번 불러도(식단 오늘, 어제 / 당뇨, 고혈압 위험도) 앞 결과가 덮이지 않음 (#380 성은 리뷰)
 - 숫자 대조 허용 목록은 **실행된 Tool facts의 합집합**. 그래서 "다른 Tool 숫자 금지"는 자연히 지켜짐 (위험도 Tool을 안 불렀으면 위험도 숫자가 목록에 없음)
 - 금지 표현 : 위험도 Tool이 실행됐을 때만 "위험도", "위험 단계", "건강 나이"를 풀어 줌 (#318 7절 두 층)
 - 하나는 `ok`, 하나는 `no_data`면 `ok` 쪽으로 답을 쓰고, `no_data` 쪽 고정 문장을 뒤에 한 줄 붙임

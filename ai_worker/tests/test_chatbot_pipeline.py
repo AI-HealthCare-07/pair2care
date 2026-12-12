@@ -83,9 +83,18 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert result.hold_reason is None
         assert result.answer == "오늘 나트륨은 1,820mg으로 하루 기준의 91%예요.\n분석 중인 1끼는 합계에 안 들어갔어요."
         assert result.tools == ["meal_record"]
-        assert llm.facts == {"meal_record": MEAL_OK.facts}
+        assert llm.facts == {"meal_record": [MEAL_OK.facts]}
         assert len(result.usages) == 2
         assert self.meal.seen[0][0] is CTX  # 사용자, 날짜는 ctx로만
+
+    async def test_same_tool_twice_keeps_both_facts(self) -> None:
+        # 식단 오늘, 어제처럼 같은 Tool을 두 번 불러도 앞 결과가 덮이지 않음 (#380 성은 리뷰)
+        llm = StubLLM([ToolCall("meal_record", {"day": "today"}), ToolCall("meal_record", {"day": "yesterday"})])
+        llm.answer = "나트륨은 1820mg이에요."
+        result = await self.ask("오늘이랑 어제 나트륨 비교해 줘", llm)
+        assert result.hold_reason is None
+        assert llm.facts == {"meal_record": [MEAL_OK.facts, MEAL_OK.facts]}
+        assert result.answer.count("분석 중인 1끼") == 1  # 빠진 기록 문장은 한 번만
 
     async def test_unknown_number_falls_back_to_tool_sentence(self) -> None:
         llm = StubLLM([ToolCall("meal_record")], "오늘 나트륨은 2,100mg이에요.")
@@ -162,6 +171,10 @@ class AnswerCheckTests(TestCase):
         assert unknown_numbers("기준 2천mg, 5~9살", allowed) == []
         assert unknown_numbers("12월 10일 2끼 기준, 3주째", allowed) == []  # 날짜, 셈 단위는 안 봄
         assert unknown_numbers("주 3회 걸었어요", allowed) == [Decimal("3")]  # 번, 회는 봄
+        # 나이는 봄 : 건강 나이는 10살 단위라 지어낸 "52세"를 막음 (#380 성은 리뷰)
+        risk = allowed_numbers([{"health_age": "69세 초과"}])
+        assert unknown_numbers("건강 나이는 69세 초과예요", risk) == []
+        assert unknown_numbers("건강 나이는 52세예요", risk) == [Decimal("52")]
 
     def test_forbidden(self) -> None:
         assert forbidden_hits("당뇨 진단은 아니에요", ["meal_record"], []) == ["진단"]
@@ -174,6 +187,10 @@ class IntentAndInputTests(IsolatedAsyncioTestCase):
     async def test_intent(self) -> None:
         assert await classify_intent("혈압약 먹는데 오늘 나트륨 괜찮아?") == "HEALTH_RECORD"
         assert await classify_intent("약을 줄여도 될까?") == "MEDICAL"
+        # "먹어도 괜찮"은 약 이야기가 있을 때만 약 상담 (#380 성은 리뷰)
+        assert await classify_intent("저녁에 라면 먹어도 괜찮아?") == "HEALTH_RECORD"
+        assert await classify_intent("약간 짜게 먹어도 돼?") == "HEALTH_RECORD"
+        assert await classify_intent("혈압약이랑 감기약 같이 먹어도 돼?") == "MEDICAL"
         assert await classify_intent("예약을 바꾸고 싶어") == "OUT_OF_SCOPE"  # "약" 한 글자로 안 걸림
         assert await classify_intent("나 당뇨일 가능성 있어?") == "HEALTH_RECORD"
 

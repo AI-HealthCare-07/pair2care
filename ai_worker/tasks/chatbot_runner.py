@@ -10,8 +10,8 @@ from datetime import datetime
 from redis.asyncio import Redis
 from tortoise import Tortoise
 
-from ai_worker.chatbot.llm import MODEL, AnthropicChat, ChatLLM
-from ai_worker.chatbot.pipeline import ChatAnswer, answer_question
+from ai_worker.chatbot.llm import MODEL, AnthropicChat, ChatLLM, Usage
+from ai_worker.chatbot.pipeline import ChatAnswer, answer_question, usages_of
 from ai_worker.chatbot.tool_base import ToolContext
 from ai_worker.core import config, default_logger
 from ai_worker.tasks.guardrails import format_guardrail_log
@@ -39,24 +39,28 @@ async def _init_db() -> None:
 async def run_chatbot(task: TaskMessage, llm: ChatLLM | None = None) -> None:
     async with _redis() as redis:
         raw_question = await redis.get(question_key(task.task_id))
+        raw_answer = await redis.get(answer_key(task.task_id))
+        if raw_answer is None or json.loads(raw_answer).get("status") != "PENDING":
+            return  # 이미 끝남 (답을 쓰고 ACK 전에 멈춰 다시 온 메시지, XAUTOCLAIM). 끝난 답은 건드리지 않음 (#380 CodeRabbit)
         if raw_question is None:
             # 10분이 지남 : 답은 안 쓰고 지워서 13-2는 404, 발행은 FAILED (chatbot_status가 없음을 FAILED로 봄)
-            # FAILED는 하루 횟수에서 빠짐 (13-1 2번). 답 키가 남아 있던 경우만 되돌림 (재배달로 두 번 빼지 않게)
+            # FAILED는 하루 횟수에서 빠짐 (13-1 2번). 답 키를 지운 쪽만 되돌림 (재배달로 두 번 빼지 않게)
             if await redis.delete(answer_key(task.task_id)):
                 await redis.decr(daily_count_key(task.user_id, task.created_at))
             return
-        raw_answer = await redis.get(answer_key(task.task_id))
-        if raw_answer is None or json.loads(raw_answer).get("status") != "PENDING":
-            return  # 다른 워커가 이미 끝냄 (XAUTOCLAIM으로 다시 온 메시지)
         # 질문은 지우지 않음 : 재시도나 다른 워커가 다시 읽어야 함 (지희 리뷰). 끝나면 지움
         stored = json.loads(raw_question)
 
     await _init_db()
     now = datetime.now(KST)
     ctx = ToolContext(user_id=task.user_id, today=now.date(), now=now)
-    result = await answer_question(ctx, stored["question"], stored.get("history", []), llm or AnthropicChat())
+    try:
+        result = await answer_question(ctx, stored["question"], stored.get("history", []), llm or AnthropicChat())
+    except Exception as exc:
+        await _save_usage(task, usages_of(exc), is_success=False)  # 재시도 전에 앞서 쓴 사용량도 남김 (#380 CodeRabbit)
+        raise
     _log(task, result)
-    await _save_usage(task, result)
+    await _save_usage(task, result.usages, is_success=result.hold_reason != "llm_error")
 
     async with _redis() as redis:
         body = {
@@ -82,8 +86,8 @@ def _log(task: TaskMessage, result: ChatAnswer) -> None:
     )
 
 
-async def _save_usage(task: TaskMessage, result: ChatAnswer) -> None:
-    for usage in result.usages:
+async def _save_usage(task: TaskMessage, usages: list[Usage], *, is_success: bool) -> None:
+    for usage in usages:
         await LlmUsageLog.create(
             user_id=task.user_id,
             feature=LlmFeature.CHATBOT_ANSWER,
@@ -92,7 +96,7 @@ async def _save_usage(task: TaskMessage, result: ChatAnswer) -> None:
             output_tokens=usage.output_tokens,
             cache_creation_tokens=usage.cache_creation_tokens,
             cache_read_tokens=usage.cache_read_tokens,
-            is_success=result.hold_reason != "llm_error",
+            is_success=is_success,
         )
 
 
