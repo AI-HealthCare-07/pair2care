@@ -5,6 +5,7 @@ CI test 작업은 app 그룹만 설치해서 sklearn, mlflow, pyreadstat이 없�
 
 import hashlib
 import json
+import os
 import re
 import stat
 import sys
@@ -1879,18 +1880,30 @@ def test_record_then_save_keeps_old_json_when_writing_fails(tmp_path: Path, monk
     old = tmp_path / cfg.file_name
     old.write_text('{"model_version": "diabetes_risk:v3"}', encoding="utf-8")
 
-    def broken_write(self: Path, data: str, *args: Any, **kwargs: Any) -> int:
-        with open(self, "w", encoding="utf-8") as file:
-            file.write(data[:10])
+    def broken_replace(*_: Any) -> None:  # 임시 파일까지 다 쓴 뒤 바꾸는 단계에서 실패
         raise OSError(27, "File too large")
 
-    monkeypatch.setattr(Path, "write_text", broken_write)
+    monkeypatch.setattr(os, "replace", broken_replace)
     with pytest.raises(OSError):
         record_then_save({}, {"model_version": "diabetes_risk:v4"}, cfg, tmp_path, lambda _: None)
     monkeypatch.undo()
 
     assert old.read_text(encoding="utf-8") == '{"model_version": "diabetes_risk:v3"}'
     assert list(tmp_path.iterdir()) == [old]  # 임시 파일도 안 남음
+
+
+def test_record_then_save_removes_only_our_leftover_copies(tmp_path: Path) -> None:
+    # 강제 종료로 남은 우리 임시 사본(.이름.p2c-tmp-무작위.tmp, 예전 .이름.tmp)만 다음 저장이 지움.
+    # 백업이나 이름이 겹치는 다른 출력은 남김 (#376 리뷰, export와 같은 규칙)
+    cfg = DISEASES["diabetes"]
+    ours = [f".{cfg.file_name}.p2c-tmp-a1b2_c3.tmp", f".{cfg.file_name}.tmp"]
+    kept = [f".{cfg.file_name}.backup.tmp", f".{cfg.file_name}.p2c-tmp-.tmp", ".hypertension.json.p2c-tmp-k3.tmp"]
+    for name in [*ours, *kept]:
+        (tmp_path / name).write_text("{}", encoding="utf-8")
+
+    record_then_save({}, {"model_version": "diabetes_risk:v3"}, cfg, tmp_path, lambda _: None)
+
+    assert sorted(item.name for item in tmp_path.iterdir()) == sorted([*kept, cfg.file_name])
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows는 파일 권한 비트가 없음 → CI(Linux)에서 확인")
