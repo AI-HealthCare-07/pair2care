@@ -65,6 +65,8 @@ def use_db_event_loop() -> None:
     # 앞 테스트가 지금 루프를 비워 둔 채 끝나면(Windows에서 test_seed_feedback_cohort로 확인) TestCase가 새 루프를 만들어
     # "Future attached to a different loop", "There is no current event loop"로 멈춤 → 테스트마다 DB 루프를 다시 지정.
     # 새 루프를 만들거나 닫지 않음
+    # _LOOP는 tortoise의 비공개 이름이라 버전을 올리면 바뀔 수 있음. 지금은 uv.lock으로 고정
+    # tortoise를 올릴 때 이 fixture가 그대로 도는지 같이 확인 (#378 리뷰)
     loop = tortoise_test._LOOP
     if loop is not None and not loop.is_closed():
         asyncio.set_event_loop(loop)
