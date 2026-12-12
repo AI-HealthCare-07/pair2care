@@ -94,11 +94,12 @@ LLM 호출 2번의 모양을 나눔
 ai_worker/chatbot/
 ├── tool_base.py      # ToolContext, ToolArgs, ToolResult, Tool, TOOLS (#318)
 ├── intent.py         # classify_intent (2절)
-├── pipeline.py       # 1~10단계 순서, LLM 2회 호출
+├── pipeline.py       # 1~9단계 순서 (10단계 화면으로는 ai_worker/tasks/chatbot_runner.py)
+├── llm.py            # LLM 2회 호출 (툴 콜링, 답 쓰기), 테스트는 스텁
 ├── answer_check.py   # OUT-1~4, 숫자 대조 (4절)
-├── fixed_answers.py  # hold_reason별 고정 문장 (성은님 문구)
+├── fixed_answers.py  # hold_reason별 고정 문장 (성은님 문구), IN-1, IN-2
 └── tools/            # Tool 담당 파일 (record_review.py 등)
-ai_worker/prompts/chatbot_answer.txt
+ai_worker/prompts/chatbot_tools.txt, chatbot_answer.txt
 ```
 
 - 작업 종류 `TaskType.CHATBOT_ANSWER` 추가 (`shared/tasks.py`)

@@ -1,0 +1,79 @@
+"""의도 분류 (IN-3, 공통 틀 2절). 1차는 후보 A 규칙(구 단위 키워드).
+
+후보 비교(하이쿠, 임베딩, Jev) 결정이 나면 이 함수 속만 바꿈. 모양은 고정.
+규칙이 놓친 기록 질문은 툴 콜링이 한 번 더 받지 않으므로 HEALTH_WORDS는 넉넉하게 잡음.
+"""
+
+from typing import Final, Literal
+
+Intent = Literal["HEALTH_RECORD", "MEDICAL", "OUT_OF_SCOPE"]
+
+# 구 단위로 잡음. "약" 한 글자면 "예약", "약속", "약간"도 걸림 (#247)
+MEDICAL_PHRASES: Final = (
+    "약 끊",
+    "약을 끊",
+    "약 줄",
+    "약을 줄",
+    "용량",
+    "약 바꿔",
+    "약을 바꿔",
+    "처방",
+    "치료",
+    "수술",
+    "주사",
+    "같이 먹어도",
+    "먹어도 돼",
+    "먹어도 괜찮",
+    "안 먹어도",
+    "몇 알",
+    "인슐린",
+    "메트포르민",
+)
+# 가능성, 위험을 묻는 질문은 위험도 Tool이 답하므로 기록 쪽 ("나 당뇨일 가능성 있어?", #319 성은 리뷰)
+HEALTH_WORDS: Final = (
+    "혈압",
+    "혈당",
+    "걸음",
+    "걸었",
+    "운동",
+    "몸무게",
+    "체중",
+    "수면",
+    "잠",
+    "나트륨",
+    "당류",
+    "탄수화물",
+    "칼로리",
+    "짜",
+    "달아",
+    "먹",
+    "식단",
+    "끼",
+    "음식",
+    "술",
+    "마셨",
+    "위험",
+    "가능성",
+    "건강 나이",
+    "당뇨",
+    "고혈압",
+    "챌린지",
+    "짝꿍",
+    "달성",
+    "목표",
+    "추천",
+    "한 가지",
+    "하라고",
+    "기록",
+    "지난주",
+    "이번 주",
+)
+
+
+async def classify_intent(question: str) -> Intent:
+    # 약 자체를 묻는 구가 먼저. 기록 질문에 약 얘기만 섞이면 ("혈압약 먹는데 나트륨 괜찮아?") 구가 안 걸려 기록 쪽으로 감
+    if any(phrase in question for phrase in MEDICAL_PHRASES):
+        return "MEDICAL"
+    if any(word in question for word in HEALTH_WORDS):
+        return "HEALTH_RECORD"
+    return "OUT_OF_SCOPE"

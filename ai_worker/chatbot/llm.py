@@ -1,0 +1,135 @@
+"""챗봇 LLM 호출 2번 (공통 틀 3절). 1회차 툴 콜링, 2회차 답 쓰기.
+
+테스트는 ChatLLM 모양의 스텁을 넣음 (실제 API 안 부름).
+네트워크, API 오류는 그대로 올려서 워커가 3번까지 재시도함. 형식 오류는 ChatFormatError → llm_error.
+"""
+
+import asyncio
+import json
+import os
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+from ai_worker.chatbot.tool_base import Tool
+
+MODEL = os.getenv("CLAUDE_MODEL", "claude-haiku-5-5")
+PROMPT_DIR = Path(__file__).resolve().parent.parent / "prompts"
+TOOLS_PROMPT = PROMPT_DIR / "chatbot_tools.txt"
+ANSWER_PROMPT = PROMPT_DIR / "chatbot_answer.txt"
+MAX_TOOLS = 2  # 공통 틀 6절
+_SEMAPHORE = asyncio.Semaphore(3)  # 추천과 같은 방식으로 동시 호출 수 제한 (프로세스별)
+
+
+class ChatFormatError(RuntimeError):
+    """답 모양이 틀림 (빈 답, max_tokens로 잘림, JSON 아님). 다시 불러도 같을 수 있어 재시도 없이 llm_error."""
+
+    usage: "Usage | None" = None  # 호출은 했으니 사용량은 기록함
+
+
+@dataclass
+class Usage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_creation_tokens: int = 0
+    cache_read_tokens: int = 0
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    name: str
+    args: dict[str, Any] = field(default_factory=dict)
+
+
+class ChatLLM(Protocol):
+    async def pick_tools(
+        self, question: str, history: list[dict[str, str]], tools: list[Tool]
+    ) -> tuple[list[ToolCall], Usage]: ...
+
+    async def write_answer(
+        self, question: str, history: list[dict[str, str]], facts: dict[str, Any]
+    ) -> tuple[str, Usage]: ...
+
+
+def history_messages(history: list[dict[str, str]]) -> list[dict[str, str]]:
+    messages: list[dict[str, str]] = []
+    for turn in history:
+        messages += [{"role": "user", "content": turn["question"]}, {"role": "assistant", "content": turn["answer"]}]
+    return messages
+
+
+def tool_specs(tools: list[Tool]) -> list[dict[str, Any]]:
+    return [
+        {"name": tool.name, "description": tool.description, "input_schema": tool.args_model.model_json_schema()}
+        for tool in tools
+    ]
+
+
+def parse_answer(text: str) -> str:
+    content = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    try:
+        answer = json.loads(content)["answer"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ChatFormatError('답이 {"answer"} JSON이 아님') from exc
+    if not isinstance(answer, str):
+        raise ChatFormatError("answer가 문자열이 아님")
+    return answer.strip()
+
+
+def _usage_of(message: Any) -> Usage:
+    usage = message.usage
+    return Usage(
+        input_tokens=usage.input_tokens or 0,
+        output_tokens=usage.output_tokens or 0,
+        cache_creation_tokens=getattr(usage, "cache_creation_input_tokens", 0) or 0,
+        cache_read_tokens=getattr(usage, "cache_read_input_tokens", 0) or 0,
+    )
+
+
+def _system(path: Path) -> list[dict[str, Any]]:
+    # 고정 시스템 프롬프트는 Prompt Caching (CLAUDE.md 5절)
+    return [{"type": "text", "text": path.read_text(encoding="utf-8"), "cache_control": {"type": "ephemeral"}}]
+
+
+class AnthropicChat:
+    """SDK는 호출할 때만 가져옴 (추천 AnthropicSelector와 같은 방식)."""
+
+    async def _create(self, **kwargs: Any) -> Any:
+        if not os.getenv("ANTHROPIC_API_KEY"):
+            raise RuntimeError("ANTHROPIC_API_KEY가 설정되지 않았어")
+        from anthropic import AsyncAnthropic
+
+        async with asyncio.timeout(60), _SEMAPHORE, AsyncAnthropic(timeout=40.0, max_retries=0) as client:
+            return await client.messages.create(model=MODEL, **kwargs)
+
+    async def pick_tools(
+        self, question: str, history: list[dict[str, str]], tools: list[Tool]
+    ) -> tuple[list[ToolCall], Usage]:
+        message = await self._create(
+            max_tokens=512,
+            system=_system(TOOLS_PROMPT),
+            tools=tool_specs(tools),
+            messages=[*history_messages(history), {"role": "user", "content": question}],
+        )
+        calls = [ToolCall(block.name, dict(block.input)) for block in message.content if block.type == "tool_use"]
+        return calls[:MAX_TOOLS], _usage_of(message)
+
+    async def write_answer(
+        self, question: str, history: list[dict[str, str]], facts: dict[str, Any]
+    ) -> tuple[str, Usage]:
+        prompt = json.dumps({"question": question, "facts": facts}, ensure_ascii=False, default=str)
+        message = await self._create(
+            max_tokens=600,
+            system=_system(ANSWER_PROMPT),
+            messages=[*history_messages(history), {"role": "user", "content": prompt}],
+        )
+        usage = _usage_of(message)
+        try:
+            if message.stop_reason == "max_tokens":
+                raise ChatFormatError("max_tokens로 잘림")
+            text = "".join(block.text for block in message.content if block.type == "text")
+            return parse_answer(text), usage
+        except ChatFormatError as exc:
+            exc.usage = usage
+            raise

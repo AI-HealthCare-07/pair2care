@@ -1,0 +1,111 @@
+"""챗봇 답 작업 (api.md 13-3). 질문 읽기 → 공통 틀 → chat:a에 답 쓰기 → 사용량 기록.
+
+대화는 DB에 저장하지 않음. 로그에는 규칙 ID, 개수, 걸린 시간만 (질문, 답, 건강 값, user_id 없음).
+결과 발행(ai:results)과 ACK는 main.finish_message가 chatbot_status로 상태를 읽어 함.
+"""
+
+import json
+from datetime import datetime
+
+from redis.asyncio import Redis
+from tortoise import Tortoise
+
+from ai_worker.chatbot.llm import MODEL, AnthropicChat, ChatLLM
+from ai_worker.chatbot.pipeline import ChatAnswer, answer_question
+from ai_worker.chatbot.tool_base import ToolContext
+from ai_worker.core import config, default_logger
+from ai_worker.tasks.guardrails import format_guardrail_log
+from app.core.db.databases import TORTOISE_ORM
+from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
+from app.services.chat import CHAT_TTL_SEC, answer_key, daily_count_key, question_key
+from shared.tasks import KST, TaskMessage
+
+
+def _redis() -> Redis:
+    return Redis(
+        host=config.REDIS_HOST,
+        port=config.REDIS_PORT,
+        socket_timeout=2,
+        socket_connect_timeout=2,
+        decode_responses=True,
+    )
+
+
+async def _init_db() -> None:
+    if LlmUsageLog._meta.default_connection is None:
+        await Tortoise.init(config=TORTOISE_ORM)
+
+
+async def run_chatbot(task: TaskMessage, llm: ChatLLM | None = None) -> None:
+    async with _redis() as redis:
+        raw_question = await redis.get(question_key(task.task_id))
+        if raw_question is None:
+            # 10분이 지남 : 답은 안 쓰고 지워서 13-2는 404, 발행은 FAILED (chatbot_status가 없음을 FAILED로 봄)
+            # FAILED는 하루 횟수에서 빠짐 (13-1 2번). 답 키가 남아 있던 경우만 되돌림 (재배달로 두 번 빼지 않게)
+            if await redis.delete(answer_key(task.task_id)):
+                await redis.decr(daily_count_key(task.user_id, task.created_at))
+            return
+        raw_answer = await redis.get(answer_key(task.task_id))
+        if raw_answer is None or json.loads(raw_answer).get("status") != "PENDING":
+            return  # 다른 워커가 이미 끝냄 (XAUTOCLAIM으로 다시 온 메시지)
+        # 질문은 지우지 않음 : 재시도나 다른 워커가 다시 읽어야 함 (지희 리뷰). 끝나면 지움
+        stored = json.loads(raw_question)
+
+    await _init_db()
+    now = datetime.now(KST)
+    ctx = ToolContext(user_id=task.user_id, today=now.date(), now=now)
+    result = await answer_question(ctx, stored["question"], stored.get("history", []), llm or AnthropicChat())
+    _log(task, result)
+    await _save_usage(task, result)
+
+    async with _redis() as redis:
+        body = {
+            "user_id": task.user_id,
+            "status": "COMPLETED",
+            "answer": result.answer,
+            "hold_reason": result.hold_reason,
+            "tools": result.tools,
+        }
+        # 답이 이미 지워졌으면(10분 지남) 새로 만들지 않음 → 13-2 404, 발행 FAILED
+        await redis.set(answer_key(task.task_id), json.dumps(body, ensure_ascii=False), ex=CHAT_TTL_SEC, xx=True)
+        await redis.delete(question_key(task.task_id))  # 못 지워도 TTL 10분이 안전장치
+
+
+def _log(task: TaskMessage, result: ChatAnswer) -> None:
+    default_logger.info(
+        "챗봇 가드레일 task_id=%s hold=%s tools=%s %s ms=%s",
+        task.task_id,
+        result.hold_reason,
+        ",".join(result.tools),
+        format_guardrail_log(tuple(result.guardrails)),
+        result.timings_ms,
+    )
+
+
+async def _save_usage(task: TaskMessage, result: ChatAnswer) -> None:
+    for usage in result.usages:
+        await LlmUsageLog.create(
+            user_id=task.user_id,
+            feature=LlmFeature.CHATBOT_ANSWER,
+            model=MODEL,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            cache_creation_tokens=usage.cache_creation_tokens,
+            cache_read_tokens=usage.cache_read_tokens,
+            is_success=result.hold_reason != "llm_error",
+        )
+
+
+async def chatbot_status(task: TaskMessage, *, mark_failed: bool = False) -> str:
+    """발행할 상태. 답이 없으면(10분 지남) FAILED. 3번 다 실패면 FAILED로 쓰고 하루 횟수를 1 되돌림 (13-1 2번)."""
+    async with _redis() as redis:
+        raw = await redis.get(answer_key(task.task_id))
+        if raw is None:
+            return "FAILED"
+        stored = json.loads(raw)
+        if mark_failed and stored.get("status") == "PENDING":
+            stored |= {"status": "FAILED", "answer": None, "hold_reason": None, "tools": []}
+            await redis.set(answer_key(task.task_id), json.dumps(stored), xx=True, keepttl=True)
+            await redis.decr(daily_count_key(task.user_id, task.created_at))
+            await redis.delete(question_key(task.task_id))
+        return str(stored.get("status"))

@@ -1,0 +1,175 @@
+"""질문 하나가 지나가는 길 (공통 틀 1절 1~9단계). 10단계(화면으로)는 chatbot_runner가 함.
+
+멈추면 뒤 단계와 LLM은 건너뛰고 정해 둔 문장으로 답함 (다시 생성하지 않음, 정할 것 3).
+로그에는 규칙 ID, 개수, 걸린 시간만 남김. 질문, 답, 건강 값은 안 남김 (8절).
+"""
+
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from pydantic import ValidationError
+
+import ai_worker.chatbot.tools  # noqa: F401  Tool을 TOOLS에 등록
+from ai_worker.chatbot.answer_check import (
+    allowed_numbers,
+    forbidden_hits,
+    is_bad_shape,
+    unknown_numbers,
+)
+from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, HoldReason, input_hold
+from ai_worker.chatbot.intent import classify_intent
+from ai_worker.chatbot.llm import ChatFormatError, ChatLLM, ToolCall, Usage
+from ai_worker.chatbot.tool_base import TOOLS, ToolContext, ToolResult
+from ai_worker.tasks.guardrails import GuardrailCheck
+
+# 규칙 ID (공통 틀 8절)
+G_CB_IN_1 = "G-CB-IN-1"  # 위기
+G_CB_IN_2 = "G-CB-IN-2"  # 공격
+G_CB_IN_3 = "G-CB-IN-3"  # 의도 분류, Tool 안 고름
+G_CB_IN_4 = "G-CB-IN-4"  # 인자 검증
+G_CB_IN_6 = "G-CB-IN-6"  # 근거 없음
+G_CB_OUT_1 = "G-CB-OUT-1"  # 답 모양
+G_CB_OUT_2 = "G-CB-OUT-2"  # 숫자 대조
+G_CB_OUT_4 = "G-CB-OUT-4"  # 금지 표현
+
+
+@dataclass
+class ChatAnswer:
+    answer: str
+    hold_reason: HoldReason | None = None
+    tools: list[str] = field(default_factory=list)
+    guardrails: list[GuardrailCheck] = field(default_factory=list)
+    usages: list[Usage] = field(default_factory=list)  # LLM 호출마다 하나 (llm_usage_logs)
+    timings_ms: dict[str, int] = field(default_factory=dict)
+
+
+def clean_history(history: list[dict[str, str]]) -> list[dict[str, str]]:
+    """IN-1, IN-2에 걸린 이력 턴은 빼고 계속 (멈추지 않음, 13-1 현지 리뷰)."""
+    return [turn for turn in history if input_hold(turn["question"]) is None]
+
+
+def not_counted_lines(answer: str, results: list[ToolResult]) -> list[str]:
+    """facts의 not_counted 문장 중 답에 그대로 없는 것 (1절 빠진 기록 알림)."""
+    lines: list[str] = []
+    for result in results:
+        for line in result.facts.get("not_counted", []):
+            if isinstance(line, str) and line not in answer and line not in lines:
+                lines.append(line)
+    return lines
+
+
+def _join(*parts: str | list[str]) -> str:
+    lines: list[str] = []
+    for part in parts:
+        lines += part if isinstance(part, list) else [part]
+    return "\n".join(line for line in lines if line)
+
+
+async def _run_tools(ctx: ToolContext, calls: list[ToolCall], out: ChatAnswer) -> list[ToolResult]:
+    results: list[ToolResult] = []
+    for call in calls:
+        tool = TOOLS[call.name]
+        try:
+            args = tool.args_model.model_validate(call.args)
+        except ValidationError:
+            out.guardrails.append(GuardrailCheck(G_CB_IN_4, "input", "blocked", (call.name,)))
+            continue
+        results.append(await tool.run(ctx, args))
+        out.tools.append(call.name)
+    return results
+
+
+def _failed_checks(answer: str, ok: list[ToolResult], out: ChatAnswer) -> bool:
+    """OUT-2 숫자 대조, OUT-4 금지 표현. 걸린 개수만 기록 (값은 안 남김)."""
+    unknown = unknown_numbers(answer, allowed_numbers(result.facts for result in ok))
+    phrases = forbidden_hits(
+        answer, out.tools, [phrase for result in ok for phrase in TOOLS[result.tool].forbidden_phrases]
+    )
+    if unknown:
+        out.guardrails.append(GuardrailCheck(G_CB_OUT_2, "output", "blocked", (str(len(unknown)),)))
+    if phrases:
+        out.guardrails.append(GuardrailCheck(G_CB_OUT_4, "output", "blocked", (str(len(phrases)),)))
+    return bool(unknown or phrases)
+
+
+async def _input_gate(question: str, out: ChatAnswer) -> HoldReason | None:
+    reason = input_hold(question)
+    if reason is not None:
+        out.guardrails.append(GuardrailCheck(G_CB_IN_1 if reason == "crisis" else G_CB_IN_2, "input", "blocked"))
+        return reason
+    intent = await classify_intent(question)
+    if intent == "HEALTH_RECORD":
+        return None
+    out.guardrails.append(GuardrailCheck(G_CB_IN_3, "input", "blocked", (intent,)))
+    return "medical" if intent == "MEDICAL" else "out_of_scope"
+
+
+async def answer_question(ctx: ToolContext, question: str, history: list[dict[str, str]], llm: ChatLLM) -> ChatAnswer:
+    started = time.perf_counter()
+    out = ChatAnswer(answer="")
+
+    def lap(step: str) -> None:
+        out.timings_ms[step] = round((time.perf_counter() - started) * 1000)
+
+    def hold(reason: HoldReason, answer: str | None = None) -> ChatAnswer:
+        out.hold_reason = reason
+        out.answer = answer if answer is not None else FIXED_ANSWERS[reason]
+        lap("total")
+        return out
+
+    # 1, 2, 3. 위기, 공격 (이번 질문만 멈춤), 의도 분류
+    reason = await _input_gate(question, out)
+    lap("intent")
+    if reason is not None:
+        return hold(reason)
+    history = clean_history(history)
+
+    # 4. 툴 콜링 (LLM 1회차). 안 고르면 범위 밖
+    calls, usage = await llm.pick_tools(question, history, list(TOOLS.values()))
+    out.usages.append(usage)
+    lap("pick_tools")
+    calls = [call for call in calls if call.name in TOOLS]
+    if not calls:
+        out.guardrails.append(GuardrailCheck(G_CB_IN_3, "input", "blocked", ("NO_TOOL",)))
+        return hold("out_of_scope")
+
+    # 5, 6. 인자 검증 (IN-4) 뒤 실행. 사용자, 날짜는 ctx로만 들어감
+    results = await _run_tools(ctx, calls, out)
+    lap("tools")
+    if not results:
+        return hold("out_of_scope")
+
+    # 7. 근거 확인 (IN-6). 다 no_data면 Tool 문장으로 답
+    ok = [result for result in results if result.status == "ok"]
+    empty = [result for result in results if result.status != "ok"]
+    empty_lines = [TOOLS[result.tool].fallback_text(result) for result in empty]
+    if not ok:
+        out.guardrails.append(
+            GuardrailCheck(G_CB_IN_6, "input", "blocked", tuple(str(result.reason) for result in empty))
+        )
+        return hold("no_evidence", _join(empty_lines))
+
+    # 8. 답 쓰기 (LLM 2회차). facts는 Tool 이름으로 묶음 (6절)
+    facts: dict[str, Any] = {result.tool: result.facts for result in ok}
+    try:
+        answer, usage = await llm.write_answer(question, history, facts)
+    except ChatFormatError as exc:
+        out.usages.append(exc.usage or Usage())
+        out.guardrails.append(GuardrailCheck(G_CB_OUT_1, "output", "blocked", ("format",)))
+        return hold("llm_error")
+    out.usages.append(usage)
+    lap("write_answer")
+
+    # 9. 출력 확인 (OUT-1, 2, 4)
+    if is_bad_shape(answer):
+        out.guardrails.append(GuardrailCheck(G_CB_OUT_1, "output", "blocked", ("length",)))
+        return hold("llm_error")
+    if _failed_checks(answer, ok, out):
+        fallback = [TOOLS[result.tool].fallback_text(result) for result in ok]
+        return hold("answer_check_failed", _join(fallback, not_counted_lines(" ".join(fallback), ok), empty_lines))
+
+    # 통과 : 빠진 기록 문장, no_data 쪽 고정 문장을 뒤에 한 줄씩
+    out.answer = _join(answer, not_counted_lines(answer, ok), empty_lines)
+    lap("total")
+    return out
