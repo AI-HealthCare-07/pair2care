@@ -88,7 +88,8 @@ class ChatService:
 
                 # 3. 질문과 PENDING을 먼저 두고 큐에 등록 (워커가 먼저 집어도 읽을 게 있게)
                 question = {"question": data.question, "history": [turn.model_dump() for turn in data.history]}
-                await redis.set(question_key(task_id), json.dumps(question, ensure_ascii=False), ex=CHAT_TTL_SEC)
+                # ensure_ascii(기본값)로 둠 : 짝 없는 surrogate("\ud800")도 \u 이스케이프로 저장돼 Redis 인코딩 오류가 안 남 (#379 CodeRabbit)
+                await redis.set(question_key(task_id), json.dumps(question), ex=CHAT_TTL_SEC)
                 await redis.set(
                     answer_key(task_id), json.dumps({"user_id": user_id, "status": "PENDING"}), ex=CHAT_TTL_SEC
                 )
@@ -103,13 +104,19 @@ class ChatService:
 
     @staticmethod
     async def _cleanup(task_id: str, count_key: str | None) -> None:
+        # 삭제와 횟수 되돌리기를 따로 시도 : 삭제만 실패해도 횟수는 돌려놓음 (키는 TTL 10분이 치움, #379 CodeRabbit)
         try:
             async with open_redis() as redis:
                 await redis.delete(question_key(task_id), answer_key(task_id))
-                if count_key is not None:
-                    await redis.decr(count_key)
         except RedisError:
-            logger.warning("챗봇 질문 정리 실패 (task_id=%s), TTL 10분 뒤 지워짐", task_id)
+            logger.warning("챗봇 질문 키 정리 실패 (task_id=%s), TTL 10분 뒤 지워짐", task_id)
+        if count_key is None:
+            return
+        try:
+            async with open_redis() as redis:
+                await redis.decr(count_key)
+        except RedisError:
+            logger.warning("챗봇 하루 횟수 되돌리기 실패 (task_id=%s)", task_id)
 
     async def get_answer(self, user_id: int, task_id: str) -> dict[str, Any]:
         try:
