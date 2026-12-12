@@ -143,3 +143,23 @@ class TestChatQuestions(TruncationTestCase):
         assert foreign.status_code == unknown.status_code == 404
         assert foreign.json() == unknown.json()
         await self.redis.delete(question_key(task_id), answer_key(task_id))
+
+    async def test_lone_surrogate_question_is_queued(self) -> None:
+        # 브라우저처럼 \ud800 이스케이프로 보냄 (httpx json=은 이 문자를 못 보냄)
+        body = json.dumps({"question": "혈압 \ud800"})
+        response = await self.client.post(QUESTIONS, content=body, headers={"Content-Type": "application/json"})
+        assert response.status_code == 202
+        task = await self.last_task()
+        assert json.loads(await self.redis.get(question_key(task.task_id)))["question"] == "혈압 \ud800"
+        await self.redis.delete(question_key(task.task_id), answer_key(task.task_id))
+
+    async def test_count_returns_even_if_key_delete_fails(self) -> None:
+        with (
+            patch.object(Redis, "xadd", AsyncMock(side_effect=RedisConnectionError("down"))),
+            patch.object(Redis, "delete", AsyncMock(side_effect=RedisConnectionError("down"))),
+        ):
+            response = await self.client.post(QUESTIONS, json={"question": "오늘 걸음 수?"})
+        assert response.status_code == 503
+        assert await self.redis.get(self.count_key) == "0"
+        for key in await self.redis.keys("chat:[qa]:*"):
+            await self.redis.delete(key)
