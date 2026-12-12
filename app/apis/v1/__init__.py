@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.apis.v1.auth_routers import auth_router
 from app.apis.v1.challenge_routers import challenge_router
 from app.apis.v1.challenge_template_routers import challenge_template_router
+from app.apis.v1.chat_routers import chat_router
 from app.apis.v1.checkup_record_routers import checkup_record_router
 from app.apis.v1.dashboard_routers import dashboard_router
 from app.apis.v1.event_routers import event_router
@@ -28,3 +29,4 @@ v1_routers.include_router(checkup_record_router)
 v1_routers.include_router(event_router)
 v1_routers.include_router(meal_router)
 v1_routers.include_router(pair_router)
+v1_routers.include_router(chat_router)

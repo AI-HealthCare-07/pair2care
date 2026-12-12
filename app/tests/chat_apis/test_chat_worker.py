@@ -1,0 +1,148 @@
+"""13-3 워커 처리 : API → Redis Stream → 워커 → chat:a, ai:results (실제 LLM 대신 스텁)."""
+
+import asyncio
+import json
+from datetime import datetime
+from typing import Any
+from unittest.mock import AsyncMock, patch
+
+from httpx import ASGITransport, AsyncClient
+from redis.asyncio import Redis
+from tortoise.contrib.test import TruncationTestCase
+
+from ai_worker.chatbot.llm import ToolCall, Usage
+from ai_worker.chatbot.tool_base import ToolResult
+from ai_worker.main import ensure_group, process_message
+from ai_worker.tests.test_chatbot_pipeline import MEAL_OK, FakeTool, StubLLM
+from app.core import config
+from app.main import app
+from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
+from app.models.users import User
+from app.services.chat import answer_key, daily_count_key, question_key
+from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
+from shared.tasks import GROUP_NAME, KST, RESULT_CHANNEL, STREAM_KEY
+
+QUESTIONS = "/api/v1/chat/questions"
+EMAIL = "chat-worker@example.com"
+
+
+class TestChatWorker(TruncationTestCase):
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.client = await self.enterAsyncContext(
+            AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+        )
+        assert (await self.client.post("/api/v1/auth/signup", json=make_signup_data(EMAIL))).status_code == 201
+        login = await self.client.post("/api/v1/auth/login", json={"email": EMAIL, "password": DEFAULT_PASSWORD})
+        self.client.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
+        self.user = await User.get(email=EMAIL)
+        self.redis = await self.enterAsyncContext(
+            Redis(host=config.REDIS_HOST, port=config.REDIS_PORT, decode_responses=True)
+        )
+        await ensure_group(self.redis)
+        self.count_key = daily_count_key(self.user.id, datetime.now(KST))
+        await self.redis.delete(self.count_key)
+        self.enterContext(
+            patch.dict(
+                "ai_worker.chatbot.pipeline.TOOLS", {"meal_record": FakeTool("meal_record", MEAL_OK)}, clear=True
+            )
+        )
+
+    async def asyncTearDown(self) -> None:
+        await self.redis.delete(self.count_key)
+        await super().asyncTearDown()
+
+    async def ask_and_read(self, question: str) -> tuple[str, str, dict[str, str]]:
+        response = await self.client.post(QUESTIONS, json={"question": question})
+        assert response.status_code == 202
+        task_id = response.json()["task_id"]
+        # 다른 테스트가 남긴 메시지를 건너뛰고 이 질문의 메시지를 찾음
+        while True:
+            streams = await self.redis.xreadgroup(GROUP_NAME, "chat-test", {STREAM_KEY: ">"}, count=1, block=2000)
+            assert streams
+            message_id, fields = streams[0][1][0]
+            if json.loads(fields["payload"])["task_id"] == task_id:
+                return task_id, message_id, fields
+            await self.redis.xack(STREAM_KEY, GROUP_NAME, message_id)
+
+    async def process(self, message_id: str, fields: dict[str, str], llm: Any) -> str:
+        with patch("ai_worker.tasks.chatbot_runner.AnthropicChat", return_value=llm):
+            async with self.redis.pubsub() as results:
+                await results.subscribe(RESULT_CHANNEL)
+                await process_message(self.redis, message_id, fields)
+                async with asyncio.timeout(3):
+                    async for event in results.listen():
+                        if event["type"] == "message":
+                            return json.loads(event["data"])["status"]
+        raise AssertionError("발행 없음")
+
+    async def test_completed_answer_is_saved_and_usage_logged(self) -> None:
+        task_id, message_id, fields = await self.ask_and_read("오늘 나트륨 얼마나 먹었어?")
+        llm = StubLLM([ToolCall("meal_record")], "오늘 나트륨은 1,820mg이에요.")
+        assert await self.process(message_id, fields, llm) == "COMPLETED"
+        answer = (await self.client.get(f"/api/v1/chat/answers/{task_id}")).json()
+        assert answer == {
+            "task_id": task_id,
+            "status": "COMPLETED",
+            "answer": "오늘 나트륨은 1,820mg이에요.\n분석 중인 1끼는 합계에 안 들어갔어요.",
+            "hold_reason": None,
+            "tools": ["meal_record"],
+        }
+        assert await self.redis.exists(question_key(task_id)) == 0  # 끝나면 질문은 지움
+        logs = await LlmUsageLog.filter(user_id=self.user.id).order_by("id")
+        assert [(log.feature, log.is_success) for log in logs] == [(LlmFeature.CHATBOT_ANSWER, True)] * 2
+        assert await self.redis.get(self.count_key) == "1"
+
+    async def test_three_failures_publish_failed_and_return_count(self) -> None:
+        task_id, message_id, fields = await self.ask_and_read("오늘 나트륨?")
+        broken = StubLLM()
+        broken.pick_tools = AsyncMock(side_effect=ConnectionError("down"))  # type: ignore[method-assign]
+        with patch("ai_worker.main.asyncio.sleep", AsyncMock()):
+            assert await self.process(message_id, fields, broken) == "FAILED"
+        assert broken.pick_tools.await_count == 3
+        answer = (await self.client.get(f"/api/v1/chat/answers/{task_id}")).json()
+        assert (answer["status"], answer["answer"]) == ("FAILED", None)
+        assert await self.redis.get(self.count_key) == "0"  # FAILED는 하루 횟수에서 빠짐
+        await self.redis.xdel("ai:tasks:dead", *[i for i, _ in await self.redis.xrevrange("ai:tasks:dead", count=1)])
+
+    async def test_redelivered_completed_task_keeps_answer(self) -> None:
+        # 답을 쓰고 ACK 전에 멈춰 같은 메시지가 다시 와도 끝난 답을 지우지 않음 (#380 CodeRabbit)
+        task_id, message_id, fields = await self.ask_and_read("오늘 나트륨 얼마나 먹었어?")
+        llm = StubLLM([ToolCall("meal_record")], "오늘 나트륨은 1,820mg이에요.")
+        assert await self.process(message_id, fields, llm) == "COMPLETED"
+        assert await self.process(message_id, fields, llm) == "COMPLETED"
+        assert (await self.client.get(f"/api/v1/chat/answers/{task_id}")).json()["status"] == "COMPLETED"
+        assert await self.redis.get(self.count_key) == "1"
+
+    async def test_second_llm_error_still_logs_first_usage(self) -> None:
+        # 답 쓰기(2회차)가 터져도 툴 콜링(1회차) 사용량은 실패로 남음 (#380 CodeRabbit)
+        task_id, message_id, fields = await self.ask_and_read("오늘 나트륨?")
+        llm = StubLLM([ToolCall("meal_record")])
+        llm.write_answer = AsyncMock(side_effect=ConnectionError("down"))  # type: ignore[method-assign]
+        with patch("ai_worker.main.asyncio.sleep", AsyncMock()):
+            assert await self.process(message_id, fields, llm) == "FAILED"
+        logs = await LlmUsageLog.filter(user_id=self.user.id)
+        assert [log.is_success for log in logs] == [False] * 3  # 재시도 3번 x 툴 콜링 1번
+        await self.redis.xdel("ai:tasks:dead", *[i for i, _ in await self.redis.xrevrange("ai:tasks:dead", count=1)])
+
+    async def test_expired_question_publishes_failed_and_404(self) -> None:
+        task_id, message_id, fields = await self.ask_and_read("오늘 나트륨?")
+        await self.redis.delete(question_key(task_id))  # 10분 지난 것처럼
+        llm = StubLLM([ToolCall("meal_record")], "안 불려야 함")
+        assert await self.process(message_id, fields, llm) == "FAILED"
+        assert await self.redis.exists(answer_key(task_id)) == 0
+        assert (await self.client.get(f"/api/v1/chat/answers/{task_id}")).status_code == 404
+        assert await self.redis.get(self.count_key) == "0"
+
+    async def test_no_data_needs_one_llm_call(self) -> None:
+        empty = ToolResult("meal_record", "no_data", {}, "NO_RECORD")
+        self.enterContext(
+            patch.dict("ai_worker.chatbot.pipeline.TOOLS", {"meal_record": FakeTool("meal_record", empty)})
+        )
+        task_id, message_id, fields = await self.ask_and_read("오늘 나트륨?")
+        llm = StubLLM([ToolCall("meal_record")])
+        llm.write_answer = AsyncMock(return_value=("x", Usage()))  # type: ignore[method-assign]
+        assert await self.process(message_id, fields, llm) == "COMPLETED"
+        answer = (await self.client.get(f"/api/v1/chat/answers/{task_id}")).json()
+        assert (answer["hold_reason"], answer["answer"]) == ("no_evidence", "meal_record 기록이 없어요.")
+        llm.write_answer.assert_not_awaited()

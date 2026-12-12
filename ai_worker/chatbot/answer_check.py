@@ -1,0 +1,81 @@
+"""LLM 답 확인 (OUT-1, OUT-2, OUT-4, 공통 틀 3, 4절).
+
+OUT-3(판정 방향 일치)는 1차에서 하지 않음 (공통 틀 9절, 자동 채점에서 봄).
+"""
+
+import re
+from collections.abc import Iterable, Iterator
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any, Final
+
+ANSWER_MAX_CHARS: Final = 300
+
+# 1층 : 모든 Tool 공통 (진단, 처방, 원인 단정). 2층 : 위험도 Tool이 아닌 답에만 (#318 7절)
+COMMON_FORBIDDEN: Final = ("진단", "처방", "치료", "복용", "약을", "발병", "때문에")
+RISK_ONLY_PHRASES: Final = ("위험도", "위험 단계", "건강 나이")
+RISK_TOOL: Final = "risk_explain"
+
+# 숫자 + (천, 만) + 뒤에 붙은 글자. 소수, 쉼표 허용
+_NUMBER = re.compile(r"(?<![\d.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(천|만)?\s*([가-힣%a-zA-Z]*)")
+# 안 보는 숫자 : 날짜, 시각, 셈 단위 (4절 3번). 번, 회는 봄.
+# 살, 세는 봄 : 건강 나이는 10살 단위로만 보여 줘서 "52세" 같은 지어낸 나이를 막아야 함 (#380 성은 리뷰)
+_SKIP_UNITS: Final = ("년", "월", "일", "시", "분", "끼", "주", "가지", "종", "개월", "째")
+_MULTIPLIER: Final = {"천": Decimal(1000), "만": Decimal(10000)}
+
+
+def _numbers_in(text: str, *, skip_units: bool) -> Iterator[Decimal]:
+    for whole, fraction, multiplier, unit in _NUMBER.findall(text):
+        if skip_units and unit.startswith(_SKIP_UNITS):
+            continue
+        try:
+            value = Decimal(whole.replace(",", "") + fraction)
+        except InvalidOperation:
+            continue
+        yield value * _MULTIPLIER[multiplier] if multiplier else value
+
+
+def _walk(value: Any) -> Iterator[Any]:
+    if isinstance(value, dict):
+        for item in value.values():
+            yield from _walk(item)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from _walk(item)
+    else:
+        yield value
+
+
+def allowed_numbers(facts_list: Iterable[dict[str, Any]]) -> set[Decimal]:
+    """이번 턴 Tool facts의 모든 숫자 (문자열 속 숫자 포함). 소수면 반올림 정수도 허용 (4절 6번)."""
+    allowed: set[Decimal] = set()
+    for facts in facts_list:
+        for value in _walk(facts):
+            if isinstance(value, bool) or value is None:
+                continue
+            if isinstance(value, int | float | Decimal):
+                allowed.add(Decimal(str(value)))
+            elif isinstance(value, str):
+                allowed.update(_numbers_in(value, skip_units=False))
+    # 파이썬 round는 짝수 쪽이라 서버 round_one_decimal과 어긋남 → ROUND_HALF_UP
+    allowed |= {value.quantize(Decimal("1"), ROUND_HALF_UP) for value in allowed}
+    return {value.normalize() for value in allowed}
+
+
+def unknown_numbers(answer: str, allowed: set[Decimal]) -> list[Decimal]:
+    """답에 있는데 facts에 없는 숫자 (OUT-2). 값만 비교함."""
+    # shortcut: 단위(mg과 g)를 구분하지 않고 값만 비교함. 단위가 달라 통과하는 오답이 자동 채점에서 보이면 단위까지 묶기
+    return [value for value in _numbers_in(answer, skip_units=True) if value.normalize() not in allowed]
+
+
+def forbidden_hits(answer: str, tool_names: Iterable[str], tool_phrases: Iterable[str]) -> list[str]:
+    """OUT-4 : 공통 금지 + Tool별 금지 + (위험도 Tool을 안 불렀으면) 위험도 말."""
+    names = set(tool_names)
+    phrases = [*COMMON_FORBIDDEN, *tool_phrases]
+    if RISK_TOOL not in names:
+        phrases += RISK_ONLY_PHRASES
+    return sorted({phrase for phrase in phrases if phrase and phrase in answer})
+
+
+def is_bad_shape(answer: str | None) -> bool:
+    """OUT-1 : 비었거나 300자를 넘음."""
+    return not answer or not answer.strip() or len(answer) > ANSWER_MAX_CHARS

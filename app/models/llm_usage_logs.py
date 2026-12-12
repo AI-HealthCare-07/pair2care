@@ -13,6 +13,7 @@ class LlmFeature(StrEnum):
     WEEKLY_REPORT = "WEEKLY_REPORT"
     MEAL_VISION = "MEAL_VISION"
     RAG_EMBEDDING = "RAG_EMBEDDING"
+    CHATBOT_ANSWER = "CHATBOT_ANSWER"  # 챗봇 답 (13-3), LLM 호출마다 한 행. 칸 길이 16 안이라 마이그레이션 없음
 
 
 class LlmUsageLog(models.Model):
