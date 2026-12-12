@@ -25,7 +25,11 @@
 .chat-bubble--bot { align-self: flex-start; background: var(--color-surface); border: 1px solid var(--color-line); border-bottom-left-radius: 4px; }
 .chat-form { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--color-surface); border-top: 1px solid var(--color-line); }
 .chat-form__input { flex: 1; min-width: 0; height: 56px; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--color-line); border-radius: 12px; font: inherit; }
+/* 맨 아래로 스크롤할 때 sticky 입력칸(약 80px) 뒤에 마지막 줄이 숨지 않게 */
+.chat-end { scroll-margin-bottom: 96px; }
 .chat-note { margin: 0; color: var(--color-muted); font-size: 13px; text-align: center; word-break: keep-all; }
+/* 늦은 답 다시 확인 (#375) : 말풍선 아래 작게 */
+.ui-btn.chat-recheck { align-self: flex-start; height: 40px; padding: 0 16px; font-size: 15px; }
 .chat-alert { margin: 0; font-size: 15px; line-height: 1.5; color: var(--color-warn); }
 .chat-turn { display: flex; flex-direction: column; gap: 8px; }
 /* 의료 안내 한 줄 : 본문 맨 위, 스크롤해도 상단 바(56px) 아래에 붙어 있음 (12/11 지연) */
@@ -33,4 +37,3 @@
 .ui-btn.chat-form__send { flex: 0 0 auto; width: 56px; height: 56px; padding: 0; } /* 정사각형 (높이는 .ui-btn 56px 접근성 기준). .ui-btn 좌우 여백 24px을 이겨야 아이콘 자리가 생김 */
 .chat-form__send svg { flex-shrink: 0; }
 /* 팀 미리보기 : 고정 줄을 노란 바탕으로 (예시 답이라는 걸 스크롤해도 보이게) */
-.chat-notice.chat-notice--preview { background: var(--color-warn-bg); color: var(--color-warn-text); }

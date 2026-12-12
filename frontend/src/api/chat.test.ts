@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest'
-import { historyOf, readChatPreview, type ChatTurn } from './chat'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { askQuestion, FAILED_TEXT, historyOf, LATE_TEXT, MAX_CHECKS, MAX_HISTORY_ANSWER, MAX_WAIT_MS, waitAnswer, type ChatTurn } from './chat'
+import { apiFetch } from './client'
+import { waitForTask } from './events'
+
+vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<typeof import('./client')>()), apiFetch: vi.fn() }))
+vi.mock('./events', () => ({ waitForTask: vi.fn() }))
 
 const turn = (question: string, holdReason: ChatTurn['holdReason'] = null): ChatTurn => ({ question, answer: question + ' 답', holdReason })
 
@@ -12,25 +17,74 @@ describe('historyOf (13-1 최근 3턴)', () => {
       { question: '4', answer: '4 답' },
     ])
   })
+  it('500자 넘는 답(답 확인 실패 때 Tool 문장)은 보낼 때만 잘라서 422가 나지 않음', () => {
+    const long: ChatTurn = { question: 'q', answer: '가'.repeat(513), holdReason: 'answer_check_failed' }
+    expect(historyOf([long])[0].answer).toHaveLength(MAX_HISTORY_ANSWER)
+    expect(long.answer).toHaveLength(513) // 화면에 보이는 답은 그대로
+  })
   it('범위 밖처럼 다른 이유로 멈춘 턴은 넣음 (이어 묻기 문맥)', () => {
     expect(historyOf([turn('날씨', 'out_of_scope')])).toEqual([{ question: '날씨', answer: '날씨 답' }])
   })
 })
 
-describe('readChatPreview (팀 미리보기 스위치)', () => {
-  const memory = () => {
-    const store = new Map<string, string>()
-    return {
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => void store.set(key, value),
-      removeItem: (key: string) => void store.delete(key),
-    }
-  }
-  it('?chat-preview=1로 켜면 다음에 주소 없이 열어도 켜져 있고, =0이면 꺼짐', () => {
-    const storage = memory()
-    expect(readChatPreview('', storage)).toBe(false)
-    expect(readChatPreview('?chat-preview=1', storage)).toBe(true)
-    expect(readChatPreview('?tab=home', storage)).toBe(true)
-    expect(readChatPreview('?chat-preview=0', storage)).toBe(false)
+describe('askQuestion, waitAnswer (13-1, 13-2, #375)', () => {
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+  const answer = (status: 'PENDING' | 'COMPLETED' | 'FAILED', text: string | null = null) =>
+    json(200, { task_id: 't1', status, answer: text, hold_reason: null, tools: [] })
+
+  beforeEach(() => {
+    vi.mocked(apiFetch).mockReset()
+    vi.mocked(waitForTask).mockReset().mockResolvedValue(undefined)
+  })
+
+  it('202 뒤 SSE를 기다렸다가 같은 작업 ID로 답을 읽음', async () => {
+    vi.mocked(apiFetch)
+      .mockResolvedValueOnce(json(202, { task_id: 't1', status: 'PENDING' }))
+      .mockResolvedValueOnce(answer('PENDING'))
+      .mockResolvedValueOnce(answer('COMPLETED', '오늘 나트륨은 1820mg이에요.'))
+    expect(await askQuestion('오늘 나트륨?', [])).toEqual({ answer: '오늘 나트륨은 1820mg이에요.', holdReason: null })
+    expect(vi.mocked(apiFetch).mock.calls[2][0]).toBe('/chat/answers/t1')
+    expect(vi.mocked(waitForTask).mock.calls[0][0]({ task_id: 't1', task_type: 'CHATBOT_ANSWER', target_id: 0, status: 'COMPLETED' })).toBe(true)
+  })
+
+  it('위기 표현 200은 기다리지 않고 바로 답', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(json(200, { task_id: null, status: 'COMPLETED', answer: '109 안내', hold_reason: 'crisis', tools: [] }))
+    expect(await askQuestion('죽고 싶어', [])).toEqual({ answer: '109 안내', holdReason: 'crisis' })
+    expect(apiFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('끝까지 PENDING이면 실패로 확정하지 않고 작업 ID를 들고 있음', async () => {
+    vi.mocked(apiFetch).mockImplementation(async () => answer('PENDING'))
+    expect(await waitAnswer('t1')).toEqual({ answer: LATE_TEXT, holdReason: null, lateTaskId: 't1' })
+    expect(apiFetch).toHaveBeenCalledTimes(MAX_CHECKS)
+  })
+
+  it('서버가 확정한 FAILED와 404(10분 지남)는 실패 문장', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(answer('FAILED'))
+    expect(await waitAnswer('t1')).toEqual({ answer: FAILED_TEXT, holdReason: 'llm_error' })
+    vi.mocked(apiFetch).mockResolvedValueOnce(json(404, { detail: '답을 찾을 수 없어요. 다시 물어봐 주세요.' }))
+    expect(await waitAnswer('t1')).toEqual({ answer: '답을 찾을 수 없어요. 다시 물어봐 주세요.', holdReason: 'llm_error' })
+  })
+
+  it('조회가 느려 1분이 지나면 횟수가 남아도 멈추고 작업 ID를 들고 있음', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(0)
+    vi.mocked(apiFetch).mockImplementation(async () => {
+      now.mockReturnValue(MAX_WAIT_MS) // 첫 조회에 1분이 걸린 셈
+      return answer('PENDING')
+    })
+    expect(await waitAnswer('t1')).toEqual({ answer: LATE_TEXT, holdReason: null, lateTaskId: 't1' })
+    expect(apiFetch).toHaveBeenCalledTimes(1)
+    now.mockRestore()
+  })
+
+  it('접수 뒤 조회가 500이나 네트워크 오류면 실패로 버리지 않고 작업 ID를 들고 있음', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(json(500, { detail: '서버 오류' }))
+    expect(await waitAnswer('t1')).toMatchObject({ lateTaskId: 't1' })
+    vi.mocked(apiFetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    expect(await waitAnswer('t1')).toMatchObject({ lateTaskId: 't1' })
+  })
+
+  it('늦은 턴은 history에 안 넣음', () => {
+    expect(historyOf([{ question: 'q', answer: LATE_TEXT, holdReason: null, lateTaskId: 't1' }])).toEqual([])
   })
 })

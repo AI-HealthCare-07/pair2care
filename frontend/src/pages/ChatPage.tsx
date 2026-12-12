@@ -4,7 +4,7 @@
 //  - 위기 표현은 109 카드, 나머지 멈춤 답은 받은 문장 그대로 (13-2 hold_reason)
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { askQuestion, isChatEnabled, isChatPreview, type ChatTurn } from '../api/chat'
+import { askQuestion, isChatEnabled, waitAnswer, type ChatTurn } from '../api/chat'
 import { ApiError } from '../api/client'
 import Button from '../components/common/Button'
 import Chip from '../components/common/Chip'
@@ -18,8 +18,6 @@ const MAX_QUESTION_LENGTH = 300 // 13-1
 const EXAMPLES = ['이번 주 혈압 어땠어?', '오늘 나트륨 얼마나 먹었어?', '챌린지 몇 번 채웠어?']
 // AI 기본법(2026-01-22 시행) 제31조 생성형 AI 사전 고지 (#373 현영 리뷰). 처음 안내는 첫 질문 뒤 사라져서 고정 줄에 둠
 const AI_NOTICE = 'AI가 내 기록으로 만든 답이에요.'
-// 팀 미리보기(?chat-preview=1)는 답이 예시라서, 고정 줄도 예시라고 말함 (내 기록이라는 말과 같이 보이지 않게, #373 CodeRabbit)
-const PREVIEW_NOTICE = '미리보기예요. 답은 정해 둔 예시 문장이고 내 기록이 아니에요.'
 const CRISIS_TITLE = '혹시 마음이 힘드신가요?' // 서버 CRISIS_NOTICE title과 같음 (13-2는 message만 answer로 줌)
 
 export default function ChatPage() {
@@ -27,6 +25,7 @@ export default function ChatPage() {
   const [turns, setTurns] = useState<ChatTurn[]>([])
   const [draft, setDraft] = useState('')
   const [pending, setPending] = useState<string | null>(null) // 답을 기다리는 질문
+  const [rechecking, setRechecking] = useState<number | null>(null) // 늦은 답을 다시 확인하는 턴
   const [error, setError] = useState<string | null>(null)
   const controller = useRef<AbortController | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
@@ -39,16 +38,17 @@ export default function ChatPage() {
 
   async function ask(text: string) {
     const question = text.trim()
-    if (!question || pending) return
+    if (!question || pending || rechecking !== null) return // 다시 확인하는 중엔 새 질문을 막음 (취소가 엉키지 않게)
     setDraft('')
     setError(null)
     setPending(question)
-    controller.current = new AbortController()
+    const current = new AbortController() // 끝날 때 ref가 아니라 이 요청의 신호를 봄 (#381 CodeRabbit)
+    controller.current = current
     try {
-      const answer = await askQuestion(question, turns, controller.current.signal)
+      const answer = await askQuestion(question, turns, current.signal)
       setTurns((prev) => [...prev, { question, ...answer }])
     } catch (problem) {
-      if (controller.current.signal.aborted) return
+      if (current.signal.aborted) return
       setError(problem instanceof ApiError ? problem.message : '답을 받지 못했어요. 잠시 후 다시 물어봐 주세요.')
       setDraft(question) // 다시 보내기 쉽게 되돌려 둠
     } finally {
@@ -56,7 +56,25 @@ export default function ChatPage() {
     }
   }
 
-  // 서버 13-1이 생기기 전엔 주소로 들어와도 홈으로 (버튼도 안 보임)
+  // 늦은 답(PENDING 그대로)은 같은 작업 ID로 이어서 확인 (#375). 질문을 다시 보내지 않아 하루 횟수도 안 씀
+  async function recheck(index: number, taskId: string) {
+    if (pending || rechecking !== null) return
+    setError(null)
+    setRechecking(index)
+    const current = new AbortController()
+    controller.current = current
+    try {
+      const answer = await waitAnswer(taskId, current.signal)
+      setTurns((prev) => prev.map((turn, at) => (at === index ? { question: turn.question, ...answer } : turn)))
+    } catch (problem) {
+      if (current.signal.aborted) return
+      setError(problem instanceof ApiError ? problem.message : '답을 받지 못했어요. 잠시 후 다시 물어봐 주세요.')
+    } finally {
+      setRechecking(null)
+    }
+  }
+
+  // CHAT_API_READY를 끄면 주소로 들어와도 홈으로 (버튼도 안 보임)
   if (!isChatEnabled) return <Navigate to="/home" replace />
 
   function submit(event: FormEvent) {
@@ -69,11 +87,11 @@ export default function ChatPage() {
       <TopBar title="건강 도우미" onBack={() => (hasPreviousEntry(window.history.state) ? navigate(-1) : navigate('/home'))} />
       <div className="chat-page__body" aria-live="polite">
         {/* AI 고지와 의료 안내는 본문 맨 위 한 줄, 스크롤해도 붙어 있음 (CLAUDE.md 5장, 12/11 지연) */}
-        <p className={isChatPreview ? 'chat-notice chat-notice--preview' : 'chat-notice'} role="note">
+        <p className="chat-notice" role="note">
           <span className="ui-notice__icon" aria-hidden="true">
             !
           </span>
-          <span>{[isChatPreview ? PREVIEW_NOTICE : AI_NOTICE, ...MEDICAL_NOTICE_LINES].join(' ')}</span>
+          <span>{[AI_NOTICE, ...MEDICAL_NOTICE_LINES].join(' ')}</span>
         </p>
         {turns.length === 0 && !pending && (
           <>
@@ -99,6 +117,17 @@ export default function ChatPage() {
             ) : (
               <p className="chat-bubble chat-bubble--bot">{turn.answer}</p>
             )}
+            {turn.lateTaskId && (
+              <Button
+                variant="secondary"
+                className="chat-recheck"
+                loading={rechecking === index}
+                disabled={pending !== null || (rechecking !== null && rechecking !== index)}
+                onClick={() => void recheck(index, turn.lateTaskId!)}
+              >
+                다시 확인하기
+              </Button>
+            )}
           </div>
         ))}
         {pending && (
@@ -115,7 +144,7 @@ export default function ChatPage() {
           </p>
         )}
         <p className="chat-note">대화는 저장되지 않아요. 이 화면을 나가면 사라져요.</p>
-        <div ref={bottom} />
+        <div ref={bottom} className="chat-end" />
       </div>
       <form className="chat-form" onSubmit={submit}>
         <input
@@ -126,7 +155,7 @@ export default function ChatPage() {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
         />
-        <Button type="submit" className="chat-form__send" aria-label="보내기" loading={pending !== null} disabled={!draft.trim()}>
+        <Button type="submit" className="chat-form__send" aria-label="보내기" loading={pending !== null} disabled={!draft.trim() || rechecking !== null}>
           {/* 종이비행기 (12/11 지연) */}
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M22 2 11 13" />
