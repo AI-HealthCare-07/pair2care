@@ -1,0 +1,130 @@
+"""챗봇 질문 받기와 답 조회 (api.md 13-1, 13-2). 답은 AI 워커가 만듦 (13-3).
+
+대화는 DB에 저장하지 않음. 질문은 Redis `chat:q:{task_id}`, 답은 `chat:a:{task_id}`에 10분만 둠.
+큐 메시지에는 질문 글을 넣지 않음 (건강 수치가 들 수 있어서, 11-6과 같은 규칙).
+"""
+
+import json
+from datetime import datetime
+from typing import Any
+from uuid import uuid4
+
+from fastapi import HTTPException, status
+from redis.asyncio import Redis
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
+from redis.exceptions import RedisError
+
+from app.core import config
+from app.core.exceptions import AppError, ErrorCode
+from app.core.logger import default_logger as logger
+from app.dtos.chat import ChatQuestionRequest
+from app.services.crisis_notice import CRISIS_NOTICE, has_crisis_expression
+from shared.tasks import KST, STREAM_KEY, TaskMessage, TaskType
+
+CHAT_TTL_SEC = 600  # 질문과 답을 Redis에 두는 시간 (10분)
+DAILY_LIMIT = 50  # 사용자당 KST 하루 질문 수 [제안]
+DAILY_COUNT_TTL_SEC = 2 * 24 * 3600  # 날짜가 키에 있어서 지나면 안 쓰임. 넉넉히 이틀 뒤 지움
+QUEUE_ERROR = "작업을 시작하지 못했어요. 잠시 후 다시 시도해 주세요."
+DAILY_LIMIT_DETAIL = "오늘 질문할 수 있는 횟수를 다 썼어요. 내일 다시 물어봐 주세요."
+NOT_FOUND_DETAIL = "답을 찾을 수 없어요. 다시 물어봐 주세요."
+
+
+def question_key(task_id: str) -> str:
+    return f"chat:q:{task_id}"
+
+
+def answer_key(task_id: str) -> str:
+    return f"chat:a:{task_id}"
+
+
+def daily_count_key(user_id: int, now: datetime) -> str:
+    return f"chat:count:{user_id}:{now.astimezone(KST):%Y%m%d}"
+
+
+def open_redis() -> Redis:
+    # 추천(11-5)과 같게: 2초 안에 안 되면 바로 503 (재시도로 요청을 붙잡지 않음)
+    return Redis(
+        host=config.REDIS_HOST,
+        port=config.REDIS_PORT,
+        socket_connect_timeout=2,
+        socket_timeout=2,
+        retry=Retry(NoBackoff(), 0),
+        decode_responses=True,
+    )
+
+
+class ChatService:
+    async def ask(self, user_id: int, data: ChatQuestionRequest) -> tuple[int, dict[str, Any]]:
+        # 1. 위기 표현은 큐에 안 넣고 바로 109 안내 (워커가 멈춰도 나가게, 하루 횟수에도 안 셈)
+        if has_crisis_expression(data.question):
+            logger.info("위기 표현 안내 1건 (챗봇 질문)")  # 내용은 남기지 않음
+            return status.HTTP_200_OK, {
+                "task_id": None,
+                "status": "COMPLETED",
+                "answer": CRISIS_NOTICE["message"],
+                "hold_reason": "crisis",
+                "tools": [],
+            }
+
+        task_id = str(uuid4())
+        count_key = daily_count_key(user_id, datetime.now(KST))
+        is_counted = False
+        try:
+            async with open_redis() as redis:
+                # 2. 하루 횟수. 먼저 올리고 넘으면 되돌림 (동시에 와도 51번째부터 막힘)
+                count = await redis.incr(count_key)
+                is_counted = True
+                if count == 1:
+                    await redis.expire(count_key, DAILY_COUNT_TTL_SEC)
+                if count > DAILY_LIMIT:
+                    await redis.decr(count_key)
+                    is_counted = False
+                    raise AppError(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail=DAILY_LIMIT_DETAIL,
+                        code=ErrorCode.CHAT_DAILY_LIMIT,
+                    )
+
+                # 3. 질문과 PENDING을 먼저 두고 큐에 등록 (워커가 먼저 집어도 읽을 게 있게)
+                question = {"question": data.question, "history": [turn.model_dump() for turn in data.history]}
+                await redis.set(question_key(task_id), json.dumps(question, ensure_ascii=False), ex=CHAT_TTL_SEC)
+                await redis.set(
+                    answer_key(task_id), json.dumps({"user_id": user_id, "status": "PENDING"}), ex=CHAT_TTL_SEC
+                )
+                task = TaskMessage(task_id=task_id, task_type=TaskType.CHATBOT_ANSWER, user_id=user_id, target_id=0)
+                await redis.xadd(STREAM_KEY, {"payload": task.model_dump_json()})
+        except RedisError as exc:
+            # 4. 큐 등록 실패: 둔 키를 지우고 횟수도 되돌림. 정리도 실패할 수 있어서 503은 꼭 나가게 (TTL이 안전장치)
+            await self._cleanup(task_id, count_key if is_counted else None)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_ERROR) from exc
+
+        return status.HTTP_202_ACCEPTED, {"task_id": task_id, "status": "PENDING"}
+
+    @staticmethod
+    async def _cleanup(task_id: str, count_key: str | None) -> None:
+        try:
+            async with open_redis() as redis:
+                await redis.delete(question_key(task_id), answer_key(task_id))
+                if count_key is not None:
+                    await redis.decr(count_key)
+        except RedisError:
+            logger.warning("챗봇 질문 정리 실패 (task_id=%s), TTL 10분 뒤 지워짐", task_id)
+
+    async def get_answer(self, user_id: int, task_id: str) -> dict[str, Any]:
+        try:
+            async with open_redis() as redis:
+                raw = await redis.get(answer_key(task_id))
+        except RedisError as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_ERROR) from exc
+        stored = json.loads(raw) if raw else None
+        # 지났거나 남의 것이면 같은 404 (있는지 없는지 안 알려 줌)
+        if stored is None or stored.get("user_id") != user_id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND_DETAIL)
+        return {
+            "task_id": task_id,
+            "status": stored["status"],
+            "answer": stored.get("answer"),
+            "hold_reason": stored.get("hold_reason"),
+            "tools": stored.get("tools", []),
+        }
