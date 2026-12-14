@@ -44,6 +44,7 @@ MEAL_OK = ToolResult(
     "ok",
     {"sodium_mg": 1820, "percent": 91.0, "not_counted": ["분석 중인 1끼는 합계에 안 들어갔어요."]},
 )
+MEAL_LLM_FACTS = {"sodium_mg": 1820, "percent": 91.0}  # not_counted는 LLM에 안 감
 
 
 @dataclass
@@ -83,7 +84,7 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert result.hold_reason is None
         assert result.answer == "오늘 나트륨은 1,820mg으로 하루 기준의 91%예요.\n분석 중인 1끼는 합계에 안 들어갔어요."
         assert result.tools == ["meal_record"]
-        assert llm.facts == {"meal_record": [MEAL_OK.facts]}
+        assert llm.facts == {"meal_record": [MEAL_LLM_FACTS]}
         assert len(result.usages) == 2
         assert self.meal.seen[0][0] is CTX  # 사용자, 날짜는 ctx로만
 
@@ -93,7 +94,7 @@ class PipelineTests(IsolatedAsyncioTestCase):
         llm.answer = "나트륨은 1820mg이에요."
         result = await self.ask("오늘이랑 어제 나트륨 비교해 줘", llm)
         assert result.hold_reason is None
-        assert llm.facts == {"meal_record": [MEAL_OK.facts, MEAL_OK.facts]}
+        assert llm.facts == {"meal_record": [MEAL_LLM_FACTS, MEAL_LLM_FACTS]}
         assert result.answer.count("분석 중인 1끼") == 1  # 빠진 기록 문장은 한 번만
 
     async def test_short_follow_up_reaches_tool_picking_only_with_history(self) -> None:
@@ -108,6 +109,17 @@ class PipelineTests(IsolatedAsyncioTestCase):
         drug = StubLLM([ToolCall("meal_record")], "안 불려야 함")
         result = await self.ask("약을 줄여도 될까?", drug, history)
         assert result.hold_reason == "medical" and drug.seen_history == []  # 약 상담은 앞 대화가 있어도 멈춤
+
+    async def test_not_counted_with_forbidden_word_still_passes(self) -> None:
+        # 한 질환만 관리 중일 때 "진단받은" 문장은 LLM엔 안 가고 답 끝에만 붙어서 금지어로 막히지 않음 (#380 성은 리뷰)
+        diagnosed = "고혈압은 이미 진단받은 질환이라 위험도 예측에서 빠졌어요."
+        risk = FakeTool("meal_record", ToolResult("meal_record", "ok", {"percent": 91.0, "not_counted": [diagnosed]}))
+        with patch.dict("ai_worker.chatbot.pipeline.TOOLS", {"meal_record": risk}):
+            llm = StubLLM([ToolCall("meal_record")], "하루 기준의 91%예요.")
+            result = await self.ask("오늘 나트륨 괜찮아?", llm)
+        assert llm.facts == {"meal_record": [{"percent": 91.0}]}
+        assert result.hold_reason is None
+        assert result.answer == f"하루 기준의 91%예요.\n{diagnosed}"
 
     async def test_unknown_number_falls_back_to_tool_sentence(self) -> None:
         llm = StubLLM([ToolCall("meal_record")], "오늘 나트륨은 2,100mg이에요.")

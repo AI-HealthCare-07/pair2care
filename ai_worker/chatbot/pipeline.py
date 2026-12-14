@@ -67,10 +67,14 @@ def usages_of(exc: BaseException) -> list[Usage]:
 
 
 def facts_by_tool(results: list[ToolResult]) -> dict[str, list[Any]]:
-    """Tool 이름으로 묶고 호출마다 리스트에 담음 (6절). 같은 Tool을 두 번 불러도 앞 결과가 덮이지 않음."""
+    """Tool 이름으로 묶고 호출마다 리스트에 담음 (6절). 같은 Tool을 두 번 불러도 앞 결과가 덮이지 않음.
+
+    not_counted는 LLM에 안 넘김 : 답 끝에 그대로 붙이는데, LLM이 따라 쓰면 "진단받은" 같은 문장이 금지어에 걸림 (#380 성은 리뷰).
+    """
     facts: dict[str, list[Any]] = {}
     for result in results:
-        facts.setdefault(result.tool, []).append(result.facts)
+        llm_facts = {key: value for key, value in result.facts.items() if key != "not_counted"}
+        facts.setdefault(result.tool, []).append(llm_facts)
     return facts
 
 
