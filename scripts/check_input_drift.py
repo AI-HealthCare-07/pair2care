@@ -27,18 +27,23 @@
   - 운영 서버 (#249 지연 리뷰): 운영 이미지에는 scripts/가 없어서 데모 시드(seed_demo_on_server.sh)처럼 잠깐 넣고 돌린 뒤 지움.
     맥에서 `scp scripts/__init__.py scripts/check_input_drift.py scripts/export_feedback.py ubuntu@<EC2>:~/project/drift/scripts/`
     뒤 EC2에서 (쌍 계산에 export_feedback.py가 같이 필요)
-    `cd ~/project && { STAMP=$(date +%Y%m%d%H%M%S); CLEAN=0; { docker compose exec -T fastapi test -f /app/shared/atomic_file.py || { echo "이미지에 shared/atomic_file.py가 없음: #383 뒤 이미지를 배포한 다음 실행" >&2; false; }; } && docker compose cp drift/scripts fastapi:/app/scripts && docker compose exec -T fastapi uv run --no-sync python -m scripts.check_input_drift --summary /tmp/selection_bias_$STAMP.json && docker compose cp fastapi:/tmp/selection_bias_$STAMP.json ./selection_bias_$STAMP.json; STATUS=$?; docker compose exec -T fastapi rm -rf /app/scripts /tmp/selection_bias_$STAMP.json || { echo "정리 실패: 컨테이너에 /app/scripts가 남았을 수 있음" >&2; CLEAN=1; }; rm -rf drift || { echo "정리 실패: ~/project/drift가 남음" >&2; CLEAN=1; }; [ "$STATUS" -eq 0 ] || echo "실패(코드 $STATUS): 집계 JSON 없음" >&2; [ "$STATUS" -eq 0 ] || (exit "$STATUS") && [ "$CLEAN" -eq 0 ]; }`
+    `cd ~/project && { STAMP=$(date +%Y%m%d%H%M%S); DRIFT_RUN=; CLEAN=0; { docker compose exec -T fastapi test -f /app/shared/atomic_file.py || { echo "이미지에 shared/atomic_file.py가 없음: #383 뒤 이미지를 배포한 다음 실행" >&2; false; }; } && { docker compose exec -T fastapi test ! -e /app/scripts || { echo "컨테이너에 /app/scripts가 이미 있거나 확인할 수 없음: 다른 작업 것일 수 있어 건드리지 않고 멈춤" >&2; false; }; } && DRIFT_RUN=$STAMP && echo "이번 실행: DRIFT_RUN=$DRIFT_RUN" && docker compose cp drift/scripts fastapi:/app/scripts && docker compose exec -T fastapi uv run --no-sync python -m scripts.check_input_drift --summary /tmp/selection_bias_$STAMP.json && docker compose cp fastapi:/tmp/selection_bias_$STAMP.json ./selection_bias_$STAMP.json; STATUS=$?; [ "$STATUS" -eq 0 ] || rm -f ./selection_bias_$STAMP.json; [ -z "$DRIFT_RUN" ] || docker compose exec -T fastapi rm -rf /app/scripts /tmp/selection_bias_$STAMP.json || { echo "정리 실패: 컨테이너에 /app/scripts가 남았을 수 있음" >&2; CLEAN=1; }; rm -rf drift || { echo "정리 실패: ~/project/drift가 남음" >&2; CLEAN=1; }; [ "$STATUS" -eq 0 ] || echo "실패(코드 $STATUS): 집계 JSON 없음" >&2; [ "$STATUS" -eq 0 ] || (exit "$STATUS") && [ "$CLEAN" -eq 0 ]; }`
     집계 JSON은 실행마다 새 이름(STAMP)으로 만들고, 실행이 성공했을 때만 컨테이너 밖으로 꺼냄 (실패하면 지난번 파일을
-    이번 결과로 잘못 쓰지 않게, #355 리뷰). 지우기는 성공, 실패와 상관없이 늘 함
+    이번 결과로 잘못 쓰지 않게, #355 리뷰). 꺼내다 실패하면 덜 써진 파일도 지움
+    컨테이너에 /app/scripts가 이미 있으면(식단 시드 등 다른 작업이 넣은 것일 수 있음) 넣지도 지우지도 않고 멈춤
+    (seed_foods_on_server.sh 사전 검사와 같은 규칙). 그 검사를 통과해 이 실행이 /app/scripts를 넣기로 한 뒤에만
+    "이번 실행: DRIFT_RUN=..." 줄을 출력하고, 컨테이너 정리도 그때만 함 (남의 파일을 지우지 않게, #383 CodeRabbit)
     전제: scripts/는 app/, shared/를 서버 fastapi 이미지에서 가져다 쓰므로, 복사하는 스크립트는 지금 떠 있는 이미지와
     같은 시점 코드여야 함 (롤백했으면 스크립트도 그 시점으로). 맨 앞 test -f는 그중 #383에서 생긴 shared/atomic_file.py가
     이미지에 있는지만 봄. 없으면(#383 전 이미지) 이유를 출력하고 아무것도 넣지 않고 멈춤 → 새 이미지 배포 뒤 실행 (#383 CodeRabbit)
     어느 단계가 실패해도 정리는 하고, 마지막에 실패 메시지와 실패 코드로 끝남(정리 명령이 성공해도 전체가 성공으로 보이지 않게,
     #383 CodeRabbit). 정리가 실패하면 실행이 성공했어도 무엇이 남았는지 출력하고 실패 코드로 끝남(남은 /app/scripts가
     식단 시드 사전 검사를 멈추므로, #383 CodeRabbit). 실행이 실패했으면 그 실패 코드가 먼저.
-    cd가 실패하면 아무것도 지우지 않음. 정리 실패가 나왔거나 실행 중 Ctrl+C로 끊었으면 EC2에서
-    `cd ~/project && docker compose exec -T fastapi sh -c 'rm -rf /app/scripts /tmp/selection_bias_*.json' && rm -rf drift && echo "정리 끝"`
-    만 다시 실행 ("정리 끝"이 안 나오면 아직 남아 있음)
+    cd가 실패하면 아무것도 지우지 않음. 어느 이유로 멈춰도 ~/project/drift는 지우므로 다시 돌릴 때는 scp부터.
+    정리 실패가 나왔거나 실행 중 Ctrl+C로 끊었으면 EC2 같은 터미널에서 (새 터미널이면 출력된 DRIFT_RUN=값을 먼저 입력)
+    `cd ~/project && : "${DRIFT_RUN:?'이번 실행' 줄의 값을 DRIFT_RUN=값으로 넣고 다시. 그 줄이 없었으면 /app/scripts는 이 실행 것이 아니라 지우지 않음}" && docker compose exec -T fastapi rm -rf /app/scripts "/tmp/selection_bias_$DRIFT_RUN.json" && rm -rf drift && echo "정리 끝"`
+    만 다시 실행. 이 실행이 만든 파일만 지움 (다른 내보내기가 /tmp에 둔 집계는 그대로, #383 CodeRabbit). "정리 끝"이 안 나오면
+    아직 남아 있음. Ctrl+C로 끊었으면 ~/project/selection_bias_<값>.json이 있어도 쓰지 않음 (덜 꺼내졌을 수 있음)
 """
 
 import argparse
