@@ -101,7 +101,9 @@ async def _run_tools(ctx: ToolContext, calls: list[ToolCall], out: ChatAnswer) -
 
 def _failed_checks(answer: str, ok: list[ToolResult], out: ChatAnswer) -> bool:
     """OUT-2 숫자 대조, OUT-4 금지 표현. 걸린 개수만 기록 (값은 안 남김)."""
-    unknown = unknown_numbers(answer, allowed_numbers(result.facts for result in ok))
+    # 허용 숫자도 LLM이 본 facts에서만 : not_counted(출처 "2022-2024" 등)의 숫자가 통과되지 않게 (#400 CodeRabbit)
+    seen = [facts for calls in facts_by_tool(ok).values() for facts in calls]
+    unknown = unknown_numbers(answer, allowed_numbers(seen))
     phrases = forbidden_hits(
         answer, out.tools, [phrase for result in ok for phrase in TOOLS[result.tool].forbidden_phrases]
     )
