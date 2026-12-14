@@ -82,7 +82,7 @@ def test_food_codes_are_required_and_unique() -> None:
 
 def test_meal_nullable_fields_match_erd() -> None:
     nullable = {name for name in Meal._meta.db_fields if _nullable(Meal, name)}
-    assert nullable == {"food_id", "model_version", "candidates", "nutrients"}
+    assert nullable == {"food_id", "task_id", "model_version", "candidates", "nutrients"}
 
 
 def test_meal_portion_precision_and_index() -> None:
