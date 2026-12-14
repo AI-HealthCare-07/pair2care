@@ -225,6 +225,25 @@ class TestMealUploadRejected(MealUploadCase):
         assert response.status_code == 422
         await self.assert_nothing_saved()
 
+    async def test_far_future_eaten_at_that_overflows_kst_is_future_422(self) -> None:
+        # 9999-12-31T23:59:59Z는 KST로 바꾸면 9999년을 넘어 OverflowError → 바꾸기 전에 미래로 판정해 10-1 문구 그대로 (#391 리뷰)
+        await self.login()
+        response = await self.upload(eaten_at="9999-12-31T23:59:59Z")
+        assert response.status_code == 422
+        assert response.json() == {"detail": FUTURE_EATEN_AT}
+        self.precheck.assert_not_called()
+        await self.assert_nothing_saved()
+
+    async def test_far_past_eaten_at_that_overflows_kst_is_422_like_bad_format(self) -> None:
+        # 0001-01-01T00:00:00+14:00은 미래가 아니지만 KST로 나타낼 수 없음 → 날짜 형식 오류와 같은 FastAPI 기본 422
+        await self.login()
+        response = await self.upload(eaten_at="0001-01-01T00:00:00+14:00")
+        assert response.status_code == 422
+        [error] = response.json()["detail"]
+        assert error["loc"] == ["body", "eaten_at"]
+        self.precheck.assert_not_called()
+        await self.assert_nothing_saved()
+
     async def test_precheck_failure_is_422_with_its_detail(self) -> None:
         await self.login()
         self.precheck.side_effect = MealPrecheckError(BLUR_DETAIL)
@@ -493,7 +512,9 @@ class TestMealUploadSlot(MealUploadCase):
         self.precheck.side_effect = MealPrecheckError(BLUR_DETAIL)
         assert (await self.upload()).status_code == 422
         self.precheck.side_effect = None
-        assert (await self.upload()).status_code == 202
+        # 차례를 안 돌려줬으면 두 번째 요청이 Semaphore에서 계속 기다림 → 시간 초과로 실패하게 (#391 리뷰)
+        async with asyncio.timeout(5):
+            assert (await self.upload()).status_code == 202
 
 
 class TestImageSlot(TestCase):
