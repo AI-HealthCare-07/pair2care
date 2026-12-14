@@ -50,6 +50,7 @@ import {
   retryFailureAction,
   shouldShowAdvice,
   showsSixtiesNotice,
+  showsSourceNotice,
   showsSurveyOnlyNote,
 } from './view'
 
@@ -779,6 +780,20 @@ describe('60대 안내 줄 (12/7 특강 반영)', () => {
   })
   it('일반 안내 화면에는 안 보임', () => {
     expect(showsSixtiesNotice(buildPredictionView(latest({ skipped_reason: 'AGE_OUT_OF_RANGE' })))).toBe(false)
+  })
+})
+
+describe('국건영 출처 줄 (12/14 성은 님, #399 리뷰)', () => {
+  it('모델 결과 카드가 하나라도 있으면 보임', () => {
+    expect(showsSourceNotice(buildPredictionView(latest({ predictions: [row({ disease: 'HYPERTENSION' })], managed_diseases: ['DIABETES'] })))).toBe(true)
+  })
+  it('두 질환 다 관리 중이라 모델 결과가 없으면 안 보임 (화면은 RESULT)', () => {
+    const both = buildPredictionView(latest({ managed_diseases: ['DIABETES', 'HYPERTENSION'] }))
+    expect(both.kind).toBe('RESULT')
+    expect(showsSourceNotice(both)).toBe(false)
+  })
+  it('일반 안내 화면에는 안 보임', () => {
+    expect(showsSourceNotice(buildPredictionView(latest({ skipped_reason: 'AGE_OUT_OF_RANGE' })))).toBe(false)
   })
 })
 

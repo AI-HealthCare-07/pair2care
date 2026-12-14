@@ -122,6 +122,14 @@ export function showsSixtiesNotice(view: PredictionView): boolean {
 }
 
 /**
+ * 국건영 출처 줄(KNHANES_SOURCE_NOTICE)을 띄울지: 모델로 계산한 결과 카드가 하나라도 있을 때만.
+ * 두 질환 다 관리 중이면 화면은 RESULT여도 모델 값이 없어서 뺌 (#399 리뷰, 챗봇 위험도 설명도 결과가 있을 때만 붙임)
+ */
+export function showsSourceNotice(view: PredictionView): boolean {
+  return view.kind === 'RESULT' && view.cards.some((c) => c.kind === 'RESULT')
+}
+
+/**
  * 병원 권유 "보건소나 병원에서 한 번 확인해 보길 권해요" (api.md 5-1)
  *  - 그 질환 기준표 level이 CAUTION·HIGH일 때 (넣은 값 중 하나라도 전단계 이상)
  *  - 모델도 HIGH면 단계 한 줄과 같은 말이라 생략 (#157)

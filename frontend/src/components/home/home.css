@@ -96,6 +96,14 @@
   line-height: 1.5;
   color: var(--color-muted);
 }
+/* 건강 나이 출처 한 줄 (KNHANES_SOURCE_NOTICE, 12/14). 본문보다 작게 */
+.home-age__source {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-muted);
+  word-break: keep-all;
+}
 
 .home-challenges {
   display: grid;

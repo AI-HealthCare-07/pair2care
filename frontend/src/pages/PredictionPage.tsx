@@ -38,6 +38,7 @@ import {
   INVITE_CARD_BUTTON,
   INVITE_CARD_TEXT,
   INVITE_CARD_TITLE,
+  KNHANES_SOURCE_NOTICE,
   RETRY_BUSY,
   RETRY_BUTTON,
   RETRY_FAILED_AGAIN,
@@ -45,7 +46,7 @@ import {
   SURVEY_LIMIT_NOTICE,
 } from '../prediction/labels'
 import { compareGroups, type CompareGroup } from '../prediction/compare'
-import { buildPredictionView, factorLines, retryFailureAction, showsSixtiesNotice, type PredictionView } from '../prediction/view'
+import { buildPredictionView, factorLines, retryFailureAction, showsSixtiesNotice, showsSourceNotice, type PredictionView } from '../prediction/view'
 
 type LoadState =
   | { status: 'loading' }
@@ -250,6 +251,14 @@ export default function PredictionPage() {
               </span>
               <span>{SURVEY_LIMIT_NOTICE}</span>
             </p>
+            {showsSourceNotice(state.view) && (
+              <p className="pred-info pred-info--page">
+                <span className="pred-info__icon" aria-hidden="true">
+                  i
+                </span>
+                <span>{KNHANES_SOURCE_NOTICE}</span>
+              </p>
+            )}
             {showsSixtiesNotice(state.view) && (
               <p className="pred-info pred-info--page">
                 <span className="pred-info__icon" aria-hidden="true">
