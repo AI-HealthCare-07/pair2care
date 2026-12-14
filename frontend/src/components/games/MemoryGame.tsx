@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
+import { CareIcon, type IconName } from '../common/Icons'
 import type { GameRound } from './GameRound'
 
-const symbols = [
-  ['🍎', '사과'], ['🍌', '바나나'], ['🍇', '포도'],
-  ['🍓', '딸기'], ['🍋', '레몬'], ['🍐', '배'],
-  ['🍒', '체리'], ['🥝', '키위'], ['🍑', '복숭아'], ['🍍', '파인애플'],
+// 과일 이모지 대신 선 아이콘 (12/14). 색을 빼도 모양만으로 구별되게 그린 것, 순서는 이모지 때와 같음
+const symbols: [IconName, string][] = [
+  ['Apple', '사과'], ['Banana', '바나나'], ['Grape', '포도'],
+  ['Berry', '딸기'], ['Lemon', '레몬'], ['Pear', '배'],
+  ['Cherry', '체리'], ['Kiwi', '키위'], ['Peach', '복숭아'], ['Pineapple', '파인애플'],
 ]
 
 function shuffleCards(count: number) {
@@ -61,7 +63,7 @@ export default function MemoryGame({ level, revealed, onFinish }: GameRound) {
             <button key={index} type="button" data-open={isFaceUp} data-matched={isMatched} data-answer={revealed && !isMatched}
               aria-label={isFaceUp ? `카드 ${index + 1}, ${name}${isMatched ? ', 짝 찾음' : ''}` : `카드 ${index + 1}, 뒤집기`}
               aria-disabled={isFaceUp || second !== null} onClick={() => flip(index)}>
-              <span aria-hidden="true">{isFaceUp ? symbol : '?'}</span>
+              {isFaceUp ? <CareIcon name={symbol} size={32} /> : <span aria-hidden="true">?</span>}
             </button>
           )
         })}
