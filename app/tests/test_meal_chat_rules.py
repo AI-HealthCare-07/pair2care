@@ -397,6 +397,16 @@ def test_food_values_match_ignores_spaces_and_accepts_mfds_name(name: str) -> No
     assert result.status == "ok"
 
 
+def test_food_values_accepts_saisiot_spelling() -> None:
+    """사이시옷을 넣은 표준어 "떡만둣국"도 18종의 떡만두국으로 찾고, 답에는 화면 이름을 넣는다 (운영 확인 12/14)."""
+    catalog = [catalog_food("떡만두국", 1306.5, 2.0, 80.4)]
+
+    result = food_values(["떡만둣국"], Decimal("1.0"), "sodium_mg", catalog)
+
+    assert result.status == "ok"
+    assert result.facts["foods"][0]["food"] == "떡만두국"
+
+
 def test_food_values_unknown_name_is_not_in_catalog_without_echoing_input() -> None:
     """18종 밖 이름이 하나라도 있으면 NOT_IN_CATALOG. 입력 이름은 facts에 다시 넣지 않음 (#318 4장 5번)."""
     result = food_values(["짬뽕", "짬뽕밥 010-1234"], Decimal("1.0"), None, CATALOG)

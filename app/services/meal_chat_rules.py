@@ -49,6 +49,8 @@ RankOrder = Literal["low", "high"]
 # 식단 Tool이 쓰는 no_data 이유. 공통 틀 NoDataReason(ai_worker/chatbot/tool_base.py)의 일부라 그대로 넘김
 MealNoDataReason = Literal["NO_RECORD", "MEAL_ANALYZING", "FOOD_NOT_SELECTED", "NOT_IN_CATALOG"]
 RANK_LIMIT: Final = 3
+# 18종 이름과 표기만 다른 말 → 18종 이름 (공백 지운 뒤 비교). 사이시옷 표준어 "떡만둣국" (운영 확인 12/14)
+FOOD_NAME_ALIASES: Final[dict[str, str]] = {"떡만둣국": "떡만두국"}
 ORDER_TEXTS: Final[dict[str, str]] = {"low": "적은 순", "high": "많은 순"}
 
 # 기본 문장 (LLM 없이 공통 틀이 바로 보냄, #319 7절)
@@ -398,8 +400,12 @@ def food_reference() -> ChatFacts:
 
 
 def find_food(name: str, catalog: Sequence[CatalogFood]) -> CatalogFood | None:
-    """공백을 모두 지우고 식약처 이름(name) 또는 분류 모델 이름(model_label)과 정확히 같으면 그 음식."""
+    """공백을 모두 지우고 식약처 이름(name) 또는 분류 모델 이름(model_label)과 정확히 같으면 그 음식.
+
+    표기만 다른 이름(FOOD_NAME_ALIASES)은 18종 이름으로 바꿔서 맞춤.
+    """
     wanted = squash(name)
+    wanted = FOOD_NAME_ALIASES.get(wanted, wanted)
     return next((food for food in catalog if wanted in (squash(food.name), squash(food.model_label))), None)
 
 
