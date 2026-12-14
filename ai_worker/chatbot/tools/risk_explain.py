@@ -17,6 +17,7 @@ from app.models.users import User
 from app.services.prediction.display_text import (
     CHECKUP_ADVICE,
     DISEASE_LABEL,
+    KNHANES_SOURCE_NOTICE,
     LEVEL_LABEL,
     NO_DATA_TEXT,
     change_title,
@@ -181,8 +182,9 @@ def _ok_facts(latest: dict[str, Any], items: list[dict[str, Any]], not_counted: 
     bands = latest.get("checkup_bands")
     if any("checkup_lines" in item for item in items) and bands and bands.get("checked_on"):
         facts["checkup_date"] = checkup_date_text(bands["checked_on"])
-    if not_counted:
-        facts["not_counted"] = not_counted  # 결과가 없는 질환 줄. 공통 틀이 답 끝에 붙임
+    # 공통 틀이 LLM 검사 뒤 답 끝에 그대로 붙이는 줄: 결과가 없는 질환 줄 + 출처 한 줄 (결과 화면과 같게, 12/14).
+    # 출처는 LLM이 바꿔 쓰지 않게 facts가 아니라 여기에 둠
+    facts["not_counted"] = [*not_counted, f"{KNHANES_SOURCE_NOTICE}."]
     return facts
 
 
