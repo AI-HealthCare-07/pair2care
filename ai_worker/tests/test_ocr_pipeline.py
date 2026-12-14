@@ -129,6 +129,14 @@ class LayoutMaskRegexTests(TestCase):
 
 
 class ClovaUrlTests(IsolatedAsyncioTestCase):
+    async def test_missing_llm_key_keeps_regex_values(self) -> None:
+        # 키가 없으면 재시도 3번 뒤 FAILED가 아니라 정규식 값만 남김 (api.md 4-6-3, #392 CodeRabbit)
+        from ai_worker.ocr.llm_extract import AnthropicExtractor
+
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": ""}):
+            result = await read_checkup(b"jpg", TODAY, FakeReader(ROWS), AnthropicExtractor())
+        assert result.values == EXPECTED
+
     async def test_http_url_is_refused_before_sending(self) -> None:
         with patch.dict(os.environ, {"CLOVA_OCR_INVOKE_URL": "http://ocr.example", "CLOVA_OCR_SECRET": "test-secret"}):
             with self.assertRaises(RuntimeError):
@@ -353,6 +361,13 @@ class ReviewFixTests(IsolatedAsyncioTestCase):
             "혈압 120 80 mmHg",
             "총콜레스테롤 210 1234 5678",
         ]
+
+    def test_spaced_rrn_is_masked(self) -> None:
+        assert mask_lines(["비고 900101 1234567", "공복혈당 108"]) == ["비고 [가림]", "공복혈당 108"]
+
+    def test_after_meal_glucose_is_not_fasting(self) -> None:
+        assert extract(["식후 2시간 혈당 140 mg/dL"])["fasting_glucose"] is None
+        assert extract(["혈당 98 mg/dL"])["fasting_glucose"] == 98
 
     def test_absurdly_large_number_is_dropped_before_int(self) -> None:
         assert to_value("systolic_bp", "1e200000") is None

@@ -25,6 +25,8 @@ const PREDICTION_FAILED = '검진은 저장했어요. 위험도 계산만 잠깐
 const PHOTO_FAILED = '결과지를 읽지 못했어요. 다시 올리거나 직접 입력해 주세요.'
 const PHOTO_EMPTY = '결과지에서 수치를 찾지 못했어요. 직접 입력해 주세요.'
 const CHECK_HINT = '결과지와 다르면 고쳐 주세요'
+// 결과지에서 날짜를 못 읽으면 기본값(오늘)이 검진일로 저장되지 않게 고르라고 알림 (#392 CodeRabbit)
+const DATE_UNREAD_HINT = '결과지에서 날짜를 못 읽었어요. 검진 받은 날짜를 골라 주세요'
 // iOS는 accept에 jpeg가 있으면 HEIC를 jpg로 바꿔 줌. 건강in 등에서 받은 PDF도 됨 (api.md 4-6-1)
 const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf'
 
@@ -56,6 +58,7 @@ export default function CheckupPage() {
   const [reading, setReading] = useState(false)
   const [photoMessage, setPhotoMessage] = useState<{ text: string; isError: boolean } | null>(null)
   const [needsCheck, setNeedsCheck] = useState<ReadonlySet<OcrKey>>(new Set())
+  const [isDateUnread, setIsDateUnread] = useState(false)
   const [fromPhoto, setFromPhoto] = useState(false)
   const [dateFromPhoto, setDateFromPhoto] = useState(false)
   // 사용자가 날짜를 직접 골랐으면 사진이 덮어쓰지 않음 (#382 현지 리뷰). 읽는 동안 고를 수도 있어서 ref
@@ -105,6 +108,7 @@ export default function CheckupPage() {
     if (CHECKUP_FIELDS.some((field) => field.more && filled[field.key] !== undefined)) setShowMore(true)
     const newKeys = new Set<OcrKey>(Object.keys(filled) as OcrKey[])
     if (isDateFilled) newKeys.add('checked_on')
+    else if (isDateEmpty && newKeys.size > 0) setIsDateUnread(true)
     // 새로 채운 칸만 확인 표시를 더함. 남겨 둔 칸의 표시는 그대로
     setNeedsCheck((prev) => new Set([...prev, ...check.filter((key) => newKeys.has(key))]))
     if (newKeys.size > 0) setFromPhoto(true)
@@ -229,10 +233,11 @@ export default function CheckupPage() {
             dateEditedRef.current = true
             setCheckedOn(event.target.value)
             clearCheck('checked_on')
+            setIsDateUnread(false)
           }}
           error={fieldError?.key === 'checked_on' ? fieldError.message : undefined}
-          hint={needsCheck.has('checked_on') ? CHECK_HINT : undefined}
-          className={needsCheck.has('checked_on') ? 'checkup-field--check' : undefined}
+          hint={isDateUnread ? DATE_UNREAD_HINT : needsCheck.has('checked_on') ? CHECK_HINT : undefined}
+          className={isDateUnread || needsCheck.has('checked_on') ? 'checkup-field--check' : undefined}
         />
 
         <div className="record-form__pair">

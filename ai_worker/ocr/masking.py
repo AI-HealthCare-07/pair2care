@@ -22,7 +22,7 @@ PERSONAL_LABELS: Final = (
 _RRN = re.compile(r"\d{6}\s*-\s*[1-8*][\d*]{0,6}")  # 주민등록번호 (뒷자리 가림 포함)
 _PHONE = re.compile(r"0\d{1,2}\s*[-.)]\s*\d{3,4}\s*[-.]\s*\d{4}")
 # 구분자 없이 붙은 주민번호(13자리), 휴대폰(010 + 8자리). 검진 수치는 이렇게 길지 않음 (#382 CodeRabbit)
-_RRN_PLAIN = re.compile(r"(?<!\d)\d{6}[1-8]\d{6}(?!\d)")
+_RRN_PLAIN = re.compile(r"(?<!\d)\d{6}\s*[1-8]\d{6}(?!\d)")  # 띄어 쓴 "900101 1234567"도 (#392 CodeRabbit)
 _PHONE_PLAIN = re.compile(r"(?<!\d)01[016789]\d{7,8}(?!\d)")
 # 띄어 쓴 휴대폰 "010 1234 5678" (#391 CodeRabbit). 010~019로 시작하는 3-4-4 묶음만이라 "120 80" 같은 검사값은 안 걸림
 _PHONE_SPACED = re.compile(r"(?<!\d)01[016789]\s+\d{3,4}\s+\d{4}(?!\d)")

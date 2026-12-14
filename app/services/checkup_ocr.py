@@ -86,10 +86,12 @@ def normalize_upload(data: bytes) -> bytes:
             opened.draft(
                 "RGB", (MAX_SIDE_PX, MAX_SIDE_PX)
             )  # JPEG는 긴 변 2,000 이상으로만 작게 풂 (다른 형식은 그대로)
-            picture = ImageOps.exif_transpose(opened).convert("RGB")
+            picture = ImageOps.exif_transpose(opened).convert("RGBA")
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:  # 픽셀 폭탄도 422 (#382 CodeRabbit)
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, FORMAT_ERROR) from exc
     picture.thumbnail((MAX_SIDE_PX, MAX_SIDE_PX))
+    # 투명 PNG를 바로 RGB로 바꾸면 바탕이 검어져 검은 글자를 못 읽음 → 줄인 뒤 흰 바탕에 합침 (#392 CodeRabbit)
+    picture = Image.alpha_composite(Image.new("RGBA", picture.size, "white"), picture).convert("RGB")
     out = io.BytesIO()
     picture.save(out, format="JPEG", quality=90)
     return out.getvalue()
