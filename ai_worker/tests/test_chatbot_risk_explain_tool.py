@@ -22,6 +22,7 @@ from app.services.prediction.display_text import (
     KNHANES_SOURCE_NOTICE,
     LEVEL_MESSAGE,
     NO_DATA_TEXT,
+    changed_input_text,
 )
 
 MODULE = "ai_worker.chatbot.tools.risk_explain"
@@ -162,7 +163,7 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
                 {"text": "술 마시는 횟수가 평균보다 적어요"},
             ],
         )
-        for key in ("change", "changed_inputs", "checkup_lines", "checkup_advice"):
+        for key in ("change", "change_text", "checkup_lines", "checkup_advice"):
             self.assertNotIn(key, item)
         self.assertNotIn("checkup_date", result.facts)
         # 결과가 있으면 출처 한 줄만 답 끝에 붙음 (결과 화면과 같은 문장, 질병관리청 회신 12/14)
@@ -195,16 +196,31 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         for word in COMMON_FORBIDDEN:
             self.assertNotIn(word, for_llm)
 
-    async def test_change_up_or_down_comes_with_changed_inputs(self) -> None:
-        changed = [{"feature": "weight_kg", "before": 80.0, "after": 78.2, "direction": "DOWN"}]
+    async def test_change_up_or_down_comes_with_changed_inputs_in_one_sentence(self) -> None:
+        # 낮아짐, 높아짐과 달라진 응답을 따로 넘기면 하이쿠가 "낮아졌어요"만 골라 말함 (12/14 운영 확인)
+        # → 화면처럼 둘을 한 문장으로 묶어 넘김. 따로 떼어 쓸 칸(change_title, changed_inputs)은 두지 않음
+        changed = [
+            {"feature": "weight_kg", "before": 80.0, "after": 78.2, "direction": "DOWN"},
+            {"feature": "smoking_current", "before": 1, "after": 3, "direction": "DOWN"},
+        ]
         previous = {"id": 40, "score": 37, "level": "CAUTION", "comparable_score": 36, "change": "DOWN"}
         details = {51: detail(51, changed_inputs=changed, previous=previous), 52: detail(52)}
         result = await self.run_tool(latest(), details, disease="DIABETES")
         (item,) = result.facts["diseases"]
         self.assertEqual(item["change"], "DOWN")
-        self.assertEqual(item["change_title"], "지난번보다 위험도가 낮아졌어요.")
-        self.assertEqual(item["changed_inputs"], ["체중 80 → 78.2kg"])
+        inputs = [changed_input_text(c["feature"], c["before"], c["after"]) for c in changed]
+        self.assertEqual(item["change_text"], f"지난번보다 위험도가 낮아졌어요. 달라진 응답: {inputs[0]}, {inputs[1]}")
+        for key in ("change_title", "changed_inputs"):
+            self.assertNotIn(key, item)
         self.assertNotIn("37", json.dumps(result.facts))  # 지난 점수도 안 넘김
+
+    async def test_change_without_changed_inputs_says_only_the_change(self) -> None:
+        # 설문 답은 같은데 모델이 바뀌어 오르내린 경우 등: 달라진 응답이 없으면 낮아짐, 높아짐만
+        previous = {"id": 40, "score": 30, "level": "CAUTION", "comparable_score": 30, "change": "UP"}
+        details = {51: detail(51, changed_inputs=[], previous=previous), 52: detail(52)}
+        result = await self.run_tool(latest(), details, disease="DIABETES")
+        (item,) = result.facts["diseases"]
+        self.assertEqual(item["change_text"], "지난번보다 위험도가 높아졌어요.")
 
     async def test_same_or_unknown_change_is_not_said(self) -> None:
         # SAME이나 null이면 오르내림을 말하지 않음 (REQ-NFR-003, 화면 S-09와 같은 기준)
@@ -214,7 +230,7 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
             details = {51: detail(51, changed_inputs=changed, previous=previous), 52: detail(52)}
             result = await self.run_tool(latest(), details, disease="DIABETES")
             (item,) = result.facts["diseases"]
-            for key in ("change", "change_title", "changed_inputs"):
+            for key in ("change", "change_text"):
                 self.assertNotIn(key, item)
 
     async def test_checkup_lines_and_level_message_follow_screen(self) -> None:

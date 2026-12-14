@@ -99,16 +99,18 @@ def disease_facts(
     if factors:
         facts["factors"] = factors[:FACTOR_LIMIT]
 
-    # 오르내림은 change가 UP, DOWN일 때만 달라진 응답과 같이 (REQ-NFR-003, 화면 S-09와 같은 기준). SAME, null이면 안 넣음
+    # 오르내림은 change가 UP, DOWN일 때만 달라진 응답과 같이 (REQ-NFR-003, 화면 S-09와 같은 기준). SAME, null이면 안 넣음.
+    # 둘을 따로 넘기면 하이쿠가 "낮아졌어요"만 골라 말해서(12/14 운영 확인) 화면처럼 한 문장으로 묶음
     change = (detail.get("previous") or {}).get("change")
     if change in ("UP", "DOWN"):
         facts["change"] = change
-        facts["change_title"] = change_title(change)
         changed = [
             changed_input_text(item["feature"], item["before"], item["after"])
             for item in detail.get("changed_inputs") or []
         ]
-        facts["changed_inputs"] = [line for line in changed if line is not None]
+        inputs = [line for line in changed if line is not None]
+        title = change_title(change)
+        facts["change_text"] = f"{title} 달라진 응답: {', '.join(inputs)}" if inputs else title
 
     lines = checkup_lines(disease, bands)
     if lines:
@@ -198,7 +200,7 @@ class RiskExplainTool:
         "주간 기록(혈압, 걸음 수)은 record_review, 오늘 추천은 daily_action, 챌린지는 challenge_progress로 가요. "
         "level : LOW 낮음, CAUTION 주의, HIGH 높음. "
         "change : UP 지난번보다 높아짐, DOWN 낮아짐. change가 없으면 오르내림을 말하지 않고, "
-        "말할 땐 changed_inputs(달라진 응답)를 같이 말해요. "
+        "말할 땐 change_text 문장(오르내림과 달라진 응답)을 줄이지 말고 같이 말해요. "
         "factors의 years는 같은 성별 평균인 사람보다 건강 나이를 더하거나 빼는 구간이에요. "
         "점수 숫자나 확률은 없으니 말하지 않아요"
     )
