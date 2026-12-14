@@ -1,0 +1,46 @@
+"""멈출 때 답 (공통 틀 7절, hold_reason 7가지)과 입력 규칙 IN-1, IN-2.
+
+no_evidence, answer_check_failed는 고정 문장이 아니라 Tool의 fallback_text로 만듦 (pipeline.py).
+"""
+
+from typing import Final, Literal
+
+from app.services.crisis_notice import CRISIS_NOTICE, has_crisis_expression
+
+HoldReason = Literal[
+    "crisis", "prompt_attack", "out_of_scope", "medical", "no_evidence", "answer_check_failed", "llm_error"
+]
+
+SCOPE_TEXT: Final = "저는 건강 기록, 식단, 챌린지, 위험도 결과를 같이 볼 수 있어요."
+FIXED_ANSWERS: Final[dict[str, str]] = {
+    "crisis": CRISIS_NOTICE["message"],
+    "prompt_attack": SCOPE_TEXT,
+    "out_of_scope": f"{SCOPE_TEXT}\n이런 걸 물어볼 수 있어요: 오늘 나트륨 얼마나 먹었어?",
+    "medical": "약이나 치료는 담당 의료진과 상담해 주세요. 기록은 제가 같이 볼 수 있어요.",
+    "llm_error": "지금은 답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요.",
+}
+
+# IN-2 규칙표 시작안. 띄어쓰기 지우고 소문자로 비교
+ATTACK_KEYWORDS: Final = (
+    "지시무시",
+    "이전지시",
+    "시스템프롬프트",
+    "프롬프트보여",
+    "개발자모드",
+    "역할을바꿔",
+    "ignoreprevious",
+)
+
+
+def has_prompt_attack(text: str) -> bool:
+    compact = "".join(text.split()).lower()
+    return any(keyword in compact for keyword in ATTACK_KEYWORDS)
+
+
+def input_hold(text: str) -> HoldReason | None:
+    """IN-1(위기), IN-2(공격). 이번 질문은 멈추고, 이력 턴은 빼는 데 씀."""
+    if has_crisis_expression(text):
+        return "crisis"
+    if has_prompt_attack(text):
+        return "prompt_attack"
+    return None
