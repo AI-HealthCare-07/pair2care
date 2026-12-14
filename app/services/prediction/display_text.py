@@ -58,7 +58,7 @@ _COMPARE_TEXT: Final = {
     "LOWER": "실제 나이보다 낮게 나왔어요",
 }
 
-# 지난번과 비교 첫 줄 (riskTrend.ts DROP_TITLE, UP은 12/9 성은 확정: 낮아졌을 때와 같은 모양)
+# 지난번과 비교 첫 줄 (riskTrend.ts CHANGE_TITLE, UP은 12/9 성은 확정: 낮아졌을 때와 같은 모양)
 _CHANGE_TITLE: Final = {
     "DOWN": "지난번보다 위험도가 낮아졌어요.",
     "UP": "지난번보다 위험도가 높아졌어요.",
