@@ -5,6 +5,7 @@
 읽은 값도 DB에 저장하지 않음 (사용자가 확인한 값만 4-1로 저장).
 """
 
+import asyncio
 import io
 import json
 from datetime import datetime
@@ -12,6 +13,7 @@ from typing import Any, Final
 from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 from PIL import Image, ImageOps, UnidentifiedImageError
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
@@ -21,6 +23,7 @@ from redis.exceptions import RedisError
 from app.core import config
 from app.core.exceptions import AppError, ErrorCode
 from app.core.logger import default_logger as logger
+from app.services.meal_precheck import JPEG_ALIASES, MAX_IMAGE_PIXELS
 from shared.tasks import KST, STREAM_KEY, TaskMessage, TaskType
 
 OCR_TTL_SEC: Final = 600
@@ -28,7 +31,9 @@ DAILY_LIMIT: Final = 10
 DAILY_COUNT_TTL_SEC: Final = 2 * 24 * 3600
 MAX_IMAGE_BYTES: Final = 10 * 1024 * 1024  # 10-1과 같음
 MAX_SIDE_PX: Final = 2000  # 글자를 읽어야 해서 식단(1,280)보다 크게
-ALLOWED_FORMATS: Final = frozenset({"JPEG", "PNG", "WEBP"})
+ALLOWED_FORMATS: Final = frozenset({"JPEG", "PNG", "WEBP"} | JPEG_ALIASES)  # 폰 JPEG는 MPO로 열리기도 함
+# 사진 풀기는 CPU, 메모리를 많이 써서 스레드에서 동시에 2장까지만 (#382 지희 님 리뷰, 식단 10-1과 같은 생각)
+_NORMALIZE_SLOTS: Final = asyncio.Semaphore(2)
 PDF_MAGIC: Final = b"%PDF-"
 FORMAT_ERROR: Final = "jpg, png, webp 사진이나 PDF만 올릴 수 있어요."
 SIZE_ERROR: Final = "파일은 10MB까지 올릴 수 있어요."
@@ -74,6 +79,13 @@ def normalize_upload(data: bytes) -> bytes:
         with Image.open(io.BytesIO(data)) as opened:
             if opened.format not in ALLOWED_FORMATS:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, FORMAT_ERROR)
+            # 파일은 작아도 풀면 픽셀이 수억 개인 PNG가 있어서 헤더 크기로 먼저 막음 (식단 사전 점검과 같은 6,000만, #382 지희 님 리뷰)
+            width, height = opened.size
+            if width * height > MAX_IMAGE_PIXELS:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, FORMAT_ERROR)
+            opened.draft(
+                "RGB", (MAX_SIDE_PX, MAX_SIDE_PX)
+            )  # JPEG는 긴 변 2,000 이상으로만 작게 풂 (다른 형식은 그대로)
             picture = ImageOps.exif_transpose(opened).convert("RGB")
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:  # 픽셀 폭탄도 422 (#382 CodeRabbit)
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, FORMAT_ERROR) from exc
@@ -85,7 +97,9 @@ def normalize_upload(data: bytes) -> bytes:
 
 class CheckupOcrService:
     async def upload(self, user_id: int, image: UploadFile) -> dict[str, Any]:
-        document = normalize_upload(await read_upload(image))
+        data = await read_upload(image)
+        async with _NORMALIZE_SLOTS:
+            document = await run_in_threadpool(normalize_upload, data)
         task_id = str(uuid4())
         now = datetime.now(KST)  # 하루 횟수 날짜와 작업 created_at을 같은 시각으로 (자정에 갈리지 않게)
         count_key = daily_count_key(user_id, now)

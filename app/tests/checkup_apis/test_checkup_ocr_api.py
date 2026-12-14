@@ -124,6 +124,17 @@ class TestCheckupOcr(TruncationTestCase):
             response = await self.client.post(OCR, files={"image": ("s.png", jpeg(), "image/png")})
         assert response.status_code == 422
 
+    async def test_too_many_pixels_is_422_and_big_photo_is_shrunk(self) -> None:
+        # 헤더 픽셀 수로 먼저 막음 (#382 지희 님 리뷰). 상한을 작게 바꿔 확인
+        with patch("app.services.checkup_ocr.MAX_IMAGE_PIXELS", 300 * 200 - 1):
+            response = await self.client.post(OCR, files={"image": ("s.jpg", jpeg(), "image/jpeg")})
+        assert response.status_code == 422
+        response = await self.client.post(OCR, files={"image": ("big.jpg", jpeg((4200, 3000)), "image/jpeg")})
+        assert response.status_code == 202
+        stored = await self.redis.get(f"ocr:img:{response.json()['task_id']}")
+        with Image.open(io.BytesIO(stored)) as picture:
+            assert max(picture.size) <= 2000
+
     async def test_pdf_is_kept_as_is_and_read(self) -> None:
         pdf = text_pdf(ROWS)
         task_id, message_id, fields = await self.upload(pdf, "result.pdf", "application/pdf")
