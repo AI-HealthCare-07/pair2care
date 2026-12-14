@@ -98,6 +98,9 @@ def normalize_upload(data: bytes) -> bytes:
 class CheckupOcrService:
     async def upload(self, user_id: int, image: UploadFile) -> dict[str, Any]:
         data = await read_upload(image)
+        await self._check_limit(
+            daily_count_key(user_id, datetime.now(KST))
+        )  # 한도 넘은 요청이 사진 풀기를 차지하지 않게
         async with _NORMALIZE_SLOTS:
             document = await run_in_threadpool(normalize_upload, data)
         task_id = str(uuid4())
@@ -127,6 +130,17 @@ class CheckupOcrService:
             await self._cleanup(task_id, count_key if is_counted else None)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_ERROR) from exc
         return {"task_id": task_id, "status": "PENDING"}
+
+    @staticmethod
+    async def _check_limit(count_key: str) -> None:
+        # 미리 보기만 함. 실제로 세는 건 아래 incr (동시 요청은 거기서 막힘)
+        try:
+            async with open_redis() as redis:
+                count = await redis.get(count_key)
+        except RedisError as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, QUEUE_ERROR) from exc
+        if count is not None and int(count) >= DAILY_LIMIT:
+            raise AppError(status.HTTP_429_TOO_MANY_REQUESTS, LIMIT_ERROR, ErrorCode.CHECKUP_OCR_DAILY_LIMIT)
 
     @staticmethod
     async def _cleanup(task_id: str, count_key: str | None) -> None:

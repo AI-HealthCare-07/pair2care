@@ -172,6 +172,8 @@ class TestCheckupOcr(TruncationTestCase):
         limited = await self.client.post(OCR, files={"image": ("s.jpg", jpeg(), "image/jpeg")})
         assert limited.status_code == 429 and limited.json()["code"] == "CHECKUP_OCR_DAILY_LIMIT"
         assert await self.redis.get(self.count_key) == str(DAILY_LIMIT).encode()
+        broken = await self.client.post(OCR, files={"image": ("s.jpg", b"not an image", "image/jpeg")})
+        assert broken.status_code == 429  # 한도부터 봐서 사진은 풀지도 않음
 
         await self.redis.set(self.count_key, 0)
         with (
