@@ -3,6 +3,7 @@
 import pytest
 
 from app.services.prediction.display_text import (
+    CHECKUP_ADVICE,
     DISEASE_LABEL,
     HIGH_MESSAGE_WITH_NORMAL_CHECKUP,
     LEVEL_LABEL,
@@ -11,8 +12,13 @@ from app.services.prediction.display_text import (
     blood_pressure_text,
     change_title,
     changed_input_text,
+    checkup_date_text,
+    checkup_lines,
     factor_text,
     health_age_text,
+    level_message,
+    not_shown_text,
+    shows_checkup_advice,
     years_text,
 )
 
@@ -119,6 +125,66 @@ def test_blood_pressure_text_names_the_side_entered() -> None:
     assert blood_pressure_text(diastolic_only) == "이완기 혈압이 매우 높아요. 가능한 빨리 진료를 받아 보세요"
 
 
-def test_no_data_text_has_four_reasons() -> None:
-    assert set(NO_DATA_TEXT) == {"MANAGED_DISEASE", "PREGNANT", "AGE_OUT_OF_RANGE", "NO_SURVEY"}
+def test_no_data_text_has_five_reasons() -> None:
+    # 12/12 예측 행이 없는 경우(PREDICTION_MISSING) 추가 (챗봇 위험도 Tool)
+    reasons = {"MANAGED_DISEASE", "PREGNANT", "AGE_OUT_OF_RANGE", "NO_SURVEY", "PREDICTION_MISSING"}
+    assert set(NO_DATA_TEXT) == reasons
     assert "계산" not in "".join(NO_DATA_TEXT.values())  # 사용자 말로 (12/9)
+
+
+def test_not_shown_text_names_the_disease() -> None:
+    # 두 질환 중 하나만 결과가 없을 때 그 질환 한 줄 (챗봇 not_counted)
+    assert not_shown_text("HYPERTENSION", "MANAGED_DISEASE").startswith("고혈압은 이미 진단받은 질환이라")
+    assert not_shown_text("DIABETES", "PREDICTION_MISSING") == "당뇨는 이번에는 위험도 결과를 만들지 못했어요."
+    assert "계산" not in not_shown_text("DIABETES", "PREDICTION_MISSING")
+
+
+@pytest.mark.parametrize(
+    ("model_level", "checkup_level", "expected"),
+    [
+        ("HIGH", "LOW", HIGH_MESSAGE_WITH_NORMAL_CHECKUP),  # 모델 높음 + 검진 정상 (view.ts levelMessage)
+        ("HIGH", None, LEVEL_MESSAGE["HIGH"]),
+        ("HIGH", "CAUTION", LEVEL_MESSAGE["HIGH"]),
+        ("CAUTION", "LOW", LEVEL_MESSAGE["CAUTION"]),
+        ("LOW", None, LEVEL_MESSAGE["LOW"]),
+    ],
+)
+def test_level_message(model_level: str, checkup_level: str | None, expected: str) -> None:
+    assert level_message(model_level, checkup_level) == expected
+
+
+def test_checkup_lines_per_disease() -> None:
+    # 고혈압 = 혈압 한 줄, 당뇨 = 넣은 값마다 (view.ts checkupLines). 안 넣은 값은 말하지 않음
+    bands = {
+        "checked_on": "2026-05-10",
+        "blood_pressure": {"band": "PRE", "systolic_bp": "ELEVATED", "diastolic_bp": "PRE"},
+        "fasting_glucose": "PRE",
+        "hba1c": None,
+    }
+    assert checkup_lines("HYPERTENSION", bands) == ["혈압은 고혈압 전단계 범위예요"]
+    assert checkup_lines("DIABETES", bands) == ["공복혈당은 당뇨 전단계 범위예요"]
+    assert checkup_lines("HYPERTENSION", {**bands, "blood_pressure": None}) == []
+    assert checkup_lines("DIABETES", None) == []
+
+
+@pytest.mark.parametrize(
+    ("disease", "checkup_level", "model_level", "band", "expected"),
+    [
+        ("DIABETES", "CAUTION", "CAUTION", None, True),
+        ("DIABETES", "LOW", "CAUTION", None, False),  # 기준표 정상
+        ("DIABETES", None, "LOW", None, False),  # 기준표 행 없음
+        ("DIABETES", "HIGH", "HIGH", None, False),  # 모델 HIGH 단계 한 줄과 같은 말
+        ("HYPERTENSION", "HIGH", "CAUTION", "SEVERE", False),  # "가능한 빨리 진료를"이 이미 있음
+        ("HYPERTENSION", "HIGH", "CAUTION", "HIGH", True),
+    ],
+)
+def test_shows_checkup_advice(
+    disease: str, checkup_level: str | None, model_level: str, band: str | None, expected: bool
+) -> None:
+    bands = {"blood_pressure": {"band": band}} if band else None
+    assert shows_checkup_advice(disease, checkup_level, model_level, bands) is expected
+    assert CHECKUP_ADVICE == "보건소나 병원에서 한 번 확인해 보길 권해요"
+
+
+def test_checkup_date_text() -> None:
+    assert checkup_date_text("2026-05-10") == "2026년 5월 10일"

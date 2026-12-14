@@ -5,4 +5,5 @@ from ai_worker.chatbot.tools import (  # noqa: F401
     food_facts,
     meal_record,
     record_review,
+    risk_explain,
 )
