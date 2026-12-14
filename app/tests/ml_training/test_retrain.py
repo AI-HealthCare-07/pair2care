@@ -38,6 +38,7 @@ from app.services.prediction.model import LogisticModel, read_model_file  # noqa
 from ml import retrain as retrain_module  # noqa: E402
 from ml.evaluate import count_wrong_sign  # noqa: E402
 from ml.retrain import (  # noqa: E402
+    AGE_DECADES,
     CANDIDATE_NAMES,
     BiasStatus,
     LevelChanges,
@@ -46,9 +47,12 @@ from ml.retrain import (  # noqa: E402
     PersonCounts,
     RetrainResult,
     SelectionBiasCheck,
+    age_decades,
+    age_group_probability,
     body_from_target,
     brier_samples,
     build_updated_json,
+    check_age_groups,
     check_beats_age_bmi,
     check_health_age,
     check_level_order,
@@ -88,6 +92,7 @@ from ml.retrain import (  # noqa: E402
     record_overfitting,
     record_then_save,
     reference_values,
+    relative_slopes,
     run_from_files,
     run_update_selection,
     select_pairs,
@@ -500,6 +505,141 @@ def test_keep_candidate_is_current_model() -> None:
     keep = make_candidates(current_spec, cfg, knhanes_x, knhanes_y)["keep"]
 
     assert np.array_equal(keep(pairs_x, pairs_y, test_x), server_probability(current_spec, test_x))
+
+
+# ───── 국건영 나이대별 상대 기울기 (12/14, plan "재학습 안전 검사에 나이대별 보정 추가") ─────
+def to_logit(p: np.ndarray) -> np.ndarray:
+    return np.log(p / (1 - p))
+
+
+def make_age_group_case(seed: int) -> tuple[np.ndarray, np.ndarray, pd.Series]:
+    """나이대마다 보정이 맞는 지금 모델의 확률, 정답, 나이 (가상 6,000명)."""
+    cfg = DISEASES["diabetes"]
+    x, y = make_fake_inputs(6000, seed=seed)
+    intercept, coefficients = fit_coefficients(x, y, cfg)
+    return server_probability({"intercept": intercept, "coefficients": coefficients}, x), y.to_numpy(), x["age"]
+
+
+def test_age_decades_group_by_ten_years_and_refuse_ages_outside_the_input_range() -> None:
+    assert AGE_DECADES == (30, 40, 50, 60)
+    assert age_decades(pd.Series([30, 39, 40, 59, 60, 69])).tolist() == [30, 30, 40, 50, 60, 60]
+    for outside in (29, 70):
+        with pytest.raises(ValueError):
+            age_decades(pd.Series([45, outside]))
+
+
+def test_relative_slopes_do_not_change_when_the_whole_score_is_recalibrated() -> None:
+    # ③은 로짓을 a + b × 로짓으로 바꿈 → 나이대 기울기가 모두 ÷ b. 절대값이면 사용자 쌍이 국건영과 다른 것만으로
+    # 탈락(12/8에 뺀 "국건영 보정 v2 수준"). 상대값(나이대 ÷ 전체)은 그대로여야 함
+    p, y, age = make_age_group_case(seed=21)
+    recalibrated = 1 / (1 + np.exp(-(0.3 + 0.75 * to_logit(p))))
+    decades = age_decades(age)
+
+    before = relative_slopes(y, p, decades)
+    after = relative_slopes(y, recalibrated, decades)
+
+    assert before is not None and after is not None
+    assert set(before) == set(AGE_DECADES)
+    for decade in AGE_DECADES:
+        assert after[decade] == pytest.approx(before[decade], abs=1e-4)
+
+
+def test_relative_slopes_are_uncomputable_when_a_decade_has_one_label_only() -> None:
+    p, y, age = make_age_group_case(seed=22)
+    decades = age_decades(age)
+    y = y.copy()
+    y[decades == 30] = 0  # 30대에 위험이 한 명도 없음
+
+    assert relative_slopes(y, p, decades) is None
+
+
+def test_fit_calibration_line_converges_when_one_group_is_far_off() -> None:
+    # 30대만 로짓 3배 → 전체 보정선 답이 시작점(0, 1)에서 멀어 걸음을 줄이지 않는 뉴턴법은 발산 (12/14 나이대 테스트에서 찾음)
+    # 답(최대 우도)은 있으므로 계산 불가가 아니라 그 답을 내야 함. 답이면 기울기 식(점수 방정식)이 0
+    p, y, age = make_age_group_case(seed=23)
+    logit = to_logit(p)
+    in_30s = age_decades(age) == 30
+    logit[in_30s] = 3 * logit[in_30s]
+
+    # 전체, 그리고 30대만 (나이대 기울기는 그 나이대 사람만으로 구함)
+    for rows in (np.ones(len(y), dtype=bool), in_30s):
+        line = fit_calibration_line(logit[rows], y[rows])
+
+        assert line is not None
+        fitted = 1 / (1 + np.exp(-(line[0] + line[1] * logit[rows])))
+        assert np.sum(y[rows] - fitted) == pytest.approx(0, abs=1e-6)
+        assert np.sum((y[rows] - fitted) * logit[rows]) == pytest.approx(0, abs=1e-6)
+
+
+def test_age_group_check_fails_a_candidate_that_only_skews_one_decade() -> None:
+    # 30대만 점수 차이를 3배로 벌린 후보 → 30대 기울기가 약 1/3. 그 모델 전체 기울기도 같이 낮아져서(30대가 섞임)
+    # 상대값으로는 30대가 가장 낮고 다른 나이대가 1 위로 올라감 → 모양이 확실히 틀어져 탈락. 지금 모델은 1 근처
+    p, y, age = make_age_group_case(seed=23)
+    decades = age_decades(age)
+    skewed = p.copy()
+    in_30s = decades == 30
+    skewed[in_30s] = 1 / (1 + np.exp(-3 * to_logit(p[in_30s])))
+
+    check = check_age_groups(y, p, skewed, age, n_bootstrap=100, seed=5)
+
+    assert check.judgement == Judgement.FAIL
+    assert all(check.candidate[30][1] < check.candidate[decade][0] for decade in (40, 50, 60))
+    assert check.current[30][0] <= 1 <= check.current[30][1]
+    assert check.uncomputable_rounds == 0
+
+
+def test_age_group_check_passes_the_same_model_and_repeats_with_the_same_seed() -> None:
+    p, y, age = make_age_group_case(seed=24)
+
+    first = check_age_groups(y, p, p, age, n_bootstrap=100, seed=5)
+    second = check_age_groups(y, p, p, age, n_bootstrap=100, seed=5)
+
+    assert first.judgement == Judgement.PASS
+    assert first.current == first.candidate  # 같은 회차, 같은 사람으로 짝지어 잼
+    assert first == second
+    record = first.record()
+    assert set(record) == {
+        f"{model}_{decade}_{part}"
+        for model in ("current", "candidate")
+        for decade in AGE_DECADES
+        for part in ("point", "low", "high")
+    } | {"uncomputable_rounds"}
+    assert all(isinstance(value, float) for value in record.values())
+
+
+def counting_fit(calls: list[list[int]]) -> Any:
+    """받은 국건영 행 번호를 적어 두고 나이만 쓰는 계수를 돌려주는 가짜 학습 함수."""
+
+    def fit(x: pd.DataFrame, y: pd.Series) -> tuple[float, dict[str, float]]:
+        calls.append(x.index.tolist())
+        return -5.0, dict.fromkeys(FEATURE_NAMES, 0.0) | {"age": 0.05}
+
+    return fit
+
+
+def test_age_group_probability_refit_with_knhanes_predicts_each_fold_from_the_other_folds() -> None:
+    # ④는 국건영으로 학습 → 건강 나이 검사와 같은 5겹, 조각마다 나머지로 학습해 뺀 조각만 예측 (학습한 사람을 채점하지 않음)
+    knhanes_x, knhanes_y = make_fake_inputs(500, seed=25)
+    calls: list[list[int]] = []
+
+    probability = age_group_probability("refit_with_knhanes", counting_fit(calls), knhanes_x, knhanes_y, seed=7)
+
+    assert len(calls) == 5
+    times_trained = pd.Series([row for rows in calls for row in rows]).value_counts()
+    assert set(times_trained.index) == set(range(500)) and set(times_trained) == {4}  # 사람마다 4번 학습, 1번 예측
+    spec = {"intercept": -5.0, "coefficients": dict.fromkeys(FEATURE_NAMES, 0.0) | {"age": 0.05}}
+    assert probability == pytest.approx(server_probability(spec, knhanes_x))
+
+
+def test_age_group_probability_pairs_only_uses_the_final_model_once() -> None:
+    # ⑤는 국건영을 학습에 안 쓰므로 최종 계수로 국건영 전체를 한 번 예측
+    knhanes_x, knhanes_y = make_fake_inputs(500, seed=26)
+    calls: list[list[int]] = []
+
+    probability = age_group_probability("refit_pairs_only", counting_fit(calls), knhanes_x, knhanes_y, seed=7)
+
+    assert len(calls) == 1
+    assert len(probability) == 500
 
 
 def make_pair_data(n_persons: int, seed: int) -> PairData:
@@ -1220,7 +1360,7 @@ def no_bias_summary(n_paired: int) -> dict[str, Any]:
 
 
 def test_run_replaces_only_when_every_check_passes_and_returns_new_json() -> None:
-    # 사용자 쌍의 실제 위험이 지금 모델보다 확실히 높음(로짓 +1) → 평균만 맞추기가 뽑히고 기준 7개 통과 → 교체, 새 JSON(v3)
+    # 사용자 쌍의 실제 위험이 지금 모델보다 확실히 높음(로짓 +1) → 평균만 맞추기가 뽑히고 기준 8개 통과 → 교체, 새 JSON(v3)
     spec, knhanes_x, knhanes_y = make_run_spec()
     rows = make_run_pairs(spec, RUN_PERSONS, shift=1.0, seed=72)
 
@@ -1534,6 +1674,7 @@ def test_run_has_no_discrimination_when_deferred() -> None:
 
     assert result.decision is Decision.NOT_JUDGED
     assert result.discrimination == {}
+    assert result.age_group_calibration == {}
 
 
 def pairs_to_rows(pairs: PairData) -> pd.DataFrame:
@@ -1580,6 +1721,37 @@ def test_run_records_overfitting_and_health_age_when_refit_is_chosen() -> None:
     metrics = mlflow_record(result, disease="DIABETES", pairs_sha256="abc", exported_on="2026-12-11")["metrics"]
     assert metrics["overfit_train_auroc"] == pytest.approx(result.overfitting["train_auroc"])
     assert metrics["health_age_factor_max"] == pytest.approx(result.health_age_record["factor_max"])
+    # 국건영 나이대 검사: ④⑤는 실제로 재서 판정과 숫자를 남김
+    assert Criterion.AGE_GROUP_CALIBRATION in result.judgements
+    assert {"uncomputable_rounds", "current_30_point", "candidate_60_high"} <= set(result.age_group_calibration)
+    assert metrics["age_group_uncomputable_rounds"] == result.age_group_calibration["uncomputable_rounds"]
+
+
+def test_run_does_not_replace_when_refit_skews_one_age_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    # ④⑤의 국건영 예측에서 30대만 점수 차이를 3배로 벌림 → 지금 모델은 아닌데 후보만 30대가 확실한 문제 → 탈락, 교체 안 함
+    # (쏠림을 찾는 계산 자체는 test_age_group_check_fails_a_candidate_that_only_skews_one_decade가 봄. 여기선 연결만)
+    real = retrain_module.age_group_probability
+
+    def skewed(name: str, fit: Any, x: pd.DataFrame, y: pd.Series, seed: int) -> np.ndarray:
+        p = np.clip(real(name, fit, x, y, seed), 1e-6, 1 - 1e-6)
+        in_30s = (x["age"] < 40).to_numpy()
+        p[in_30s] = 1 / (1 + np.exp(-3 * to_logit(p[in_30s])))
+        return p
+
+    monkeypatch.setattr(retrain_module, "age_group_probability", skewed)
+    spec, knhanes_x, knhanes_y = make_run_spec()
+    rows = pairs_to_rows(make_strong_signal_pairs(RUN_PERSONS, seed=76))
+
+    result, new_json = run_update_selection(
+        rows, DISEASES["diabetes"], spec, knhanes_x, knhanes_y, no_bias_summary(RUN_PERSONS), "retrain-run", **FAST
+    )
+
+    assert result.chosen in {"refit_with_knhanes", "refit_pairs_only"}, result.chosen
+    assert result.judgements[Criterion.AGE_GROUP_CALIBRATION] is Judgement.FAIL
+    points = {decade: result.age_group_calibration[f"candidate_{decade}_point"] for decade in AGE_DECADES}
+    assert min(points, key=points.__getitem__) == 30  # 쏠린 30대가 상대값이 가장 낮음
+    assert result.decision is Decision.KEEP
+    assert new_json is None
 
 
 def test_run_has_no_refit_records_for_other_candidates() -> None:
@@ -1601,6 +1773,9 @@ def test_run_has_no_refit_records_for_other_candidates() -> None:
 
     assert result.chosen == "intercept"
     assert result.overfitting == {} and result.health_age_record == {}
+    # ②③의 나이대 상대 기울기는 지금 모델과 계산상 같아(모든 나이대 ÷ b) 자동 통과, 숫자 없음
+    assert result.judgements[Criterion.AGE_GROUP_CALIBRATION] is Judgement.PASS
+    assert result.age_group_calibration == {}
 
 
 def test_body_from_target_keeps_height_weight_in_same_order() -> None:

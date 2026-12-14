@@ -4,7 +4,8 @@
 - 구간 판정: 95% 신뢰구간이 기준 안에 다 들어오면 통과, 기준 밖에 다 있으면 탈락, 걸치면 판단 불가
 - 하나라도 탈락이면 유지, 탈락 없이 판단 불가가 있어도 유지 (확실하지 않으면 지금 모델 유지, #240)
 - 구간 끝에 nan이 있거나 위아래가 뒤집혔으면 판단 불가 (부트스트랩이 한쪽 클래스만 뽑는 등 계산이 안 된 경우)
-- 최종 판정은 기준 7개(REQUIRED_CRITERIA)가 모두 통과여야 교체. 빠진 기준은 통과로 보지 않음 (판단 불가)
+- 최종 판정은 기준 8개(REQUIRED_CRITERIA)가 모두 통과여야 교체. 빠진 기준은 통과로 보지 않음 (판단 불가)
+- 12/14 더함: 국건영 나이대별 상대 기울기 (나이대 쏠림이 지금 모델보다 확실히 나빠지면 탈락, judge_age_groups)
 - 12/8 바뀜: 후보끼리는 Brier로 이미 비교해 고르므로 AUROC 유의 상승, 지금 모델보다 안 나빠짐은 뺌.
   국건영 보정 v2 수준은 치우침 검사(쌍 있는 사람 vs 전체 사용자 SMD)로 바꿈. 단계 순서는 구간 방식(retrain.py)
 - 기준값: 보정 기울기 0.8–1.2, 평균 예측 − 실제 ±3%p, 위험·정상 각 100명 미만이면 판정 안 함 (사람 수)
@@ -38,6 +39,7 @@ class Criterion(StrEnum):
     LEVEL_ORDER = "level_order"  # 단계 순서 (단계 간 실제 위험 비율 차이 구간)
     # 국건영 평가 세트
     KNHANES_VS_AGE_BMI = "knhanes_vs_age_bmi"  # 나이+BMI 모델보다 여전히 유의하게 나음
+    AGE_GROUP_CALIBRATION = "age_group_calibration"  # 나이대별 상대 기울기가 지금 모델보다 확실히 나빠지지 않음 (12/14)
     # 계수
     COEFFICIENT_SIGN = "coefficient_sign"  # 진료지침과 방향이 맞음 (부호 위반 0)
     HEALTH_AGE_FACTORS = "health_age_factors"  # 건강 나이 검사 (정확도 v2보다 안 나빠짐, 단조 위반 0)
@@ -115,8 +117,31 @@ def judge_mean_gap(mean_gap: Interval) -> Judgement:
     return judge_inside(mean_gap, -MEAN_GAP_LIMIT, MEAN_GAP_LIMIT)
 
 
+def judge_age_groups(
+    current: Mapping[int, Interval], candidate: Mapping[int, Interval], *, uncomputable_rounds: int
+) -> Judgement:
+    """국건영 나이대별 상대 기울기(나이대 기울기 ÷ 그 모델 전체 기울기) 구간으로 후보가 확실히 나빠졌는지 (12/14).
+
+    "확실한 문제" = 구간이 통째로 0.8–1.2 밖 (judge_inside 탈락, 보정 기울기 기준 SLOPE_RANGE를 상대값에 씀).
+    지금 모델은 아닌데 후보만 확실한 문제인 나이대가 있으면 탈락 (계산 불가 회차가 있어도 탈락이 이김).
+    지금 모델도 문제인 나이대는 "더 나빠지진 않음"으로 봄. 탈락이 아니고 계산 불가 회차나 잘못된 구간이 있으면 판단 불가.
+    """
+    if set(current) != set(candidate):
+        raise ValueError(f"나이대가 다름: {sorted(current)} vs {sorted(candidate)}")
+    worse = any(
+        judge_slope(candidate[decade]) == Judgement.FAIL and judge_slope(current[decade]) != Judgement.FAIL
+        for decade in candidate
+    )
+    if worse:
+        return Judgement.FAIL
+    every = [*current.values(), *candidate.values()]
+    if uncomputable_rounds > 0 or not all(is_valid_interval(interval) for interval in every):
+        return Judgement.UNDECIDED
+    return Judgement.PASS
+
+
 def decide(judgements: Mapping[str, Judgement], enough_pairs: bool) -> Decision:
-    """기준별 판정 → 최종. 사람이 부족하면 판정하지 않음, 기준 7개가 모두 통과일 때만 교체.
+    """기준별 판정 → 최종. 사람이 부족하면 판정하지 않음, 기준 8개가 모두 통과일 때만 교체.
 
     빠진 기준은 판단 불가로 셈 (통과로 보지 않음). 모르는 기준 이름은 오타일 수 있어서 바로 에러.
     """

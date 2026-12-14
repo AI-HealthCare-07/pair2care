@@ -39,6 +39,7 @@ from ml.retrain_compare import (
     combine,
     decide,
     is_valid_interval,
+    judge_age_groups,
     judge_auroc_gain,
     judge_mean_gap,
     judge_slope,
@@ -72,6 +73,9 @@ BRIER_ROUNDS: Final = 1000  # 2단계 모은 예측을 사람 단위로 다시 �
 PROBABILITY_EPSILON: Final = 1e-12  # 확률을 로짓으로 바꿀 때 0, 1에서 무한대가 되지 않게 자르는 폭
 MAX_NEWTON_STEPS: Final = 50  # 보정 계산 반복 상한 (보통 10번 안에 수렴)
 NEWTON_TOLERANCE: Final = 1e-10  # 한 번에 움직인 값이 이보다 작으면 멈춤
+MAX_STEP_HALVINGS: Final = 30  # 보정선 뉴턴 걸음을 반으로 줄이는 상한 (2^-30이면 사실상 못 움직임 → 계산 불가)
+# 로그 우도가 이 상대 크기보다 덜 내려간 건 계산 오차로 보고 걸음을 그대로 받음 (답 근처에서 줄이기만 반복하다 못 끝나지 않게)
+LIKELIHOOD_TOLERANCE: Final = 1e-9
 
 
 @dataclass(frozen=True)
@@ -285,6 +289,8 @@ class RetrainResult:
     health_age_record: Mapping[str, float] = field(default_factory=dict)
     # 고르기까지 갔을 때 늘 (기록만, 판정 없음, REQ-NFR-014): 지금 모델과 고른 후보의 AUROC, AUPRC, 주의 이상 Recall
     discrimination: Mapping[str, float] = field(default_factory=dict)
+    # ④⑤가 골라져 검사까지 갔을 때만: 국건영 나이대별 상대 기울기 점, 95% 구간, 계산 불가 회차 (AgeGroupCheck.record)
+    age_group_calibration: Mapping[str, float] = field(default_factory=dict)
 
 
 RECORD_KIND: Final = "retrain_update_selection"  # MLflow 이름표 (학습, 모델 비교 기록과 구분)
@@ -342,6 +348,7 @@ def mlflow_record(
         ("overfit", result.overfitting),
         ("health_age", result.health_age_record),
         ("oob", result.discrimination),
+        ("age_group", result.age_group_calibration),
     ):
         metrics.update({f"{prefix}_{name}": float(value) for name, value in values.items() if np.isfinite(value)})
     if enough and result.actual_rate is not None and result.current_mean_prediction is not None:
@@ -429,24 +436,40 @@ def fit_calibration_line(logit: np.ndarray, y: np.ndarray) -> tuple[float, float
     """sigmoid(a + b × 로짓)이 정답에 가장 맞는 (a, b) (2차원 뉴턴법, 로그 우도 최대). b가 보정 기울기.
 
     그대로(a=0, b=1)에서 시작. b의 부호는 따지지 않음 (쓰는 쪽에서 판단).
+    답이 시작점에서 멀면(예: 한 나이대만 로짓이 3배) 뉴턴 걸음이 지나쳐 발산할 수 있어, 로그 우도가 내려가는 걸음은
+    반으로 줄임 (12/14). 로그 우도가 오목해 답은 하나라 수렴하면 답은 같고, 원래 잘 풀리던 경우는 걸음이 그대로임.
     예측에 퍼짐이 없거나(모두 같은 값) 수렴하지 않으면 계산 불가(None). 멈추지 않고 쓰는 쪽 규칙을 따름
     (③ 후보는 그 회차 실패, 보정 검사는 판단 불가, 모든 쌍으로 만들 때는 기준 탈락).
     """
     design = np.column_stack([np.ones_like(logit), logit])
     params = np.array([0.0, 1.0])
+
+    def log_likelihood(candidate: np.ndarray) -> float:
+        eta = design @ candidate
+        return float(np.sum(y * eta - np.logaddexp(0.0, eta)))
+
     for _ in range(MAX_NEWTON_STEPS):
-        p = 1 / (1 + np.exp(-(design @ params)))
+        p = stable_sigmoid(design @ params)
         gradient = design.T @ (y - p)
         hessian = design.T @ (design * (p * (1 - p))[:, None])
         try:
             step = np.linalg.solve(hessian, gradient)
         except np.linalg.LinAlgError:
             return None
-        params = params + step
-        if not np.all(np.isfinite(params)):
+        if not np.all(np.isfinite(step)):
             return None
         if np.max(np.abs(step)) < NEWTON_TOLERANCE:
+            params = params + step
             return float(params[0]), float(params[1])
+        floor = log_likelihood(params)
+        floor -= LIKELIHOOD_TOLERANCE * (1.0 + abs(floor))
+        for _ in range(MAX_STEP_HALVINGS):
+            if log_likelihood(params + step) >= floor:
+                break
+            step = step / 2
+        else:
+            return None
+        params = params + step
     return None
 
 
@@ -811,6 +834,111 @@ def interval_or_nan(samples: np.ndarray) -> Interval:
     return percentile_interval(samples)
 
 
+# ───── 국건영 나이대별 상대 기울기 (12/14, v2도 30대는 덜 벌어지고 60대는 과장되는 경향) ─────
+AGE_DECADES: Final = (30, 40, 50, 60)
+
+
+def age_decades(age: pd.Series | np.ndarray) -> np.ndarray:
+    """나이 → 나이대 (39 → 30, 69 → 60). 입력 범위(MIN_AGE~MAX_AGE) 밖 나이가 있으면 ValueError (조용히 빼지 않음)."""
+    values = np.asarray(age, dtype=float)
+    if values.size and (values.min() < MIN_AGE or values.max() > MAX_AGE):
+        raise ValueError(f"나이대 검사는 {MIN_AGE}~{MAX_AGE}세만: {values.min():.0f}~{values.max():.0f}")
+    return (values // 10 * 10).astype(int)
+
+
+def calibration_slope_or_none(logit: np.ndarray, label: np.ndarray) -> float | None:
+    """보정 기울기. 사람이 없거나 정답이 한쪽뿐이거나 계산이 안 되면 None."""
+    if label.size == 0 or label.min() == label.max():
+        return None
+    line = fit_calibration_line(logit, label)
+    return None if line is None else line[1]
+
+
+def relative_slopes(label: np.ndarray, probability: np.ndarray, decades: np.ndarray) -> dict[int, float] | None:
+    """나이대 보정 기울기 ÷ 같은 사람들의 전체 보정 기울기. 하나라도 계산 불가(또는 전체 기울기 ≤ 0)면 None.
+
+    전체 수준이 아니라 나이대 사이 모양만 봄: ③처럼 로짓을 a + b × 로짓으로 바꾸면 모든 기울기가 ÷ b라 값이 그대로
+    (절대값으로 재면 "사용자 쌍이 국건영과 다름"만으로 탈락해 12/8에 뺀 국건영 보정 기준이 되살아남).
+    """
+    clipped = np.clip(probability, PROBABILITY_EPSILON, 1 - PROBABILITY_EPSILON)
+    logit = np.log(clipped / (1 - clipped))
+    overall = calibration_slope_or_none(logit, label)
+    if overall is None or overall <= 0:
+        return None
+    result: dict[int, float] = {}
+    for decade in AGE_DECADES:
+        rows = decades == decade
+        slope = calibration_slope_or_none(logit[rows], label[rows])
+        if slope is None:
+            return None
+        result[decade] = slope / overall
+    return result
+
+
+@dataclass(frozen=True)
+class AgeGroupCheck:
+    """국건영 나이대별 상대 기울기 검사. current, candidate는 나이대 → 95% 구간, points는 전체 사람으로 잰 점 추정."""
+
+    current: dict[int, Interval]
+    candidate: dict[int, Interval]
+    current_points: dict[int, float]
+    candidate_points: dict[int, float]
+    uncomputable_rounds: int
+    judgement: Judgement
+
+    def record(self) -> dict[str, float]:
+        """MLflow 숫자 칸용 평평한 값 (예: current_30_point, candidate_60_low, uncomputable_rounds)."""
+        values: dict[str, float] = {"uncomputable_rounds": float(self.uncomputable_rounds)}
+        for model, intervals, points in (
+            ("current", self.current, self.current_points),
+            ("candidate", self.candidate, self.candidate_points),
+        ):
+            for decade in AGE_DECADES:
+                values[f"{model}_{decade}_point"] = float(points[decade])
+                values[f"{model}_{decade}_low"] = float(intervals[decade][0])
+                values[f"{model}_{decade}_high"] = float(intervals[decade][1])
+        return values
+
+
+def check_age_groups(
+    label: np.ndarray | pd.Series,
+    current_probability: np.ndarray,
+    candidate_probability: np.ndarray,
+    age: pd.Series | np.ndarray,
+    n_bootstrap: int = N_BOOTSTRAP,
+    seed: int = SEED,
+) -> AgeGroupCheck:
+    """국건영에서 후보의 나이대별 상대 기울기가 지금 모델보다 확실히 나빠졌는지 (4단계 안전 검사, judge_age_groups).
+
+    국건영은 한 사람 한 줄이라 행 단위로 n_bootstrap번 다시 뽑음. 회차마다 같은 행으로 지금 모델과 후보를 같이 잼(짝지음).
+    한 모델이라도 계산이 안 된 회차는 세어 두고 구간에서 뺌.
+    """
+    y = np.asarray(label)
+    decades = age_decades(age)
+    samples = {model: {decade: np.full(n_bootstrap, np.nan) for decade in AGE_DECADES} for model in ("cur", "new")}
+    uncomputable = 0
+    for i, rows in enumerate(bootstrap_indices(len(y), n_bootstrap, seed)):
+        current = relative_slopes(y[rows], current_probability[rows], decades[rows])
+        candidate = relative_slopes(y[rows], candidate_probability[rows], decades[rows])
+        if current is None or candidate is None:
+            uncomputable += 1
+            continue
+        for decade in AGE_DECADES:
+            samples["cur"][decade][i] = current[decade]
+            samples["new"][decade][i] = candidate[decade]
+    nan_points = dict.fromkeys(AGE_DECADES, float("nan"))
+    current_intervals = {decade: interval_or_nan(samples["cur"][decade]) for decade in AGE_DECADES}
+    candidate_intervals = {decade: interval_or_nan(samples["new"][decade]) for decade in AGE_DECADES}
+    return AgeGroupCheck(
+        current=current_intervals,
+        candidate=candidate_intervals,
+        current_points=relative_slopes(y, current_probability, decades) or nan_points,
+        candidate_points=relative_slopes(y, candidate_probability, decades) or nan_points,
+        uncomputable_rounds=uncomputable,
+        judgement=judge_age_groups(current_intervals, candidate_intervals, uncomputable_rounds=uncomputable),
+    )
+
+
 def check_level_order(
     oob: OutOfBag, name: str, label: pd.Series, person: pd.Series, n_rounds: int = BRIER_ROUNDS, seed: int = SEED
 ) -> LevelOrderCheck:
@@ -1141,6 +1269,24 @@ def check_health_age(
     )
 
 
+def age_group_probability(name: str, fit: Fit, knhanes_x: pd.DataFrame, knhanes_y: pd.Series, seed: int) -> np.ndarray:
+    """나이대 검사에 쓸 ④⑤의 국건영 예측 확률.
+
+    ④는 국건영으로 학습하므로 건강 나이 검사와 같은 5겹(HEALTH_AGE_FOLDS, 같은 시드): 조각마다 나머지 + 쌍으로 학습해
+    뺀 조각을 예측 (학습한 사람을 채점하지 않게). ⑤는 국건영을 학습에 안 쓰므로 최종 계수로 국건영 전체를 한 번 예측.
+    """
+    if name == "refit_pairs_only":
+        intercept, coefficients = fit(knhanes_x, knhanes_y)
+        return server_probability({"intercept": intercept, "coefficients": coefficients}, knhanes_x)
+    probability = np.empty(len(knhanes_x))
+    folds = StratifiedKFold(n_splits=HEALTH_AGE_FOLDS, shuffle=True, random_state=seed)
+    for train_rows, test_rows in folds.split(knhanes_x, knhanes_y):
+        intercept, coefficients = fit(knhanes_x.iloc[train_rows], knhanes_y.iloc[train_rows])
+        spec = {"intercept": intercept, "coefficients": coefficients}
+        probability[test_rows] = server_probability(spec, knhanes_x.iloc[test_rows])
+    return probability
+
+
 # ───── ④⑤ 건강 나이 기록 (판정 없음, 사람이 PR 전에 봄. 12/9, #179 정의) ─────
 SCREEN_WEIGHT_CHANGES: Final = (-0.5, -3.0)  # #179 화면 바뀜: 체중 −0.5kg, −3kg
 FACTOR_MAX_PERCENTILE: Final = 99.9  # #179 요인 최대 살 (v2 29.7 / 34.8살)
@@ -1351,8 +1497,8 @@ def run_update_selection(
     """한 질환 재학습 비교 전체. 결과와, 교체일 때만 새 서버 JSON (아니면 None).
 
     1 행 정리, 사람 수, 빈 회차, 치우침 → 판정 미룸이면 끝 2 후보 고르기(Davis 2019) → "그대로 쓰기"면 끝
-    3 고른 후보를 모든 쌍으로 다시 만들어 안전 검사 7개. ②③은 국건영 나이+BMI 비교, 계수 부호, 건강 나이가
-    v2와 계산상 같아 자동 통과(b > 0), ④⑤만 계산 4 결과 이유(final_result), 교체면 새 JSON.
+    3 고른 후보를 모든 쌍으로 다시 만들어 안전 검사 8개. ②③은 국건영 나이+BMI 비교, 계수 부호, 건강 나이,
+    국건영 나이대별 상대 기울기가 v2와 계산상 같아 자동 통과(b > 0), ④⑤만 계산 4 결과 이유(final_result), 교체면 새 JSON.
     치우침 집계의 쌍 있는 사람 수는 정리 전 CSV의 이 질환 사람 수와 비교 (집계는 정리를 모름. 같은 실행에서 만들어 정상이면 늘 같음).
     """
     disease_rows = pair_rows[pair_rows["disease"] == cfg.code]
@@ -1423,6 +1569,17 @@ def run_update_selection(
             chosen, knhanes_x, knhanes_y, data, cfg, current_spec["means_by_sex"], n_bootstrap=check_rounds, seed=seed
         )
         judgements[Criterion.HEALTH_AGE_FACTORS] = health.judgement
+        # 지금 모델은 국건영 100%로 학습해 학습 데이터 평가라 지금 모델에 유리 → 교체를 막는 쪽(보수적)
+        age_groups = check_age_groups(
+            knhanes_y,
+            server_probability(dict(current_spec), knhanes_x),
+            age_group_probability(chosen, refit_function(chosen, data, cfg), knhanes_x, knhanes_y, seed),
+            knhanes_x["age"],
+            n_bootstrap=check_rounds,
+            seed=seed,
+        )
+        judgements[Criterion.AGE_GROUP_CALIBRATION] = age_groups.judgement
+        record_counts["age_group_calibration"] = age_groups.record()
         overfit = record_overfitting(chosen, knhanes_x, knhanes_y, data, cfg, oob, seed=seed)
         record_counts["overfitting"] = {
             "train_auroc": overfit.train_auroc,
@@ -1445,7 +1602,13 @@ def run_update_selection(
                 **{f"current_screen_change_{abs(kg)}kg": rate for kg, rate in age_record.current_screen_change.items()},
             }
     else:
-        for criterion in (Criterion.COEFFICIENT_SIGN, Criterion.KNHANES_VS_AGE_BMI, Criterion.HEALTH_AGE_FACTORS):
+        # ②③: 나이대 상대 기울기는 a + b × 로짓이라 모든 나이대가 똑같이 ÷ b → 지금 모델과 계산상 같음 (b > 0)
+        for criterion in (
+            Criterion.COEFFICIENT_SIGN,
+            Criterion.KNHANES_VS_AGE_BMI,
+            Criterion.HEALTH_AGE_FACTORS,
+            Criterion.AGE_GROUP_CALIBRATION,
+        ):
             judgements[criterion] = Judgement.PASS
 
     result = replace(final_result((), chosen, judgements, bias), **record_counts)

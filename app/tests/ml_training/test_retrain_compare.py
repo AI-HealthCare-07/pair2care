@@ -18,6 +18,7 @@ from ml.retrain_compare import (  # noqa: E402
     Judgement,
     combine,
     decide,
+    judge_age_groups,
     judge_auroc_gain,
     judge_inside,
     judge_mean_gap,
@@ -71,15 +72,40 @@ ALL_PASS = dict.fromkeys(Criterion, PASS)
 def test_required_criteria_follow_update_selection() -> None:
     # 12/8 업데이트 고르기로 바꾼 기준: 사용자 쌍 3 + 국건영 1 + 계수 2 + 치우침 1. 고르기(Brier)가 이미 비교를 하므로
     # AUROC 유의 상승, 지금 모델보다 안 나빠짐은 뺌. 국건영 보정 v2 수준은 치우침 검사로 바꿈 (Van Calster 2019, Austin 2009)
+    # 12/14 국건영 나이대별 상대 기울기 추가 (나이대 쏠림)
     assert REQUIRED_CRITERIA == {
         Criterion.SLOPE,
         Criterion.MEAN_GAP,
         Criterion.LEVEL_ORDER,
         Criterion.KNHANES_VS_AGE_BMI,
+        Criterion.AGE_GROUP_CALIBRATION,
         Criterion.COEFFICIENT_SIGN,
         Criterion.HEALTH_AGE_FACTORS,
         Criterion.SELECTION_BIAS,
     }
+
+
+def test_age_groups_fail_only_when_candidate_alone_has_a_definite_problem() -> None:
+    # "확실한 문제" = 상대 기울기 구간이 통째로 0.8 아래 또는 1.2 위 (보정 기울기 기준과 같은 구간)
+    fine, too_wide, too_flat = (0.9, 1.1), (1.25, 1.5), (0.4, 0.75)
+    assert judge_age_groups({30: fine, 60: fine}, {30: too_wide, 60: fine}, uncomputable_rounds=0) == FAIL
+    assert (
+        judge_age_groups({60: too_flat}, {60: too_flat}, uncomputable_rounds=0) == PASS
+    )  # 지금도 문제 → 더 나빠지진 않음
+    assert judge_age_groups({60: too_flat}, {60: fine}, uncomputable_rounds=0) == PASS  # 후보가 고침
+    assert judge_age_groups({30: fine}, {30: (0.9, 1.3)}, uncomputable_rounds=0) == PASS  # 걸침은 확실한 문제 아님
+
+
+def test_age_groups_undecided_when_rounds_are_uncomputable_but_fail_wins() -> None:
+    fine = (0.9, 1.1)
+    assert judge_age_groups({30: fine}, {30: fine}, uncomputable_rounds=3) == UNDECIDED
+    assert judge_age_groups({30: fine, 40: fine}, {30: (1.3, 1.6), 40: fine}, uncomputable_rounds=3) == FAIL
+    assert judge_age_groups({30: fine}, {30: (np.nan, 1.1)}, uncomputable_rounds=0) == UNDECIDED  # 잘못된 구간
+
+
+def test_age_groups_need_the_same_decades() -> None:
+    with pytest.raises(ValueError):
+        judge_age_groups({30: (0.9, 1.1)}, {40: (0.9, 1.1)}, uncomputable_rounds=0)
 
 
 def test_old_rules_are_removed() -> None:
