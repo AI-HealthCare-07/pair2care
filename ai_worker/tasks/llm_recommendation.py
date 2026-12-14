@@ -27,6 +27,7 @@ from ai_worker.tasks.guardrails import (
     GuardrailCheck,
     find_forbidden_phrases,
 )
+from app.services.prediction.display_text import INDEX_NAME_BY_DISEASE
 
 MODEL = os.getenv("CLAUDE_MODEL", "claude-haiku-5-5")
 PROMPT_VERSION = "llm_verified_actions_v6"
@@ -166,7 +167,7 @@ def _signal_matches(kind: str, facts: dict[str, Any], signal: str) -> bool:
 
 
 # 오늘의 한 가지 "이걸 고른 이유" 문구 (멘토링 8번: 근거 링크만으로는 왜 골랐는지 안 보임)
-# 신호가 맞은 것만, 가이드의 신호 순서대로. 화면은 첫 줄만 보임. 예측은 "진단" 대신 "위험도 참고값"
+# 신호가 맞은 것만, 가이드의 신호 순서대로. 화면은 첫 줄만 보임. 예측은 "진단" 대신 "관리 지수 참고값"
 _REASON_TEXT = {
     "is_hypertension_diagnosed": "설문에서 고혈압을 진단받았다고 답해서 골랐어요.",
     "is_diabetes_diagnosed": "설문에서 당뇨병을 진단받았다고 답해서 골랐어요.",
@@ -177,7 +178,6 @@ _REASON_TEXT = {
     "has_short_weekday_sleep": "평일 잠이 7시간보다 짧아서 골랐어요.",
     "has_reported_alcohol": "설문에서 한 달에 한 번 이상 술을 마신다고 답해서 골랐어요.",
 }
-_DISEASE_NAME = {"hypertension": "고혈압", "diabetes": "당뇨병"}
 _LEVEL_NAME = {"HIGH": "높음으로", "CAUTION": "주의로"}
 
 
@@ -190,7 +190,8 @@ def daily_reasons(guide: Evidence, facts: dict[str, Any]) -> list[str]:
         disease = _ELEVATED_SIGNALS.get(signal)
         if disease is not None:
             level = _LEVEL_NAME[facts[f"{disease}_risk_level"]]
-            reasons.append(f"{_DISEASE_NAME[disease]} 위험도 참고값이 {level} 나와서 골랐어요.")
+            # 12/14 "위험도" 대신 화면 이름(혈당, 혈압 관리 지수)
+            reasons.append(f"{INDEX_NAME_BY_DISEASE[disease.upper()]} 참고값이 {level} 나와서 골랐어요.")
         elif signal in _REASON_TEXT:
             reasons.append(_REASON_TEXT[signal])
     return reasons

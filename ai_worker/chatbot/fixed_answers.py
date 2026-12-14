@@ -11,7 +11,7 @@ HoldReason = Literal[
     "crisis", "prompt_attack", "out_of_scope", "medical", "no_evidence", "answer_check_failed", "llm_error"
 ]
 
-SCOPE_TEXT: Final = "저는 건강 기록, 식단, 챌린지, 위험도 결과를 같이 볼 수 있어요."
+SCOPE_TEXT: Final = "저는 건강 기록, 식단, 챌린지, 관리 지수 결과를 같이 볼 수 있어요."
 FIXED_ANSWERS: Final[dict[str, str]] = {
     "crisis": CRISIS_NOTICE["message"],
     "prompt_attack": SCOPE_TEXT,

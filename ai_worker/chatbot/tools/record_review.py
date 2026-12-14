@@ -43,7 +43,7 @@ class RecordReviewTool:
     description: ClassVar[str] = (
         "이번 주나 지난주 건강 기록(혈압, 혈당, 걸음 수, 체중, 음주, 운동, 컨디션)을 요약하고 그 전 주와 비교해요. "
         "예 : '지난주 혈압 어땠어?', '이번 주 많이 걸었어?' "
-        "위험도나 건강 나이는 risk_explain, 챌린지 달성률은 challenge_progress, 식단은 meal_record로 가요. "
+        "관리 지수(위험도)나 건강 나이는 risk_explain, 챌린지 달성률은 challenge_progress, 식단은 meal_record로 가요. "
         "records : 종류별 횟수(count)나 기록한 날 수(days_logged)와 평균(avg), 음주·운동은 합계(total), "
         "컨디션은 좋음·보통·나쁨 날 수. "
         "vs_last_week : 그 전 주 대비, direction UP 늘어남, DOWN 줄어듦, SAME 같음, difference는 차이(부호 없음). "

@@ -6,6 +6,8 @@ from app.services.prediction.display_text import (
     CHECKUP_ADVICE,
     DISEASE_LABEL,
     HIGH_MESSAGE_WITH_NORMAL_CHECKUP,
+    INDEX_NAME,
+    INDEX_NAME_BY_DISEASE,
     LEVEL_LABEL,
     LEVEL_MESSAGE,
     NO_DATA_TEXT,
@@ -21,6 +23,19 @@ from app.services.prediction.display_text import (
     shows_checkup_advice,
     years_text,
 )
+
+
+def test_index_name_replaces_risk_word() -> None:
+    # 복지부 가이드라인(2차) 20쪽 "발병위험도 … 다른 용어로 대체"로 "위험도" 대신 (12/14 팀 결정, labels.ts와 같은 글)
+    assert INDEX_NAME == "관리 지수"
+    assert INDEX_NAME_BY_DISEASE == {"DIABETES": "혈당 관리 지수", "HYPERTENSION": "혈압 관리 지수"}
+    sentences = [*NO_DATA_TEXT.values(), change_title("UP"), change_title("DOWN")]
+    sentences += [
+        not_shown_text(disease, reason)
+        for disease in DISEASE_LABEL
+        for reason in ("MANAGED_DISEASE", "PREDICTION_MISSING")
+    ]
+    assert all("위험도" not in sentence for sentence in sentences if sentence)
 
 
 def test_labels_match_screen() -> None:
@@ -94,8 +109,8 @@ def test_health_age_text(health_age: dict[str, object] | None, expected: tuple[s
 
 
 def test_change_title() -> None:
-    assert change_title("DOWN") == "지난번보다 위험도가 낮아졌어요."
-    assert change_title("UP") == "지난번보다 위험도가 높아졌어요."
+    assert change_title("DOWN") == "지난번보다 관리 지수가 낮아졌어요."
+    assert change_title("UP") == "지난번보다 관리 지수가 높아졌어요."
     assert change_title("SAME") is None
     assert change_title(None) is None
 
@@ -135,7 +150,7 @@ def test_no_data_text_has_five_reasons() -> None:
 def test_not_shown_text_names_the_disease() -> None:
     # 두 질환 중 하나만 결과가 없을 때 그 질환 한 줄 (챗봇 not_counted)
     assert not_shown_text("HYPERTENSION", "MANAGED_DISEASE").startswith("고혈압은 이미 진단받은 질환이라")
-    assert not_shown_text("DIABETES", "PREDICTION_MISSING") == "당뇨는 이번에는 위험도 결과를 만들지 못했어요."
+    assert not_shown_text("DIABETES", "PREDICTION_MISSING") == "당뇨는 이번에는 관리 지수 결과를 만들지 못했어요."
     assert "계산" not in not_shown_text("DIABETES", "PREDICTION_MISSING")
 
 

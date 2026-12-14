@@ -49,8 +49,8 @@ const detail = (
 
 describe('compareGroups (S-09 지난번과 비교)', () => {
   it('문구는 기록 탭과 같은 상수, 제목은 "지난번과 비교" (12/1 성은 님)', () => {
-    expect(CHANGE_TITLE.DOWN).toBe('지난번보다 위험도가 낮아졌어요.')
-    expect(CHANGE_TITLE.UP).toBe('지난번보다 위험도가 높아졌어요.')
+    expect(CHANGE_TITLE.DOWN).toBe('지난번보다 관리 지수가 낮아졌어요.')
+    expect(CHANGE_TITLE.UP).toBe('지난번보다 관리 지수가 높아졌어요.')
     expect(COMPARE_TITLE).toBe('지난번과 비교')
   })
 

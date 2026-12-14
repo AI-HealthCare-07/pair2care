@@ -1,6 +1,6 @@
 """예측 화면 문구를 서버에도 둠 (api.md 5-3, docs/chatbot-common-frame.md 요인 문장 위치).
 
-위험도 Tool(챗봇)이 화면과 같은 문장을 말하게 하려는 것. 문구 원본은 프론트
+챗봇 위험도 Tool(risk_explain)이 화면과 같은 문장을 말하게 하려는 것. 문구 원본은 프론트
 frontend/src/prediction/labels.ts, healthAge.ts, frontend/src/records/riskTrend.ts.
 화면이 이 문구를 쓰게 바뀌기 전까지는 한쪽을 고치면 다른 쪽도 같은 PR에서 고친다.
 """
@@ -14,6 +14,11 @@ from app.services.prediction.features import NOT_APPLICABLE
 from app.services.survey.questions import QUESTIONS
 
 DISEASE_LABEL: Final = {"DIABETES": "당뇨", "HYPERTENSION": "고혈압"}
+
+# 점수 이름 (labels.ts INDEX_NAME, INDEX_NAME_BY_DISEASE). 복지부 비의료 건강관리서비스 가이드라인(2차) 20쪽
+# "발병위험도 등 … 다른 용어로 대체 필요"로 "위험도"를 바꿈 (12/14 팀 결정). 복지부 답이 안 된다면 여기와 labels.ts만 고침
+INDEX_NAME: Final = "관리 지수"  # 두 질환을 같이 말할 때
+INDEX_NAME_BY_DISEASE: Final = {"DIABETES": "혈당 관리 지수", "HYPERTENSION": "혈압 관리 지수"}
 
 # 단계 글자와 단계별 한 줄 (labels.ts LEVEL_LABEL, LEVEL_MESSAGE)
 LEVEL_LABEL: Final = {"LOW": "낮음", "CAUTION": "주의", "HIGH": "높음"}
@@ -62,8 +67,8 @@ _COMPARE_TEXT: Final = {
 
 # 지난번과 비교 첫 줄 (riskTrend.ts CHANGE_TITLE, UP은 12/9 성은 확정: 낮아졌을 때와 같은 모양)
 _CHANGE_TITLE: Final = {
-    "DOWN": "지난번보다 위험도가 낮아졌어요.",
-    "UP": "지난번보다 위험도가 높아졌어요.",
+    "DOWN": f"지난번보다 {INDEX_NAME}가 낮아졌어요.",
+    "UP": f"지난번보다 {INDEX_NAME}가 높아졌어요.",
 }
 
 # 달라진 응답 이름 (riskTrend.ts INPUT_NAME, 설문 값 11개)
@@ -118,20 +123,22 @@ GLUCOSE_BAND_TEXT: Final = {
     },
 }
 
-# 위험도를 보여 줄 수 없을 때 (챗봇 위험도 Tool no_data, 12/9 성은 확정. #321 화면 문장과 같음)
+# 점수를 보여 줄 수 없을 때 (챗봇 위험도 Tool no_data, 12/9 성은 확정. #321 화면 문장과 같음)
 NO_DATA_TEXT: Final = {
-    "MANAGED_DISEASE": "이미 진단받은 질환은 위험도를 보여 드리지 않아요. 담당 의료진과 꾸준히 관리해 보세요.",
-    "PREGNANT": "임신 중에는 몸 상태가 달라져 위험도가 정확하지 않아요. 담당 의료진과 먼저 상의해 주세요.",
-    "AGE_OUT_OF_RANGE": "입력하신 나이에서는 위험도를 보여 드리기 어려워요. 위험도는 만 30~69세를 대상으로 만들었어요.",
-    "NO_SURVEY": "아직 설문 기록이 없어요. 설문을 하면 위험도를 볼 수 있어요.",
+    "MANAGED_DISEASE": f"이미 진단받은 질환은 {INDEX_NAME}를 보여 드리지 않아요. 담당 의료진과 꾸준히 관리해 보세요.",
+    "PREGNANT": f"임신 중에는 몸 상태가 달라져 {INDEX_NAME}가 정확하지 않아요. 담당 의료진과 먼저 상의해 주세요.",
+    "AGE_OUT_OF_RANGE": (
+        f"입력하신 나이에서는 {INDEX_NAME}를 보여 드리기 어려워요. {INDEX_NAME}는 만 30~69세를 대상으로 만들었어요."
+    ),
+    "NO_SURVEY": f"아직 설문 기록이 없어요. 설문을 하면 {INDEX_NAME}를 볼 수 있어요.",
     # 화면 MISSING/FAILED 카드와 같은 경우(예측 행이 없음). "계산" 대신 사용자 말로 (12/9 규칙, 12/12 추가)
-    "PREDICTION_MISSING": "이번에는 위험도 결과를 만들지 못했어요. 결과 화면에서 다시 시도해 볼 수 있어요.",
+    "PREDICTION_MISSING": f"이번에는 {INDEX_NAME} 결과를 만들지 못했어요. 결과 화면에서 다시 시도해 볼 수 있어요.",
 }
 # 두 질환 중 하나만 결과가 없을 때 그 질환 한 줄 (챗봇 not_counted, 12/12). 화면은 카드 제목이 질환 이름이라 문장에 질환을 붙임
 _TOPIC: Final = {"DIABETES": "당뇨는", "HYPERTENSION": "고혈압은"}
 _NOT_SHOWN_TEXT: Final = {
-    "MANAGED_DISEASE": "이미 진단받은 질환이라 위험도를 보여 드리지 않아요. 담당 의료진과 꾸준히 관리해 보세요.",
-    "PREDICTION_MISSING": "이번에는 위험도 결과를 만들지 못했어요.",
+    "MANAGED_DISEASE": f"이미 진단받은 질환이라 {INDEX_NAME}를 보여 드리지 않아요. 담당 의료진과 꾸준히 관리해 보세요.",
+    "PREDICTION_MISSING": f"이번에는 {INDEX_NAME} 결과를 만들지 못했어요.",
 }
 # 병원 권유 줄 (labels.ts CHECKUP_ADVICE, 단계 HIGH 한 줄과 같은 글)
 CHECKUP_ADVICE: Final = LEVEL_MESSAGE["HIGH"]
@@ -231,7 +238,7 @@ def blood_pressure_text(blood_pressure: Mapping[str, Any]) -> str:
 
 
 def not_shown_text(disease: str, reason: str) -> str:
-    """한 질환만 결과가 없을 때 그 질환 한 줄. 예: "고혈압은 이미 진단받은 질환이라 위험도를 보여 드리지 않아요. …"."""
+    """한 질환만 결과가 없을 때 그 질환 한 줄. 예: "고혈압은 이미 진단받은 질환이라 관리 지수를 보여 드리지 않아요. …"."""
     return f"{_TOPIC[disease]} {_NOT_SHOWN_TEXT[reason]}"
 
 

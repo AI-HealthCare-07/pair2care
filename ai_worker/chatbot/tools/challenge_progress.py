@@ -31,7 +31,7 @@ class ChallengeProgressTool:
     description: ClassVar[str] = (
         "내가 참여 중인 챌린지들의 이번 주나 지난주 체크 횟수, 목표 합계, 달성률, 남은 횟수를 합계로 돌려줘요. "
         "예 : '이번 주 챌린지 얼마나 했어?', '목표 채우려면 몇 번 더 해야 돼?' "
-        "건강 기록은 record_review, 위험도나 건강 나이는 risk_explain, 오늘 추천은 daily_action으로 가요. "
+        "건강 기록은 record_review, 관리 지수(위험도)나 건강 나이는 risk_explain, 오늘 추천은 daily_action으로 가요. "
         "챌린지별 횟수와 짝꿍 기록은 없어서 합계로만 말해요. "
         "checked_count : 실제 체크 수, counted_checks : 목표 안에서 센 수(목표를 넘긴 체크는 다른 챌린지에 안 더함), "
         "target_basis CURRENT_TARGET : 지난주 체크를 지금 목표로 센 값이라 '지금 목표 기준'이라고 꼭 말함, "

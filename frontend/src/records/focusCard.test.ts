@@ -32,24 +32,24 @@ describe('buildFocusCard 경우 나누기', () => {
   it('우선 질환이 관리 중이면 latest_risk에 그 행이 없어도 관리 중 카드', () => {
     const card = buildFocusCard(summary({ priority_disease: 'HYPERTENSION', managed_diseases: ['HYPERTENSION'] }))
     expect(card).toMatchObject({ kind: 'MANAGED', disease: 'HYPERTENSION', title: '고혈압 관리 중', extra: null })
-    expect(card).toMatchObject({ message: '이미 진단받은 질환은 위험도를 보여 드리지 않아요. 담당 의료진과 꾸준히 관리해 보세요.' })
+    expect(card).toMatchObject({ message: '이미 진단받은 질환은 관리 지수를 보여 드리지 않아요. 담당 의료진과 꾸준히 관리해 보세요.' })
   })
 
   it('관리 중인데 다른 질환이 주의, 높음이면 한 줄 덧붙임 (숨기지 않음), 낮음이면 없음', () => {
     const high = summary({ priority_disease: 'HYPERTENSION', managed_diseases: ['HYPERTENSION'], latest_risk: [risk('DIABETES', 'HIGH')] })
-    expect(buildFocusCard(high)).toMatchObject({ extra: '당뇨 위험도 참고값은 높음이에요.' })
+    expect(buildFocusCard(high)).toMatchObject({ extra: '혈당 관리 지수 참고값은 높음이에요.' })
     const caution = summary({ priority_disease: 'DIABETES', managed_diseases: ['DIABETES'], latest_risk: [risk('HYPERTENSION', 'CAUTION')] })
-    expect(buildFocusCard(caution)).toMatchObject({ extra: '고혈압 위험도 참고값은 주의예요.' })
+    expect(buildFocusCard(caution)).toMatchObject({ extra: '혈압 관리 지수 참고값은 주의예요.' })
     const low = summary({ priority_disease: 'DIABETES', managed_diseases: ['DIABETES'], latest_risk: [risk('HYPERTENSION', 'LOW')] })
     expect(buildFocusCard(low)).toMatchObject({ extra: null })
   })
 
   it('우선 질환이 주의, 높음이면 단계 카드 (위험도 참고값, 진단 표현 없음)', () => {
     const card = buildFocusCard(summary({ priority_disease: 'DIABETES', latest_risk: [risk('DIABETES', 'HIGH'), risk('HYPERTENSION', 'CAUTION')] }))
-    expect(card).toMatchObject({ kind: 'ELEVATED', disease: 'DIABETES', title: '당뇨 위험도 참고값이 높음이에요' })
+    expect(card).toMatchObject({ kind: 'ELEVATED', disease: 'DIABETES', title: '혈당 관리 지수 참고값이 높음이에요' })
     expect(card).toMatchObject({ message: '보건소나 병원에서 한 번 확인해 보길 권해요' })
     const caution = buildFocusCard(summary({ priority_disease: 'HYPERTENSION', latest_risk: [risk('HYPERTENSION', 'CAUTION')] }))
-    expect(caution).toMatchObject({ kind: 'ELEVATED', title: '고혈압 위험도 참고값이 주의예요' })
+    expect(caution).toMatchObject({ kind: 'ELEVATED', title: '혈압 관리 지수 참고값이 주의예요' })
   })
 
   it('우선 질환 행을 못 찾으면(관리 중도 아님) 카드 없음', () => {
@@ -136,7 +136,7 @@ describe('buildFocusCard 줄 내용', () => {
 describe('가짜 모드 7-3 경우 (기록 탭 ?mock=)', () => {
   it('경우마다 카드 종류가 맞게 나옴, 모르는 이름은 normal', () => {
     expect(buildFocusCard(mockDashboardSummary('normal', false))).toMatchObject({ kind: 'ELEVATED', disease: 'HYPERTENSION' })
-    expect(buildFocusCard(mockDashboardSummary('managed', false))).toMatchObject({ kind: 'MANAGED', disease: 'DIABETES', extra: '고혈압 위험도 참고값은 높음이에요.' })
+    expect(buildFocusCard(mockDashboardSummary('managed', false))).toMatchObject({ kind: 'MANAGED', disease: 'DIABETES', extra: '혈압 관리 지수 참고값은 높음이에요.' })
     expect(buildFocusCard(mockDashboardSummary('activity', false))).toMatchObject({ kind: 'ACTIVITY' })
     expect(buildFocusCard(mockDashboardSummary('no_survey', false))).toBeNull()
     expect(mockDashboardSummary('없는 이름', true)).toEqual(mockDashboardSummary('normal', true))

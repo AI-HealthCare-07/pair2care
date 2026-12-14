@@ -25,6 +25,7 @@ from app.services.prediction.criteria import (
     judge_metabolic_syndrome,
     merge_same_day,
 )
+from app.services.prediction.display_text import INDEX_NAME
 from app.services.prediction.features import build_input_snapshot, calculate_age
 from app.services.prediction.health_age import (
     NOT_EXPLAINED,
@@ -262,8 +263,8 @@ def summarize(prediction: RiskPrediction) -> dict[str, Any]:
 
 
 NO_SURVEY_DETAIL = "아직 설문 기록이 없어요."
-ALREADY_PREDICTED_DETAIL = "이미 계산된 위험도가 있어요."
-RETRY_FAILED_DETAIL = "위험도를 계산하지 못했어요. 잠시 후 다시 시도해 주세요."
+ALREADY_PREDICTED_DETAIL = f"이미 계산된 {INDEX_NAME}가 있어요."
+RETRY_FAILED_DETAIL = f"{INDEX_NAME}를 계산하지 못했어요. 잠시 후 다시 시도해 주세요."
 PREDICTION_NOT_FOUND_DETAIL = "예측 결과를 찾을 수 없어요."
 
 

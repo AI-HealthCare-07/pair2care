@@ -134,7 +134,7 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         # 두 질환 이유가 다르면 질환마다 한 줄 (진단받은 분께 "결과를 못 만들었어요"만 나가지 않게)
         result = await self.run_tool(latest(predictions=[], managed=["HYPERTENSION"]))
         text = RiskExplainTool().fallback_text(result)
-        self.assertIn("당뇨는 이번에는 위험도 결과를 만들지 못했어요.", text)
+        self.assertIn("당뇨는 이번에는 관리 지수 결과를 만들지 못했어요.", text)
         self.assertIn("고혈압은 이미 진단받은 질환이라", text)
 
     async def test_one_managed_other_ok_puts_managed_line_in_not_counted(self) -> None:
@@ -151,6 +151,7 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         self.assertEqual(result.status, "ok")
         (item,) = result.facts["diseases"]
         self.assertEqual(item["disease"], "당뇨")
+        self.assertEqual(item["index_name"], "혈당 관리 지수")  # 12/14 "위험도" 대신 화면 이름
         self.assertEqual((item["level"], item["level_label"]), ("CAUTION", "주의"))
         self.assertEqual(item["level_message"], "생활습관을 조금씩 바꿔 보면 좋아요")
         self.assertEqual((item["health_age"], item["health_age_compare"]), ("50대 수준", "실제 나이보다 높게 나왔어요"))
@@ -209,7 +210,9 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         (item,) = result.facts["diseases"]
         self.assertEqual(item["change"], "DOWN")
         inputs = [changed_input_text(c["feature"], c["before"], c["after"]) for c in changed]
-        self.assertEqual(item["change_text"], f"지난번보다 위험도가 낮아졌어요. 달라진 응답: {inputs[0]}, {inputs[1]}")
+        self.assertEqual(
+            item["change_text"], f"지난번보다 관리 지수가 낮아졌어요. 달라진 응답: {inputs[0]}, {inputs[1]}"
+        )
         for key in ("change_title", "changed_inputs"):
             self.assertNotIn(key, item)
         self.assertNotIn("37", json.dumps(result.facts))  # 지난 점수도 안 넘김
@@ -220,7 +223,7 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         details = {51: detail(51, changed_inputs=[], previous=previous), 52: detail(52)}
         result = await self.run_tool(latest(), details, disease="DIABETES")
         (item,) = result.facts["diseases"]
-        self.assertEqual(item["change_text"], "지난번보다 위험도가 높아졌어요.")
+        self.assertEqual(item["change_text"], "지난번보다 관리 지수가 높아졌어요.")
 
     async def test_same_or_unknown_change_is_not_said(self) -> None:
         # SAME이나 null이면 오르내림을 말하지 않음 (REQ-NFR-003, 화면 S-09와 같은 기준)
@@ -267,8 +270,8 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         body = latest(bands=bands)
         result = await self.run_tool(body, {51: detail(51, "LOW"), 52: detail(52, "HIGH")})
         text = RiskExplainTool().fallback_text(result)
-        self.assertIn("당뇨 위험도는 '낮음' 단계예요. 상대적으로 낮은 편이에요.", text)
-        self.assertIn("고혈압 위험도는 '높음' 단계예요.", text)
+        self.assertIn("혈당 관리 지수는 '낮음' 단계예요. 상대적으로 낮은 편이에요.", text)
+        self.assertIn("혈압 관리 지수는 '높음' 단계예요.", text)
         self.assertIn("수축기 혈압이 매우 높아요. 가능한 빨리 진료를 받아 보세요.", text)  # 안전 문장은 기본 문장에도
         self.assertTrue(text.endswith("자세한 내용은 결과 화면에서 볼 수 있어요."))
 
@@ -300,7 +303,7 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         result = await self.run_tool(latest(predictions=[], managed=["HYPERTENSION"]), disease="DIABETES")
         self.assertEqual(result.reason, "PREDICTION_MISSING")
         text = RiskExplainTool().fallback_text(result)
-        self.assertEqual(text, "당뇨는 이번에는 위험도 결과를 만들지 못했어요.")
+        self.assertEqual(text, "당뇨는 이번에는 관리 지수 결과를 만들지 못했어요.")
         self.assertNotIn("다시 시도", text)
 
     async def test_failed_screen_keeps_retry_sentence(self) -> None:
@@ -317,7 +320,7 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
             "hba1c": None,
         }
         managed_line = (
-            "고혈압은 이미 진단받은 질환이라 위험도를 보여 드리지 않아요. 담당 의료진과 꾸준히 관리해 보세요."
+            "고혈압은 이미 진단받은 질환이라 관리 지수를 보여 드리지 않아요. 담당 의료진과 꾸준히 관리해 보세요."
         )
         severe_line = "혈압이 매우 높아요. 가능한 빨리 진료를 받아 보세요."
         body = latest(predictions=[model_row("DIABETES", 51)], managed=["HYPERTENSION"], bands=bands)

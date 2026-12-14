@@ -15,6 +15,7 @@ import NumberAnswer from '../components/survey/NumberAnswer'
 import OptionList from '../components/survey/OptionList'
 import type { Question } from '../survey/types'
 import { thisMondayInSeoul } from '../weekly/week'
+import { INDEX_NAME } from '../prediction/labels'
 import {
   buildWeeklyBody,
   formFromWeeklyLog,
@@ -117,7 +118,7 @@ function WeeklyRecordForm({ weekStart, initial, loadFailed }: FormProps) {
       <TopBar title={TITLE} />
       <div className="survey-body">
         <h2 className="survey-title weekly-title">지난 1주일은 어땠나요?</h2>
-        <p className="survey-help">모두 선택이에요. 위험도 계산에는 쓰지 않고 기록과 추천에만 써요.</p>
+        <p className="survey-help">모두 선택이에요. {INDEX_NAME} 계산에는 쓰지 않고 기록과 추천에만 써요.</p>
         {loadFailed && (
           <p className="survey-notice" role="status">
             이번 주 기록을 불러오지 못했어요. 입력한 칸만 저장돼요.

@@ -6,13 +6,14 @@
 // 하단 "건강 습관 챌린지 만들기" 버튼은 챌린지 만들기 화면이 생기면 붙임 (팀장님 11/25: 화면 전까지 숨김)
 
 import type { SkippedReason } from '../../api/predictions'
+import { INDEX_NAME } from '../../prediction/labels'
 import './prediction.css'
 
 const TIPS = ['몸 상태에 맞게 걷기 같은 운동을 꾸준히 (일주일에 150분 이상이 권장돼요)', '국, 찌개 국물은 덜 먹기', '1년에 한 번 혈압, 혈당 재 보기']
 
 const REASON_TEXT: Record<SkippedReason, string> = {
-  AGE_OUT_OF_RANGE: '입력하신 나이에서는 위험도를 보여 드리기 어려워요. 위험도는 만 30~69세를 대상으로 만들었어요.',
-  PREGNANT: '임신 중에는 몸 상태가 달라져 위험도가 정확하지 않아요. 담당 의료진과 먼저 상의해 주세요.',
+  AGE_OUT_OF_RANGE: `입력하신 나이에서는 ${INDEX_NAME}를 보여 드리기 어려워요. ${INDEX_NAME}는 만 30~69세를 대상으로 만들었어요.`,
+  PREGNANT: `임신 중에는 몸 상태가 달라져 ${INDEX_NAME}가 정확하지 않아요. 담당 의료진과 먼저 상의해 주세요.`,
 }
 
 export default function GeneralGuide({ reason }: { reason: SkippedReason }) {

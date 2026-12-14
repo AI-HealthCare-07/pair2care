@@ -119,7 +119,7 @@ class RecommendationTests(unittest.IsolatedAsyncioTestCase):
         }
         result = await generate_recommendation("DAILY_ACTION", facts, selector=FakeSelector("htn_movement"))
         source = result.sources[0]
-        self.assertEqual(source["reasons"], ["고혈압 위험도 참고값이 주의로 나와서 골랐어요."])
+        self.assertEqual(source["reasons"], ["혈압 관리 지수 참고값이 주의로 나와서 골랐어요."])
 
         result = await generate_recommendation(
             "MEAL_ALTERNATIVE", {"sodium_mg": 1200, "is_broth_dish": True}, selector=FakeSelector("htn_less_salt")

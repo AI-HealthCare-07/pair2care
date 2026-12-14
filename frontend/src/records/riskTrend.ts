@@ -8,6 +8,7 @@ import type { ChangedInput, ModelPredictionDetail, CheckupPredictionDetail } fro
 import type { TrendPoint, TrendSeries } from '../api/dashboard'
 import { SURVEY_DEFINITION_ONBOARDING } from '../survey/definition'
 import { healthAgeLine } from '../prediction/healthAge'
+import { INDEX_NAME } from '../prediction/labels'
 
 export const TREND_WEEKS = 4 // Figma M07: 1주차~4주차
 
@@ -22,7 +23,7 @@ export function trendCardKind(series: TrendSeries | undefined): 'MANAGED' | 'TRE
  * 관리 중일 때 추이 자리 한 줄. 맨 위 맞춤 카드 제목이 이미 "○○ 관리 중"이라 같은 말을 되풀이하지 않고,
  * 이 자리에 왜 막대가 없는지만 말함 (#359 지연 님). 진단받은 질환은 예측하지 않음 (api.md 5-0 managed_diseases)
  */
-export const MANAGED_TREND_NOTE = '관리 중인 질환이라 위험도 추이를 따로 계산하지 않아요.'
+export const MANAGED_TREND_NOTE = `관리 중인 질환이라 ${INDEX_NAME} 추이를 따로 계산하지 않아요.`
 
 /** "2026-11-16" → "11/16 주" */
 export function weekLabel(weekStart: string): string {
@@ -47,8 +48,8 @@ export function movedPrediction(points: TrendPoint[]): { id: number; change: Sco
 
 /** 첫 줄 문구 (기록 탭 추이 카드, S-09 "지난번과 비교"에 같이 씀). 서버 display_text.py _CHANGE_TITLE과 같은 글 (12/9 성은 님 확정) */
 export const CHANGE_TITLE: Record<ScoreChange, string> = {
-  DOWN: '지난번보다 위험도가 낮아졌어요.',
-  UP: '지난번보다 위험도가 높아졌어요.',
+  DOWN: `지난번보다 ${INDEX_NAME}가 낮아졌어요.`,
+  UP: `지난번보다 ${INDEX_NAME}가 높아졌어요.`,
 }
 
 export interface ChangeNote {
