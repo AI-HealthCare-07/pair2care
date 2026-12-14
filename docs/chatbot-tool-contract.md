@@ -214,7 +214,7 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 | `level_message` | 항상 | 단계 한 줄. 모델 HIGH인데 그 질환 검진 기준(`CHECKUP_CRITERIA` 행)이 LOW면 바뀐 문장. 기준표 행은 `checkup_bands`가 있을 때만 씀(1년 넘은 검진이면 null, `view.ts` criteriaOf) | `view.ts` levelMessage |
 | `health_age`, `health_age_compare` | 5-3 `health_age`가 있을 때. 범위 밖이면 "30세 미만 수준", "69세 초과 수준" | "50대 수준", "실제 나이보다 높게 나왔어요" | 건강 나이 카드 |
 | `factors[]` | 문장이 있는 요인이 하나라도 있을 때, 최대 3개 | `{"text": "체중(BMI)이 같은 성별 평균보다 높아요", "years": "+5~9살"}`. 5-3 `years`가 없으면 `text`만 | 요인 카드 |
-| `change`, `change_title`, `changed_inputs` | 5-3 `previous.change`가 UP, DOWN일 때만. SAME, null이면 셋 다 없음 | `DOWN`, "지난번보다 위험도가 낮아졌어요.", ["체중 80 → 78.2kg"] | 지난번 비교 (REQ-NFR-003, S-09) |
+| `change`, `change_text` | 5-3 `previous.change`가 UP, DOWN일 때만. SAME, null이면 둘 다 없음. 오르내림과 달라진 응답을 한 문장으로 묶음(따로 넘기면 LLM이 오르내림만 말함, 12/14 운영 확인). 달라진 응답이 없으면 오르내림만 | `DOWN`, "지난번보다 위험도가 낮아졌어요. 달라진 응답: 체중 80 → 78.2kg" | 지난번 비교 (REQ-NFR-003, S-09) |
 | `checkup_lines` | 그 질환 검진 값이 있을 때 | 고혈압 = 혈압 한 줄, 당뇨 = 넣은 값마다 (공복혈당 → 당화혈색소) | `view.ts` checkupLines |
 | `checkup_advice` | 그 질환 검진 기준(위와 같이 `checkup_bands`가 있을 때만)이 LOW, 없음이 아니고, 모델이 HIGH가 아니고, 고혈압 혈압 매우 높음이 아닐 때 | "보건소나 병원에서 한 번 확인해 보길 권해요" | `view.ts` shouldShowAdvice |
 
