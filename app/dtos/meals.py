@@ -1,4 +1,4 @@
-"""10장 식단 요청 (api.md 10-5)."""
+"""10장 식단 요청·응답 (api.md 10-1·10-5)."""
 
 from datetime import datetime
 from decimal import Decimal
@@ -6,7 +6,17 @@ from typing import Final
 
 from pydantic import BaseModel, field_validator
 
+from app.models.meals import MealStatus
+
 PORTIONS: Final = (Decimal("0.5"), Decimal("1.0"), Decimal("1.5"))
+
+
+class MealQueued(BaseModel):
+    """10-1 202. status는 보통 PENDING, 큐 응답만 잃고 워커가 먼저 가져간 경우에만 지금 상태."""
+
+    meal_id: int
+    task_id: str
+    status: MealStatus
 
 
 class MealUpdateRequest(BaseModel):
