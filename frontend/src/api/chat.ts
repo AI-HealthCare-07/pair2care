@@ -43,6 +43,16 @@ export function historyOf(turns: ChatTurn[]): { question: string; answer: string
     .map(({ question, answer }) => ({ question, answer: answer.slice(0, MAX_HISTORY_ANSWER) }))
 }
 
+/** "다시 확인하기"로 받은 답을 그 턴에만 넣음 (질문은 그대로, 다시 늦으면 lateTaskId도 새 답 것으로) */
+export function withRecheckedAnswer(turns: ChatTurn[], index: number, answer: ChatAnswer): ChatTurn[] {
+  return turns.map((turn, at) => (at === index ? { question: turn.question, ...answer } : turn))
+}
+
+/** 답을 기다리거나 늦은 답을 다시 확인하는 중엔 새 질문과 다른 턴 확인을 막음 (취소가 엉키지 않게) */
+export function isChatBusy(pending: string | null, rechecking: number | null): boolean {
+  return pending !== null || rechecking !== null
+}
+
 interface AnswerBody {
   task_id: string | null
   status: 'PENDING' | 'COMPLETED' | 'FAILED'

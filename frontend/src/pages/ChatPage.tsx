@@ -4,7 +4,7 @@
 //  - 위기 표현은 109 카드, 나머지 멈춤 답은 받은 문장 그대로 (13-2 hold_reason)
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { askQuestion, isChatEnabled, waitAnswer, type ChatTurn } from '../api/chat'
+import { askQuestion, isChatBusy, isChatEnabled, waitAnswer, withRecheckedAnswer, type ChatTurn } from '../api/chat'
 import { ApiError } from '../api/client'
 import Button from '../components/common/Button'
 import Chip from '../components/common/Chip'
@@ -38,7 +38,7 @@ export default function ChatPage() {
 
   async function ask(text: string) {
     const question = text.trim()
-    if (!question || pending || rechecking !== null) return // 다시 확인하는 중엔 새 질문을 막음 (취소가 엉키지 않게)
+    if (!question || isChatBusy(pending, rechecking)) return // 다시 확인하는 중엔 새 질문을 막음 (취소가 엉키지 않게)
     setDraft('')
     setError(null)
     setPending(question)
@@ -58,14 +58,14 @@ export default function ChatPage() {
 
   // 늦은 답(PENDING 그대로)은 같은 작업 ID로 이어서 확인 (#375). 질문을 다시 보내지 않아 하루 횟수도 안 씀
   async function recheck(index: number, taskId: string) {
-    if (pending || rechecking !== null) return
+    if (isChatBusy(pending, rechecking)) return
     setError(null)
     setRechecking(index)
     const current = new AbortController()
     controller.current = current
     try {
       const answer = await waitAnswer(taskId, current.signal)
-      setTurns((prev) => prev.map((turn, at) => (at === index ? { question: turn.question, ...answer } : turn)))
+      setTurns((prev) => withRecheckedAnswer(prev, index, answer))
     } catch (problem) {
       if (current.signal.aborted) return
       setError(problem instanceof ApiError ? problem.message : '답을 받지 못했어요. 잠시 후 다시 물어봐 주세요.')

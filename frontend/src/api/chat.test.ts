@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { askQuestion, FAILED_TEXT, historyOf, LATE_TEXT, MAX_CHECKS, MAX_HISTORY_ANSWER, MAX_WAIT_MS, waitAnswer, type ChatTurn } from './chat'
+import { askQuestion, FAILED_TEXT, historyOf, isChatBusy, LATE_TEXT, MAX_CHECKS, MAX_HISTORY_ANSWER, MAX_WAIT_MS, waitAnswer, withRecheckedAnswer, type ChatTurn } from './chat'
 import { apiFetch } from './client'
 import { waitForTask } from './events'
 
@@ -86,5 +86,25 @@ describe('askQuestion, waitAnswer (13-1, 13-2, #375)', () => {
 
   it('늦은 턴은 history에 안 넣음', () => {
     expect(historyOf([{ question: 'q', answer: LATE_TEXT, holdReason: null, lateTaskId: 't1' }])).toEqual([])
+  })
+})
+
+describe('다시 확인하기 (#381 현지 리뷰)', () => {
+  const late: ChatTurn = { question: '늦은 질문', answer: LATE_TEXT, holdReason: null, lateTaskId: 'task-9' }
+
+  it('받은 답은 그 턴에만 들어가고 질문은 그대로, 작업 ID는 지워짐', () => {
+    const turns = [turn('1'), late, turn('3')]
+    const next = withRecheckedAnswer(turns, 1, { answer: '이제 온 답', holdReason: null })
+    expect(next).toEqual([turn('1'), { question: '늦은 질문', answer: '이제 온 답', holdReason: null }, turn('3')])
+    expect(turns[1]).toBe(late) // 원래 배열은 안 바꿈
+  })
+  it('또 늦으면 새 작업 ID를 들고 있어서 버튼이 남음', () => {
+    const next = withRecheckedAnswer([late], 0, { answer: LATE_TEXT, holdReason: null, lateTaskId: 'task-9' })
+    expect(next[0].lateTaskId).toBe('task-9')
+  })
+  it('다시 확인하는 중이거나 답을 기다리는 중엔 새 질문을 막음', () => {
+    expect(isChatBusy(null, null)).toBe(false)
+    expect(isChatBusy(null, 0)).toBe(true) // 0번 턴 확인 중
+    expect(isChatBusy('질문', null)).toBe(true)
   })
 })
