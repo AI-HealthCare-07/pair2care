@@ -170,7 +170,7 @@ def _no_result_lines(latest: dict[str, Any], missing: list[tuple[str, NoDataReas
 
     이유가 하나면 화면과 같은 문장 한 번(+ 관리 중 검진 줄). 질환마다 이유가 다르면 질환별 문장.
     예측 실패의 다시 계산 안내는 화면이 FAILED(예측 0개, 관리 중 0개)일 때만, 그래야 다시 계산 버튼이 있음
-    (view.ts buildPredictionView, #384 CodeRabbit). 아니면 질환별 문장("이번에는 위험도 결과를 만들지 못했어요.")
+    (view.ts buildPredictionView, #384 CodeRabbit). 아니면 질환별 문장("이번에는 관리 지수 결과를 만들지 못했어요.")
     """
     reasons = {reason for _, reason in missing}
     reason = missing[0][1]
