@@ -232,6 +232,9 @@ class IntentAndInputTests(IsolatedAsyncioTestCase):
         assert await classify_intent("약식후에 먹어도 돼?") == "MEDICAL"  # 약 + 식후
         assert await classify_intent("약식 먹어도 돼?") == "HEALTH_RECORD"
         assert await classify_intent("약밥은 먹어도 괜찮아?") == "HEALTH_RECORD"
+        assert await classify_intent("약밥과 우유 먹어도 괜찮아?") == "HEALTH_RECORD"
+        assert await classify_intent("약과랑 우유 먹어도 돼?") == "HEALTH_RECORD"
+        assert await classify_intent("약밥과 같이 혈압약 먹어도 돼?") == "MEDICAL"  # 같이 먹는 말이 있으면 약
         assert await classify_intent("예약을 바꾸고 싶어") == "OUT_OF_SCOPE"  # "약" 한 글자로 안 걸림
         assert await classify_intent("나 당뇨일 가능성 있어?") == "HEALTH_RECORD"
 
