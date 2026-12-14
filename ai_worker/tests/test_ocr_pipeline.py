@@ -318,18 +318,17 @@ class ReviewFixTests(IsolatedAsyncioTestCase):
 
     def test_name_without_label_is_masked(self) -> None:
         # 라벨 없는 머리말 이름도 LLM에 안 감 (REQ-NFR-010, #382 현지 리뷰)
-        assert mask_lines(["홍길동 님의 건강검진 결과", "김영희님 검진 결과", "홍길동 귀하", "공복혈당 108"]) == [
-            "[가림] 님의 건강검진 결과",
-            "[가림]님 검진 결과",
-            "[가림] 귀하",
-            "공복혈당 108",
+        # 님, 귀하가 붙은 줄은 통째로 빠짐. 낱자로 띄워 읽거나 앞말과 붙은 이름도 (#382 CodeRabbit)
+        header = [
+            "홍길동 님의 건강검진 결과",
+            "김영희님 검진 결과",
+            "홍길동 귀하",
+            "홍 길 동 님의 건강검진 결과",
+            "검진결과홍길동님",
         ]
-        # OCR이 낱자로 읽은 이름, 앞 낱말은 그대로 (#382 CodeRabbit)
-        assert mask_lines(["홍 길 동 님의 건강검진 결과", "검진 결과 홍길동 님", "공복혈당 108 mg/dL <100"]) == [
-            "[가림] 님의 건강검진 결과",
-            "검진 결과 [가림] 님",
-            "공복혈당 108 mg/dL <100",
-        ]
+        assert mask_lines([*header, "공복혈당 108 mg/dL <100"]) == ["공복혈당 108 mg/dL <100"]
+        # 같은 줄의 검진일 조각은 남김 (성명 라벨 줄과 같게)
+        assert mask_lines(["홍길동 님 검진일 2025.08.02"]) == ["검진일 2025.08.02"]
 
     def test_plain_rrn_and_phone_are_masked(self) -> None:
         assert mask_lines(["비고 8003151234567", "비고 01012345678", "공복혈당 108"]) == [
