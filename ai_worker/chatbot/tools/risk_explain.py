@@ -240,6 +240,9 @@ class RiskExplainTool:
         lines: list[str] = []
         for item in result.facts["diseases"]:
             lines.append(f"{item['index_name']}는 '{item['level_label']}' 단계예요. {item['level_message']}.")
+            change_text = item.get("change_text")
+            if change_text:  # "지난번보다 올랐어?"에 대체 답변이 나가도 오르내림은 답하게 (12/14 운영 확인)
+                lines.append(change_text if change_text.endswith(".") else f"{change_text}.")
             lines += _sentences(item.get("checkup_lines", []))
             if item.get("checkup_advice"):  # 화면처럼 검진 줄 뒤에 (#384 CodeRabbit)
                 lines.append(f"{item['checkup_advice']}.")

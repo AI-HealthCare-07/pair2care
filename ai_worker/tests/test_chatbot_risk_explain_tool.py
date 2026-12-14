@@ -275,6 +275,23 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         self.assertIn("수축기 혈압이 매우 높아요. 가능한 빨리 진료를 받아 보세요.", text)  # 안전 문장은 기본 문장에도
         self.assertTrue(text.endswith("자세한 내용은 결과 화면에서 볼 수 있어요."))
 
+    async def test_fallback_text_keeps_change_text(self) -> None:
+        # 운영(v1.5.13)에서 "지난번보다 위험도가 올랐어?"에 대체 답변이 나갔는데 오르내림이 빠져 질문에 답을 못 함 (12/14)
+        # → 대체 답변에도 단계 줄 바로 뒤에 change_text를 문장으로 붙임
+        changed = [{"feature": "weight_kg", "before": 80.0, "after": 78.2, "direction": "DOWN"}]
+        down = {"id": 40, "score": 37, "level": "CAUTION", "comparable_score": 36, "change": "DOWN"}
+        up = {"id": 41, "score": 30, "level": "CAUTION", "comparable_score": 30, "change": "UP"}
+        details = {
+            51: detail(51, changed_inputs=changed, previous=down),
+            52: detail(52, changed_inputs=[], previous=up),
+        }
+        result = await self.run_tool(latest(), details)
+        text = RiskExplainTool().fallback_text(result)
+        input_text = changed_input_text("weight_kg", 80.0, 78.2)
+        level_line = f"혈당 관리 지수는 '주의' 단계예요. {LEVEL_MESSAGE['CAUTION']}."
+        self.assertIn(f"{level_line}\n지난번보다 관리 지수가 낮아졌어요. 달라진 응답: {input_text}.\n", text)
+        self.assertIn("\n지난번보다 관리 지수가 높아졌어요.\n", text)  # 이미 마침표로 끝나면 하나 더 붙이지 않음
+
     async def test_diseases_follow_screen_order(self) -> None:
         # 결과 화면 카드는 고혈압 → 당뇨 (labels.ts DISEASE_ORDER, #384 리뷰 대조)
         result = await self.run_tool(latest())
