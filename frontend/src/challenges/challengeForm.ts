@@ -98,3 +98,16 @@ export function availableTemplates(templates: ChallengeTemplate[], challenges: C
   const inUse = new Set(challenges.map((challenge) => challenge.challenge_template_id).filter((id) => id != null))
   return templates.filter((template) => !inUse.has(template.id))
 }
+
+/** 체크, 취소가 저장된 줄만 바로 바꿈 (오늘 체크 여부, 이번 주 횟수). 목록을 다시 받기 전에 화면을 맞추는 용도 (#397) */
+export function applyTodayCheck(items: Challenge[], id: number, checked: boolean): Challenge[] {
+  return items.map((item) =>
+    item.id !== id || item.checked_today === checked
+      ? item
+      : {
+          ...item,
+          checked_today: checked,
+          this_week: { ...item.this_week, checked: Math.max(0, item.this_week.checked + (checked ? 1 : -1)) },
+        },
+  )
+}

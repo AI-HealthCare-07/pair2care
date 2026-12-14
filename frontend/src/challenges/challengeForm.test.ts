@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Challenge, ChallengeTemplate } from '../api/challenges'
-import { availableTemplates, challengeSubText, clampTimesPerWeek, pastChallengeText,
+import { applyTodayCheck, availableTemplates, challengeSubText, clampTimesPerWeek, pastChallengeText,
   retryChallengePath, formErrors, toCreateRequest, type ChallengeForm } from './challengeForm'
 
 const TODAY = '2026-12-03'
@@ -146,5 +146,23 @@ describe('retryChallengePath (끝난 챌린지 다시 도전하기, #354)', () =
   it('주 목표는 1~7로 맞춤, 직접 만든 거면 습관 고르기부터', () => {
     expect(retryChallengePath(1, 9)).toBe('/challenges/new?template=1&times=7')
     expect(retryChallengePath(null, 3)).toBe('/challenges/new')
+  })
+})
+
+describe('applyTodayCheck (#397, 저장되면 그 줄만 바로 바꿈)', () => {
+  const row = (id: number, checked: number, today: boolean): Challenge => ({
+    id, title: '걷기', status: 'ACTIVE', my_status: 'JOINED', this_week: { checked, target: 3 }, checked_today: today, decision_required: false,
+  })
+
+  it('체크하면 오늘 체크와 이번 주 횟수가 하나 늘고, 다른 줄은 그대로', () => {
+    const [a, b] = applyTodayCheck([row(1, 1, false), row(2, 2, false)], 1, true)
+    expect([a.checked_today, a.this_week.checked]).toEqual([true, 2])
+    expect(b).toEqual(row(2, 2, false))
+  })
+
+  it('취소하면 하나 줄고 0 밑으로는 안 내려감, 이미 같은 상태면 안 바꿈', () => {
+    expect(applyTodayCheck([row(1, 0, true)], 1, false)[0].this_week.checked).toBe(0)
+    const same = row(1, 2, true)
+    expect(applyTodayCheck([same], 1, true)[0]).toBe(same)
   })
 })
