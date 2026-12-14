@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException, status
 
 from app.dtos.checkup_records import CheckupRecordCreateRequest, CheckupRecordUpdateRequest
-from app.models.checkup_records import CheckupRecord, CheckupSource
+from app.models.checkup_records import CheckupRecord
 from app.models.users import User
 from app.repositories.checkup_record_repository import CheckupRecordRepository
 from app.services.checkup_rules import CHECKUP_VALUE_FIELDS, check_checkup_values
@@ -27,7 +27,7 @@ class CheckupRecordService:
 
     async def create(self, user: User, data: CheckupRecordCreateRequest) -> dict[str, Any]:
         """4-1. 저장 → 최근 설문으로 다시 예측 (기준표 판정 행이 이 검진으로 생김)."""
-        values = data.model_dump() | {"source": CheckupSource.MANUAL}  # 4-6 결과지 인식 전까지 직접 입력만
+        values = data.model_dump()  # source : MANUAL(기본) 또는 화면이 보낸 OCR (4-6)
         check_checkup_values(values, today_kst())
         record = await self.checkup_repo.create(user.id, values)
         return {"checkup_record": serialize(record), **await self.prediction_service.repredict_latest(user)}

@@ -235,13 +235,17 @@ class TestCheckupRecordsAPI(TestCase):
         assert criteria.checkup_record_id is None  # FK SET NULL, 판정 당시 수치는 input_snapshot에 남음
         assert criteria.input_snapshot["fasting_glucose"] == 108  # 당뇨 기준표 행
 
-    async def test_source_is_always_manual(self) -> None:
-        # 4-6 결과지 인식 전까지 클라이언트가 OCR을 보내도 MANUAL (#103 리뷰)
+    async def test_source_defaults_to_manual_and_accepts_ocr(self) -> None:
+        # 4-6 결과지 인식으로 채운 값을 확인해 저장하면 OCR, 안 보내면 MANUAL. 모르는 값은 422 (12/12)
         async with new_client() as client:
             await self.login(client, "ck-source@example.com")
-            response = await client.post(URL, json=checkup_body(source="OCR"))
+            manual = await client.post(URL, json=checkup_body())
+            ocr = await client.post(URL, json=checkup_body(source="OCR"))
+            wrong = await client.post(URL, json=checkup_body(source="SCAN"))
 
-        assert response.json()["checkup_record"]["source"] == "MANUAL"
+        assert manual.json()["checkup_record"]["source"] == "MANUAL"
+        assert ocr.json()["checkup_record"]["source"] == "OCR"
+        assert wrong.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     async def test_moving_latest_record_older_repredicts_with_new_latest(self) -> None:
         # 가장 최근 검진의 날짜를 예전으로 옮기면 다른 기록이 최근 → 그 기록으로 다시 판정 (#103 리뷰)

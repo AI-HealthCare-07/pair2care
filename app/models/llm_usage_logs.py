@@ -14,6 +14,7 @@ class LlmFeature(StrEnum):
     MEAL_VISION = "MEAL_VISION"
     RAG_EMBEDDING = "RAG_EMBEDDING"
     CHATBOT_ANSWER = "CHATBOT_ANSWER"  # 챗봇 답 (13-3), LLM 호출마다 한 행. 칸 길이 16 안이라 마이그레이션 없음
+    CHECKUP_OCR = "CHECKUP_OCR"  # 결과지 인식 LLM 형식 맞춤 (4-6-3). 칸 길이 16 안이라 마이그레이션 없음
 
 
 class LlmUsageLog(models.Model):
