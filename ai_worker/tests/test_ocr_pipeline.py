@@ -1,12 +1,13 @@
 """결과지 인식 파이프라인 (ai_worker/ocr). 실제 CLOVA, LLM 없이 가상 결과지 글자와 스텁으로 확인함 (가상 데이터만)."""
 
+import os
 from datetime import date
 from decimal import Decimal
 from typing import Any
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock, patch
 
-from ai_worker.ocr.clova import OcrWord, words_from_response
+from ai_worker.ocr.clova import ClovaReader, OcrWord, words_from_response
 from ai_worker.ocr.document import is_garbled
 from ai_worker.ocr.fields import in_range, to_value
 from ai_worker.ocr.layout import group_lines
@@ -125,6 +126,13 @@ class LayoutMaskRegexTests(TestCase):
             parse("모르겠어요")
         with self.assertRaises(RuntimeError):
             words_from_response({"images": [{"inferResult": "ERROR"}]})
+
+
+class ClovaUrlTests(IsolatedAsyncioTestCase):
+    async def test_http_url_is_refused_before_sending(self) -> None:
+        with patch.dict(os.environ, {"CLOVA_OCR_INVOKE_URL": "http://ocr.example", "CLOVA_OCR_SECRET": "test-secret"}):
+            with self.assertRaises(RuntimeError):
+                await ClovaReader().read(b"image")
 
 
 class PipelineTests(IsolatedAsyncioTestCase):
@@ -337,6 +345,18 @@ class ReviewFixTests(IsolatedAsyncioTestCase):
             "비고 [가림]",
             "공복혈당 108",
         ]
+
+    def test_spaced_phone_is_masked_but_spaced_values_are_not(self) -> None:
+        # "연락처" 라벨이 윗줄에 따로 있으면 라벨 줄만 빠지고 번호 줄이 남던 구멍
+        assert mask_lines(["연락처", "010 1234 5678", "비고 011 234 5678"]) == ["[가림]", "비고 [가림]"]
+        assert mask_lines(["혈압 120 80 mmHg", "총콜레스테롤 210 1234 5678"]) == [
+            "혈압 120 80 mmHg",
+            "총콜레스테롤 210 1234 5678",
+        ]
+
+    def test_absurdly_large_number_is_dropped_before_int(self) -> None:
+        assert to_value("systolic_bp", "1e200000") is None
+        assert to_value("systolic_bp", "128") == 128
 
     def test_replacement_char_counts_as_garbled(self) -> None:
         assert is_garbled("�" * 30 + " 혈압")
