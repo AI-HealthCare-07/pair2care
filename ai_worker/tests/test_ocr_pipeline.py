@@ -324,6 +324,12 @@ class ReviewFixTests(IsolatedAsyncioTestCase):
             "[가림] 귀하",
             "공복혈당 108",
         ]
+        # OCR이 낱자로 읽은 이름, 앞 낱말은 그대로 (#382 CodeRabbit)
+        assert mask_lines(["홍 길 동 님의 건강검진 결과", "검진 결과 홍길동 님", "공복혈당 108 mg/dL <100"]) == [
+            "[가림] 님의 건강검진 결과",
+            "검진 결과 [가림] 님",
+            "공복혈당 108 mg/dL <100",
+        ]
 
     def test_plain_rrn_and_phone_are_masked(self) -> None:
         assert mask_lines(["비고 8003151234567", "비고 01012345678", "공복혈당 108"]) == [
