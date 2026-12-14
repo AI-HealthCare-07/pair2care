@@ -30,9 +30,11 @@ MEDICAL_PHRASES: Final = (
 DRUG_ONLY_PHRASES: Final = ("같이 먹어도", "먹어도 돼", "먹어도 괜찮", "안 먹어도")
 # 약 글자, 약 이름이 들어가도 약이 아닌 말 (수면제한은 #389 CodeRabbit)
 _NOT_DRUG: Final = ("예약", "약속", "약간", "수면제한")
-# 약이 든 음식은 낱말 맨 앞일 때만 뺌. "혈압약과 같이"의 "약과"는 약 + 조사라 그대로 둠 (#389 성은 리뷰)
-# "약과 같이", "약과 함께"도 약 + 조사로 봄. 음식 약과일 수도 있지만 헷갈리면 상담 안내 쪽 (#389 CodeRabbit)
-_DRUG_FOOD: Final = re.compile(r"(?<![가-힣])약(?:과(?!\s*(?:같이|함께|동시에|한꺼번에))|밥|식)")
+# 약이 든 음식(약과, 약밥, 약식)은 확실히 음식일 때만 뺌. 헷갈리면 약으로 남겨 상담 안내 쪽 (#389 성은 리뷰, CodeRabbit)
+# - 낱말 맨 앞 + 바로 뒤가 띄어쓰기, 조사, 문장부호, 끝일 때만 ("혈압약과"는 약 + 조사, "약식후"는 약 + 식후)
+# - 같이 먹는 말이 문장에 하나라도 있으면 안 뺌 ("약과 아침에 같이 먹어도 돼?")
+_DRUG_FOOD: Final = re.compile(r"(?<![가-힣])약(?:과|밥|식)(?=$|[\s?!.,을를이은는도만])")
+_TAKEN_TOGETHER: Final = re.compile(r"같이|함께|동시|한꺼번|복용")
 # "약" 글자 없이 부르는 흔한 약 이름 ("타이레놀 먹어도 괜찮아?", #380 성은 리뷰)
 DRUG_NAMES: Final = (
     "타이레놀",
@@ -90,7 +92,8 @@ HEALTH_WORDS: Final = (
 def _mentions_drug(question: str) -> bool:
     for word in _NOT_DRUG:
         question = question.replace(word, "")
-    question = _DRUG_FOOD.sub("", question)
+    if not _TAKEN_TOGETHER.search(question):
+        question = _DRUG_FOOD.sub("", question)
     return "약" in question or any(name in question for name in DRUG_NAMES)
 
 
