@@ -8,6 +8,7 @@ import type { CheckupKey } from '../checkup/checkupFields'
 const useMock = import.meta.env.VITE_USE_MOCK === 'true'
 const RECHECK_MS = 3000 // SSE 알림을 놓쳐도 이만큼마다 4-6-2를 다시 봄
 export const MAX_CHECKS = 20 // 3초 x 20 = 1분. 보통 4초 안팎 (CLOVA + LLM 한 번)
+export const MAX_WAIT_MS = 60_000 // 조회가 느려도 1분을 넘기지 않게 경과 시간으로도 끊음 (#381 chat.ts와 같게, #382 현지 리뷰)
 
 export type OcrKey = 'checked_on' | CheckupKey
 export type OcrValues = Partial<Record<OcrKey, string | number | null>>
@@ -41,7 +42,8 @@ export async function readCheckupPhoto(image: File, signal?: AbortSignal): Promi
   if (!res.ok) throw await toApiError(res)
   const { task_id: taskId } = (await res.json()) as { task_id: string }
   const stop = signal ?? new AbortController().signal
-  for (let check = 0; check < MAX_CHECKS; check++) {
+  const started = Date.now()
+  for (let check = 0; check < MAX_CHECKS && Date.now() - started < MAX_WAIT_MS; check++) {
     if (check > 0) await waitForTask((event) => event.task_id === taskId, RECHECK_MS, stop)
     const next = await apiFetch('/checkup-records/ocr/' + encodeURIComponent(taskId), { signal })
     if (next.status === 404) return { kind: 'failed', message: (await toApiError(next)).message }

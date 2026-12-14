@@ -25,6 +25,8 @@ _PHONE = re.compile(r"0\d{1,2}\s*[-.)]\s*\d{3,4}\s*[-.]\s*\d{4}")
 _RRN_PLAIN = re.compile(r"(?<!\d)\d{6}[1-8]\d{6}(?!\d)")
 _PHONE_PLAIN = re.compile(r"(?<!\d)01[016789]\d{7,8}(?!\d)")
 _EMAIL = re.compile(r"\S+@\S+")
+# 라벨 없는 머리말 "홍길동 님의 건강검진 결과", "홍길동 귀하" : 님, 귀하 앞 낱말을 가림 (#382 현지 리뷰)
+_HONORIFIC_NAME = re.compile(r"[가-힣]{2,4}(?=\s*(?:님|귀하))")
 # 결과지 머리말은 "성명 … 생년월일 … 검진일 2025년 08월 02일"이 한 줄이라, 그 줄을 빼도 검진일 조각만은 남김 (생년월일은 안 남김)
 _CHECKED_ON = re.compile(
     r"(?:검\s*진\s*일\s*자?|수\s*검\s*일|검\s*사\s*일)\s*[:：]?\s*20\d{2}\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2}\s*일?"
@@ -40,7 +42,7 @@ def mask_lines(lines: list[str]) -> list[str]:
             if checked_on := _CHECKED_ON.search(line):
                 masked.append(checked_on.group())
             continue
-        for pattern in (_RRN, _PHONE, _RRN_PLAIN, _PHONE_PLAIN, _EMAIL):
+        for pattern in (_RRN, _PHONE, _RRN_PLAIN, _PHONE_PLAIN, _EMAIL, _HONORIFIC_NAME):
             line = pattern.sub(MASK, line)
         masked.append(line)
     return masked

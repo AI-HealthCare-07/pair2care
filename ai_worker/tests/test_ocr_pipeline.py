@@ -316,6 +316,15 @@ class ReviewFixTests(IsolatedAsyncioTestCase):
         assert extract(["공복혈당 108 mg/dL <100", "중성지방 60 ~ 149 132"])["fasting_glucose"] == 108
         assert extract(["중성지방 60 ~ 149 132"])["triglyceride"] == 132
 
+    def test_name_without_label_is_masked(self) -> None:
+        # 라벨 없는 머리말 이름도 LLM에 안 감 (REQ-NFR-010, #382 현지 리뷰)
+        assert mask_lines(["홍길동 님의 건강검진 결과", "김영희님 검진 결과", "홍길동 귀하", "공복혈당 108"]) == [
+            "[가림] 님의 건강검진 결과",
+            "[가림]님 검진 결과",
+            "[가림] 귀하",
+            "공복혈당 108",
+        ]
+
     def test_plain_rrn_and_phone_are_masked(self) -> None:
         assert mask_lines(["비고 8003151234567", "비고 01012345678", "공복혈당 108"]) == [
             "비고 [가림]",

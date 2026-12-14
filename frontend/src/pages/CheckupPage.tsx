@@ -58,6 +58,8 @@ export default function CheckupPage() {
   const [needsCheck, setNeedsCheck] = useState<ReadonlySet<OcrKey>>(new Set())
   const [fromPhoto, setFromPhoto] = useState(false)
   const [dateFromPhoto, setDateFromPhoto] = useState(false)
+  // 사용자가 날짜를 직접 골랐으면 사진이 덮어쓰지 않음 (#382 현지 리뷰). 읽는 동안 고를 수도 있어서 ref
+  const dateEditedRef = useRef(false)
   // 결과지를 읽는 동안 바뀐 칸을 보려고 최신 값을 ref로도 들고 있음
   const textsRef = useRef(texts)
   const checkedOnRef = useRef(checkedOn)
@@ -92,8 +94,9 @@ export default function CheckupPage() {
       const value = values[field.key]
       if (value !== null && value !== undefined && !current[field.key]?.trim()) filled[field.key] = String(value)
     }
-    // 날짜는 사진으로 아직 안 채웠거나 사용자가 지웠으면 채움
-    const isDateFilled = typeof values.checked_on === 'string' && (!dateFromPhoto || !checkedOnRef.current)
+    // 날짜는 비었거나, 사용자가 안 고른 기본값(오늘)이고 사진으로도 아직 안 채웠을 때만 채움
+    const isDateEmpty = !checkedOnRef.current || (!dateEditedRef.current && !dateFromPhoto)
+    const isDateFilled = typeof values.checked_on === 'string' && isDateEmpty
     setTexts((prev) => ({ ...prev, ...filled }))
     if (isDateFilled) {
       setCheckedOn(values.checked_on as string)
@@ -159,6 +162,15 @@ export default function CheckupPage() {
     }
   }
 
+  // 사용자가 고친 칸은 확인 표시를 지움 (#382 현지 리뷰)
+  const clearCheck = (key: OcrKey) =>
+    setNeedsCheck((prev) => {
+      if (!prev.has(key)) return prev
+      const next = new Set(prev)
+      next.delete(key)
+      return next
+    })
+
   const renderField = (field: CheckupField) => (
     <Input
       key={field.key}
@@ -167,7 +179,10 @@ export default function CheckupPage() {
       placeholder={field.placeholder}
       inputMode={field.decimal ? 'decimal' : 'numeric'}
       value={texts[field.key] ?? ''}
-      onChange={(event) => setTexts((prev) => ({ ...prev, [field.key]: event.target.value }))}
+      onChange={(event) => {
+        setTexts((prev) => ({ ...prev, [field.key]: event.target.value }))
+        clearCheck(field.key)
+      }}
       error={fieldError?.key === field.key ? fieldError.message : undefined}
       hint={needsCheck.has(field.key) ? CHECK_HINT : undefined}
       className={needsCheck.has(field.key) ? 'checkup-field--check' : undefined}
@@ -210,7 +225,11 @@ export default function CheckupPage() {
           type="date"
           value={checkedOn}
           max={today}
-          onChange={(event) => setCheckedOn(event.target.value)}
+          onChange={(event) => {
+            dateEditedRef.current = true
+            setCheckedOn(event.target.value)
+            clearCheck('checked_on')
+          }}
           error={fieldError?.key === 'checked_on' ? fieldError.message : undefined}
           hint={needsCheck.has('checked_on') ? CHECK_HINT : undefined}
           className={needsCheck.has('checked_on') ? 'checkup-field--check' : undefined}
