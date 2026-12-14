@@ -22,8 +22,13 @@ PERSONAL_LABELS: Final = (
 _RRN = re.compile(r"\d{6}\s*-\s*[1-8*][\d*]{0,6}")  # 주민등록번호 (뒷자리 가림 포함)
 _PHONE = re.compile(r"0\d{1,2}\s*[-.)]\s*\d{3,4}\s*[-.]\s*\d{4}")
 # 구분자 없이 붙은 주민번호(13자리), 휴대폰(010 + 8자리). 검진 수치는 이렇게 길지 않음 (#382 CodeRabbit)
-_RRN_PLAIN = re.compile(r"(?<!\d)\d{6}[1-8]\d{6}(?!\d)")
+_RRN_PLAIN = re.compile(r"(?<!\d)\d{6}\s*[1-8]\d{6}(?!\d)")  # 띄어 쓴 "900101 1234567"도 (#392 CodeRabbit)
 _PHONE_PLAIN = re.compile(r"(?<!\d)01[016789]\d{7,8}(?!\d)")
+# 띄어 쓴 휴대폰 "010 1234 5678" (#391 CodeRabbit). 010~019로 시작하는 3-4-4 묶음만이라 "120 80" 같은 검사값은 안 걸림. "1,010 150"처럼 숫자 서식 안에서는 시작 안 함 (숫자 + 쉼표, 마침표 뒤만 막음. "비고,010 1234 5678"은 가림)
+_PHONE_SPACED = re.compile(
+    r"(?<!\d)010\s+\d{4}\s+\d{4}(?!\d)"  # 010은 늘 4-4라 "1.010 1234 5678"처럼 번호 매기기 뒤에 와도 가림 (#401 CodeRabbit)
+    r"|(?<!\d)(?<!\d[,.])01[016789]\s+\d{3,4}\s+\d{4}(?!\d)"  # 옛 번호(3-4-4)는 "1,010 150 2024" 같은 수치와 헷갈려 숫자 서식 뒤는 뺌
+)
 _EMAIL = re.compile(r"\S+@\S+")
 # 라벨 없는 머리말 "홍길동 님의 건강검진 결과", "검진결과홍길동님", "홍 길 동 귀하" : 님, 귀하가 붙은 줄은 통째로 뺌 (#382 현지 리뷰).
 # 이름 경계를 글자로 가르면 띄워 읽거나 앞말과 붙은 이름에서 구멍이 나서 줄 단위로 (#382 CodeRabbit). 머리말이라 수치는 없음
@@ -43,7 +48,7 @@ def mask_lines(lines: list[str]) -> list[str]:
             if checked_on := _CHECKED_ON.search(line):
                 masked.append(checked_on.group())
             continue
-        for pattern in (_RRN, _PHONE, _RRN_PLAIN, _PHONE_PLAIN, _EMAIL):
+        for pattern in (_RRN, _PHONE, _RRN_PLAIN, _PHONE_PLAIN, _PHONE_SPACED, _EMAIL):
             line = pattern.sub(MASK, line)
         masked.append(line)
     return masked

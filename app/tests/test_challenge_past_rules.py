@@ -8,14 +8,14 @@ from datetime import UTC, date, datetime
 import pytest
 
 from app.models.challenges import ChallengeStatus
-from app.services.challenges import (
-    KST,
+from app.services.challenge_rules import (
     active_week_counts,
     actual_end_date,
     challenge_view,
     my_started_on,
     past_week_counts,
 )
+from app.services.health_log_rules import KST
 
 
 def days(*values: str) -> list[date]:

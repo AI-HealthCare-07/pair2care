@@ -42,6 +42,8 @@ _NUMBER = re.compile(r"(?<![<>≤≥=~\d.,])(\d+(?:\.\d+)?)" + _REFERENCE_AFTER)
 _BP = re.compile(r"(?<![<>≤≥=~\d.])(\d{2,3})\s*/\s*(\d{2,3})" + _REFERENCE_AFTER)
 # 공백 있는 비교식("< 100")과 범위 양쪽("70-99", "60 ~ 90")은 값을 찾기 전에 지움 (#382 CodeRabbit)
 _REFERENCE = re.compile(r"[<>≤≥]=?\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*[~～\-–]\s*\d+(?:\.\d+)?")
+# "식후 2시간 혈당", "식후 30분 혈당"처럼 사이에 시간이 낀 것도 "식후혈당"으로 봄 → 공복혈당에 안 감 (#392 CodeRabbit)
+_AFTER_MEAL = re.compile(r"식\s*후\s*(?:\d+\s*(?:시간|분)\s*)?혈\s*당")
 _DATE = re.compile(r"(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})")
 
 _KIND_OF: Final[dict[str, str]] = {
@@ -86,7 +88,7 @@ def _date(rest: str) -> date | None:
 def extract(lines: list[str]) -> Values:
     found: Values = dict.fromkeys(FIELDS)
     for line in lines:
-        for kind, rest in segments(line):
+        for kind, rest in segments(_AFTER_MEAL.sub("식후혈당", line)):
             if kind != "date":
                 rest = _REFERENCE.sub(" ", rest)
             if kind == "date" and found["checked_on"] is None:

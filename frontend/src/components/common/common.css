@@ -177,6 +177,10 @@
 }
 
 .ui-row__circle.is-checked { border-color: var(--color-primary); background: var(--color-primary); }
+.ui-row__mark { stroke: var(--color-line); }
+.ui-row__circle.is-checked .ui-row__mark { stroke: #fff; }
+.ui-row__toggle:hover .ui-row__circle:not(.is-checked) { border-color: var(--color-primary); }
+.ui-row__toggle:hover .ui-row__circle:not(.is-checked) .ui-row__mark { stroke: var(--color-primary); opacity: 0.5; }
 
 .ui-row__body {
   display: flex;

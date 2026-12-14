@@ -37,6 +37,8 @@ _RANGE: Final[dict[str, TypeAdapter[Any]]] = {
     "hba1c": TypeAdapter(Hba1c),
 }
 
+MAX_DIGITS_BEFORE_POINT: Final = 5  # adjusted() 기준 (999999까지). 범위 검사는 in_range가 따로 함
+
 Values = dict[str, Any]  # 칸 이름 → int / Decimal / date / None
 
 
@@ -51,7 +53,8 @@ def to_value(field: str, raw: Any) -> Any:
             return None
     try:
         number = Decimal(str(raw).replace(",", ""))
-        if not number.is_finite():
+        # 칸 값은 모두 1000 미만. "1e200000"을 int로 바꾸면 몇 초 걸려서 바꾸기 전에 버림 (#391 CodeRabbit)
+        if not number.is_finite() or number.adjusted() > MAX_DIGITS_BEFORE_POINT:
             return None
         if field in DECIMAL_FIELDS:  # "1e27" 같은 값은 quantize에서 InvalidOperation → 그 칸만 비움 (#382 CodeRabbit)
             return number.quantize(Decimal("0.1")) if number == number.quantize(Decimal("0.1")) else None
