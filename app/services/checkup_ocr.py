@@ -32,8 +32,8 @@ DAILY_COUNT_TTL_SEC: Final = 2 * 24 * 3600
 MAX_IMAGE_BYTES: Final = 10 * 1024 * 1024  # 10-1과 같음
 MAX_SIDE_PX: Final = 2000  # 글자를 읽어야 해서 식단(1,280)보다 크게
 ALLOWED_FORMATS: Final = frozenset({"JPEG", "PNG", "WEBP"} | JPEG_ALIASES)  # 폰 JPEG는 MPO로 열리기도 함
-# 사진 풀기는 CPU, 메모리를 많이 써서 스레드에서 동시에 2장까지만 (#382 지희 님 리뷰, 식단 10-1과 같은 생각)
-_NORMALIZE_SLOTS: Final = asyncio.Semaphore(2)
+# 사진 풀기는 CPU, 메모리를 많이 써서 스레드에서 프로세스마다 1장씩 (Uvicorn 워커 3개라 서버 전체 3장, #382 지희 님 리뷰, 식단과 같게)
+_NORMALIZE_SLOTS: Final = asyncio.Semaphore(1)
 PDF_MAGIC: Final = b"%PDF-"
 FORMAT_ERROR: Final = "jpg, png, webp 사진이나 PDF만 올릴 수 있어요."
 SIZE_ERROR: Final = "파일은 10MB까지 올릴 수 있어요."

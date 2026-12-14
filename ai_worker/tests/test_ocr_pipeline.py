@@ -325,6 +325,7 @@ class ReviewFixTests(IsolatedAsyncioTestCase):
             "홍길동 귀하",
             "홍 길 동 님의 건강검진 결과",
             "검진결과홍길동님",
+            "홍길동 귀 하 검진 결과",  # OCR이 띄워 읽은 귀하
         ]
         assert mask_lines([*header, "공복혈당 108 mg/dL <100"]) == ["공복혈당 108 mg/dL <100"]
         # 같은 줄의 검진일 조각은 남김 (성명 라벨 줄과 같게)

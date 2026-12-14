@@ -70,7 +70,9 @@ async def run_checkup_ocr(
     }
     async with _redis() as redis:
         await redis.set(result_key(task.task_id), json.dumps(body), ex=OCR_TTL_SEC, xx=True)
-        await redis.delete(image_key(task.task_id))  # 결과지 파일은 읽자마자 지움
+        await redis.delete(
+            image_key(task.task_id)
+        )  # 결과를 쓰면 바로 지움 (재시도 때 다시 읽어야 해서 읽은 직후엔 안 지움)
         if result.reason == "PDF_LOCKED":  # 열지도 못한 PDF는 하루 횟수에서 빼 줌 (4-6-3 2번)
             await redis.decr(daily_count_key(task.user_id, task.created_at))
 

@@ -486,7 +486,7 @@ S-07 "사진으로 입력" · REQ-PROF-003, REQ-NFR-010
 - 하루 횟수 : 사용자당 KST 하루 10번. 넘으면 429 `"오늘 결과지 인식은 10번까지 할 수 있어요. 직접 입력해 주세요."` + `code: CHECKUP_OCR_DAILY_LIMIT` (CLOVA OCR과 LLM 비용 보호). 큐 등록 실패(503)는 세지 않음
 - 처리
   1. 사진은 열어 EXIF 방향을 적용하고, 긴 변이 2,000px보다 크면 줄인 뒤 jpg로 다시 저장 (GPS 같은 EXIF가 빠짐). PDF는 그대로
-  2. **파일은 Redis `ocr:img:{task_id}`에 10분만** 둠. 결과지에는 이름, 주민번호, 연락처가 있어서 R2나 디스크에 남기지 않음. 워커가 읽으면 바로 지움
+  2. **파일은 Redis `ocr:img:{task_id}`에 10분만** 둠. 결과지에는 이름, 주민번호, 연락처가 있어서 R2나 디스크에 남기지 않음. 워커가 결과를 쓰거나 3번 다 실패하면 바로 지움 (CLOVA 실패 재시도 때 다시 읽어야 해서 읽은 직후엔 안 지움). 늦어도 10분
   3. `ocr:a:{task_id}`에 `{user_id, status: PENDING}`(10분)을 두고 `TaskMessage(task_type = CHECKUP_OCR, user_id, target_id = 0)`을 `ai:tasks`에 등록 (메시지에 사진 없음)
   4. 큐 등록 실패면 503 `{ "detail": "작업을 시작하지 못했어요. 잠시 후 다시 시도해 주세요." }`, 둔 키를 지우고 횟수를 되돌림
 - 응답 202 `{ "task_id": "...", "status": "PENDING" }`
