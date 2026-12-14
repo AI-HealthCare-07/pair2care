@@ -146,6 +146,16 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert result.hold_reason == "answer_check_failed"
         assert result.guardrails[-1].rule_id == "G-CB-OUT-4"
 
+    async def test_index_name_blocked_when_risk_tool_has_no_data(self) -> None:
+        # 위험도 Tool이 불렸어도 결과가 없으면(no_data) 위험도 말을 풀어 주지 않음 (#411 CodeRabbit)
+        # 설문 없는 사용자가 "오늘 추천이랑 관리 지수"를 물을 때 지어낸 "혈당 관리 지수는 주의"가 통과하던 구멍
+        risk = FakeTool("risk_explain", ToolResult("risk_explain", "no_data", {}, "NO_SURVEY"))
+        with patch.dict("ai_worker.chatbot.pipeline.TOOLS", {"risk_explain": risk}):
+            llm = StubLLM([ToolCall("meal_record"), ToolCall("risk_explain")], "혈당 관리 지수는 주의 단계예요.")
+            result = await self.ask("오늘 나트륨이랑 관리 지수 알려 줘", llm)
+        assert result.hold_reason == "answer_check_failed"
+        assert result.guardrails[-1].rule_id == "G-CB-OUT-4"
+
     async def test_all_no_data_is_no_evidence_without_second_llm(self) -> None:
         llm = StubLLM([ToolCall("record_review")], "안 불려야 함")
         result = await self.ask("이번 주 혈압 어때?", llm)

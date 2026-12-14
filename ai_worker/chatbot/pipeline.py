@@ -104,8 +104,11 @@ def _failed_checks(answer: str, ok: list[ToolResult], out: ChatAnswer) -> bool:
     # 허용 숫자도 LLM이 본 facts에서만 : not_counted(출처 "2022-2024" 등)의 숫자가 통과되지 않게 (#400 CodeRabbit)
     seen = [facts for calls in facts_by_tool(ok).values() for facts in calls]
     unknown = unknown_numbers(answer, allowed_numbers(seen))
+    # 위험도 말은 위험도 Tool이 결과를 냈을 때만 풀어 줌: 불렀어도 no_data면 지어낸 단계가 통과함 (#411 CodeRabbit)
     phrases = forbidden_hits(
-        answer, out.tools, [phrase for result in ok for phrase in TOOLS[result.tool].forbidden_phrases]
+        answer,
+        [result.tool for result in ok],
+        [phrase for result in ok for phrase in TOOLS[result.tool].forbidden_phrases],
     )
     if unknown:
         out.guardrails.append(GuardrailCheck(G_CB_OUT_2, "output", "blocked", (str(len(unknown)),)))
