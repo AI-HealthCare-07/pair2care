@@ -113,6 +113,7 @@ export async function readChallenge(id: number, signal: AbortSignal) {
     starts_on: string; ends_on: string | null;
     my_started_on?: string | null; // 내 실제 참여 시작일 (#354, 서버 전엔 없음)
     ended_at?: string | null; // 8-8 end로 직접 끝낸 시각 (#354, 서버 전엔 없음)
+    is_owner?: boolean; // 호스트인지 (12/14 초안, 서버 전엔 없음)
     participants: { is_me: boolean; status: string; times_per_week: number; nickname: string }[];
     my_checks: string[];
   } = await response.json()
@@ -133,8 +134,26 @@ export async function readChallenge(id: number, signal: AbortSignal) {
     endsOn: challenge.ended_at ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(challenge.ended_at)) : challenge.ends_on,
     isOver,
     partners: challenge.participants.filter((member) => !member.is_me && member.status === 'JOINED').map((member) => member.nickname),
+    // 나 말고 초대 중(INVITED)인 사람도 있으면 삭제는 막힘 (api.md 8-8 DELETE)
+    hasOthers: challenge.participants.some((member) => !member.is_me && (member.status === 'JOINED' || member.status === 'INVITED')),
+    // 필드가 없던 서버에선 같이 하는 사람이 없을 때 버튼을 보이고, 호스트가 아니면 서버가 403으로 막음
+    isOwner: challenge.is_owner ?? true,
     myChecks: challenge.my_checks,
   }
+}
+
+/** 8-8 end : 호스트, 같이 하는 사람이 없을 때 끝냄. 기록은 지난 챌린지로 남음 (#408) */
+export async function endChallenge(id: number) {
+  if (isChallengeDemo) return (await loadMock()).endChallenge(id)
+  const response = await apiFetch('/challenges/' + id + '/end', { method: 'POST' })
+  if (!response.ok) throw await toApiError(response)
+}
+
+/** 8-8 DELETE : 잘못 만든 챌린지 지우기. 호스트, 같이 하는 사람 없음, 체크 0개일 때만 (12/14 초안) */
+export async function deleteChallenge(id: number) {
+  if (isChallengeDemo) return (await loadMock()).deleteChallenge(id)
+  const response = await apiFetch('/challenges/' + id, { method: 'DELETE' })
+  if (!response.ok) throw await toApiError(response)
 }
 
 export async function checkChallenge(id: number, day = dateInSeoul()) {
