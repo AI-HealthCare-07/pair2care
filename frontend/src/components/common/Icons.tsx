@@ -1,5 +1,5 @@
 // frontend/src/components/common/Icons.tsx
-// 앱 아이콘 48종 (12/14, 피그마 "00 디자인 가이드, 아이콘" 페이지와 같은 모양)
+// 앱 아이콘 53종 (12/14, 피그마 "00 디자인 가이드, 아이콘" 페이지와 같은 모양)
 // 24 격자, 선 1.75, 끝과 모서리 둥글게, 색은 currentColor라 글자색을 따라감. 글자 옆 장식이라 aria-hidden
 // 기존 NavIcons 5개, UiIcons 16개 이름은 그대로 두고 새 이름만 더함
 type Props = {size?:number; className?:string; accent?:string}
@@ -128,6 +128,22 @@ const paths = {
     "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12",
     "M12 11V16.5M12 7.5V7.7"
   ],
+  "Pill": [
+    "M5.6 18.4A5.6 5.6 0 0 1 5.6 10.4L10.4 5.6A5.6 5.6 0 0 1 18.4 13.6L13.6 18.4A5.6 5.6 0 0 1 5.6 18.4Z",
+    "M8.1 8.1L15.9 15.9"
+  ],
+  "Phone": [
+    "M8 2.5H16Q18.5 2.5 18.5 5V19Q18.5 21.5 16 21.5H8Q5.5 21.5 5.5 19V5Q5.5 2.5 8 2.5Z",
+    "M10 5H14M12 18V18.2"
+  ],
+  "Hourglass": [
+    "M5 3H19M5 21H19M7 3V5C7 8 9 10 12 12C15 10 17 8 17 5V3M7 21V19C7 16 9 14 12 12C15 14 17 16 17 19V21",
+    "M9 18H15"
+  ],
+  "Sprout": [
+    "M12 21V13M12 15C12 10 9 7 4 7C4 12 7 15 12 15ZM12 12C12 7 15 4 20 4C20 9 17 12 12 12Z",
+    "M7 21H17"
+  ],
   "Check": [
     "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12",
     "M8 12L11 15L16 9"
@@ -251,6 +267,10 @@ export function SugarIcon(props: Props){return <CareIcon name="Sugar" {...props}
 export function GameIcon(props: Props){return <CareIcon name="Game" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function AlertIcon(props: Props){return <CareIcon name="Alert" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function InfoIcon(props: Props){return <CareIcon name="Info" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
+export function PillIcon(props: Props){return <CareIcon name="Pill" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
+export function PhoneIcon(props: Props){return <CareIcon name="Phone" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
+export function HourglassIcon(props: Props){return <CareIcon name="Hourglass" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
+export function SproutIcon(props: Props){return <CareIcon name="Sprout" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function CheckIcon(props: Props){return <CareIcon name="Check" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function LockIcon(props: Props){return <CareIcon name="Lock" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function RetryIcon(props: Props){return <CareIcon name="Retry" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
