@@ -93,6 +93,9 @@ export interface PreviousPrediction {
   score: number | null
   level: RiskLevel
   created_at: string
+  // 직전 응답을 지금 나이, 지금 모델로 다시 계산해 비교 (api.md 5-3, #271). 화면 문구는 이것으로만 정함
+  comparable_score: number | null
+  change: 'UP' | 'DOWN' | 'SAME' | null
 }
 
 interface PredictionDetailBase {

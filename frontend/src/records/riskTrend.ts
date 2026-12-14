@@ -1,6 +1,6 @@
 // frontend/src/records/riskTrend.ts
 // 기록 탭 위험도 추이 카드(Figma M07 "고혈압 위험도 추이") 규칙 — 순수 함수
-//  - "낮아졌어요"는 직전 점보다 점수가 실제로 내려갔을 때만, 달라진 응답과 같이 (REQ-NFR-003, api.md 7-1)
+//  - "낮아졌어요", "높아졌어요"는 막대와 5-3 previous.change가 같은 쪽으로 움직였을 때만, 달라진 응답과 같이 (REQ-NFR-003, api.md 5-3, 7-1)
 //  - 인과 표현("~해서 낮아졌어요")은 쓰지 않고, 달라진 응답을 나란히 보여 줌
 //  - 달라진 응답은 항목마다 한 줄씩 (이름 | 전 → 후). 한 문단으로 이어 쓰면 읽기 어려워서 바꿈 (12/4 현지 님 제안)
 
@@ -35,15 +35,26 @@ export function barPercent(score: number): number {
   return Math.max(6, Math.min(100, score))
 }
 
-/** 마지막 점이 바로 앞 점보다 낮으면 그 예측 id (5-3에서 달라진 응답을 읽음), 아니면 null */
-export function droppedPrediction(points: TrendPoint[]): number | null {
+export type ScoreChange = 'UP' | 'DOWN'
+
+/** 마지막 점이 바로 앞 점과 다르면 그 예측 id와 막대 방향 (5-3에서 달라진 응답을 읽음), 같거나 한 점이면 null */
+export function movedPrediction(points: TrendPoint[]): { id: number; change: ScoreChange } | null {
   if (points.length < 2) return null
   const [before, last] = points.slice(-2)
-  return last.score < before.score ? last.prediction_id : null
+  if (last.score === before.score) return null
+  return { id: last.prediction_id, change: last.score < before.score ? 'DOWN' : 'UP' }
 }
 
-/** 점수가 실제로 내려갔을 때 첫 줄 (기록 탭 추이 카드, S-09 "지난번과 비교"에도 같이 씀) */
-export const DROP_TITLE = '지난번보다 위험도가 낮아졌어요.'
+/** 첫 줄 문구 (기록 탭 추이 카드, S-09 "지난번과 비교"에 같이 씀). 서버 display_text.py _CHANGE_TITLE과 같은 글 (12/9 성은 님 확정) */
+export const CHANGE_TITLE: Record<ScoreChange, string> = {
+  DOWN: '지난번보다 위험도가 낮아졌어요.',
+  UP: '지난번보다 위험도가 높아졌어요.',
+}
+
+export interface ChangeNote {
+  change: ScoreChange
+  rows: ChangeRow[]
+}
 
 /** 달라진 응답 한 줄: 체중 | 80.6 → 79.5kg */
 export interface ChangeRow {
@@ -53,14 +64,16 @@ export interface ChangeRow {
 }
 
 /**
- * "낮아졌어요"와 같이 보여 줄 달라진 응답 줄들. 막대는 주별 마지막 점끼리라, 5-3 changed_inputs의 기준(직전 예측 previous)과 어긋날 수 있음
- * 예) 1주차 60 → 2주차 WEEKLY 50 → 같은 주 EDIT 58: 막대는 60→58(내려감)인데 응답은 50→58(올라감)
- * → 문구와 응답 기준을 맞추려고 previous보다도 낮을 때만 띄움 (#147 현영 님 리뷰, REQ-NFR-003)
+ * 문구와 같이 보여 줄 달라진 응답 줄들. 방향은 서버 previous.change(UP, DOWN)로만 정함, SAME이나 null이면 문구 없음 (api.md 5-3)
+ * 막대는 주별 마지막 점끼리라 5-3 기준(이전 설문)과 어긋날 수 있음 → 추이 카드는 막대 방향과 같을 때만 띄움 (#147 현영 님 리뷰)
+ * 예) 1주차 60 → 2주차 WEEKLY 50 → 같은 주 EDIT 58: 막대는 내려갔는데 change는 UP → 문구 없음
  */
-export function dropNote(detail: ModelPredictionDetail | CheckupPredictionDetail): ChangeRow[] | null {
-  if (detail.method !== 'MODEL' || detail.previous?.score == null || detail.score >= detail.previous.score) return null
+export function changeNote(detail: ModelPredictionDetail | CheckupPredictionDetail): ChangeNote | null {
+  if (detail.method !== 'MODEL') return null
+  const change = detail.previous?.change
+  if (change !== 'UP' && change !== 'DOWN') return null
   const rows = changedInputRows(detail.changed_inputs ?? [])
-  return rows.length > 0 ? rows : null
+  return rows.length > 0 ? { change, rows } : null
 }
 
 // changed_inputs에 오는 설문 값 11개 (서버 SURVEY_INPUT_FIELDS)의 짧은 이름
