@@ -15,22 +15,22 @@ import type { Disease } from '../../api/predictions'
 import { DISEASE_LABEL, LEVEL_LABEL } from '../../prediction/labels'
 import {
   barPercent,
-  DROP_TITLE,
-  dropNote,
-  droppedPrediction,
+  CHANGE_TITLE,
+  changeNote,
+  movedPrediction,
   healthAgeTrendText,
   MANAGED_TREND_NOTE,
   TREND_WEEKS,
   trendCardKind,
   weekLabel,
-  type ChangeRow,
+  type ChangeNote,
 } from '../../records/riskTrend'
 import ChangeList from '../common/ChangeList'
 
 interface Trend {
   managed?: false
   points: TrendPoint[]
-  dropNote: ChangeRow[] | null // 낮아졌을 때만 달라진 응답 줄들
+  note: ChangeNote | null // 막대와 5-3 change가 같은 쪽으로 움직였을 때만
 }
 
 export default function RiskTrendCard({ disease }: { disease: Disease }) {
@@ -43,16 +43,17 @@ export default function RiskTrendCard({ disease }: { disease: Disease }) {
       const kind = trendCardKind(series)
       if (kind === 'MANAGED') return { managed: true as const }
       if (kind === null || !series) return null
-      const droppedId = droppedPrediction(series.points)
-      let note: ChangeRow[] | null = null
-      if (droppedId !== null) {
+      const moved = movedPrediction(series.points)
+      let note: ChangeNote | null = null
+      if (moved !== null) {
         try {
-          note = dropNote(await predictionsApi.getPrediction(droppedId))
+          const found = changeNote(await predictionsApi.getPrediction(moved.id))
+          note = found?.change === moved.change ? found : null
         } catch {
           // 상세는 문구용이라 실패해도 막대는 그대로 보여 줌
         }
       }
-      return { points: series.points, dropNote: note }
+      return { points: series.points, note }
     }
     load()
       .then((next) => {
@@ -102,10 +103,10 @@ export default function RiskTrendCard({ disease }: { disease: Disease }) {
         ))}
       </ol>
       {ageText && <p className="trend-age">{ageText}</p>}
-      {trend.dropNote && (
+      {trend.note && (
         <div className="trend-note">
-          <p className="trend-note__title">{DROP_TITLE}</p>
-          <ChangeList rows={trend.dropNote} />
+          <p className="trend-note__title">{CHANGE_TITLE[trend.note.change]}</p>
+          <ChangeList rows={trend.note.rows} />
         </div>
       )}
     </section>
