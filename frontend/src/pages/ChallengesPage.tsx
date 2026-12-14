@@ -10,7 +10,7 @@
 //  - 짝꿍 API(8-2~8-6) 전이라 짝꿍 이름, 계속할지 고르기(decision_required)는 아직 안 보여 줌
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { checkChallenge, listChallengeTemplates, listChallenges, listPastChallenges, undoChallengeCheck, type Challenge, type ChallengeTemplate, type PastChallenge } from '../api/challenges'
+import { checkChallenge, dateInSeoul, listChallengeTemplates, listChallenges, listPastChallenges, undoChallengeCheck, type Challenge, type ChallengeTemplate, type PastChallenge } from '../api/challenges'
 import { ApiError } from '../api/client'
 import ChallengeRow from '../components/common/ChallengeRow'
 import { ChallengeIcon } from '../components/common/NavIcons'
@@ -37,6 +37,7 @@ export default function ChallengesPage() {
   // 목록의 checked_today는 불러온 날짜 기준이라, KST 날짜가 바뀌면(자정, 화면 복귀) 다시 불러오고 그 전엔 원을 못 누름 (#397 CodeRabbit)
   const [today] = useSeoulToday()
   const [listDay, setListDay] = useState<string>()
+  const listDayRef = useRef<string>() // 응답이 늦게 올 때 그 사이 목록 날짜가 바뀌었는지 비교용 (#397 CodeRabbit)
 
   useEffect(() => {
     isAlive.current = true
@@ -48,25 +49,28 @@ export default function ChallengesPage() {
   // 오늘 체크, 취소 (홈 TodayChallenges와 같은 API). 저장되면 그 줄을 바로 바꾸고, 목록을 다시 받아 이번 주 칸까지 맞춤.
   // 다시 받기만 실패하면 저장 실패와 따로 알림 (저장은 됐으니 같은 요청을 또 보내지 않게, #397 CodeRabbit)
   async function toggleCheck(challenge: Challenge) {
-    if (checkInFlight.current || listDay !== today) return
+    // 자정 직후 훅이 날짜를 바꾸기 전(최대 1초) 눌러도, 누른 순간의 KST 날짜가 목록 날짜와 같을 때만
+    const day = dateInSeoul()
+    if (checkInFlight.current || listDayRef.current !== day) return
     checkInFlight.current = true
     setCheckError(undefined)
     const wasChecked = challenge.checked_today
+    const isStillSameDay = () => isAlive.current && listDayRef.current === day // 응답 사이 날짜가 바뀌면 새 날짜 목록을 덮어쓰지 않음
     try {
       try {
-        if (wasChecked) await undoChallengeCheck(challenge.id, today)
-        else await checkChallenge(challenge.id, today)
+        if (wasChecked) await undoChallengeCheck(challenge.id, day)
+        else await checkChallenge(challenge.id, day)
       } catch (problem) {
         if (isAlive.current) setCheckError(errorText(problem, '체크를 저장하지 못했어요. 잠시 후 다시 시도해 주세요.'))
         return
       }
-      if (!isAlive.current) return
+      if (!isStillSameDay()) return
       setView((prev) => (prev.kind === 'ready' ? { kind: 'ready', items: applyTodayCheck(prev.items, challenge.id, !wasChecked) } : prev))
       try {
         const items = await listChallenges(new AbortController().signal)
-        if (isAlive.current) setView({ kind: 'ready', items })
+        if (isStillSameDay()) setView({ kind: 'ready', items })
       } catch {
-        if (isAlive.current) setCheckError('체크는 저장했어요. 이번 주 칸은 화면을 다시 열면 맞춰져요.')
+        if (isStillSameDay()) setCheckError('체크는 저장했어요. 이번 주 칸은 화면을 다시 열면 맞춰져요.')
       }
     } finally {
       checkInFlight.current = false
@@ -79,6 +83,7 @@ export default function ChallengesPage() {
       .then((items) => {
         if (controller.signal.aborted) return
         setView({ kind: 'ready', items })
+        listDayRef.current = today
         setListDay(today)
       })
       .catch((problem: unknown) => {
