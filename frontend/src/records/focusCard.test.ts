@@ -109,6 +109,15 @@ describe('buildFocusCard 줄 내용', () => {
     expect(buildFocusCard(summary({ ...htn }))).toMatchObject({ meal: null })
   })
 
+  it('식단 줄: 당뇨는 당류 하루 평균과 하루 기준치 100g 대비 % (반올림), 0g도 당류 줄', () => {
+    const meal = { days_logged: 3, kcal_avg: 1450.5, sodium_avg_mg: 2310 }
+    const line = (sugar_avg_g: number) => buildFocusCard(summary({ ...dm, meal: { ...meal, sugar_avg_g } }))
+    expect(line(42.3)).toMatchObject({ meal: '식단 3일 기록, 하루 평균 당류 42.3g으로 하루 기준치의 42%예요.' })
+    expect(line(42.5)).toMatchObject({ meal: '식단 3일 기록, 하루 평균 당류 42.5g으로 하루 기준치의 43%예요.' })
+    expect(line(123.4)).toMatchObject({ meal: '식단 3일 기록, 하루 평균 당류 123.4g으로 하루 기준치의 123%예요.' })
+    expect(line(0)).toMatchObject({ meal: '식단 3일 기록, 하루 평균 당류 0g으로 하루 기준치의 0%예요.' })
+  })
+
   it('활동 카드: 걸음, 운동 줄과 걸음 탭 링크. 식단 줄 없음', () => {
     const low = { priority_disease: 'DIABETES' as const, latest_risk: [risk('DIABETES', 'LOW')], meal: { days_logged: 1, kcal_avg: 900, sodium_avg_mg: 1000 } }
     const both = buildFocusCard(summary({ ...low, logs: { STEPS: { days_logged: 3, avg_value: 6120 }, EXERCISE: { count: 2, avg_value: 30, total_value: 60 } } }))

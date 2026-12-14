@@ -5,8 +5,8 @@
 //  - 관리 중: S-09 관리 중 문장 그대로, 다른 질환이 주의·높음이면 한 줄 덧붙여 숨기지 않음
 //  - 주의·높음: "○○ 위험도 참고값이 △△예요" + S-09 단계별 한 줄 (진단 표현 없음)
 //  - 낮음: 단계 문장 없이 이번 주 활동만. 7-3은 MODEL 행만 봐서 검진 수치가 높아도 낮음일 수 있음 (12/11 현지 결정)
-//  - 기록 줄은 그 질환 탭(RECORD_TYPES trendDisease)의 이번 주 평균, 식단 줄은 고혈압 나트륨 %, 당뇨 열량
-//    (7-3 meal에 당류 평균이 없어서 당뇨는 열량만. 당류는 후속 제안)
+//  - 기록 줄은 그 질환 탭(RECORD_TYPES trendDisease)의 이번 주 평균, 식단 줄은 고혈압 나트륨 %, 당뇨 당류 %
+//    (7-3 sugar_avg_g, api.md 7-3. 서버 배포 전 응답엔 없어서 그땐 열량)
 //  - 위험도 단계를 보여 주는 카드(주의·높음, 관리 중 + 다른 질환 단계)엔 의료 안내 한 줄 (AGENTS.md 5장, #359 현영 님 리뷰)
 
 import type { DashboardSummary, SummaryLog, SummaryMeal } from '../api/dashboard'
@@ -18,6 +18,8 @@ import { RECORD_TYPES, formatLogValue, type RecordType } from './recordTypes'
 
 /** 나트륨 하루 기준치 (api.md 10-9 daily_reference, S-23과 같은 값) */
 export const DAILY_SODIUM_MG = 2000
+/** 당류 하루 기준치 (api.md 10-9 daily_reference, S-23과 같은 값) */
+export const DAILY_SUGAR_G = 100
 
 export interface FocusLink {
   to: string
@@ -52,6 +54,10 @@ function mealLine(disease: Disease, meal: SummaryMeal | null): string | null {
   if (disease === 'HYPERTENSION') {
     const percent = Math.round((meal.sodium_avg_mg * 100) / DAILY_SODIUM_MG)
     return `${days}, 하루 평균 나트륨 ${formatAmount(meal.sodium_avg_mg)}mg으로 하루 기준치의 ${percent}%예요.`
+  }
+  if (meal.sugar_avg_g != null) {
+    const percent = Math.round((meal.sugar_avg_g * 100) / DAILY_SUGAR_G)
+    return `${days}, 하루 평균 당류 ${formatAmount(meal.sugar_avg_g)}g으로 하루 기준치의 ${percent}%예요.`
   }
   return `${days}, 하루 평균 열량은 ${formatAmount(meal.kcal_avg)}kcal예요.`
 }
