@@ -31,6 +31,7 @@
   - State: **the worker writes job status to the DB itself** (`meals` / `recommendations`: PENDING → PROCESSING → COMPLETED / FAILED). Pub/Sub only says "done". The DB is the source of truth
   - Worker failure: reprocess own pending on start, XAUTOCLAIM jobs idle over 5 min, dead-letter (`ai:tasks:dead`) after 3 deliveries
   - Job message format is fixed in one file, `shared/tasks.py` (`TaskMessage`, `TaskResult`). `shared/` uses pydantic only and never imports `app` or `ai_worker`. Put it in the stream as a single `payload` field
+  - `shared/atomic_file.py` (standard library only) is the one atomic file write (temp file, mode, stale-copy cleanup) used by both `ml/` and `scripts/`. `ml/` does not import `scripts/`
 
 ## 3. Directory layout
 ```
