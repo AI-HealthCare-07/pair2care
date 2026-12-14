@@ -1,6 +1,6 @@
-"""재학습 비교: 사용자 쌍으로 v2를 그대로 둘지, 어떻게 고칠지 고름 (업데이트 고르기 절차, Davis 2019).
+"""재학습 비교: 사용자 쌍으로 지금 모델(처음은 v2, 아래 주석의 v2는 지금 모델을 뜻함)을 그대로 둘지, 어떻게 고칠지 고름 (업데이트 고르기 절차, Davis 2019).
 
-쌍 CSV는 scripts/export_feedback.py가 만든 파일 (seq, person, disease, 입력 12개, label, gap_days).
+쌍 CSV는 scripts/export_feedback.py가 만든 파일 (seq, person, disease, 입력 12개, label, is_latest, gap_days).
 쌍 내용(행)은 로그, MLflow, 출력에 남기지 않음. 개수와 지표만.
 """
 
@@ -8,11 +8,7 @@ import argparse
 import hashlib
 import io
 import json
-import logging
 import os
-import re
-import stat
-import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -63,9 +59,7 @@ from ml.train import (
     setup_mlflow,
     split_holdout,
 )
-
-logger = logging.getLogger(__name__)  # 파일 경로 같은 운영 경고만 (쌍 내용은 안 남김)
-TEMP_MARK: Final = "p2c-tmp-"  # 우리 임시 파일 표시 (scripts/export_feedback.py와 같음). 정리는 이 꼴만 지움
+from shared.atomic_file import write_text_atomically
 
 # 후보 = 학습용 쌍(x, y)으로 만들어 시험 입력에 확률을 냄. 만들 수 없으면 None
 Candidate = Callable[[pd.DataFrame, pd.Series, pd.DataFrame], np.ndarray | None]
@@ -701,7 +695,8 @@ def choose_update(samples: Mapping[str, np.ndarray]) -> str:
 
     samples에 없는 후보(한 회차라도 만들 수 없던 후보, brier_samples가 뺌)는 건너뜀.
 
-    마지막에 원래 모델 대비 확인을 하나 더 함 (Vergouwe 2017 closed testing: 원래 모델과 먼저 비교, 유의하지 않으면 유지):
+    마지막에 원래 모델 대비 확인을 하나 더 함 (closed testing의 "most conservative approach that yields a significant
+    improvement", Vergouwe 2017을 설명한 Binuya 2022 BMC Med Res Methodol Updating 절):
     고른 후보가 그대로 쓰기보다도 확실히 낫지 않으면(짝지은 차이 95% 구간 아래 끝 ≤ 0) 유지.
     Davis 고르기만으로는 그대로 쓰기를 넘긴 뒤 흔들림이 큰 단순 후보가 가장 좋은 후보와 겹쳐서, 그대로 쓰기보다
     나쁜 후보가 골라질 수 있음 (#355 리뷰, 합성 실험에서 그런 상황 2000번 중 2000번)
@@ -1573,45 +1568,6 @@ def record_then_save(
     saved = out_dir / cfg.file_name
     write_text_atomically(saved, json.dumps(new_json, ensure_ascii=False, indent=2))
     return saved
-
-
-def write_text_atomically(path: Path, text: str) -> None:
-    """같은 폴더 임시 파일에 다 쓴 뒤 한 번에 바꿈. 쓰다 실패하면 임시 파일만 지우고 원래 파일은 그대로 (#355 리뷰).
-
-    바꾸면 대상 파일 권한이 이어지지 않아서, 이미 있는 파일이면 그 권한 그대로, 새 파일이면 본인만(0600)으로 만듦.
-    내용은 0600 임시 파일에 먼저 쓰고 최종 권한은 다 쓴 뒤에 붙임 → 기존 파일이 읽기 전용(0440)이어도 바꿀 수 있음
-    (scripts/export_feedback.py와 같은 규칙, #355 후속 리뷰).
-    임시 파일은 매번 새 이름(mkstemp, 처음부터 0600), 권한은 열린 파일에 직접(fchmod) 붙임 (#370 리뷰).
-    시작할 때 지난 실행이 강제 종료로 남긴 우리 임시 사본만 지움(.이름.p2c-tmp-무작위.tmp와 예전 고정 이름 .이름.tmp,
-    다른 파일은 안 건드림). 재학습은 사람이 한 번에 하나만 돌려서(동시 실행 없음) 남은 사본은 모두 끝난 실행의 것.
-    지우지 못하면 경고(경로만). 쓰는 순서: 내용 → flush, fsync → 최종 권한 → 바꾸기 (#376 리뷰).
-    운영 전제: 운영 계정 하나가 실행, 그 계정이 --out-dir 목록을 읽고 쓸 수 있음, 출력 이름은 고정(모델 JSON 파일 이름),
-    순차 실행. 그래서 우리 표시가 붙은 임시 사본은 지난 실행이 남긴 것뿐임 (scripts/export_feedback.py와 같은 전제)
-    """
-    final_mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
-    ours = re.compile(rf"\.{re.escape(path.name)}\.{re.escape(TEMP_MARK)}[A-Za-z0-9_]+\.tmp")
-    for leftover in path.parent.iterdir():
-        if leftover.name != f".{path.name}.tmp" and not ours.fullmatch(leftover.name):
-            continue
-        try:
-            leftover.unlink()
-        except OSError:
-            logger.warning("지난 실행의 임시 사본을 지우지 못함, 직접 지워야 함: %s", leftover)
-    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.{TEMP_MARK}", suffix=".tmp")
-    temporary = Path(name)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-            file.write(text)
-            file.flush()
-            os.fsync(file.fileno())
-            if hasattr(os, "fchmod"):
-                os.fchmod(file.fileno(), final_mode)
-            else:
-                os.chmod(temporary, final_mode)
-        os.replace(temporary, path)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
 
 
 def log_to_mlflow(record: Mapping[str, Any]) -> None:
