@@ -19,6 +19,7 @@ from ai_worker.chatbot.tools.risk_explain import RiskExplainArgs, RiskExplainToo
 from app.services.prediction.display_text import (
     CHECKUP_ADVICE,
     HIGH_MESSAGE_WITH_NORMAL_CHECKUP,
+    KNHANES_SOURCE_NOTICE,
     LEVEL_MESSAGE,
     NO_DATA_TEXT,
 )
@@ -27,6 +28,7 @@ MODULE = "ai_worker.chatbot.tools.risk_explain"
 CTX = ToolContext(user_id=7, today=date(2026, 12, 12), now=datetime(2026, 12, 12, 9, 0))
 # 공통 틀 공통 금지어 (#380 answer_check COMMON_FORBIDDEN과 같은 목록). LLM에 넘기는 facts에 있으면 따라 쓰다 막힘
 COMMON_FORBIDDEN = ("진단", "처방", "치료", "복용", "약을", "발병", "때문에")
+SOURCE_LINE = f"{KNHANES_SOURCE_NOTICE}."  # 답 끝 출처 한 줄 (labels.ts KNHANES_SOURCE_NOTICE와 같은 문장)
 
 
 def model_row(disease: str, row_id: int, level: str = "CAUTION") -> dict[str, Any]:
@@ -139,8 +141,9 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         result = await self.run_tool(body)
         self.assertEqual(result.status, "ok")
         self.assertEqual([item["disease"] for item in result.facts["diseases"]], ["당뇨"])
-        self.assertEqual(len(result.facts["not_counted"]), 1)
+        self.assertEqual(len(result.facts["not_counted"]), 2)
         self.assertTrue(result.facts["not_counted"][0].startswith("고혈압은 이미 진단받은 질환이라"))
+        self.assertEqual(result.facts["not_counted"][-1], SOURCE_LINE)
 
     async def test_ok_facts_are_screen_sentences(self) -> None:
         result = await self.run_tool(latest(), disease="DIABETES")
@@ -162,7 +165,8 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         for key in ("change", "changed_inputs", "checkup_lines", "checkup_advice"):
             self.assertNotIn(key, item)
         self.assertNotIn("checkup_date", result.facts)
-        self.assertNotIn("not_counted", result.facts)
+        # 결과가 있으면 출처 한 줄만 답 끝에 붙음 (결과 화면과 같은 문장, 질병관리청 회신 12/14)
+        self.assertEqual(result.facts["not_counted"], [SOURCE_LINE])
 
     async def test_score_age_and_user_never_reach_facts(self) -> None:
         # 점수 숫자는 안 넘김 (12/12 성은: 화면에 숫자 없음, 통계 문구 팀 결정 전). 실제 나이, user_id도 안 넘김
@@ -302,7 +306,7 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         severe_line = "혈압이 매우 높아요. 가능한 빨리 진료를 받아 보세요."
         body = latest(predictions=[model_row("DIABETES", 51)], managed=["HYPERTENSION"], bands=bands)
         result = await self.run_tool(body)
-        self.assertEqual(result.facts["not_counted"], [managed_line, severe_line])
+        self.assertEqual(result.facts["not_counted"], [managed_line, severe_line, SOURCE_LINE])
         result = await self.run_tool(body, disease="HYPERTENSION")
         text = RiskExplainTool().fallback_text(result)
         self.assertEqual(text, f"{NO_DATA_TEXT['MANAGED_DISEASE']}\n{severe_line}")

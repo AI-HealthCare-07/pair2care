@@ -26,6 +26,8 @@ LEVEL_MESSAGE: Final = {
 HIGH_MESSAGE_WITH_NORMAL_CHECKUP: Final = (
     "최근 검진 수치는 전단계 기준 아래예요. 다만 지금 습관이 이어지면 위험이 높아질 수 있어요"
 )
+# 예측 모델을 만든 자료의 출처 (labels.ts KNHANES_SOURCE_NOTICE). 질병관리청 회신(12/14) 공개 조건, 복지부 가이드라인 출처 명시
+KNHANES_SOURCE_NOTICE: Final = "질병관리청 국민건강영양조사(2022-2024) 결과로 계산한 참고 정보예요"
 
 # 요인 문장 14개 (labels.ts FACTOR_TEXT). 가족력은 질환 상관없이 누구의 가족력인지만
 _FACTOR_TEXT: Final = {
