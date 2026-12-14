@@ -514,6 +514,7 @@ Table meals {
   category meal_category [not null, default: 'MEAL']
   status meal_status [not null, default: 'PENDING']
   retry_count int [not null, default: 0]
+  task_id uuid [null]   // 지금 걸려 있는 Redis 작업 ID. 큐 등록 실패면 null (api.md 10-1)
   model_version varchar(50) [null]
   candidates json [null]
   portion decimal(2,1) [not null, default: 1.0]

@@ -1,17 +1,30 @@
-"""10장 식단 API (10-4 상세, 10-5 음식·인분 고르기)."""
+"""10장 식단 API (10-1 사진 올리기, 10-4 상세, 10-5 음식·인분 고르기)."""
 
+from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 
 from app.dependencies.security import get_request_user
 from app.dtos.meals import MealUpdateRequest
 from app.models.meals import Meal
 from app.models.users import User
 from app.repositories.meal_repository import MealRepository
+from app.services.meal_upload import MealUploadService
 from app.services.meals import MEAL_NOT_FOUND_DETAIL, MealService
 
 meal_router = APIRouter(prefix="/meals", tags=["meals"])
+
+
+@meal_router.post("", status_code=status.HTTP_202_ACCEPTED)
+async def upload_meal(
+    image: Annotated[UploadFile, File()],
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[MealUploadService, Depends(MealUploadService)],
+    eaten_at: Annotated[datetime | None, Form()] = None,
+) -> dict[str, Any]:
+    """10-1 사진 올리기. 202 {meal_id, task_id, status}, 큐 등록 실패 503 (api.md 10-1)."""
+    return await service.upload(user.id, image, eaten_at)
 
 
 async def get_owned_meal(meal_id: int, user: Annotated[User, Depends(get_request_user)]) -> Meal:

@@ -47,6 +47,9 @@ class Meal(models.Model):
     category = fields.CharEnumField(enum_type=MealCategory, default=MealCategory.MEAL)
     status = fields.CharEnumField(enum_type=MealStatus, default=MealStatus.PENDING)
     retry_count = fields.IntField(default=0)  # 워커가 최종 FAILED로 끝낼 때 + 1 (10-6, 3 이상이면 429)
+    # 지금 걸려 있는 Redis 작업 ID (recommendations.task_id와 같은 방식). 10-1·10-6이 커밋 전에 채우고
+    # 큐 등록 실패면 null. 워커가 실패로 끝내도 그대로 둠 (지난 메시지 거르기는 워커 후속 작업)
+    task_id = fields.UUIDField(null=True)
     model_version = fields.CharField(max_length=50, null=True)  # food-cls-v2 (v1·v2 차이는 docs/erd.md)
     # [{"food_id": 3, "score": 0.82}, ...] 확률 높은 순 5개
     candidates: fields.JSONField[list[dict[str, Any]] | None] = fields.JSONField(null=True)

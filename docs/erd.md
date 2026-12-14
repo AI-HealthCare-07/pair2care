@@ -55,7 +55,7 @@
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
 |---|---|---|---|
 | `foods` | 식약처 영양 DB에서 가져온 음식. 1차 학습 한식 18종과 1:1, 18종 값을 한 번 조회해서 넣음 (API 매번 호출 안 함) | name, serving_size, serving_unit(G/ML), kcal, carbs_g, sugar_g, sodium_mg, protein_g, fat_g(영양값은 null 허용), mfds_code(출처, not null·unique), model_label(모델 클래스명, not null·unique) | FOOD-002 |
-| `meals` | 식단 사진 기록. 분류는 워커가 비동기로 채움 | user_id, image_url, eaten_at, category, status, retry_count, candidates(JSON), food_id(사용자 선택, null 가능), portion, nutrients(JSON), model_version | FOOD-001~003 |
+| `meals` | 식단 사진 기록. 분류는 워커가 비동기로 채움 | user_id, image_url, eaten_at, category, status, retry_count, task_id(UUID, null 가능, 현재 Redis 작업 ID), candidates(JSON), food_id(사용자 선택, null 가능), portion, nutrients(JSON), model_version | FOOD-001~003 |
 
 > 식단 값 (11/18 여현지 의견 반영)  
 > - `meals.category`: `MEAL` / `DRINK` / `DESSERT`, 기본값 `'MEAL'`. 1차 학습 데이터는 식사 18종뿐이라 전부 `MEAL`, 음료·디저트 사전 분류 모델은 데이터 생기면 추가  
@@ -64,6 +64,7 @@
 > - v2 = v1과 같은 백본, 입력, 분할(4,306/538/539장)에 선형 헤드만 `ml/meal_train.py`로 다시 학습. 서빙 전처리(`decode_image`, `extract_features`)를 그대로 써서 학습과 서빙이 같음, CPU float32, 백본 revision 고정(`MEAL_BACKBONE_REVISION`), 학습 기록은 MLflow 실험 `pair2care-meal`. 테스트 top-1 0.857 · top-5 0.983 (같은 특징으로 잰 v1 0.853). 12/8 팀 결정으로 v2로 바꾸기로 함, 서버 예전 파일은 `linear_head_v1.pt`로 남김  
 > - `foods.model_label` 18종 (학습 폴더 이름과 같음, `label_map.json`과 대조 완료 11/19): 간장게장, 갈비탕, 감자탕, 김치찌개, 냉면, 닭개장, 닭볶음탕, 된장찌개, 떡만두국, 삼계탕, 설렁탕, 수제비, 순두부찌개, 육개장, 잔치국수, 짬뽕, 칼국수, 콩나물국  
 > - `meals.candidates`: `[{"food_id": 3, "score": 0.82}, ...]` softmax 확률 내림차순 상위 5개  
+> - `meals.task_id`: 지금 걸려 있는 Redis 작업 ID (`recommendations.task_id`와 같은 방식, `CHAR(36)`, 12/10 여현지 승인). 10-1·10-6이 커밋 전에 채우고, 큐 등록 실패면 null. 워커가 실패로 끝내도 그대로 둠. 워커가 이 값으로 지난 메시지를 거르는 규칙은 후속 작업
 > - `meals.portion`: `decimal(2,1)`, 0.5 / 1.0 / 1.5, 기본값 1.0  
 > - `meals.nutrients`: `foods` 기준값 × `portion` 스냅샷. 키는 `foods` 컬럼명과 같게 (나중에 `foods`가 바뀌어도 과거 기록 유지)
 > - `foods` 영양값 출처 (11/19 여현지): 식약처 식품영양성분DB OpenAPI `FoodNtrCpntDbInfo03`. `kcal`=AMT_NUM1, `protein_g`=AMT_NUM3, `fat_g`=AMT_NUM4, `carbs_g`=AMT_NUM6, `sugar_g`=AMT_NUM7, `sodium_mg`=AMT_NUM13, 1인분 중량=Z10500, 기준량=SERVING_SIZE. `foods`에는 1인분으로 환산한 값을 넣음 (기준량당 값 × 1인분 중량 ÷ 기준량)

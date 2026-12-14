@@ -18,6 +18,7 @@ from app.services.meal_precheck import (
     BRIGHTNESS_DETAIL,
     FORMAT_DETAIL,
     SELFIE_DETAIL,
+    TOO_LARGE_DETAIL,
     TOO_SMALL_DETAIL,
     MealPrecheckError,
     check_size_of,
@@ -111,6 +112,116 @@ def test_pixel_limit_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
     precheck_meal_image(encode(noise_image(400, 300), "PNG"))  # 딱 상한은 통과
     with pytest.raises(MealPrecheckError):
         precheck_meal_image(encode(noise_image(401, 300), "PNG"))
+
+
+# ───── 형식별 픽셀 상한 (후보값, 풀면 메모리가 픽셀 수에 비례하는 형식만) ─────
+
+# 상한을 작게 바꿔 끼운 값 (300×400). 실제 후보값 크기의 사진을 풀지 않으려고
+SMALL_LIMIT = 300 * 400
+
+
+def gray_16(width: int, height: int) -> Image.Image:
+    rng = np.random.default_rng(0)
+    return Image.fromarray(rng.integers(0, 65_535, (height, width), dtype=np.uint16))  # uint16 → I;16
+
+
+def rgba_noise(width: int, height: int) -> Image.Image:
+    image = noise_image(width, height).convert("RGBA")
+    image.putalpha(255)
+    return image
+
+
+# (설명, 사진 만들기, 저장 형식, 저장 옵션)
+LIMITED_KINDS: list[tuple[str, Callable[[int, int], Image.Image], str, dict[str, object]]] = [
+    ("프로그레시브 JPEG 4:2:0", noise_image, "JPEG", {"progressive": True, "subsampling": 2}),
+    ("프로그레시브 JPEG 4:4:4", noise_image, "JPEG", {"progressive": True, "subsampling": 0}),
+    ("PNG RGB", noise_image, "PNG", {}),
+    ("PNG RGBA", rgba_noise, "PNG", {}),
+    ("PNG 16비트 회색", gray_16, "PNG", {}),
+    ("WebP 손실", noise_image, "WEBP", {"quality": 90}),
+    ("WebP 무손실", noise_image, "WEBP", {"lossless": True}),
+]
+
+
+@pytest.mark.parametrize(
+    ("image_format", "is_progressive", "limit"),
+    [
+        ("JPEG", True, meal_precheck.PROGRESSIVE_JPEG_MAX_PIXELS),
+        ("PNG", False, meal_precheck.PNG_WEBP_MAX_PIXELS),
+        ("WEBP", False, meal_precheck.PNG_WEBP_MAX_PIXELS),
+    ],
+)
+def test_format_pixel_limit_boundary_exact(image_format: str, is_progressive: bool, limit: int) -> None:
+    # 상한 직전·같음은 통과, 넘으면 큰 사진 문구 (곱이 정확히 맞게 세로 1px)
+    meal_precheck.check_format_pixels(limit - 1, 1, image_format, is_progressive=is_progressive)
+    meal_precheck.check_format_pixels(limit, 1, image_format, is_progressive=is_progressive)
+    with pytest.raises(MealPrecheckError) as caught:
+        meal_precheck.check_format_pixels(limit + 1, 1, image_format, is_progressive=is_progressive)
+    assert caught.value.detail == TOO_LARGE_DETAIL
+
+
+def test_baseline_jpeg_has_no_format_pixel_limit() -> None:
+    # 일반 JPEG는 저장 크기로 작게 풀어서(draft) 메모리가 픽셀 수와 거의 상관없음 → 6,000만 상한만
+    meal_precheck.check_format_pixels(meal_precheck.MAX_IMAGE_PIXELS, 1, "JPEG", is_progressive=False)
+
+
+def test_format_pixel_limits_are_not_over_the_common_limit() -> None:
+    assert meal_precheck.PROGRESSIVE_JPEG_MAX_PIXELS <= meal_precheck.MAX_IMAGE_PIXELS
+    assert meal_precheck.PNG_WEBP_MAX_PIXELS <= meal_precheck.MAX_IMAGE_PIXELS
+
+
+def limit_to_small(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(meal_precheck, "PROGRESSIVE_JPEG_MAX_PIXELS", SMALL_LIMIT)
+    monkeypatch.setattr(meal_precheck, "PNG_WEBP_MAX_PIXELS", SMALL_LIMIT)
+
+
+@pytest.mark.parametrize(("label", "make", "image_format", "params"), LIMITED_KINDS)
+@pytest.mark.parametrize("size", [(300, 399), (300, 400)])
+def test_format_pixel_limit_passes_up_to_limit(
+    monkeypatch: pytest.MonkeyPatch,
+    label: str,
+    make: Callable[[int, int], Image.Image],
+    image_format: str,
+    params: dict[str, object],
+    size: tuple[int, int],
+) -> None:
+    limit_to_small(monkeypatch)
+    precheck_meal_image(encode(make(*size), image_format, **params))  # 직전(119,700)·같음(120,000)은 통과
+
+
+@pytest.mark.parametrize(("label", "make", "image_format", "params"), LIMITED_KINDS)
+def test_format_pixel_limit_rejects_over_limit_before_decoding(
+    monkeypatch: pytest.MonkeyPatch,
+    label: str,
+    make: Callable[[int, int], Image.Image],
+    image_format: str,
+    params: dict[str, object],
+) -> None:
+    limit_to_small(monkeypatch)
+    # 넘으면 헤더만 보고 거절 → 픽셀을 풀지 않음 (메모리를 아끼는 게 목적)
+    monkeypatch.setattr(meal_precheck, "load_pixels", lambda image: pytest.fail(f"{label}: 픽셀을 풀었음"))
+    with pytest.raises(MealPrecheckError) as caught:
+        precheck_meal_image(encode(make(300, 401), image_format, **params))
+    assert caught.value.detail == TOO_LARGE_DETAIL
+
+
+def test_progressive_mpo_is_limited_like_progressive_jpeg(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 폰 카메라 MPO(JPEG 여러 장)도 프로그레시브면 같은 상한
+    limit_to_small(monkeypatch)
+    buffer = io.BytesIO()
+    frames = [noise_image(300, 401), noise_image(300, 401, seed=1)]
+    frames[0].save(buffer, format="MPO", save_all=True, append_images=frames[1:], progressive=True)
+    assert Image.open(io.BytesIO(buffer.getvalue())).format == "MPO"
+    monkeypatch.setattr(meal_precheck, "load_pixels", lambda image: pytest.fail("픽셀을 풀었음"))
+    with pytest.raises(MealPrecheckError) as caught:
+        precheck_meal_image(buffer.getvalue())
+    assert caught.value.detail == TOO_LARGE_DETAIL
+
+
+def test_baseline_jpeg_of_same_size_is_not_limited(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 프로그레시브만 상한이 걸리는지 구분 (같은 크기 일반 JPEG는 통과)
+    limit_to_small(monkeypatch)
+    precheck_meal_image(encode(noise_image(300, 401), "JPEG", progressive=False))
 
 
 # ───── 통과한 사진의 출력 ─────
@@ -322,7 +433,8 @@ def test_cmyk_jpeg_is_saved_as_rgb_with_same_color() -> None:
 @pytest.mark.parametrize(("has_transparency", "mode"), [(False, "RGB"), (True, "RGBA")])
 def test_palette_png_is_saved_in_full_color(has_transparency: bool, mode: str) -> None:
     # 팔레트(P) 그대로 줄이면 Pillow가 가장 가까운 점만 골라(NEAREST) 계단이 생김 → 줄이기 전에 풀색으로
-    palette = noise_image(200, 150).quantize(64).resize((2_000, 1_500))  # 작게 만들고 키움 (큰 무늬 사진 양자화는 느림)
+    # 작게 만들고 키움 (큰 무늬 사진 양자화는 느림). PNG 픽셀 상한(후보값) 안에서 1,280으로 줄어드는 크기
+    palette = noise_image(200, 150).quantize(64).resize((1_600, 1_200))
     params: dict[str, object] = {"transparency": 0} if has_transparency else {}
     saved = saved_image(precheck_meal_image(encode(palette, "PNG", **params)).image_bytes)
     assert saved.mode == mode

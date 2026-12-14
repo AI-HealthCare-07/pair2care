@@ -1,0 +1,238 @@
+"""10-1 사진 올리기 (api.md 10-1). 크기 → 먹은 시간 → [차례] 사전 점검 → 저장 [차례 끝] → 식단 커밋 → 큐 등록.
+
+- 차례(ImageSlot) : Uvicorn 프로세스마다 한 번에 1장. 사전 점검(CPU, PNG·WebP는 메모리가 픽셀 수에 비례)과
+  R2 저장(저장용 바이트를 들고 기다림)을 같은 차례 안에서 해서 프로세스마다 메모리가 1장 분량을 넘지 않음.
+  기다리는 동안은 사진을 읽지 않음 (Starlette가 1MB 넘는 업로드는 디스크 임시 파일에 둠)
+- 큐 등록은 식단 커밋 뒤 (커밋 전에 넣으면 워커가 행을 못 보고 ACK → PENDING으로 남음)
+- 로그에는 meal_id·task_id·오류 종류만. 파일 이름, 저장 키, 사진 바이트는 남기지 않음
+- 사진 정리는 식단 커밋이 안 된 게 확실할 때만 (행을 넣기 전 실패, 탈퇴). 커밋 결과가 불확실하면 지우지 않음
+- 한계 : 서버 종료 등으로 요청이 취소되거나 커밋 결과가 불확실하면 방금 올린 사진이 남을 수 있음.
+  지금 앱에는 연결 끊김으로 요청을 취소하는 미들웨어가 없음. 남은 사진은 고아 사진 정리 작업(후속 과제) 대상
+"""
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import Any, Final
+from uuid import UUID, uuid4
+
+from botocore.exceptions import BotoCoreError, ClientError
+from fastapi import HTTPException, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
+from redis.asyncio import Redis
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
+from redis.exceptions import RedisError
+from tortoise.exceptions import BaseORMException
+
+from app.core import config
+from app.core import default_logger as logger
+from app.core.exceptions import AppError, ErrorCode
+from app.dtos.meals import MealQueued
+from app.models.meals import Meal, MealStatus
+from app.repositories.meal_repository import MealCommitUncertainError, MealRepository
+from app.repositories.user_repository import UserRepository
+from app.services import meal_storage
+from app.services.health_log_rules import KST
+from app.services.meal_feedback_rules import as_kst
+from app.services.meal_precheck import MealPrecheckError, PrecheckedImage, precheck_meal_image
+from app.services.meals import FUTURE_EATEN_AT_DETAIL
+from shared.tasks import STREAM_KEY, TaskMessage, TaskType
+
+MAX_IMAGE_BYTES: Final = 10 * 1024 * 1024  # 프론트 MealsPage와 같은 값 (nginx는 머리말 여유로 11MB)
+# 프로세스마다 차례를 기다릴 수 있는 요청 수 [후보값]. 넘으면 바로 503 (기다리는 요청마다 메모리 최대 약 1MiB)
+MAX_WAITING_UPLOADS: Final = 5
+
+IMAGE_TOO_LARGE_DETAIL: Final = "사진은 10MB까지 올릴 수 있어요."
+BUSY_DETAIL: Final = "지금 사진을 올리는 사람이 많아요. 잠시 후 다시 올려 주세요."
+STORAGE_FAILED_DETAIL: Final = "사진을 저장하지 못했어요. 잠시 후 다시 올려 주세요."
+QUEUE_FAILED_DETAIL: Final = "작업을 시작하지 못했어요. 잠시 후 다시 시도해 주세요."  # 11-5와 같은 문구
+MEAL_GONE_DETAIL: Final = "식단 기록이 지워졌어요."
+MEAL_CHANGED_DETAIL: Final = "식단 상태가 바뀌었어요. 목록을 다시 불러와 주세요."
+INACTIVE_USER_DETAIL: Final = "Authenticate Failed."  # get_request_user와 같은 401 문구
+
+# 저장소 오류 : 로컬은 OSError, R2는 boto 오류. 설정 오류(MealStorageConfigError)는 잡지 않음 → 500
+STORAGE_ERRORS: Final = (OSError, BotoCoreError, ClientError)
+
+
+class ImageSlotBusyError(Exception):
+    """차례를 기다리는 요청이 이미 MAX_WAITING_UPLOADS개."""
+
+
+class ImageSlot:
+    """한 번에 1장 + 기다리는 수 제한. Semaphore는 처음 기다리는 이벤트 루프에 묶임 (프로세스마다 루프 하나라 운영은 괜찮음)."""
+
+    def __init__(self, max_waiting: int = MAX_WAITING_UPLOADS) -> None:
+        self._semaphore = asyncio.Semaphore(1)
+        self._max_waiting = max_waiting
+        self._waiting_count = 0
+
+    @asynccontextmanager
+    async def hold(self) -> AsyncIterator[None]:
+        if self._semaphore.locked() and self._waiting_count >= self._max_waiting:
+            raise ImageSlotBusyError
+        self._waiting_count += 1
+        try:
+            await self._semaphore.acquire()
+        finally:
+            self._waiting_count -= 1
+        try:
+            yield
+        finally:
+            self._semaphore.release()
+
+
+_image_slot = ImageSlot()
+
+
+def requested_eaten_at(eaten_at: datetime | None) -> datetime:
+    """없으면 지금(KST). 시간대가 없으면 KST로 봄. 미래면 422 (10-5와 같은 문구, #347 규칙)."""
+    now = datetime.now(KST)
+    if eaten_at is None:
+        return now
+    eaten_at = as_kst(eaten_at)
+    if eaten_at > now:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=FUTURE_EATEN_AT_DETAIL)
+    return eaten_at
+
+
+def image_too_large() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=IMAGE_TOO_LARGE_DETAIL)
+
+
+def queue_failed(meal_id: int) -> AppError:
+    """503 {detail, code, meal_id} 같은 높이 (AppError extra)."""
+    return AppError(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        QUEUE_FAILED_DETAIL,
+        ErrorCode.MEAL_QUEUE_FAILED,
+        extra={"meal_id": meal_id},
+    )
+
+
+async def enqueue(task: TaskMessage) -> None:
+    """ai:tasks에 XADD. 추천(11-5)과 같은 설정 : 2초 제한, 재시도 없음 (시간 초과 때 두 번 들어가지 않게)."""
+    async with Redis(
+        host=config.REDIS_HOST,
+        port=config.REDIS_PORT,
+        socket_connect_timeout=2,
+        socket_timeout=2,
+        retry=Retry(NoBackoff(), 0),
+    ) as redis:
+        await redis.xadd(STREAM_KEY, {"payload": task.model_dump_json()})
+
+
+async def run_precheck(image_bytes: bytes) -> PrecheckedImage | str:
+    """사전 점검. 걸리면 예외 대신 문구를 돌려줌.
+
+    MealPrecheckError의 traceback은 점검 함수 프레임(풀어 둔 픽셀, PNG·WebP면 한 장 예산만큼)을 잡고 있음.
+    예외를 차례 밖으로 들고 나가면 차례를 놓은 뒤에도 그 메모리가 응답이 끝날 때까지 남아서 다음 사진과 겹침
+    → 여기서 문구만 꺼내고 예외는 버림 (except가 끝나면 error 이름이 지워짐)
+    """
+    try:
+        return await run_in_threadpool(precheck_meal_image, image_bytes)
+    except MealPrecheckError as error:
+        return error.detail
+
+
+async def delete_quietly(key: str) -> None:
+    """방금 올린 사진 정리. 정리라서 어떤 오류든 경고 로그만 (남은 사진은 정리 작업 대상, 키는 로그에 안 남김)."""
+    try:
+        await run_in_threadpool(meal_storage.delete, key)
+    except Exception as error:
+        logger.warning("식단 사진 정리 실패: %s", type(error).__name__)
+
+
+class MealUploadService:
+    def __init__(self) -> None:
+        self._meals = MealRepository()
+        self._users = UserRepository()
+
+    async def upload(self, user_id: int, image: UploadFile, eaten_at: datetime | None) -> dict[str, Any]:
+        if image.size is not None and image.size > MAX_IMAGE_BYTES:
+            raise image_too_large()
+        eaten_at_kst = requested_eaten_at(eaten_at)
+        key = await self._precheck_and_store(user_id, image)
+        task_id = uuid4()
+        try:
+            meal = await self._meals.create_pending(user_id, key, eaten_at_kst, task_id)
+        except MealCommitUncertainError as error:
+            meal = await self._saved_meal_or_raise(error, user_id, task_id)
+        except Exception:
+            await delete_quietly(key)  # 행을 넣기 전 실패 = 롤백 확실 → 이때만 사진을 지움
+            raise
+        if meal is None:  # 잠근 뒤 보니 탈퇴 → 사진만 지우고 401
+            await delete_quietly(key)
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INACTIVE_USER_DETAIL)
+        task = TaskMessage(task_id=str(task_id), task_type=TaskType.MEAL_CLASSIFY, user_id=user_id, target_id=meal.id)
+        try:
+            await enqueue(task)
+        except RedisError as error:
+            logger.warning("식단 작업 등록 실패: meal_id=%s task_id=%s %s", meal.id, task_id, type(error).__name__)
+            return await self._after_queue_failed(meal.id, user_id, task_id)
+        logger.info("식단 작업 등록: meal_id=%s task_id=%s", meal.id, task_id)
+        return MealQueued(meal_id=meal.id, task_id=str(task_id), status=MealStatus.PENDING).model_dump(mode="json")
+
+    async def _precheck_and_store(self, user_id: int, image: UploadFile) -> str:
+        """차례 안에서 사진을 읽고(최대 10MB + 1바이트) 사전 점검 → 저장. 저장 키를 돌려줌."""
+        try:
+            async with _image_slot.hold():
+                image_bytes = await image.read(MAX_IMAGE_BYTES + 1)
+                if len(image_bytes) > MAX_IMAGE_BYTES:
+                    raise image_too_large()
+                prechecked = await run_precheck(image_bytes)
+                del image_bytes  # 원본은 여기서 버리고 저장용 바이트만 들고 감
+                if isinstance(prechecked, str):
+                    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=prechecked)
+                try:
+                    return await run_in_threadpool(
+                        meal_storage.put, user_id, prechecked.image_bytes, prechecked.extension
+                    )
+                except STORAGE_ERRORS as error:
+                    logger.warning("식단 사진 저장 실패: %s", type(error).__name__)
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=STORAGE_FAILED_DETAIL
+                    ) from error
+        except ImageSlotBusyError as error:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=BUSY_DETAIL) from error
+
+    async def _saved_meal_or_raise(self, error: MealCommitUncertainError, user_id: int, task_id: UUID) -> Meal:
+        """커밋 결과가 불확실할 때. 사진은 어떤 경우에도 지우지 않음 (커밋된 식단의 사진을 지우면 되돌릴 수 없음).
+
+        - 다시 읽어 이 요청의 행이 있으면 커밋된 것 → 그 행으로 큐 등록까지 계속
+        - 행이 없거나 다시 읽기도 실패하면 판단 근거가 없음 → 사진은 남기고 원래 오류(500). 남은 사진은 정리 작업(후속) 대상
+        """
+        try:
+            meal = await self._meals.find_with_task(error.meal_id, user_id, task_id)
+        except BaseORMException as read_error:
+            logger.warning(
+                "식단 커밋 결과 확인 실패, 사진은 남김: meal_id=%s %s", error.meal_id, type(read_error).__name__
+            )
+            raise error from read_error
+        if meal is None:
+            logger.warning("식단 커밋 결과를 알 수 없음, 사진은 남김: meal_id=%s", error.meal_id)
+            raise error
+        logger.warning("식단 커밋 뒤 오류였지만 저장 확인, 계속 진행: meal_id=%s", meal.id)
+        return meal
+
+    async def _after_queue_failed(self, meal_id: int, user_id: int, task_id: UUID) -> dict[str, Any]:
+        """이 요청의 작업이 아직 PENDING이면 FAILED로 바꾸고 503. 0행이면 다시 읽어서 나눔 (api.md 10-1 0행 표)."""
+        try:
+            if await self._meals.mark_queue_failed(meal_id, user_id, task_id):
+                raise queue_failed(meal_id)
+            current = await self._meals.get_owned(meal_id, user_id)
+            user = await self._users.get_user(user_id) if current is None else None
+        except BaseORMException as error:
+            # PENDING으로 남을 수 있음 → 프론트는 10-4로 FAILED인지 보고 10-6
+            logger.warning("식단 큐 실패 처리 중 DB 오류: meal_id=%s %s", meal_id, type(error).__name__)
+            raise queue_failed(meal_id) from error
+        if current is None:
+            if user is None or not user.is_active:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INACTIVE_USER_DETAIL)
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MEAL_GONE_DETAIL)
+        if current.task_id == task_id:  # 등록은 됐고 워커가 이미 가져감 (Redis 응답만 잃음)
+            return MealQueued(meal_id=meal_id, task_id=str(task_id), status=current.status).model_dump(mode="json")
+        if current.task_id is not None:  # 다른 작업으로 바뀜 → 이 요청의 성공으로 보지 않음
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MEAL_CHANGED_DETAIL)
+        raise queue_failed(meal_id)
