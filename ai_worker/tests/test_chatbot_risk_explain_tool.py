@@ -292,6 +292,17 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         self.assertIn(f"{level_line}\n지난번보다 관리 지수가 낮아졌어요. 달라진 응답: {input_text}.\n", text)
         self.assertIn("\n지난번보다 관리 지수가 높아졌어요.\n", text)  # 이미 마침표로 끝나면 하나 더 붙이지 않음
 
+    async def test_fallback_text_answers_health_age_and_factors(self) -> None:
+        # Tool 설명이 약속한 질문(단계, 건강 나이, 요인, 오르내림, 검진)은 대체 답변으로도 답해야 함
+        # "건강 나이가 왜 이렇게 나왔어?"에 대체 답변이 나가면 건강 나이, 요인이 빠져 답을 못 함 (12/14 셋째 질문과 같은 구멍)
+        result = await self.run_tool(latest(), {51: detail(51), 52: detail(52)}, disease="DIABETES")
+        text = RiskExplainTool().fallback_text(result)
+        self.assertIn("건강 나이는 50대 수준이고, 실제 나이보다 높게 나왔어요.", text)
+        self.assertIn("체중(BMI)이 같은 성별 평균보다 높아요 (건강 나이 +5~9살).", text)
+        self.assertIn("아버지 가족력이 있어요 (건강 나이 +5~9살).", text)
+        self.assertIn("술 마시는 횟수가 평균보다 적어요.", text)  # 구간이 없는 요인은 문장만
+        self.assertNotIn("담배", text)  # 요인은 화면처럼 3개까지 (FACTOR_LIMIT), 4번째 흡연은 안 나옴
+
     async def test_diseases_follow_screen_order(self) -> None:
         # 결과 화면 카드는 고혈압 → 당뇨 (labels.ts DISEASE_ORDER, #384 리뷰 대조)
         result = await self.run_tool(latest())

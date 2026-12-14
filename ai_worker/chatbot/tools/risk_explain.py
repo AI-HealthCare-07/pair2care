@@ -245,6 +245,12 @@ class RiskExplainTool:
             change_text = item.get("change_text")
             if change_text:  # "지난번보다 올랐어?"에 대체 답변이 나가도 오르내림은 답하게 (12/14 운영 확인)
                 lines.append(change_text if change_text.endswith(".") else f"{change_text}.")
+            # 건강 나이, 요인도 description이 약속한 질문이라 대체 답변에 같이 (12/14, 화면 카드와 같은 글)
+            if item.get("health_age"):
+                lines.append(f"건강 나이는 {item['health_age']}이고, {item['health_age_compare']}.")
+            for factor in item.get("factors", []):
+                years = factor.get("years")
+                lines.append(f"{factor['text']} (건강 나이 {years})." if years else f"{factor['text']}.")
             lines += _sentences(item.get("checkup_lines", []))
             if item.get("checkup_advice"):  # 화면처럼 검진 줄 뒤에 (#384 CodeRabbit)
                 lines.append(f"{item['checkup_advice']}.")
