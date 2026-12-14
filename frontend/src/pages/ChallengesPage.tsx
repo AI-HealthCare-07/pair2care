@@ -37,7 +37,7 @@ export default function ChallengesPage() {
   // 목록의 checked_today는 불러온 날짜 기준이라, KST 날짜가 바뀌면(자정, 화면 복귀) 다시 불러오고 그 전엔 원을 못 누름 (#397 CodeRabbit)
   const [today] = useSeoulToday()
   const [listDay, setListDay] = useState<string>()
-  const listDayRef = useRef<string>() // 응답이 늦게 올 때 그 사이 목록 날짜가 바뀌었는지 비교용 (#397 CodeRabbit)
+  const listDayRef = useRef<string | undefined>(undefined) // 응답이 늦게 올 때 그 사이 목록 날짜가 바뀌었는지 비교용 (#397 CodeRabbit)
 
   useEffect(() => {
     isAlive.current = true
@@ -61,7 +61,7 @@ export default function ChallengesPage() {
         if (wasChecked) await undoChallengeCheck(challenge.id, day)
         else await checkChallenge(challenge.id, day)
       } catch (problem) {
-        if (isAlive.current) setCheckError(errorText(problem, '체크를 저장하지 못했어요. 잠시 후 다시 시도해 주세요.'))
+        if (isStillSameDay()) setCheckError(errorText(problem, '체크를 저장하지 못했어요. 잠시 후 다시 시도해 주세요.'))
         return
       }
       if (!isStillSameDay()) return
