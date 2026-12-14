@@ -18,7 +18,14 @@ from app.core import config
 from app.main import app
 from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
 from app.models.users import User
-from app.services.checkup_ocr import DAILY_LIMIT, MAX_IMAGE_BYTES, daily_count_key, image_key, result_key
+from app.services.checkup_ocr import (
+    DAILY_LIMIT,
+    MAX_IMAGE_BYTES,
+    daily_count_key,
+    image_key,
+    normalize_upload,
+    result_key,
+)
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from shared.tasks import GROUP_NAME, KST, RESULT_CHANNEL, STREAM_KEY, TaskMessage, TaskType
 
@@ -211,3 +218,12 @@ class TestCheckupOcr(TruncationTestCase):
         assert await self.redis.exists(image_key(task_id)) == 0
         assert await self.redis.get(self.count_key) == b"0"
         await self.redis.xdel("ai:tasks:dead", *[i for i, _ in await self.redis.xrevrange("ai:tasks:dead", count=1)])
+
+
+def test_transparent_png_gets_white_background() -> None:
+    """투명 바탕을 흰색에 합쳐서 JPEG로 (그대로 RGB로 바꾸면 검은 바탕, #392 CodeRabbit)."""
+    picture = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+    buffer = io.BytesIO()
+    picture.save(buffer, format="PNG")
+    out = Image.open(io.BytesIO(normalize_upload(buffer.getvalue())))
+    assert min(out.convert("RGB").getpixel((20, 20))) > 240

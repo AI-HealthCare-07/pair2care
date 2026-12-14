@@ -46,6 +46,8 @@ class ClovaReader:
         url, secret = os.getenv("CLOVA_OCR_INVOKE_URL"), os.getenv("CLOVA_OCR_SECRET")
         if not url or not secret:
             raise RuntimeError("CLOVA_OCR_INVOKE_URL, CLOVA_OCR_SECRET이 설정되지 않았어")
+        if not url.startswith("https://"):  # 결과지 원본과 비밀키가 평문으로 가지 않게 (#391 CodeRabbit)
+            raise RuntimeError("CLOVA_OCR_INVOKE_URL은 https 주소만 써")
         body = {
             "version": "V2",
             "requestId": str(uuid.uuid4()),

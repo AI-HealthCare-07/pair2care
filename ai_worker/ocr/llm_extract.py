@@ -38,7 +38,7 @@ def parse(text: str) -> dict[str, Any]:
 class AnthropicExtractor:
     async def extract(self, lines: list[str]) -> tuple[dict[str, Any], dict[str, int]]:
         if not os.getenv("ANTHROPIC_API_KEY"):
-            raise RuntimeError("ANTHROPIC_API_KEY가 설정되지 않았어")
+            raise ExtractError("ANTHROPIC_API_KEY가 설정되지 않았어")  # 재시도 말고 정규식 값만 남김 (#392 CodeRabbit)
         from anthropic import AsyncAnthropic
 
         try:
