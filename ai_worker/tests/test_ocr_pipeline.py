@@ -362,11 +362,15 @@ class ReviewFixTests(IsolatedAsyncioTestCase):
             "총콜레스테롤 210 1234 5678",
         ]
 
+    def test_number_format_is_not_spaced_phone(self) -> None:
+        assert mask_lines(["중성지방 1,010 150 2024"]) == ["중성지방 1,010 150 2024"]
+
     def test_spaced_rrn_is_masked(self) -> None:
         assert mask_lines(["비고 900101 1234567", "공복혈당 108"]) == ["비고 [가림]", "공복혈당 108"]
 
     def test_after_meal_glucose_is_not_fasting(self) -> None:
-        assert extract(["식후 2시간 혈당 140 mg/dL"])["fasting_glucose"] is None
+        for line in ("식후 2시간 혈당 140 mg/dL", "식후 3시간 혈당 140", "식후 30분 혈당 140", "식후혈당 140"):
+            assert extract([line])["fasting_glucose"] is None, line
         assert extract(["혈당 98 mg/dL"])["fasting_glucose"] == 98
 
     def test_absurdly_large_number_is_dropped_before_int(self) -> None:

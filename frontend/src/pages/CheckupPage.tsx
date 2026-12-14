@@ -27,6 +27,7 @@ const PHOTO_EMPTY = '결과지에서 수치를 찾지 못했어요. 직접 입�
 const CHECK_HINT = '결과지와 다르면 고쳐 주세요'
 // 결과지에서 날짜를 못 읽으면 기본값(오늘)이 검진일로 저장되지 않게 고르라고 알림 (#392 CodeRabbit)
 const DATE_UNREAD_HINT = '결과지에서 날짜를 못 읽었어요. 검진 받은 날짜를 골라 주세요'
+const DATE_UNREAD_ERROR = '결과지에서 날짜를 못 읽었어요. 검진 받은 날짜가 맞는지 확인하고 다시 저장해 주세요'
 // iOS는 accept에 jpeg가 있으면 HEIC를 jpg로 바꿔 줌. 건강in 등에서 받은 PDF도 됨 (api.md 4-6-1)
 const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf'
 
@@ -141,6 +142,13 @@ export default function CheckupPage() {
     if (saving) return
     setFieldError(null)
     setFormError(null)
+    // 날짜를 못 읽었는데 그대로 저장하면 오늘이 검진일이 됨 → 한 번 멈춤. 오늘이 맞으면 같은 날짜는 다시 고를 수 없어서 두 번째 저장은 통과 (#392 CodeRabbit)
+    if (isDateUnread) {
+      setIsDateUnread(false)
+      setFieldError({ key: 'checked_on', message: DATE_UNREAD_ERROR })
+      focusField('checked_on')
+      return
+    }
     const check = checkCheckup(checkedOn, texts, today)
     if (!check.ok) {
       if (check.field) {
