@@ -1,6 +1,6 @@
-"""재학습 비교: 사용자 쌍으로 v2를 그대로 둘지, 어떻게 고칠지 고름 (업데이트 고르기 절차, Davis 2019).
+"""재학습 비교: 사용자 쌍으로 지금 모델(처음은 v2, 아래 주석의 v2는 지금 모델을 뜻함)을 그대로 둘지, 어떻게 고칠지 고름 (업데이트 고르기 절차, Davis 2019).
 
-쌍 CSV는 scripts/export_feedback.py가 만든 파일 (seq, person, disease, 입력 12개, label, gap_days).
+쌍 CSV는 scripts/export_feedback.py가 만든 파일 (seq, person, disease, 입력 12개, label, is_latest, gap_days).
 쌍 내용(행)은 로그, MLflow, 출력에 남기지 않음. 개수와 지표만.
 """
 
@@ -59,6 +59,7 @@ from ml.train import (
     setup_mlflow,
     split_holdout,
 )
+from shared.atomic_file import write_text_atomically
 
 # 후보 = 학습용 쌍(x, y)으로 만들어 시험 입력에 확률을 냄. 만들 수 없으면 None
 Candidate = Callable[[pd.DataFrame, pd.Series, pd.DataFrame], np.ndarray | None]
@@ -694,7 +695,8 @@ def choose_update(samples: Mapping[str, np.ndarray]) -> str:
 
     samples에 없는 후보(한 회차라도 만들 수 없던 후보, brier_samples가 뺌)는 건너뜀.
 
-    마지막에 원래 모델 대비 확인을 하나 더 함 (Vergouwe 2017 closed testing: 원래 모델과 먼저 비교, 유의하지 않으면 유지):
+    마지막에 원래 모델 대비 확인을 하나 더 함 (closed testing의 "most conservative approach that yields a significant
+    improvement", Vergouwe 2017을 설명한 Binuya 2022 BMC Med Res Methodol Updating 절):
     고른 후보가 그대로 쓰기보다도 확실히 낫지 않으면(짝지은 차이 95% 구간 아래 끝 ≤ 0) 유지.
     Davis 고르기만으로는 그대로 쓰기를 넘긴 뒤 흔들림이 큰 단순 후보가 가장 좋은 후보와 겹쳐서, 그대로 쓰기보다
     나쁜 후보가 골라질 수 있음 (#355 리뷰, 합성 실험에서 그런 상황 2000번 중 2000번)
@@ -1566,16 +1568,6 @@ def record_then_save(
     saved = out_dir / cfg.file_name
     write_text_atomically(saved, json.dumps(new_json, ensure_ascii=False, indent=2))
     return saved
-
-
-def write_text_atomically(path: Path, text: str) -> None:
-    """같은 폴더 임시 파일에 다 쓴 뒤 한 번에 바꿈. 쓰다 실패하면 임시 파일만 지우고 원래 파일은 그대로 (#355 리뷰)."""
-    temporary = path.with_name(f".{path.name}.tmp")
-    try:
-        temporary.write_text(text, encoding="utf-8")
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def log_to_mlflow(record: Mapping[str, Any]) -> None:

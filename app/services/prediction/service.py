@@ -39,7 +39,7 @@ from app.services.prediction.plan import DISEASE_ORDER, PredictionPlan, plan_pre
 from app.services.prediction.simulation import SimulationChanges, apply_changes, check_simulatable_keys
 from app.services.prediction.views import (
     build_detail,
-    drop_stale_criteria_without_model,
+    drop_stale_criteria,
     metabolic_to_response,
     pick_latest_rows,
     summarize_row,
@@ -290,7 +290,7 @@ class PredictionQueryService:
         checkup, checkup_values = await latest_checkup(self.prediction_repo, user.id)
         today = datetime.now(KST).date()
         is_valid_checkup = checkup is not None and is_checkup_valid(checkup.checked_on, today)
-        rows = drop_stale_criteria_without_model(
+        rows = drop_stale_criteria(
             pick_latest_rows(await self.prediction_repo.list_for_profile(profile.id)),
             current_checkup_id=checkup.id if checkup is not None and is_valid_checkup else None,
         )

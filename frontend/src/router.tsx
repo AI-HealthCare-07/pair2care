@@ -1,6 +1,7 @@
 import { createBrowserRouter, Outlet, ScrollRestoration } from 'react-router-dom'
 import TabLayout from './layouts/TabLayout'
 import StartPage from './pages/StartPage'
+import ChatPage from './pages/ChatPage'
 import SignupPage from './pages/SignupPage'
 import LoginPage from './pages/LoginPage'
 import SurveyPage from './pages/SurveyPage'
@@ -56,6 +57,7 @@ export const router = createBrowserRouter([
           { path: '/checkup', element: <CheckupPage /> },   // S-07 검진 수치 입력 (?focus=칸 이름, 하단 탭 없음)
           { path: '/challenges/new', element: <ChallengeCreatePage /> },   // S-14 챌린지 만들기 (M06, 하단 탭 없음)
           { path: '/games/:gameId?', element: <GamesPage /> },   // S-28 미니게임 (홈에서 들어감, 하단 탭 없음)
+          { path: '/chat', element: <ChatPage /> },   // 건강 도우미 챗봇 (탭 화면 오른쪽 아래 버튼에서, 하단 탭 없음, 12/11)
           { path: '/invite/:code', element: <InvitePage /> },   // S-16 초대 링크를 연 사람 (M17, 하단 탭 없음, 로그인 뒤 돌아옴)
           { element: <TabLayout />,
             children: [

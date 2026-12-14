@@ -1,11 +1,11 @@
 """scripts/export_feedback.py: 재학습 쌍 규칙 (#148) — 순수 규칙은 DB 없이, 뽑기는 데모 시드(가상 데이터)로."""
 
-import asyncio
 import csv
 import json
 import random
+import stat
+import sys
 from collections import Counter
-from collections.abc import Coroutine
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -23,6 +23,7 @@ from app.services.health_log_rules import KST
 from app.services.prediction.features import FEATURE_NAMES
 from app.tests.factories import DEFAULT_PASSWORD, make_consents, make_signup_data
 from app.tests.prediction_apis.test_risk_prediction_api import SURVEY_URL, new_client, onboarding_body
+from scripts import export_feedback
 from scripts.check_input_drift import build_group_sections
 from scripts.export_feedback import (
     CSV_COLUMNS,
@@ -43,6 +44,7 @@ from scripts.export_feedback import (
     write_outputs,
 )
 from scripts.seed_demo import seed
+from shared import atomic_file
 
 DAY = date(2026, 11, 20)
 INPUTS = {
@@ -225,17 +227,8 @@ def test_selection_bias_summary_counts_the_same_persons_as_the_csv() -> None:
     assert by_disease["DIABETES"]["inputs"] is None  # MIN_USERS 30명 미만 규칙 그대로
 
 
-def run_without_touching_current_loop(coroutine: Coroutine[Any, Any, Any]) -> Any:
-    """코루틴을 새 루프에서 돌림. asyncio.run은 끝날 때 "지금 루프"를 None으로 바꿔서 뒤에 도는 DB 테스트가
-    "There is no current event loop"로 깨짐 (#355 CI, test_seed_demo.py 71줄과 같은 이유) → 지금 루프는 건드리지 않음."""
-    loop = asyncio.new_event_loop()
-    try:
-        return loop.run_until_complete(coroutine)
-    finally:
-        loop.close()
-
-
-def test_failed_summary_leaves_no_old_summary_next_to_new_csv(tmp_path: Path) -> None:
+async def test_failed_summary_leaves_no_old_summary_next_to_new_csv(tmp_path: Path) -> None:
+    # asyncio.run 대신 async def + await (레포 asyncio_mode auto, 세션 루프를 닫지 않음, #355 CI)
     # 같은 경로로 다시 뽑다 요약 집계가 실패하면, 새 CSV 옆에 지난번 요약이 남아 재학습이 옛 SMD를 씀 (#355 리뷰)
     # → CSV를 쓰기 전에 옛 요약을 지우고, 새 요약은 집계가 끝난 뒤에 씀. 실패하면 요약 없음(재학습은 판단 불가)
     path, summary_path = tmp_path / "pairs.csv", tmp_path / "selection_bias.json"
@@ -246,16 +239,39 @@ def test_failed_summary_leaves_no_old_summary_next_to_new_csv(tmp_path: Path) ->
         raise RuntimeError("집계 실패")
 
     with pytest.raises(RuntimeError):
-        run_without_touching_current_loop(write_outputs(path, pairs_by_user, summary_path, failing_summary))
+        await write_outputs(path, pairs_by_user, summary_path, failing_summary)
     assert not summary_path.exists()
     assert path.exists()
 
     async def good_summary(_: Any) -> list[dict[str, Any]]:
         return [{"disease": "HYPERTENSION", "n_paired": 1, "inputs": None}]
 
-    run_without_touching_current_loop(write_outputs(path, pairs_by_user, summary_path, good_summary))
+    await write_outputs(path, pairs_by_user, summary_path, good_summary)
     assert json.loads(summary_path.read_text(encoding="utf-8"))["diseases"][0]["n_paired"] == 1
     assert sorted(item.name for item in tmp_path.iterdir()) == ["pairs.csv", "selection_bias.json"]  # 임시 파일 없음
+
+
+def test_export_uses_shared_atomic_write() -> None:
+    # 저장 규칙(임시 파일, 권한, 남은 사본 정리)은 shared/atomic_file.py 한 곳에 있고 ml/retrain.py와 같이 씀 (#376 리뷰).
+    # 규칙 테스트는 app/tests/test_atomic_file.py. check_input_drift.py도 shared에서 바로 가져다 씀
+    assert export_feedback.write_text_atomically is atomic_file.write_text_atomically
+    assert export_feedback.existing_mode is atomic_file.existing_mode
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows는 파일 권한 비트가 없음 → CI(Linux)에서 확인")
+async def test_write_outputs_keeps_old_summary_permission(tmp_path: Path) -> None:
+    # 옛 요약은 CSV 쓰기 전에 지우지만, 그 권한은 보관했다가 새 요약에 그대로 씀 (재학습 계정이 읽던 권한, #355 후속 리뷰)
+    path, summary_path = tmp_path / "pairs.csv", tmp_path / "selection_bias.json"
+    summary_path.write_text('{"run_date": "2026-12-01", "diseases": []}', encoding="utf-8")
+    summary_path.chmod(0o640)
+
+    async def good_summary(_: Any) -> list[dict[str, Any]]:
+        return [{"disease": "HYPERTENSION", "n_paired": 1, "inputs": None}]
+
+    await write_outputs(path, {1: [pair_of(1, Disease.HYPERTENSION)]}, summary_path, good_summary)
+
+    assert stat.S_IMODE(summary_path.stat().st_mode) == 0o640
+    assert json.loads(summary_path.read_text(encoding="utf-8"))["diseases"][0]["n_paired"] == 1
 
 
 def test_csv_rows_have_no_user_id() -> None:

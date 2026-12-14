@@ -23,6 +23,7 @@
 실행 (서버, 데모 시드와 같은 방식):
   EXPORT_PATH=/tmp/feedback.csv SELECTION_BIAS_PATH=/tmp/selection_bias.json uv run python -m scripts.export_feedback
   서버 이미지에 scripts/가 없으면 check_input_drift.py도 같이 넣어야 함 (요약 계산을 가져다 씀)
+  shared/atomic_file.py는 넣지 않고 이미지에 든 것을 씀 → #383 뒤 이미지에서만 돎. 복사 명령과 확인 줄은 check_input_drift.py docstring
 """
 
 import asyncio
@@ -47,6 +48,7 @@ from app.models.user_consents import Agreement, UserConsent
 from app.models.users import User
 from app.services.health_log_rules import KST
 from app.services.prediction.features import FEATURE_NAMES, to_model_inputs
+from shared.atomic_file import existing_mode, write_text_atomically  # ml/retrain.py와 같이 씀 (#376 리뷰)
 
 FEEDBACK_AGREEMENT: Final = Agreement.MODEL_IMPROVEMENT  # 선택 동의 (#163, 가입 체크박스·마이 켜기/끄기)
 MAX_GAP_DAYS: Final = 30
@@ -279,16 +281,6 @@ def paired_users_by_disease(pairs_by_user: Mapping[int, Sequence[FeedbackPair]])
     return by_disease
 
 
-def write_text_atomically(path: Path, text: str) -> None:
-    """같은 폴더 임시 파일에 다 쓴 뒤 한 번에 바꿈. 쓰다 실패하면 임시 파일만 지우고 원래 파일은 그대로 (#355 리뷰)."""
-    temporary = path.with_name(f".{path.name}.tmp")
-    try:
-        temporary.write_text(text, encoding="utf-8", newline="")
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 Summarize = Callable[[Mapping[Disease, set[int]]], Awaitable[list[dict[str, Any]]]]
 
 
@@ -302,8 +294,11 @@ async def write_outputs(
 
     옛 요약을 CSV보다 먼저 지우고, 새 요약은 집계가 끝난 뒤에 씀 → 집계가 실패하면 새 CSV 옆에 지난번 요약이 남지 않고
     요약이 없어서 재학습은 치우침 판단 불가 (#355 리뷰). 두 파일 모두 임시 파일에 다 쓴 뒤 한 번에 바꿈.
+    옛 요약의 권한은 지우기 전에 보관했다가 새 요약에 그대로 씀 (재학습 계정이 읽던 권한, #355 후속 리뷰).
     """
+    summary_mode = None
     if summary_path is not None:
+        summary_mode = existing_mode(summary_path)
         summary_path.unlink(missing_ok=True)
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS)
@@ -316,7 +311,7 @@ async def write_outputs(
     from scripts.check_input_drift import selection_bias_summaries, write_summary
 
     summaries = await (summarize or selection_bias_summaries)(paired_users_by_disease(pairs_by_user))
-    write_summary(summary_path, summaries, datetime.now(KST).date())
+    write_summary(summary_path, summaries, datetime.now(KST).date(), mode=summary_mode)
 
 
 async def export(path: Path, summary_path: Path | None = None) -> dict[str, int]:

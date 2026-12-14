@@ -1,0 +1,19 @@
+// frontend/src/api/chat.mock.ts
+// 가짜 모드 챗봇 답. 낱말만 보고 공통 틀 7절 문장이나 Tool 답 예시를 돌려줌 (진짜는 워커가 Tool과 LLM으로 만듦)
+import type { ChatAnswer } from './chat'
+
+const SCOPE = '저는 건강 기록, 식단, 챌린지, 위험도 결과를 같이 볼 수 있어요.'
+
+export async function askQuestion(question: string): Promise<ChatAnswer> {
+  await new Promise((resolve) => setTimeout(resolve, 700)) // 워커가 생각하는 시간 흉내
+  const text = question.replace(/\s/g, '')
+  if (/죽고싶|자살|자해/.test(text))
+    return { answer: '혹시 힘든 마음이 있다면 자살예방 상담전화 109에 전화해 보세요. 24시간 이야기를 들어 드려요.', holdReason: 'crisis' }
+  if (/약|처방|치료/.test(text)) return { answer: '약이나 치료는 담당 의료진과 상담해 주세요. 기록은 제가 같이 볼 수 있어요.', holdReason: 'medical' }
+  if (/혈압/.test(text))
+    return { answer: '지난주 혈압은 2번 재서 평균 130.5/85예요.\n그 전 주보다 수축기는 3.5 줄었고, 이완기는 0.3 줄었어요.', holdReason: null }
+  if (/나트륨|식단|먹었/.test(text))
+    return { answer: '12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.', holdReason: null }
+  if (/챌린지/.test(text)) return { answer: '이번 주 "점심 먹고 10분 걷기"는 목표 3번 중 2번 채웠어요.', holdReason: null }
+  return { answer: `${SCOPE}\n이런 걸 물어볼 수 있어요: 오늘 나트륨 얼마나 먹었어?`, holdReason: 'out_of_scope' }
+}

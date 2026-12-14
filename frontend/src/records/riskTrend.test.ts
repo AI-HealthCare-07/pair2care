@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TrendPoint, TrendSeries } from '../api/dashboard'
 import type { ModelPredictionDetail } from '../api/predictions'
-import { barPercent, changedInputRows, dropNote, droppedPrediction, healthAgeTrendText, MANAGED_TREND_NOTE, trendCardKind, weekLabel } from './riskTrend'
+import { barPercent, CHANGE_TITLE, changedInputRows, changeNote, movedPrediction, healthAgeTrendText, MANAGED_TREND_NOTE, trendCardKind, weekLabel } from './riskTrend'
 
 const point = (score: number, id: number): TrendPoint => ({
   week_start: '2026-11-16',
@@ -14,12 +14,12 @@ const point = (score: number, id: number): TrendPoint => ({
   criteria_level: null,
 })
 
-describe('droppedPrediction (REQ-NFR-003)', () => {
-  it('마지막이 직전보다 낮을 때만 그 예측 id', () => {
-    expect(droppedPrediction([point(61, 1), point(58, 2)])).toBe(2)
-    expect(droppedPrediction([point(58, 1), point(58, 2)])).toBeNull() // 그대로
-    expect(droppedPrediction([point(50, 1), point(55, 2)])).toBeNull() // 높아짐
-    expect(droppedPrediction([point(50, 1)])).toBeNull() // 점 하나
+describe('movedPrediction (REQ-NFR-003)', () => {
+  it('마지막이 직전과 다르면 그 예측 id와 막대 방향', () => {
+    expect(movedPrediction([point(61, 1), point(58, 2)])).toEqual({ id: 2, change: 'DOWN' })
+    expect(movedPrediction([point(50, 1), point(55, 2)])).toEqual({ id: 2, change: 'UP' })
+    expect(movedPrediction([point(58, 1), point(58, 2)])).toBeNull() // 그대로
+    expect(movedPrediction([point(50, 1)])).toBeNull() // 점 하나
   })
 })
 
@@ -70,33 +70,39 @@ describe('막대·주 이름', () => {
   })
 })
 
-describe('dropNote (#147 리뷰: 문구와 달라진 응답의 기준을 맞춤)', () => {
-  const detail = (score: number, previousScore: number | null, changes = [{ feature: 'weight_kg', before: 80, after: 78 }]): ModelPredictionDetail => ({
+describe('changeNote (api.md 5-3 previous.change, #147 리뷰)', () => {
+  const detail = (
+    change: 'UP' | 'DOWN' | 'SAME' | null,
+    changes = [{ feature: 'weight_kg', before: 80, after: 78 }],
+  ): ModelPredictionDetail => ({
     id: 3,
     disease: 'HYPERTENSION',
     level: 'CAUTION',
     model_version: 'hypertension_risk:v2',
     created_at: '2026-11-27T09:00:00+09:00',
     method: 'MODEL',
-    score,
+    score: 55,
     factors: [],
-    changed_inputs: previousScore === null ? null : changes,
-    previous: previousScore === null ? null : { id: 2, score: previousScore, level: 'CAUTION', created_at: '2026-11-26T09:00:00+09:00' },
+    changed_inputs: changes,
+    previous: { id: 2, score: 60, level: 'CAUTION', created_at: '2026-11-26T09:00:00+09:00', comparable_score: 60, change },
     health_age: null,
   })
+  const rows = [{ name: '체중', before: '80', after: '78kg' }]
 
-  it('직전 예측(previous)보다 낮을 때만 문구', () => {
-    expect(dropNote(detail(55, 60))).toEqual([{ name: '체중', before: '80', after: '78kg' }])
+  it('문구는 서버 _CHANGE_TITLE과 같은 글', () => {
+    expect(CHANGE_TITLE).toEqual({ DOWN: '지난번보다 위험도가 낮아졌어요.', UP: '지난번보다 위험도가 높아졌어요.' })
   })
 
-  it('막대는 60→58로 내려가도 직전(같은 주 WEEKLY 50)보다 오르면 문구 없음', () => {
-    expect(dropNote(detail(58, 50, [{ feature: 'weight_kg', before: 78, after: 80 }]))).toBeNull()
+  it('change가 DOWN이면 낮아짐, UP이면 높아짐, 달라진 응답과 같이', () => {
+    expect(changeNote(detail('DOWN'))).toEqual({ change: 'DOWN', rows })
+    expect(changeNote(detail('UP'))).toEqual({ change: 'UP', rows })
   })
 
-  it('previous가 없거나 같으면 문구 없음, 달라진 응답이 없어도 문구 없음', () => {
-    expect(dropNote(detail(55, null))).toBeNull()
-    expect(dropNote(detail(55, 55))).toBeNull()
-    expect(dropNote(detail(55, 60, []))).toBeNull()
+  it('SAME이나 null(모델 못 찾음), previous 없음, 달라진 응답 없음이면 문구 없음', () => {
+    expect(changeNote(detail('SAME'))).toBeNull()
+    expect(changeNote(detail(null))).toBeNull()
+    expect(changeNote({ ...detail('DOWN'), previous: null, changed_inputs: null })).toBeNull()
+    expect(changeNote(detail('DOWN', []))).toBeNull()
   })
 })
 

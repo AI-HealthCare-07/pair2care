@@ -44,13 +44,17 @@ async def ensure_group(redis: Redis) -> None:
 
 
 async def handle(task: TaskMessage) -> None:
-    """작업 종류별 처리. 식단은 분류 runner, LLM은 추천 runner에 연결됨."""
+    """작업 종류별 처리. 식단은 분류 runner, LLM은 추천 runner, 챗봇은 챗봇 runner에 연결됨."""
     if task.task_type == TaskType.MEAL_CLASSIFY:
         await run_meal_classify(task)
     elif task.task_type == TaskType.RECOMMEND_LLM:
         from ai_worker.tasks.recommendation_runner import run_recommendation
 
         await run_recommendation(task)
+    elif task.task_type == TaskType.CHATBOT_ANSWER:
+        from ai_worker.tasks.chatbot_runner import run_chatbot
+
+        await run_chatbot(task)
     else:
         logger.warning("처리 함수가 없는 작업 종류: %s (task_id=%s)", task.task_type, task.task_id)
 
@@ -65,7 +69,7 @@ async def run_with_retry(task: TaskMessage) -> bool:
             await handle(task)
             return True
         except Exception:
-            if task.task_type == TaskType.RECOMMEND_LLM:
+            if task.task_type in (TaskType.RECOMMEND_LLM, TaskType.CHATBOT_ANSWER):
                 logger.error("LLM 작업 실패 (%s/%s): task_id=%s", attempt, MAX_ATTEMPTS, task.task_id)
             else:
                 logger.exception("작업 실패 (%s/%s): %s", attempt, MAX_ATTEMPTS, task.task_id)
@@ -113,6 +117,10 @@ async def finish_message(redis: Redis, message_id: str, task: TaskMessage, is_su
         from ai_worker.tasks.recommendation_runner import recommendation_status
 
         status = await recommendation_status(task, mark_failed=not is_success)
+    elif task.task_type == TaskType.CHATBOT_ANSWER:
+        from ai_worker.tasks.chatbot_runner import chatbot_status
+
+        status = await chatbot_status(task, mark_failed=not is_success)
     else:
         status = await meal_status(task, mark_failed=not is_success)
     if status not in ("COMPLETED", "FAILED"):

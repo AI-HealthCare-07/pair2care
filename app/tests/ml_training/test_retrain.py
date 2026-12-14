@@ -5,7 +5,10 @@ CI test 작업은 app 그룹만 설치해서 sklearn, mlflow, pyreadstat이 없�
 
 import hashlib
 import json
+import os
 import re
+import stat
+import sys
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -92,6 +95,7 @@ from ml.retrain import (  # noqa: E402
 )
 from ml.retrain_compare import Criterion, Decision, DeferReason, Judgement  # noqa: E402
 from ml.train import DISEASES, file_sha256, fit_coefficients, server_probability  # noqa: E402
+from shared import atomic_file  # noqa: E402
 
 
 def make_pair_rows() -> pd.DataFrame:
@@ -1877,18 +1881,49 @@ def test_record_then_save_keeps_old_json_when_writing_fails(tmp_path: Path, monk
     old = tmp_path / cfg.file_name
     old.write_text('{"model_version": "diabetes_risk:v3"}', encoding="utf-8")
 
-    def broken_write(self: Path, data: str, *args: Any, **kwargs: Any) -> int:
-        with open(self, "w", encoding="utf-8") as file:
-            file.write(data[:10])
+    def broken_replace(*_: Any) -> None:  # 임시 파일까지 다 쓴 뒤 바꾸는 단계에서 실패
         raise OSError(27, "File too large")
 
-    monkeypatch.setattr(Path, "write_text", broken_write)
+    monkeypatch.setattr(os, "replace", broken_replace)
     with pytest.raises(OSError):
         record_then_save({}, {"model_version": "diabetes_risk:v4"}, cfg, tmp_path, lambda _: None)
     monkeypatch.undo()
 
     assert old.read_text(encoding="utf-8") == '{"model_version": "diabetes_risk:v3"}'
     assert list(tmp_path.iterdir()) == [old]  # 임시 파일도 안 남음
+
+
+def test_retrain_uses_shared_atomic_write() -> None:
+    # 새 모델 JSON 저장은 scripts/export_feedback.py와 같은 shared/atomic_file.py 함수 (#376 리뷰: 같은 규칙이 두 곳에 있었음)
+    assert retrain_module.write_text_atomically is atomic_file.write_text_atomically
+
+
+def test_record_then_save_removes_only_our_leftover_copies(tmp_path: Path) -> None:
+    # 강제 종료로 남은 우리 임시 사본(.이름.p2c-tmp-무작위.tmp, 예전 .이름.tmp)만 다음 저장이 지움.
+    # 백업이나 이름이 겹치는 다른 출력은 남김 (#376 리뷰, export와 같은 규칙)
+    cfg = DISEASES["diabetes"]
+    ours = [f".{cfg.file_name}.p2c-tmp-a1b2_c3.tmp", f".{cfg.file_name}.tmp"]
+    kept = [f".{cfg.file_name}.backup.tmp", f".{cfg.file_name}.p2c-tmp-.tmp", ".hypertension.json.p2c-tmp-k3.tmp"]
+    for name in [*ours, *kept]:
+        (tmp_path / name).write_text("{}", encoding="utf-8")
+
+    record_then_save({}, {"model_version": "diabetes_risk:v3"}, cfg, tmp_path, lambda _: None)
+
+    assert sorted(item.name for item in tmp_path.iterdir()) == sorted([*kept, cfg.file_name])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows는 파일 권한 비트가 없음 → CI(Linux)에서 확인")
+def test_record_then_save_replaces_read_only_json_and_keeps_its_mode(tmp_path: Path) -> None:
+    # 기존 JSON이 읽기 전용(0440)이어도 새 JSON으로 바꿀 수 있어야 함: 0600 임시 파일에 쓰고, 최종 권한은 쓴 뒤에 (#355 후속 리뷰)
+    cfg = DISEASES["diabetes"]
+    old = tmp_path / cfg.file_name
+    old.write_text('{"model_version": "diabetes_risk:v3"}', encoding="utf-8")
+    old.chmod(0o440)
+
+    record_then_save({}, {"model_version": "diabetes_risk:v4"}, cfg, tmp_path, lambda _: None)
+
+    assert json.loads(old.read_text(encoding="utf-8")) == {"model_version": "diabetes_risk:v4"}
+    assert stat.S_IMODE(old.stat().st_mode) == 0o440
 
 
 def test_log_to_mlflow_waits_for_each_record(monkeypatch: pytest.MonkeyPatch) -> None:
