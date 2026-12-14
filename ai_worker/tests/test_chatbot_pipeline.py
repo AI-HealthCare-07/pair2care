@@ -128,6 +128,17 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert result.answer == "meal_record 기본 문장\n분석 중인 1끼는 합계에 안 들어갔어요."
         assert [(check.rule_id, check.detail) for check in result.guardrails] == [("G-CB-OUT-2", ("1",))]
 
+    async def test_number_only_in_not_counted_line_is_not_allowed(self) -> None:
+        # 답 끝에 붙이는 줄(출처 연도 등)의 숫자는 LLM이 못 봤으니 답에 나오면 막음 (#400 CodeRabbit). "2022년"은 원래 날짜라 안 봄
+        source = "질병관리청 국민건강영양조사(2022-2024) 결과로 계산한 참고 정보예요."
+        risk = FakeTool("meal_record", ToolResult("meal_record", "ok", {"percent": 91.0, "not_counted": [source]}))
+        with patch.dict("ai_worker.chatbot.pipeline.TOOLS", {"meal_record": risk}):
+            result = await self.ask(
+                "오늘 나트륨 괜찮아?", StubLLM([ToolCall("meal_record")], "2022-2024 자료로 91%예요.")
+            )
+        assert result.hold_reason == "answer_check_failed"
+        assert result.answer == f"meal_record 기본 문장\n{source}"
+
     async def test_forbidden_phrase_and_risk_words(self) -> None:
         llm = StubLLM([ToolCall("meal_record")], "나트륨 1820mg이라 위험도가 올라가요.")
         result = await self.ask("오늘 나트륨 괜찮아?", llm)
