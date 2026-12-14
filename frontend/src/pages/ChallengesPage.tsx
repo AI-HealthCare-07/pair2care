@@ -2,15 +2,15 @@
 // S-13 챌린지 목록 (Figma M21, api.md 8-9 + 8-1). 위: 진행 중인 내 챌린지, 아래: 해 볼 수 있는 기본 습관 7종 (12/4)
 //  - 이미 진행 중인 기본 습관은 아래 목록에서 뺌 (8-9 challenge_template_id). 7종을 다 하고 있으면 한 줄 안내
 //  - 없을 때 "만들기" 버튼을 한 번 더 누르지 않게, 기본 습관을 바로 보여 주고 누르면 만들기(S-14)에 그 습관이 골라진 채로 감
-//  - 줄을 누르면 상세(S-15)로. 오늘 체크는 홈과 상세에서 함
+//  - 줄을 누르면 상세(S-15)로. 왼쪽 원을 누르면 오늘 체크, 다시 누르면 취소 (홈과 같은 동작, 12/14 지연)
 //  - 진행 중 줄 오른쪽 : 지난 주들 칸(목표 채운 주만 오른쪽부터 칠함) + 채운 칸 바로 왼쪽에 이번 주 칸(깜빡임, 목표 채우면 칠함) (12/11 지연)
 //  - 맨 아래 지난 챌린지는 최근 3개만, 더 있으면 "지난 챌린지 모두 보기"(/challenges/past) (12/11 지연)
 //    (8-9 view=PAST, #354): 기간이 다 됐거나 직접 끝낸 것. 오른쪽은 "4주 중 3주 달성"(끝난 방식이 아니라 얼마나 했는지), 종료일 전에 끝낸 것만 "기간 전 마침". 누르면 끝난 챌린지 상세
 //    못 불러오면 칸만 숨김 (보조 목록). 서버가 view를 모르면 빈 목록이라 칸이 안 보임
 //  - 짝꿍 API(8-2~8-6) 전이라 짝꿍 이름, 계속할지 고르기(decision_required)는 아직 안 보여 줌
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { listChallengeTemplates, listChallenges, listPastChallenges, type Challenge, type ChallengeTemplate, type PastChallenge } from '../api/challenges'
+import { checkChallenge, listChallengeTemplates, listChallenges, listPastChallenges, undoChallengeCheck, type Challenge, type ChallengeTemplate, type PastChallenge } from '../api/challenges'
 import { ApiError } from '../api/client'
 import ChallengeRow from '../components/common/ChallengeRow'
 import { ChallengeIcon } from '../components/common/NavIcons'
@@ -30,6 +30,24 @@ export default function ChallengesPage() {
   const [view, setView] = useState<View>({ kind: 'loading' })
   const [templates, setTemplates] = useState<Templates>({ kind: 'loading' })
   const [past, setPast] = useState<PastChallenge[]>([])
+  const [checkError, setCheckError] = useState<string>()
+  const checkInFlight = useRef(false)
+
+  // 오늘 체크, 취소 (홈 TodayChallenges와 같은 API). 끝나면 진행 중 목록만 다시 받아 이번 주 횟수와 칸을 맞춤
+  async function toggleCheck(challenge: Challenge) {
+    if (checkInFlight.current) return
+    checkInFlight.current = true
+    setCheckError(undefined)
+    try {
+      if (challenge.checked_today) await undoChallengeCheck(challenge.id)
+      else await checkChallenge(challenge.id)
+      setView({ kind: 'ready', items: await listChallenges(new AbortController().signal) })
+    } catch (problem) {
+      setCheckError(errorText(problem, '체크를 저장하지 못했어요. 잠시 후 다시 시도해 주세요.'))
+    } finally {
+      checkInFlight.current = false
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -89,6 +107,11 @@ export default function ChallengesPage() {
       {view.kind === 'ready' && view.items.length > 0 && (
         <div className="challenge-section">
           <h2 className="challenge-section__title">진행 중 {view.items.length}개</h2>
+          {checkError && (
+            <p className="challenge-alert" role="alert">
+              {checkError}
+            </p>
+          )}
           <ul className="challenge-list">
             {view.items.map((challenge) => (
               <li key={challenge.id}>
@@ -109,6 +132,14 @@ export default function ChallengesPage() {
                     )
                   }
                   checked={challenge.checked_today}
+                  // 저장 중 두 번 눌러도 checkInFlight가 막음 (원 모양이 깜빡이지 않게 버튼은 그대로 둠)
+                  onToggle={
+                    !challenge.decision_required
+                      ? () => {
+                          void toggleCheck(challenge)
+                        }
+                      : undefined
+                  }
                   onOpen={() => navigate(`/challenges/${challenge.id}`)}
                 />
               </li>
