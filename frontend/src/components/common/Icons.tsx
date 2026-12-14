@@ -124,6 +124,10 @@ const paths = {
     "M10 4Q12 1 14 4L22 18Q23 21 20 21H4Q1 21 2 18Z",
     "M12 9V13M12 17V17.2"
   ],
+  "Info": [
+    "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12",
+    "M12 11V16.5M12 7.5V7.7"
+  ],
   "Check": [
     "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12",
     "M8 12L11 15L16 9"
@@ -246,6 +250,7 @@ export function PressureIcon(props: Props){return <CareIcon name="Pressure" {...
 export function SugarIcon(props: Props){return <CareIcon name="Sugar" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function GameIcon(props: Props){return <CareIcon name="Game" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function AlertIcon(props: Props){return <CareIcon name="Alert" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
+export function InfoIcon(props: Props){return <CareIcon name="Info" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function CheckIcon(props: Props){return <CareIcon name="Check" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function LockIcon(props: Props){return <CareIcon name="Lock" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function RetryIcon(props: Props){return <CareIcon name="Retry" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
