@@ -20,6 +20,7 @@ from uuid import UUID, uuid4
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
@@ -91,10 +92,24 @@ def requested_eaten_at(eaten_at: datetime | None) -> datetime:
     now = datetime.now(KST)
     if eaten_at is None:
         return now
-    eaten_at = as_kst(eaten_at)
-    if eaten_at > now:
+    # 미래 판정은 KST로 바꾸기 전에 (시간대 있는 값끼리는 바꾸지 않아도 비교됨).
+    # 9999-12-31T23:59:59Z처럼 KST로 바꾸면 9999년을 넘는 값도 OverflowError 없이 미래 422 (#391 리뷰)
+    if (eaten_at if eaten_at.tzinfo is not None else eaten_at.replace(tzinfo=KST)) > now:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=FUTURE_EATEN_AT_DETAIL)
-    return eaten_at
+    try:
+        return as_kst(eaten_at)
+    except OverflowError as error:
+        # 0001-01-01T00:00:00+14:00처럼 미래는 아니지만 KST로 나타낼 수 없는 값 → 날짜 형식 오류와 같은 FastAPI 기본 422
+        raise RequestValidationError(
+            [
+                {
+                    "type": "value_error",
+                    "loc": ("body", "eaten_at"),
+                    "msg": "먹은 시간을 나타낼 수 없어요.",
+                    "input": None,
+                }
+            ]
+        ) from error
 
 
 def image_too_large() -> HTTPException:
