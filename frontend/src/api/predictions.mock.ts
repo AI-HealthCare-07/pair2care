@@ -57,7 +57,9 @@ function modelDetail(row: LatestPrediction, factors: Factor[], withPrevious = fa
     factors,
     model_version: row.disease === 'DIABETES' ? 'diabetes_risk:v2' : 'hypertension_risk:v2',
     changed_inputs: withPrevious ? [{ feature: 'weight_kg', before: 80.0, after: 78.2 }] : null,
-    previous: withPrevious ? { id: row.id - 20, score: (row.score ?? 0) + 3, level: row.level, created_at: PREVIOUS_AT } : null,
+    previous: withPrevious
+      ? { id: row.id - 20, score: (row.score ?? 0) + 3, level: row.level, created_at: PREVIOUS_AT, comparable_score: (row.score ?? 0) + 3, change: 'DOWN' }
+      : null,
     health_age: row.health_age,
     created_at: CREATED_AT,
   }
@@ -370,10 +372,17 @@ function build(name: MockPredictionScenario): MockData {
       }
     }
     case 'compare_mixed': {
-      // 지난번(이전 설문)과 비교: 고혈압 52 → 41 낮아짐, 당뇨 30 → 34 높아짐 (높아진 쪽은 화면에 아무 말 없음)
+      // 지난번(이전 설문)과 비교: 고혈압 52 → 41 낮아짐, 당뇨 30 → 34 높아짐 (둘 다 문구와 달라진 응답)
       const dm = modelRow(91, 'DIABETES', 34, 'CAUTION', AGE(50))
       const htn = modelRow(92, 'HYPERTENSION', 41, 'CAUTION', AGE(50))
-      const previous = (row: LatestPrediction, score: number) => ({ id: row.id - 20, score, level: 'CAUTION' as const, created_at: PREVIOUS_AT })
+      const previous = (row: LatestPrediction, score: number) => ({
+        id: row.id - 20,
+        score,
+        level: 'CAUTION' as const,
+        created_at: PREVIOUS_AT,
+        comparable_score: score,
+        change: (row.score ?? 0) > score ? ('UP' as const) : ('DOWN' as const),
+      })
       return {
         latest: empty({ predictions: [dm, htn] }),
         details: [

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { ModelPredictionDetail } from '../api/predictions'
-import { DROP_TITLE } from '../records/riskTrend'
+import { CHANGE_TITLE } from '../records/riskTrend'
 import { COMPARE_TITLE } from './labels'
 import { compareGroups } from './compare'
 import type { DiseaseCard } from './view'
@@ -33,35 +33,43 @@ const detail = (
   score,
   factors: [],
   changed_inputs: previousScore === null ? null : changes,
-  previous: previousScore === null ? null : { id: 0, score: previousScore, level: 'CAUTION', created_at: '2026-11-24T09:00:00+09:00' },
+  previous:
+    previousScore === null
+      ? null
+      : {
+          id: 0,
+          score: previousScore,
+          level: 'CAUTION',
+          created_at: '2026-11-24T09:00:00+09:00',
+          comparable_score: previousScore,
+          change: score > previousScore ? 'UP' : score < previousScore ? 'DOWN' : 'SAME',
+        },
   health_age: null,
 })
 
 describe('compareGroups (S-09 지난번과 비교)', () => {
   it('문구는 기록 탭과 같은 상수, 제목은 "지난번과 비교" (12/1 성은 님)', () => {
-    expect(DROP_TITLE).toBe('지난번보다 위험도가 낮아졌어요.')
+    expect(CHANGE_TITLE.DOWN).toBe('지난번보다 위험도가 낮아졌어요.')
+    expect(CHANGE_TITLE.UP).toBe('지난번보다 위험도가 높아졌어요.')
     expect(COMPARE_TITLE).toBe('지난번과 비교')
   })
 
-  it('낮아진 질환만, 카드 순서(고혈압 → 당뇨) 그대로', () => {
+  it('높아지거나 낮아진 질환, 카드 순서(고혈압 → 당뇨) 그대로', () => {
     const cards = [result('HYPERTENSION', 2), result('DIABETES', 1)]
-    expect(compareGroups(cards, [detail('HYPERTENSION', 41, 52), detail('DIABETES', 30, 35)])).toEqual([
-      { disease: 'HYPERTENSION', changes: [{ name: '체중', before: '82', after: '78.5kg' }] },
-      { disease: 'DIABETES', changes: [{ name: '체중', before: '82', after: '78.5kg' }] },
-    ])
+    const rows = [{ name: '체중', before: '82', after: '78.5kg' }]
     expect(compareGroups(cards, [detail('HYPERTENSION', 41, 52), detail('DIABETES', 34, 30)])).toEqual([
-      { disease: 'HYPERTENSION', changes: [{ name: '체중', before: '82', after: '78.5kg' }] },
+      { disease: 'HYPERTENSION', change: 'DOWN', changes: rows },
+      { disease: 'DIABETES', change: 'UP', changes: rows },
     ])
   })
 
-  it('같거나 높아졌거나 이전 설문이 없으면 아무것도 없음 (REQ-NFR-003)', () => {
+  it('같거나(SAME) 이전 설문이 없으면 아무것도 없음 (REQ-NFR-003)', () => {
     const cards = [result('HYPERTENSION', 2)]
     expect(compareGroups(cards, [detail('HYPERTENSION', 41, 41)])).toEqual([])
-    expect(compareGroups(cards, [detail('HYPERTENSION', 45, 41)])).toEqual([])
     expect(compareGroups(cards, [detail('HYPERTENSION', 41, null)])).toEqual([])
   })
 
-  it('낮아졌어도 달라진 응답이 없으면 문구 없음 (예: 모델 버전만 바뀜)', () => {
+  it('바뀌었어도 달라진 응답이 없으면 문구 없음 (예: 모델 버전만 바뀜)', () => {
     expect(compareGroups([result('HYPERTENSION', 2)], [detail('HYPERTENSION', 41, 52, [])])).toEqual([])
   })
 
