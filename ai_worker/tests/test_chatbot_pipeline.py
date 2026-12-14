@@ -219,6 +219,12 @@ class IntentAndInputTests(IsolatedAsyncioTestCase):
         # "약" 글자 없는 약 이름도 약 상담 (#380 성은 리뷰)
         assert await classify_intent("타이레놀 먹어도 괜찮아?") == "MEDICAL"
         assert await classify_intent("진통제 같이 먹어도 돼?") == "MEDICAL"
+        # 약이 들어간 음식, 다른 말 속 약 이름은 식단 질문 그대로 (#389 성은 리뷰, CodeRabbit)
+        assert await classify_intent("약과 먹어도 괜찮아?") == "HEALTH_RECORD"
+        assert await classify_intent("약밥 먹어도 돼?") == "HEALTH_RECORD"
+        assert await classify_intent("수면제한 중인데 저녁에 라면 먹어도 괜찮아?") == "HEALTH_RECORD"
+        assert await classify_intent("수면제 먹어도 돼?") == "MEDICAL"
+        assert await classify_intent("혈압약과 같이 먹어도 돼?") == "MEDICAL"  # 약 + 조사 "과"는 약
         assert await classify_intent("예약을 바꾸고 싶어") == "OUT_OF_SCOPE"  # "약" 한 글자로 안 걸림
         assert await classify_intent("나 당뇨일 가능성 있어?") == "HEALTH_RECORD"
 
