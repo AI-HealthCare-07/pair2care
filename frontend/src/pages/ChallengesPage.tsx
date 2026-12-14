@@ -18,7 +18,8 @@ import HabitIcon from '../components/challenge/HabitIcon'
 import PastChallengeRow from '../components/challenge/PastChallengeRow'
 import WeekMeter from '../components/challenge/WeekMeter'
 import '../components/challenge/challenge.css'
-import { availableTemplates, challengeSubText } from '../challenges/challengeForm'
+import { applyTodayCheck, availableTemplates, challengeSubText } from '../challenges/challengeForm'
+import { useSeoulToday } from '../challenges/seoulToday'
 
 type View = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; items: Challenge[] }
 type Templates = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; items: ChallengeTemplate[] }
@@ -32,18 +33,41 @@ export default function ChallengesPage() {
   const [past, setPast] = useState<PastChallenge[]>([])
   const [checkError, setCheckError] = useState<string>()
   const checkInFlight = useRef(false)
+  const isAlive = useRef(true) // 화면을 떠난 뒤 체크 응답이 와도 상태를 안 바꿈 (#397 CodeRabbit)
+  // 목록의 checked_today는 불러온 날짜 기준이라, KST 날짜가 바뀌면(자정, 화면 복귀) 다시 불러오고 그 전엔 원을 못 누름 (#397 CodeRabbit)
+  const [today] = useSeoulToday()
+  const [listDay, setListDay] = useState<string>()
 
-  // 오늘 체크, 취소 (홈 TodayChallenges와 같은 API). 끝나면 진행 중 목록만 다시 받아 이번 주 횟수와 칸을 맞춤
+  useEffect(() => {
+    isAlive.current = true
+    return () => {
+      isAlive.current = false
+    }
+  }, [])
+
+  // 오늘 체크, 취소 (홈 TodayChallenges와 같은 API). 저장되면 그 줄을 바로 바꾸고, 목록을 다시 받아 이번 주 칸까지 맞춤.
+  // 다시 받기만 실패하면 저장 실패와 따로 알림 (저장은 됐으니 같은 요청을 또 보내지 않게, #397 CodeRabbit)
   async function toggleCheck(challenge: Challenge) {
-    if (checkInFlight.current) return
+    if (checkInFlight.current || listDay !== today) return
     checkInFlight.current = true
     setCheckError(undefined)
+    const wasChecked = challenge.checked_today
     try {
-      if (challenge.checked_today) await undoChallengeCheck(challenge.id)
-      else await checkChallenge(challenge.id)
-      setView({ kind: 'ready', items: await listChallenges(new AbortController().signal) })
-    } catch (problem) {
-      setCheckError(errorText(problem, '체크를 저장하지 못했어요. 잠시 후 다시 시도해 주세요.'))
+      try {
+        if (wasChecked) await undoChallengeCheck(challenge.id, today)
+        else await checkChallenge(challenge.id, today)
+      } catch (problem) {
+        if (isAlive.current) setCheckError(errorText(problem, '체크를 저장하지 못했어요. 잠시 후 다시 시도해 주세요.'))
+        return
+      }
+      if (!isAlive.current) return
+      setView((prev) => (prev.kind === 'ready' ? { kind: 'ready', items: applyTodayCheck(prev.items, challenge.id, !wasChecked) } : prev))
+      try {
+        const items = await listChallenges(new AbortController().signal)
+        if (isAlive.current) setView({ kind: 'ready', items })
+      } catch {
+        if (isAlive.current) setCheckError('체크는 저장했어요. 이번 주 칸은 화면을 다시 열면 맞춰져요.')
+      }
     } finally {
       checkInFlight.current = false
     }
@@ -53,12 +77,19 @@ export default function ChallengesPage() {
     const controller = new AbortController()
     listChallenges(controller.signal)
       .then((items) => {
-        if (!controller.signal.aborted) setView({ kind: 'ready', items })
+        if (controller.signal.aborted) return
+        setView({ kind: 'ready', items })
+        setListDay(today)
       })
       .catch((problem: unknown) => {
         if (controller.signal.aborted) return
         setView({ kind: 'error', message: errorText(problem, '챌린지를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.') })
       })
+    return () => controller.abort()
+  }, [today])
+
+  useEffect(() => {
+    const controller = new AbortController()
     listChallengeTemplates(controller.signal)
       .then((items) => {
         if (!controller.signal.aborted) setTemplates({ kind: 'ready', items })
@@ -134,7 +165,7 @@ export default function ChallengesPage() {
                   checked={challenge.checked_today}
                   // 저장 중 두 번 눌러도 checkInFlight가 막음 (원 모양이 깜빡이지 않게 버튼은 그대로 둠)
                   onToggle={
-                    !challenge.decision_required
+                    !challenge.decision_required && listDay === today
                       ? () => {
                           void toggleCheck(challenge)
                         }
