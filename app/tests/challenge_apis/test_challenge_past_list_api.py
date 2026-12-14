@@ -180,7 +180,7 @@ class TestChallengeListPastView(TestCase):
             assert await listed(client, view="PAST") == ["끝까지 함"]
 
     async def test_past_is_sorted_by_actual_end_date_latest_first(self) -> None:
-        # 끝난 날 = ended_at(8-8, 아직 없음) 없으면 ends_on. 둘 다 없는 ENDED는 끝난 날을 몰라 맨 뒤 (plan 12/14)
+        # 끝난 날 = ended_at(8-8, 아직 없음) 없으면 ends_on. 둘 다 없는 ENDED는 끝난 날을 몰라 맨 뒤
         async with new_client() as client:
             me = await login(client, "past-order@example.com")
             await make_challenge(me, "열흘 전", ends_on=today() - timedelta(days=10))
