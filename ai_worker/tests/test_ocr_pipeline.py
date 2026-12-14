@@ -364,6 +364,7 @@ class ReviewFixTests(IsolatedAsyncioTestCase):
 
     def test_number_format_is_not_spaced_phone(self) -> None:
         assert mask_lines(["중성지방 1,010 150 2024"]) == ["중성지방 1,010 150 2024"]
+        assert mask_lines(["비고,010 1234 5678", "비고.010 1234 5678"]) == ["비고,[가림]", "비고.[가림]"]
 
     def test_spaced_rrn_is_masked(self) -> None:
         assert mask_lines(["비고 900101 1234567", "공복혈당 108"]) == ["비고 [가림]", "공복혈당 108"]

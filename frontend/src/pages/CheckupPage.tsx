@@ -105,6 +105,8 @@ export default function CheckupPage() {
     if (isDateFilled) {
       setCheckedOn(values.checked_on as string)
       setDateFromPhoto(true)
+      setIsDateUnread(false) // 앞 사진에서 날짜를 못 읽었어도 다음 사진에서 읽었으면 안내를 지움 (#401 CodeRabbit)
+      setFieldError((prev) => (prev?.key === 'checked_on' ? null : prev))
     }
     if (CHECKUP_FIELDS.some((field) => field.more && filled[field.key] !== undefined)) setShowMore(true)
     const newKeys = new Set<OcrKey>(Object.keys(filled) as OcrKey[])
@@ -242,6 +244,7 @@ export default function CheckupPage() {
             setCheckedOn(event.target.value)
             clearCheck('checked_on')
             setIsDateUnread(false)
+            setFieldError((prev) => (prev?.key === 'checked_on' ? null : prev)) // 날짜를 고치면 날짜 오류도 지움 (#401 CodeRabbit)
           }}
           error={fieldError?.key === 'checked_on' ? fieldError.message : undefined}
           hint={isDateUnread ? DATE_UNREAD_HINT : needsCheck.has('checked_on') ? CHECK_HINT : undefined}
