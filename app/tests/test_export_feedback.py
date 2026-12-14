@@ -253,7 +253,7 @@ async def test_failed_summary_leaves_no_old_summary_next_to_new_csv(tmp_path: Pa
 
 def test_export_uses_shared_atomic_write() -> None:
     # 저장 규칙(임시 파일, 권한, 남은 사본 정리)은 shared/atomic_file.py 한 곳에 있고 ml/retrain.py와 같이 씀 (#376 리뷰).
-    # 규칙 테스트는 app/tests/test_atomic_file.py. check_input_drift.py는 이 모듈에서 write_text_atomically를 가져다 씀
+    # 규칙 테스트는 app/tests/test_atomic_file.py. check_input_drift.py도 shared에서 바로 가져다 씀
     assert export_feedback.write_text_atomically is atomic_file.write_text_atomically
     assert export_feedback.existing_mode is atomic_file.existing_mode
 

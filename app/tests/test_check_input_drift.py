@@ -21,6 +21,7 @@ from app.services.prediction.model import ARCHIVE_DIR, read_model_file
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
 from app.tests.prediction_apis.test_risk_prediction_api import SURVEY_URL, new_client, onboarding_body
+from scripts import check_input_drift
 from scripts.check_input_drift import (
     MIN_USERS,
     compare_feature,
@@ -36,12 +37,18 @@ from scripts.check_input_drift import (
     service_user_ids,
     write_summary,
 )
+from shared import atomic_file
 
 TRAIN_MEANS = {name: 0.0 for name in FEATURE_NAMES} | {"sex": 1.5, "age": 50.0, "bmi": 24.0, "smoking_current": 0.2}
 
 
 def user_row(**overrides: float) -> dict[str, float]:
     return {name: 0.0 for name in FEATURE_NAMES} | {"sex": 1, "age": 50, "bmi": 24.0} | overrides
+
+
+def test_summary_uses_shared_atomic_write() -> None:
+    # export_feedback을 거치지 않고 shared에서 바로 가져옴: export_feedback의 import를 정리해도 깨지지 않게 (#383 리뷰)
+    assert check_input_drift.write_text_atomically is atomic_file.write_text_atomically
 
 
 def test_proportion_smd_matches_formula() -> None:
