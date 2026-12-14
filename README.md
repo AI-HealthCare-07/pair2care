@@ -73,6 +73,11 @@
 - 협업 : Git Flow (develop 기본, PR 리뷰 1명 승인), 커밋 전 자동 검사(하네스), CodeRabbit 리뷰
 - 기술을 고른 이유와 대안 비교 : [docs/00_프로젝트_정리.md](docs/00_프로젝트_정리.md) 5장
 
+## 📊 데이터 출처
+
+- 위험도 예측 모델은 질병관리청 국민건강영양조사 제9기(2022~2024) 원시자료를 분석해 만들었습니다. 레포에는 원시자료 없이 분석 결과(회귀 계수)만 있습니다.
+- 국민건강영양조사 자료는 공공누리 제4유형(출처표시, 상업적 이용금지, 변경금지)이라, 이 프로젝트는 비상업 교육 목적으로만 씁니다 (질병관리청 회신, 2026-12-14).
+
 ---
 
 > 아래는 개발 환경 안내입니다. 공식 템플릿([OZ-Coding-School/AI_HealthCare_Final_Project_Template](https://github.com/OZ-Coding-School/AI_HealthCare_Final_Project_Template))을 바탕으로 합니다.
