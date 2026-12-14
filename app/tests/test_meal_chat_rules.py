@@ -328,8 +328,9 @@ def test_last_meal_without_counted_meal_is_no_data() -> None:
 
 
 def catalog_food(
-    name: str, sodium: float | None, sugar: float | None, carbs: float | None, label: str = ""
+    label: str, sodium: float | None, sugar: float | None, carbs: float | None, mfds_name: str = ""
 ) -> CatalogFood:
+    """label은 분류 모델 이름(화면 이름), mfds_name은 식약처 행 이름 (운영 foods.name, 4종이 다름)."""
     nutrients = {
         "kcal": None,
         "protein_g": None,
@@ -338,16 +339,16 @@ def catalog_food(
         "sugar_g": sugar,
         "carbs_g": carbs,
     }
-    return CatalogFood(name=name, model_label=label or name, nutrients=nutrients)
+    return CatalogFood(name=mfds_name or label, model_label=label, nutrients=nutrients)
 
 
 CATALOG = [
     catalog_food("짬뽕", 1950.0, 9.6, 149.2),
     catalog_food("칼국수", 947.2, 1.1, 103.1),
     catalog_food("콩나물국", 230.0, 0.2, 1.2),
-    catalog_food("순두부찌개", 515.7, 1.9, 4.5, label="김치순두부_해물"),
+    catalog_food("순두부찌개", 515.7, 1.9, 4.5, mfds_name="김치순두부_해물"),
     catalog_food("갈비탕", 518.1, 1.0, 18.0),
-    catalog_food("닭개장", 1503.6, 2.9, None),
+    catalog_food("닭개장", 1503.6, 2.9, None, mfds_name="육개장_간편조리세트_닭개장"),
 ]
 
 
@@ -389,11 +390,21 @@ def test_food_values_null_nutrient_has_no_numbers() -> None:
 
 
 @pytest.mark.parametrize("name", ["칼 국수", " 칼국수 ", "김치순두부_해물"])
-def test_food_values_match_ignores_spaces_and_accepts_model_label(name: str) -> None:
-    """공백이 달라도, 분류 모델 이름으로 불러도 같은 음식."""
+def test_food_values_match_ignores_spaces_and_accepts_mfds_name(name: str) -> None:
+    """공백이 달라도, 식약처 이름으로 불러도 같은 음식."""
     result = food_values([name], Decimal("1.0"), None, CATALOG)
 
     assert result.status == "ok"
+
+
+def test_food_values_accepts_saisiot_spelling() -> None:
+    """사이시옷을 넣은 표준어 "떡만둣국"도 18종의 떡만두국으로 찾고, 답에는 화면 이름을 넣는다 (운영 확인 12/14)."""
+    catalog = [catalog_food("떡만두국", 1306.5, 2.0, 80.4)]
+
+    result = food_values(["떡만둣국"], Decimal("1.0"), "sodium_mg", catalog)
+
+    assert result.status == "ok"
+    assert result.facts["foods"][0]["food"] == "떡만두국"
 
 
 def test_food_values_unknown_name_is_not_in_catalog_without_echoing_input() -> None:
@@ -431,6 +442,13 @@ def test_food_rank_says_one_serving_basis() -> None:
     result = food_rank("sodium_mg", "low", CATALOG)
 
     assert result.facts["portion"] == "1인분"
+
+
+def test_food_values_answer_with_model_label_not_mfds_name() -> None:
+    """식약처 이름으로 불러도 답에는 화면과 같은 분류 모델 이름을 넣는다."""
+    result = food_values(["김치순두부_해물", "닭개장"], Decimal("1.0"), "sodium_mg", CATALOG)
+
+    assert [entry["food"] for entry in result.facts["foods"]] == ["순두부찌개", "닭개장"]
 
 
 def test_food_values_same_food_twice_is_listed_once() -> None:
@@ -570,8 +588,11 @@ class FakeFood:
 
 
 def test_catalog_from_foods_keeps_names_and_one_serving_nutrients() -> None:
-    """foods 행을 1인분 값 그대로 CatalogFood로, 끼니용 {id: 이름}도."""
-    foods = [FakeFood(1, "갈비탕", "갈비탕", sodium_mg=Decimal("518.10"), carbs_g=None)]
+    """foods 행을 1인분 값 그대로 CatalogFood로, 끼니용 {id: 화면 이름(분류 모델 이름)}도."""
+    foods = [
+        FakeFood(1, "갈비탕", "갈비탕", sodium_mg=Decimal("518.10"), carbs_g=None),
+        FakeFood(2, "게장_간장", "간장게장"),
+    ]
 
     catalog = catalog_from_foods(foods)
 
@@ -579,4 +600,4 @@ def test_catalog_from_foods_keeps_names_and_one_serving_nutrients() -> None:
     assert catalog[0].nutrients["sodium_mg"] == Decimal("518.10")
     assert catalog[0].nutrients["carbs_g"] is None
     assert set(catalog[0].nutrients) == {"kcal", "carbs_g", "sugar_g", "sodium_mg", "protein_g", "fat_g"}
-    assert food_names_by_id(foods) == {1: "갈비탕"}
+    assert food_names_by_id(foods) == {1: "갈비탕", 2: "간장게장"}

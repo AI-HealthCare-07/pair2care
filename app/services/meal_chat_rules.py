@@ -49,6 +49,8 @@ RankOrder = Literal["low", "high"]
 # 식단 Tool이 쓰는 no_data 이유. 공통 틀 NoDataReason(ai_worker/chatbot/tool_base.py)의 일부라 그대로 넘김
 MealNoDataReason = Literal["NO_RECORD", "MEAL_ANALYZING", "FOOD_NOT_SELECTED", "NOT_IN_CATALOG"]
 RANK_LIMIT: Final = 3
+# 18종 이름과 표기만 다른 말 → 18종 이름 (공백 지운 뒤 비교). 사이시옷 표준어 "떡만둣국" (운영 확인 12/14)
+FOOD_NAME_ALIASES: Final[dict[str, str]] = {"떡만둣국": "떡만두국"}
 ORDER_TEXTS: Final[dict[str, str]] = {"low": "적은 순", "high": "많은 순"}
 
 # 기본 문장 (LLM 없이 공통 틀이 바로 보냄, #319 7절)
@@ -311,7 +313,10 @@ def day_item(key: str, total: Decimal) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class CatalogFood:
-    """foods 18종 한 줄. nutrients는 1인분 값, 키는 foods 컬럼명 (NUTRIENT_KEYS)."""
+    """foods 18종 한 줄. nutrients는 1인분 값, 키는 foods 컬럼명 (NUTRIENT_KEYS).
+
+    name은 식약처 행 이름(게장_간장 등), model_label은 화면과 답에 쓰는 이름(간장게장 등). 이름 맞추기는 둘 다 받음.
+    """
 
     name: str
     model_label: str
@@ -344,8 +349,8 @@ def catalog_from_foods(foods: Iterable[FoodRow]) -> list[CatalogFood]:
 
 
 def food_names_by_id(foods: Iterable[FoodRow]) -> dict[int, str]:
-    """끼니의 food_id → 화면 이름."""
-    return {food.id: food.name for food in foods}
+    """끼니의 food_id → 화면 이름. 화면(10장)과 같이 분류 모델 이름 (name은 식약처 행 이름이라 4종이 다름)."""
+    return {food.id: food.model_label for food in foods}
 
 
 def food_values(
@@ -359,20 +364,20 @@ def food_values(
     foods = [find_food(name, catalog) for name in names]
     matched = [food for food in foods if food is not None]
     if not matched or len(matched) != len(foods):
-        return ChatFacts("no_data", {"catalog": sorted(food.name for food in catalog)}, "NOT_IN_CATALOG")
+        return ChatFacts("no_data", {"catalog": sorted(food.model_label for food in catalog)}, "NOT_IN_CATALOG")
 
     keys = (nutrient,) if nutrient else FEEDBACK_KEYS
     entries = []
-    unique = {food.name: food for food in matched}  # 같은 음식을 두 번 넘겨도 한 번만 (넘긴 순서 유지)
+    unique = {food.model_label: food for food in matched}  # 같은 음식을 두 번 넘겨도 한 번만 (넘긴 순서 유지)
     for food in unique.values():
         snapshot = nutrient_snapshot(food.nutrients, portion)
-        entries.append({"food": food.name, "items": [value_item(key, snapshot[key]) for key in keys]})
+        entries.append({"food": food.model_label, "items": [value_item(key, snapshot[key]) for key in keys]})
     return ChatFacts("ok", {"portion": f"{portion.normalize()}인분", "foods": entries})
 
 
 def food_rank(nutrient: FeedbackKey, order: RankOrder, catalog: Sequence[CatalogFood]) -> ChatFacts:
     """18종 1인분 기준 상위 3개. 값이 없는 음식은 빼고, 값이 같으면 이름 순."""
-    valued = [(to_amount(food.nutrients.get(nutrient)), food.name) for food in catalog]
+    valued = [(to_amount(food.nutrients.get(nutrient)), food.model_label) for food in catalog]
     ranked = sorted(
         ((value, name) for value, name in valued if value is not None),
         key=lambda pair: (pair[0] if order == "low" else -pair[0], pair[1]),
@@ -395,8 +400,12 @@ def food_reference() -> ChatFacts:
 
 
 def find_food(name: str, catalog: Sequence[CatalogFood]) -> CatalogFood | None:
-    """공백을 모두 지우고 화면 이름(name) 또는 분류 모델 이름(model_label)과 정확히 같으면 그 음식."""
+    """공백을 모두 지우고 식약처 이름(name) 또는 분류 모델 이름(model_label)과 정확히 같으면 그 음식.
+
+    표기만 다른 이름(FOOD_NAME_ALIASES)은 18종 이름으로 바꿔서 맞춤.
+    """
     wanted = squash(name)
+    wanted = FOOD_NAME_ALIASES.get(wanted, wanted)
     return next((food for food in catalog if wanted in (squash(food.name), squash(food.model_label))), None)
 
 

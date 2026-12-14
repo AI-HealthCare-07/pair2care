@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Response, status
 from fastapi.responses import ORJSONResponse
 
 from app.dependencies.security import get_request_user
-from app.dtos.challenges import ChallengeCheckRequest, ChallengeCreateRequest
+from app.dtos.challenges import ChallengeCheckRequest, ChallengeCreateRequest, ChallengeView
 from app.models.challenges import ChallengeStatus
 from app.models.users import User
 from app.services.challenges import ChallengeService
@@ -33,9 +33,10 @@ async def list_challenges(
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[ChallengeService, Depends(ChallengeService)],
     status: ChallengeStatus | None = None,
+    view: ChallengeView = ChallengeView.ACTIVE,
 ) -> dict[str, Any]:
-    """8-9. 내 챌린지 목록 조회."""
-    return await service.list_challenges(user, status)
+    """8-9. 내 챌린지 목록 조회. view 생략은 ACTIVE, 그 밖의 값(소문자 포함)은 422. status 쿼리는 그대로 받음 (#354)."""
+    return await service.list_challenges(user, status, view)
 
 
 @challenge_router.get("/{challenge_id}")

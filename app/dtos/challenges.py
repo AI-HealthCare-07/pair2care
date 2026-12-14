@@ -1,9 +1,17 @@
-"""8-7 챌린지 생성 요청 DTO (docs/api.md)."""
+"""8-7 챌린지 생성 요청, 8-9 목록 view (docs/api.md)."""
 
 from datetime import date
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+
+class ChallengeView(StrEnum):
+    """8-9 목록 view. 대문자만 (소문자·그 밖의 값은 FastAPI가 422, #354)."""
+
+    ACTIVE = "ACTIVE"
+    PAST = "PAST"
 
 
 class ChallengeCreateRequest(BaseModel):
