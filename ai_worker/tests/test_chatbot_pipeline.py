@@ -97,6 +97,19 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert llm.facts == {"meal_record": [MEAL_LLM_FACTS, MEAL_LLM_FACTS]}
         assert result.answer.count("분석 중인 1끼") == 1  # 빠진 기록 문장은 한 번만
 
+    async def test_short_follow_up_reaches_tool_picking_only_with_history(self) -> None:
+        # "그럼 어제는?"은 기록 말이 없어도 앞 대화가 있으면 툴 콜링까지 감 (#381 CodeRabbit)
+        history = [{"question": "오늘 나트륨 얼마나 먹었어?", "answer": "오늘은 1820mg이에요."}]
+        llm = StubLLM([ToolCall("meal_record", {"day": "yesterday"})], "나트륨은 1820mg이에요.")
+        result = await self.ask("그럼 어제는?", llm, history)
+        assert result.hold_reason is None and result.tools == ["meal_record"]
+        alone = StubLLM([ToolCall("meal_record")], "안 불려야 함")
+        result = await self.ask("그럼 어제는?", alone)
+        assert result.hold_reason == "out_of_scope" and alone.seen_history == []  # 앞 대화가 없으면 LLM 없이 범위 밖
+        drug = StubLLM([ToolCall("meal_record")], "안 불려야 함")
+        result = await self.ask("약을 줄여도 될까?", drug, history)
+        assert result.hold_reason == "medical" and drug.seen_history == []  # 약 상담은 앞 대화가 있어도 멈춤
+
     async def test_not_counted_with_forbidden_word_still_passes(self) -> None:
         # 한 질환만 관리 중일 때 "진단받은" 문장은 LLM엔 안 가고 답 끝에만 붙어서 금지어로 막히지 않음 (#380 성은 리뷰)
         diagnosed = "고혈압은 이미 진단받은 질환이라 위험도 예측에서 빠졌어요."
