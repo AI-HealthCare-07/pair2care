@@ -28,6 +28,19 @@ MEDICAL_PHRASES: Final = (
 # 약 이야기가 있을 때만 약 상담으로 보는 구. "라면 먹어도 괜찮아?"는 식단 질문 (#380 성은 리뷰)
 DRUG_ONLY_PHRASES: Final = ("같이 먹어도", "먹어도 돼", "먹어도 괜찮", "안 먹어도")
 _NOT_DRUG: Final = ("예약", "약속", "약간")
+# "약" 글자 없이 부르는 흔한 약 이름 ("타이레놀 먹어도 괜찮아?", #380 성은 리뷰)
+DRUG_NAMES: Final = (
+    "타이레놀",
+    "아스피린",
+    "이부프로펜",
+    "부루펜",
+    "게보린",
+    "진통제",
+    "해열제",
+    "소화제",
+    "수면제",
+    "항생제",
+)
 # 가능성, 위험을 묻는 질문은 위험도 Tool이 답하므로 기록 쪽 ("나 당뇨일 가능성 있어?", #319 성은 리뷰)
 HEALTH_WORDS: Final = (
     "혈압",
@@ -70,6 +83,8 @@ HEALTH_WORDS: Final = (
 
 
 def _mentions_drug(question: str) -> bool:
+    if any(name in question for name in DRUG_NAMES):
+        return True
     for word in _NOT_DRUG:
         question = question.replace(word, "")
     return "약" in question
