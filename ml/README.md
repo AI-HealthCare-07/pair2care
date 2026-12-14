@@ -35,7 +35,7 @@ uv run --env-file envs/.local.env --group ml python -m ml.train
 - 레포의 `app/services/prediction/model_files/` 교체는 결과를 확인한 뒤 따로 PR
 
 ## 입력 → 출력 흐름
-모델: 설문 답 X → f(X) = sigmoid(절편 + Σ 계수 × 입력) → Y = 위험도 참고값 0~100 (진단 아님)
+모델: 설문 답 X → f(X) = sigmoid(절편 + Σ 계수 × 입력) → Y = 관리 지수 참고값 0~100 (진단 아님, 12/14 화면 이름을 "위험도"에서 바꿈)
 - 개괄도는 [팀 흐름도 (FigJam)](https://www.figma.com/board/ShztxAQ5rNEShOWjRoOuGr), 서빙 상세는 [docs/prediction-pipeline.md](../docs/prediction-pipeline.md). 이 문서는 학습·평가만 다룸
 - 그림 속 번호(①②…)는 바로 아래 표의 "왜·근거"와 이어짐
 
