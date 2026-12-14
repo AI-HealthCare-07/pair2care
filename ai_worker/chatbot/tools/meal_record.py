@@ -18,6 +18,7 @@ from app.services.meal_chat_rules import (
     meal_record_last_meal,
     resolve_day,
 )
+from app.services.prediction.display_text import INDEX_NAME
 
 
 class MealRecordArgs(ToolArgs):
@@ -33,7 +34,7 @@ class MealRecordTool:
         "돌려줘요. scope가 last_meal이면 가장 최근에 먹은 끼니 하나만 봐요. "
         "예 : '오늘 나트륨 얼마나 먹었어?', '방금 먹은 거 짜?' "
         "기록과 상관없는 음식 값 비교, 순위, 기준치 근거는 food_facts, 걸음 수나 혈압 같은 건강 기록은 record_review, "
-        "관리 지수(위험도)는 risk_explain으로 가요. "
+        f"{INDEX_NAME}(위험도)는 risk_explain으로 가요. "
         "judgment : 판정 문장이라 그대로 써요. over_by : 하루 기준을 넘은 양, remaining : 남은 양, "
         "meal_value, meal_percent : 이 끼니 하나만, total, percent : 이 끼니까지 그날 누적이라 섞어 말하지 않아요. "
         "not_counted : 합계에서 빠진 끼니 문장이라 답에 그대로 같이 써요"

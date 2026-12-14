@@ -13,6 +13,7 @@ from ai_worker.chatbot.intent import classify_intent
 from ai_worker.chatbot.llm import ChatFormatError, ToolCall, Usage, parse_answer
 from ai_worker.chatbot.pipeline import answer_question, clean_history
 from ai_worker.chatbot.tool_base import ToolArgs, ToolContext, ToolResult
+from ai_worker.chatbot.tools.daily_action import DailyActionTool
 
 CTX = ToolContext(user_id=1, today=date(2026, 12, 12), now=datetime(2026, 12, 12, 9, 0))
 
@@ -220,6 +221,14 @@ class AnswerCheckTests(TestCase):
         assert forbidden_hits("혈당 관리 지수는 주의예요", ["risk_explain"], []) == []
         assert forbidden_hits("혈당 관리 지수는 주의예요", ["meal_record"], []) == ["관리 지수"]
         assert forbidden_hits("좋아졌어요", ["record_review"], ["좋아졌"]) == ["좋아졌"]
+
+    def test_index_name_allowed_when_risk_and_daily_action_together(self) -> None:
+        # 두 Tool을 같이 부르면 금지어가 합쳐짐 → daily_action 금지어에 화면 이름이 있으면 정상 답도 막힘 (#411 CodeRabbit)
+        both = ["risk_explain", "daily_action"]
+        answer = "혈당 관리 지수는 '주의' 단계예요. 오늘의 한 가지는 20분 걷기예요."
+        assert forbidden_hits(answer, both, DailyActionTool.forbidden_phrases) == []
+        # daily_action만 불렀으면 RISK_ONLY_PHRASES가 계속 막음
+        assert forbidden_hits(answer, ["daily_action"], DailyActionTool.forbidden_phrases) == ["관리 지수"]
 
 
 class IntentAndInputTests(IsolatedAsyncioTestCase):

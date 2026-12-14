@@ -10,6 +10,7 @@ from typing import ClassVar
 from ai_worker.chatbot.tool_base import TOOLS, ToolArgs, ToolContext, ToolResult
 from app.models.recommendations import GenerationStatus
 from app.repositories.recommendation_repository import RecommendationFeedbackRepository, RecommendationRepository
+from app.services.prediction.display_text import INDEX_NAME
 
 
 class DailyActionArgs(ToolArgs):
@@ -22,11 +23,13 @@ class DailyActionTool:
     description: ClassVar[str] = (
         "이미 만들어진 오늘 추천 문장과 출처, 사용자가 남긴 피드백을 돌려줘요. 새 추천을 만들지는 않아요. "
         "예 : '오늘 뭐 하라고 했지?', '이걸 왜 하라는 거야?' "
-        "관리 지수(위험도)나 건강 나이는 risk_explain, 지난주 기록 비교는 record_review, 챌린지 달성률은 challenge_progress로 가요. "
+        f"{INDEX_NAME}(위험도)나 건강 나이는 risk_explain, 지난주 기록 비교는 record_review, "
+        "챌린지 달성률은 challenge_progress로 가요. "
         "feedback : is_helpful이 true면 도움 됐다고 남김, false면 도움 안 됐다고 남김, 키가 없으면 아직 안 남김"
     )
     args_model: ClassVar[type[ToolArgs]] = DailyActionArgs
-    forbidden_phrases: ClassVar[tuple[str, ...]] = ("위험도", "관리 지수", "위험 단계", "건강 나이")
+    # 화면 이름(관리 지수)은 안 넣음: risk_explain과 같이 불린 답까지 막힘(#411 CodeRabbit). 이 Tool만 불린 답은 RISK_ONLY_PHRASES가 막음
+    forbidden_phrases: ClassVar[tuple[str, ...]] = ("위험도", "위험 단계", "건강 나이")
 
     async def run(self, ctx: ToolContext, args: DailyActionArgs) -> ToolResult:
         rec = await RecommendationRepository.daily(ctx.user_id, ctx.today)

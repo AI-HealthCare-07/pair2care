@@ -17,6 +17,7 @@ from app.models.users import User
 from app.services.prediction.display_text import (
     CHECKUP_ADVICE,
     DISEASE_LABEL,
+    INDEX_NAME,
     INDEX_NAME_BY_DISEASE,
     KNHANES_SOURCE_NOTICE,
     LEVEL_LABEL,
@@ -194,13 +195,14 @@ def _ok_facts(latest: dict[str, Any], items: list[dict[str, Any]], not_counted: 
 
 
 class RiskExplainTool:
-    # 공통 틀이 이 이름일 때만 "위험도", "관리 지수", "위험 단계", "건강 나이"를 풀어 줌
+    # 공통 틀이 이 이름일 때만 "위험도", INDEX_NAME(관리 지수), "위험 단계", "건강 나이"를 풀어 줌
     name: ClassVar[str] = "risk_explain"
     description: ClassVar[str] = (
-        "설문으로 계산한 혈당 관리 지수(당뇨), 혈압 관리 지수(고혈압) 결과를 결과 화면과 같은 문장으로 돌려줘요. "
+        f"설문으로 계산한 {INDEX_NAME_BY_DISEASE['DIABETES']}(당뇨), {INDEX_NAME_BY_DISEASE['HYPERTENSION']}(고혈압) "
+        "결과를 결과 화면과 같은 문장으로 돌려줘요. "
         "사용자가 '위험도'라고 물어도 이 Tool이에요. "
         "단계, 건강 나이, 영향을 준 요인, 지난번보다 높아졌는지 낮아졌는지, 검진 줄이 들어 있어요. "
-        "예 : '나 당뇨일 가능성 있어?', '내 관리 지수 왜 높게 나왔어?', '내 위험도 왜 높게 나왔어?' "
+        f"예 : '나 당뇨일 가능성 있어?', '내 {INDEX_NAME} 왜 높게 나왔어?', '내 위험도 왜 높게 나왔어?' "
         "한 질환만 물으면 disease를 고르고, 둘 다 물으면 disease 없이 한 번만 불러요. "
         "주간 기록(혈압, 걸음 수)은 record_review, 오늘 추천은 daily_action, 챌린지는 challenge_progress로 가요. "
         "level : LOW 낮음, CAUTION 주의, HIGH 높음. "

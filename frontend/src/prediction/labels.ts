@@ -15,7 +15,7 @@ export const DISEASE_LABEL: Record<Disease, string> = {
 /**
  * 점수 이름 (서버 display_text.py INDEX_NAME, INDEX_NAME_BY_DISEASE와 같은 글). 복지부 비의료 건강관리서비스
  * 가이드라인(2차) 20쪽 "발병위험도 등 … 다른 용어로 대체 필요"로 "위험도"를 바꿈 (12/14 팀 결정).
- * 복지부 답이 안 된다면 여기와 display_text.py만 고침
+ * 복지부 답이 안 된다면 여기와 display_text.py만 고침. 받침 없는 이름만: 문장에 조사(가, 를, 는)가 붙어 있음
  */
 export const INDEX_NAME = '관리 지수' // 두 질환을 같이 말할 때
 export const INDEX_NAME_BY_DISEASE: Record<Disease, string> = {

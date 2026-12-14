@@ -17,6 +17,7 @@ DISEASE_LABEL: Final = {"DIABETES": "당뇨", "HYPERTENSION": "고혈압"}
 
 # 점수 이름 (labels.ts INDEX_NAME, INDEX_NAME_BY_DISEASE). 복지부 비의료 건강관리서비스 가이드라인(2차) 20쪽
 # "발병위험도 등 … 다른 용어로 대체 필요"로 "위험도"를 바꿈 (12/14 팀 결정). 복지부 답이 안 된다면 여기와 labels.ts만 고침
+# (챗봇 질문 분류, 금지어, Tool 설명도 이 상수를 씀). 받침 없는 이름만: 문장에 조사(가, 를, 는)가 붙어 있음
 INDEX_NAME: Final = "관리 지수"  # 두 질환을 같이 말할 때
 INDEX_NAME_BY_DISEASE: Final = {"DIABETES": "혈당 관리 지수", "HYPERTENSION": "혈압 관리 지수"}
 
