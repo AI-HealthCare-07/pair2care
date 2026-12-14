@@ -244,21 +244,12 @@
   word-break: keep-all; /* "점 / 수는"처럼 단어 중간에서 안 끊기게 (60대 안내 줄, 12/7) */
 }
 
-.pred-info + .pred-info { margin-top: 6px; } /* ℹ️ 두 줄이면 붙여서 */
+.pred-info + .pred-info { margin-top: 6px; } /* 안내 두 줄이면 붙여서 */
 
 .pred-info__icon {
   flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
-  border-radius: 3px;
-  background: var(--color-muted);
-  color: var(--color-surface);
-  font-size: 11px;
-  font-weight: 700;
+  margin-top: 1px; /* 14px 글자 첫 줄 가운데에 맞춤 */
+  color: var(--color-muted); /* 회색 네모 i 대신 Info 선 아이콘 (12/14) */
 }
 
 /* ───── M04-b 일반 안내 ───── */

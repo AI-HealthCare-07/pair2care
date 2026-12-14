@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom'
 import { METABOLIC_BADGE, METABOLIC_INFO, METABOLIC_TITLE, metabolicMessage } from '../../prediction/labels'
 import { checkupLink, type MetabolicView } from '../../prediction/view'
 import './prediction.css'
+import { InfoIcon } from '../common/UiIcons'
 
 const BADGE_CLASS = { MET: 'HIGH', NOT_MET: 'LOW', UNKNOWN: 'MANAGED' } as const
 
@@ -33,9 +34,7 @@ export default function MetabolicCard({ metabolic }: { metabolic: MetabolicView 
       )}
 
       <p className="pred-info">
-        <span className="pred-info__icon" aria-hidden="true">
-          i
-        </span>
+        <InfoIcon className="pred-info__icon" size={18} />
         <span>{METABOLIC_INFO}</span>
       </p>
     </section>

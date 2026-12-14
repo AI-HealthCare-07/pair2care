@@ -47,6 +47,7 @@ import {
 } from '../prediction/labels'
 import { compareGroups, type CompareGroup } from '../prediction/compare'
 import { buildPredictionView, factorLines, retryFailureAction, showsSixtiesNotice, showsSourceNotice, type PredictionView } from '../prediction/view'
+import { InfoIcon } from '../components/common/UiIcons'
 
 type LoadState =
   | { status: 'loading' }
@@ -246,24 +247,18 @@ export default function PredictionPage() {
             {state.view.metabolic && <MetabolicCard metabolic={state.view.metabolic} />}
             <FactorsCard groups={state.details.factorGroups} />
             <p className="pred-info pred-info--page">
-              <span className="pred-info__icon" aria-hidden="true">
-                i
-              </span>
+              <InfoIcon className="pred-info__icon" size={18} />
               <span>{SURVEY_LIMIT_NOTICE}</span>
             </p>
             {showsSourceNotice(state.view) && (
               <p className="pred-info pred-info--page">
-                <span className="pred-info__icon" aria-hidden="true">
-                  i
-                </span>
+                <InfoIcon className="pred-info__icon" size={18} />
                 <span>{KNHANES_SOURCE_NOTICE}</span>
               </p>
             )}
             {showsSixtiesNotice(state.view) && (
               <p className="pred-info pred-info--page">
-                <span className="pred-info__icon" aria-hidden="true">
-                  i
-                </span>
+                <InfoIcon className="pred-info__icon" size={18} />
                 <span>{SIXTIES_NOTICE}</span>
               </p>
             )}
