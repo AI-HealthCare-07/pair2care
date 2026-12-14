@@ -38,6 +38,7 @@ import {
   INVITE_CARD_BUTTON,
   INVITE_CARD_TEXT,
   INVITE_CARD_TITLE,
+  KNHANES_SOURCE_NOTICE,
   RETRY_BUSY,
   RETRY_BUTTON,
   RETRY_FAILED_AGAIN,
@@ -249,6 +250,12 @@ export default function PredictionPage() {
                 i
               </span>
               <span>{SURVEY_LIMIT_NOTICE}</span>
+            </p>
+            <p className="pred-info pred-info--page">
+              <span className="pred-info__icon" aria-hidden="true">
+                i
+              </span>
+              <span>{KNHANES_SOURCE_NOTICE}</span>
             </p>
             {showsSixtiesNotice(state.view) && (
               <p className="pred-info pred-info--page">

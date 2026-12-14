@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { predictionsApi } from '../../api/predictionsApi'
 import { homeSevereBloodPressure, pickHomeHealthAge, type HomeHealthAge, type HomeSevereBloodPressure } from '../../home/homeView'
-import { DISEASE_LABEL } from '../../prediction/labels'
+import { DISEASE_LABEL, KNHANES_SOURCE_NOTICE } from '../../prediction/labels'
 
 export default function HealthAgeCard() {
   const [picked, setPicked] = useState<HomeHealthAge | null | 'loading'>('loading')
@@ -56,6 +56,7 @@ export default function HealthAgeCard() {
         <>
           <p className="home-age__level">{picked.line.level}</p>
           <p className="home-muted">{picked.line.compareText}</p>
+          <p className="home-age__source">{KNHANES_SOURCE_NOTICE}</p>
         </>
       )}
       {/* 건강 나이엔 검진 수치가 안 들어가서, 빨간 줄은 건강 나이 아래에 검진 날짜 소제목과 따로 둠 (#225 리뷰) */}
