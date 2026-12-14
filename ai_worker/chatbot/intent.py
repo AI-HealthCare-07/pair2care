@@ -4,6 +4,7 @@
 규칙이 놓친 기록 질문은 툴 콜링이 한 번 더 받지 않으므로 HEALTH_WORDS는 넉넉하게 잡음.
 """
 
+import re
 from typing import Final, Literal
 
 Intent = Literal["HEALTH_RECORD", "MEDICAL", "OUT_OF_SCOPE"]
@@ -27,7 +28,26 @@ MEDICAL_PHRASES: Final = (
 )
 # 약 이야기가 있을 때만 약 상담으로 보는 구. "라면 먹어도 괜찮아?"는 식단 질문 (#380 성은 리뷰)
 DRUG_ONLY_PHRASES: Final = ("같이 먹어도", "먹어도 돼", "먹어도 괜찮", "안 먹어도")
-_NOT_DRUG: Final = ("예약", "약속", "약간")
+# 약 글자, 약 이름이 들어가도 약이 아닌 말 (수면제한은 #389 CodeRabbit)
+_NOT_DRUG: Final = ("예약", "약속", "약간", "수면제한")
+# 약이 든 음식(약과, 약밥, 약식)은 확실히 음식일 때만 뺌. 헷갈리면 약으로 남겨 상담 안내 쪽 (#389 성은 리뷰, CodeRabbit)
+# - 낱말 맨 앞 + 바로 뒤가 띄어쓰기, 조사(과, 와, 랑 포함), 문장부호, 끝일 때만 ("혈압약과"는 약 + 조사, "약식후"는 약 + 식후)
+# - 같이 먹는 말이 문장에 하나라도 있으면 안 뺌 ("약과 아침에 같이 먹어도 돼?")
+_DRUG_FOOD: Final = re.compile(r"(?<![가-힣])약(?:과|밥|식)(?=$|[\s?!.,을를이은는도만과와랑])")
+_TAKEN_TOGETHER: Final = re.compile(r"같이|함께|동시|한꺼번|복용")
+# "약" 글자 없이 부르는 흔한 약 이름 ("타이레놀 먹어도 괜찮아?", #380 성은 리뷰)
+DRUG_NAMES: Final = (
+    "타이레놀",
+    "아스피린",
+    "이부프로펜",
+    "부루펜",
+    "게보린",
+    "진통제",
+    "해열제",
+    "소화제",
+    "수면제",
+    "항생제",
+)
 # 가능성, 위험을 묻는 질문은 위험도 Tool이 답하므로 기록 쪽 ("나 당뇨일 가능성 있어?", #319 성은 리뷰)
 HEALTH_WORDS: Final = (
     "혈압",
@@ -72,7 +92,9 @@ HEALTH_WORDS: Final = (
 def _mentions_drug(question: str) -> bool:
     for word in _NOT_DRUG:
         question = question.replace(word, "")
-    return "약" in question
+    if not _TAKEN_TOGETHER.search(question):
+        question = _DRUG_FOOD.sub("", question)
+    return "약" in question or any(name in question for name in DRUG_NAMES)
 
 
 async def classify_intent(question: str) -> Intent:
