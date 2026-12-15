@@ -15,6 +15,7 @@ import { RETRY_MESSAGE, retryState } from '../components/meal/mealRetry'
 import MedicalNotice from '../components/common/MedicalNotice'
 import PortionChips from '../components/meal/PortionChips'
 import { servingText } from '../components/meal/mealFormat'
+import { saveState } from '../components/meal/mealPick'
 import { afterSavePath } from '../components/meal/mealSlots'
 import '../components/meal/meal.css'
 
@@ -171,6 +172,7 @@ export default function MealPickPage() {
   const portion = userPortion ?? meal.portion
   const isExtra = selected !== null && !candidates.some((c) => c.food_id === selected.food_id)
   const retry = retryState(meal)
+  const save = saveState({ searching })
 
   const showPicker = meal.status === 'COMPLETED' || meal.status === 'FAILED'
 
@@ -218,7 +220,7 @@ export default function MealPickPage() {
                 detail={servingText(selected.serving_size, selected.serving_unit, selected.kcal)}
                 selected
                 tag="직접 고른 음식"
-                onSelect={() => undefined}
+                onSelect={() => setSearching(false)}
               />
             )}
             {candidates.map((c) => (
@@ -227,7 +229,10 @@ export default function MealPickPage() {
                 label={c.model_label}
                 detail={servingText(c.serving_size, c.serving_unit, c.kcal)}
                 selected={selected?.food_id === c.food_id}
-                onSelect={() => setUserChoice(fromCandidate(c))}
+                onSelect={() => {
+                  setUserChoice(fromCandidate(c))
+                  setSearching(false) // 검색 중에 후보를 누르면 검색을 닫고 그 후보로
+                }}
               />
             ))}
           </div>
@@ -254,9 +259,21 @@ export default function MealPickPage() {
           <>
             <h2 className="meal-section">얼마나 드셨어요?</h2>
             <PortionChips value={portion} onChange={setUserPortion} />
-            <Button fullWidth className="meal-mt-24" onClick={() => handleSave(selected, portion)} loading={busy}>
+            <Button
+              fullWidth
+              className="meal-mt-24"
+              onClick={() => handleSave(selected, portion)}
+              loading={busy}
+              disabled={save.disabled}
+              aria-describedby={save.hint ? 'meal-save-hint' : undefined}
+            >
               {busy ? '저장하고 있어요' : '영양 분석 보기'}
             </Button>
+            {save.hint && (
+              <p id="meal-save-hint" className="meal-status">
+                {save.hint}
+              </p>
+            )}
           </>
         )}
 
