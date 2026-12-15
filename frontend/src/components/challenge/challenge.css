@@ -78,3 +78,10 @@
 @keyframes week-meter-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
 @media (prefers-reduced-motion: reduce) { .week-meter__cell--now:not(.is-met) { animation: none; opacity: 0.5; } }
 .challenge-more { justify-self: end; padding: 8px 4px; color: var(--color-primary); font-size: 15px; font-weight: 600; text-decoration: none; }
+
+/* 화면 개선안 M06 (12/15) : 시작 버튼 위 한 줄 요약 */
+.create-summary { display: flex; gap: 10px; align-items: flex-start; padding: 14px 16px; border-radius: 14px; background: #eef1ff; color: var(--color-primary); }
+.create-summary .ui-icon { flex: none; margin-top: 2px; }
+.create-summary p { display: flex; flex-direction: column; gap: 2px; margin: 0; word-break: keep-all; }
+.create-summary strong { font-size: 16px; color: var(--color-text); }
+.create-summary span { font-size: 14px; color: var(--color-muted); }
