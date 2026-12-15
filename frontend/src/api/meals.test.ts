@@ -1,9 +1,10 @@
 // frontend/src/api/meals.test.ts
-// 식단 API가 서버에 아직 없을 때(404) 화면을 "준비 중"으로 바꾸는 판정, 서버 기본 오류 문구 바꾸기
+// 식단 API가 서버에 아직 없을 때(404) 화면을 "준비 중"으로 바꾸는 판정, 서버 기본 오류 문구 바꾸기, 10-1·10-6 응답 타입
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { apiFetch } from './client'
 import { MealApiError, isMealFeatureMissing, listFoods, listMeals } from './meals'
+import type { MealStatus, MealTaskResponse } from './meals'
 
 vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<typeof import('./client')>()), apiFetch: vi.fn() }))
 
@@ -65,5 +66,12 @@ describe('서버 오류 문구', () => {
     vi.mocked(apiFetch).mockResolvedValue(jsonResponse(404, { detail: '식단을 찾을 수 없어요.' }))
     const err = await errorOf(listFoods())
     expect(err.message).toBe('식단을 찾을 수 없어요.')
+  })
+})
+
+describe('MealTaskResponse', () => {
+  it('202 status는 PENDING 말고 지금 상태도 받는다 (api.md 10-1, 워커가 먼저 가져간 경우)', () => {
+    // tsc가 검사하는 타입 테스트 (vitest 실행으로는 늘 통과)
+    expectTypeOf<MealTaskResponse['status']>().toEqualTypeOf<MealStatus>()
   })
 })

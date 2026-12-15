@@ -82,3 +82,6 @@ export function usedSources<T extends { number: number }>(content: string, sourc
   const cited = new Set([...content.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])))
   return sources.filter((s) => cited.has(s.number))
 }
+
+/** 챌린지가 하나도 없을 때 빈 카드 버튼 : 고르는 목록 대신 바로 만들기 화면으로 (화면 개선안 M05, 12/15) */
+export const EMPTY_CHALLENGE_ACTION = { label: '챌린지 만들기', to: '/challenges/new' } as const

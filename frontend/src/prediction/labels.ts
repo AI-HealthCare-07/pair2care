@@ -50,6 +50,11 @@ export const YEARS_NOTICE = '숫자는 같은 성별 평균인 사람보다 건�
 
 /** S-09 "지난번과 비교" 카드 제목. 5-3 previous는 이전 설문이라 지난주가 아닐 수 있음 (12/1 성은 님) */
 export const COMPARE_TITLE = '지난번과 비교'
+/** 처음 계산한 결과라 지난번이 없을 때 (화면 개선안 M04, 12/15) */
+export const COMPARE_FIRST_NOTE = '처음 계산한 결과라 비교할 지난번이 없어요. 다음 주간 재설문 뒤에 달라진 점을 보여 드려요'
+/** 결과 화면 다음 행동 (화면 개선안 M04, 원래 이름 유지 : 성은 12/15) */
+export const NEXT_ACTION_BUTTON = '건강 습관 챌린지 만들기'
+export const METHOD_TITLE = '계산 방법'
 
 /** 관리 중 카드 (진단 "예" → 예측 안 함, api.md 5-0 managed_diseases). 진단만 받고 치료는 안 받는 분도 있어서 "진료를 이어 가세요" 대신 (12/1 1-⑧). 챗봇 위험도 Tool과 같은 문장 (#321 성은 리뷰) */
 export const MANAGED_TITLE = '관리 중'

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Challenge, ChallengeTemplate } from '../api/challenges'
 import { applyTodayCheck, availableTemplates, challengeSubText, clampTimesPerWeek, pastChallengeText,
-  retryChallengePath, formErrors, toCreateRequest, type ChallengeForm } from './challengeForm'
+  retryChallengePath, formErrors, toCreateRequest, type ChallengeForm, formSummary } from './challengeForm'
 
 const TODAY = '2026-12-03'
 const form = (overrides: Partial<ChallengeForm> = {}): ChallengeForm => ({
@@ -164,5 +164,17 @@ describe('applyTodayCheck (#397, 저장되면 그 줄만 바로 바꿈)', () => 
     expect(applyTodayCheck([row(1, 0, true)], 1, false)[0].this_week.checked).toBe(0)
     const same = row(1, 2, true)
     expect(applyTodayCheck([same], 1, true)[0]).toBe(same)
+  })
+})
+
+describe('formSummary (화면 개선안 M06 한 줄 요약)', () => {
+  const form = { templateId: 1, templateTitle: '걷기', title: '', timesPerWeek: 3, startsOn: '2026-12-15', endsOn: '2027-01-04' }
+
+  it('이름이 비면 습관 이름, 기간과 횟수, 짝꿍과 함께', () => {
+    expect(formSummary(form, '민수')).toEqual({ what: '걷기, 12/15 ~ 1/4, 주 3회', who: '짝꿍 민수님과 함께해요' })
+  })
+
+  it('종료일이 없으면 끝나는 날 없음, 짝꿍이 없으면 혼자', () => {
+    expect(formSummary({ ...form, title: '점심 걷기', endsOn: '' }, null)).toEqual({ what: '점심 걷기, 12/15 ~ 끝나는 날 없음, 주 3회', who: '혼자 시작해요' })
   })
 })

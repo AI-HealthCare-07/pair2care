@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { LatestPrediction, LatestPredictionsResponse } from '../api/predictions'
-import { homeDateLabel, homeSevereBloodPressure, pickHomeHealthAge, usedSources } from './homeView'
+import { EMPTY_CHALLENGE_ACTION, homeDateLabel, homeSevereBloodPressure, pickHomeHealthAge, usedSources } from './homeView'
 
 function row(overrides: Partial<LatestPrediction>): LatestPrediction {
   return {
@@ -127,5 +127,11 @@ describe('homeSevereBloodPressure (홈 혈압 매우 높음 한 줄)', () => {
     expect(homeSevereBloodPressure({ ...latest([]), checkup_bands: { ...bp('HIGH'), blood_pressure: null } })).toBeNull()
     expect(homeSevereBloodPressure(latest([]))).toBeNull()
     expect(homeSevereBloodPressure({ ...latest([]), skipped_reason: 'PREGNANT', checkup_bands: bp('SEVERE') })).toBeNull()
+  })
+})
+
+describe('EMPTY_CHALLENGE_ACTION (화면 개선안 M05)', () => {
+  it('챌린지가 없으면 목록이 아니라 만들기 화면으로', () => {
+    expect(EMPTY_CHALLENGE_ACTION).toEqual({ label: '챌린지 만들기', to: '/challenges/new' })
   })
 })

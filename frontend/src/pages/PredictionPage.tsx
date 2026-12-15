@@ -7,7 +7,8 @@
 // 12/4 범위(2차): 검진 줄(5-2 checkup_bands, 날짜도 여기서) · 대사증후군 카드 · 빠진 검진 항목 → S-07(?focus=) 링크
 //   · 요인 카드 아래 "설문만으로는 알 수 없는 것" ℹ️. 12/1: 관리 중 카드·나이 범위 밖 일반 안내에도 검진 줄·대사증후군 (#203)
 // S-11 PR2: 질환 카드 아래 "지난번과 비교"(같은 5-3 previous·changed_inputs, 낮아졌을 때만, prediction/compare.ts)
-// 하단 버튼(챌린지 만들기 · 습관 바꾸면)은 화면이 생기면 붙임.
+// 화면 개선안 M04 (12/15) : 참고값 → 요인 → 지난번과 비교(처음이면 다음 재설문 안내) → "건강 습관 챌린지 만들기" → 출처, 주의.
+//   계산 방법(설문만으로는 알 수 없는 것)만 접고, 국건영 출처와 60대 안내, 의료 안내는 늘 보임. 습관 바꾸면 버튼은 아직 없음
 // 초대 링크로 들어와 가입한 사람: 결과 맨 아래(홈으로 가기 위)에 "짝꿍 초대가 와 있어요" 카드 (#283 후속, auth/pendingInvite.ts)
 // 예측 실패 → "다시 계산하기"(5-5): 200·409면 5-2를 다시 부르고, 503·시간 초과면 실패 화면 그대로 + 안내.
 //
@@ -40,13 +41,15 @@ import {
   INVITE_CARD_TEXT,
   INVITE_CARD_TITLE,
   KNHANES_SOURCE_NOTICE,
+  METHOD_TITLE,
+  NEXT_ACTION_BUTTON,
   RETRY_BUSY,
   RETRY_BUTTON,
   RETRY_FAILED_AGAIN,
   SIXTIES_NOTICE,
   SURVEY_LIMIT_NOTICE,
 } from '../prediction/labels'
-import { compareGroups, type CompareGroup } from '../prediction/compare'
+import { compareGroups, isFirstResult, type CompareGroup } from '../prediction/compare'
 import { buildPredictionView, factorLines, retryFailureAction, showsSixtiesNotice, showsSourceNotice, type PredictionView } from '../prediction/view'
 import { InfoIcon } from '../components/common/UiIcons'
 
@@ -59,6 +62,7 @@ type LoadState =
 interface Details {
   factorGroups: FactorGroup[]
   compare: CompareGroup[]
+  isFirst: boolean
 }
 
 const HOME_PATH = '/home'
@@ -68,7 +72,7 @@ const detailOf = (settled: PromiseSettledResult<PredictionDetail>): PredictionDe
 
 /** 결과 카드마다 5-3을 불러 요인·지난번 비교를 가져옴. 하나가 실패해도 그 질환 것만 빠지고 화면은 그대로 */
 async function loadDetails(view: PredictionView): Promise<Details> {
-  if (view.kind !== 'RESULT') return { factorGroups: [], compare: [] }
+  if (view.kind !== 'RESULT') return { factorGroups: [], compare: [], isFirst: false }
   const resultCards = view.cards.filter((c) => c.kind === 'RESULT')
   const models = await Promise.allSettled(resultCards.map((c) => predictionsApi.getPrediction(c.model.id)))
   const details = models.map(detailOf)
@@ -76,7 +80,7 @@ async function loadDetails(view: PredictionView): Promise<Details> {
     const detail = details[i]
     return { disease: card.disease, lines: detail?.method === 'MODEL' ? factorLines(detail.factors) : [] }
   })
-  return { factorGroups, compare: compareGroups(resultCards, details) }
+  return { factorGroups, compare: compareGroups(resultCards, details), isFirst: isFirstResult(details) }
 }
 
 export default function PredictionPage() {
@@ -244,13 +248,14 @@ export default function PredictionPage() {
             {state.view.cards.map((card) => (
               <DiseaseCard key={card.disease} card={card} checkedOn={checkedOn} />
             ))}
-            <CompareCard groups={state.details.compare} />
             {state.view.metabolic && <MetabolicCard metabolic={state.view.metabolic} />}
             <FactorsCard groups={state.details.factorGroups} />
-            <p className="pred-info pred-info--page">
-              <InfoIcon className="pred-info__icon" size={18} />
-              <span>{SURVEY_LIMIT_NOTICE}</span>
-            </p>
+            <CompareCard groups={state.details.compare} isFirst={state.details.isFirst} />
+            <div className="pred-next">
+              <Button variant="secondary" fullWidth onClick={() => navigate('/challenges/new')}>
+                {NEXT_ACTION_BUTTON}
+              </Button>
+            </div>
             {showsSourceNotice(state.view) && (
               <p className="pred-info pred-info--page">
                 <InfoIcon className="pred-info__icon" size={18} />
@@ -263,6 +268,13 @@ export default function PredictionPage() {
                 <span>{SIXTIES_NOTICE}</span>
               </p>
             )}
+            <details className="pred-method">
+              <summary>{METHOD_TITLE}</summary>
+              <p className="pred-info">
+                <InfoIcon className="pred-info__icon" size={18} />
+                <span>{SURVEY_LIMIT_NOTICE}</span>
+              </p>
+            </details>
             <MedicalNotice />
             {inviteCard}
             <div className="pred-actions">

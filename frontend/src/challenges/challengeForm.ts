@@ -111,3 +111,16 @@ export function applyTodayCheck(items: Challenge[], id: number, checked: boolean
         },
   )
 }
+
+/**
+ * 시작 버튼 위 한 줄 요약 (화면 개선안 M06, 12/15) : 무엇을, 언제부터 언제까지, 주 몇 회 + 누구와
+ * 날짜가 비었으면(아직 안 고름) 기간은 빼고, 종료일이 없으면 "끝나는 날 없음"
+ */
+export function formSummary(form: ChallengeForm, partnerName: string | null): { what: string; who: string } {
+  const name = form.title.trim() || form.templateTitle
+  const period = form.startsOn ? `${monthDay(form.startsOn)} ~ ${form.endsOn ? monthDay(form.endsOn) : '끝나는 날 없음'}` : null
+  return {
+    what: [name, period, `주 ${form.timesPerWeek}회`].filter(Boolean).join(', '),
+    who: partnerName ? `짝꿍 ${partnerName}님과 함께해요` : '혼자 시작해요',
+  }
+}

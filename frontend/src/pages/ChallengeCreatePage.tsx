@@ -8,6 +8,7 @@
 //    ① ?template 없음 : 습관 고르기만. 누르면 ?template=<id>로 넘어감 (뒤로 가면 ①)
 //    ② ?template=<id> : 고른 습관 한 줄 + 이름, 횟수, 날짜, 누구와. S-13 목록에서 습관을 누르면 바로 ②
 //    ?partner는 ①에서 ②로 넘어갈 때도 그대로 넘김. 없는 습관 id면 ①로 돌려보냄. 목록을 못 불러오면 다시 시도
+//  - 화면 개선안 M06 (12/15) : 시작 버튼 바로 위에 무엇을, 기간, 주 몇 회 + 누구와 한 줄 요약
 //  - 보내기 전엔 습관 선택, 제목 길이, 날짜 순서만 막고 나머지는 서버 400 문구를 그대로 보여 줌
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -19,12 +20,14 @@ import Chip from '../components/common/Chip'
 import Input from '../components/common/Input'
 import TopBar from '../components/common/TopBar'
 import HabitIcon from '../components/challenge/HabitIcon'
+import { CalendarIcon } from '../components/common/UiIcons'
 import '../components/challenge/challenge.css'
 import {
   MAX_TIMES_PER_WEEK,
   MIN_TIMES_PER_WEEK,
   clampTimesPerWeek,
   formErrors,
+  formSummary,
   toCreateRequest,
   type ChallengeForm,
   type ChallengeFormErrors,
@@ -345,6 +348,19 @@ export default function ChallengeCreatePage() {
               </p>
             )}
 
+            {(() => {
+              const partnerName = partners?.find((pair) => pair.partner?.user_id === form.partnerUserId)?.partner?.nickname ?? null
+              const summary = formSummary(form, partnerName)
+              return (
+                <div className="create-summary" aria-live="polite">
+                  <CalendarIcon size={20} />
+                  <p>
+                    <strong>{summary.what}</strong>
+                    <span>{summary.who}</span>
+                  </p>
+                </div>
+              )
+            })()}
             {serverError && (
               <p className="challenge-alert" role="alert">
                 {serverError}
