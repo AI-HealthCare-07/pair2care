@@ -317,3 +317,12 @@ def test_week_comparison_is_shared_by_dashboard_and_chatbot() -> None:
 
     assert current == {"ALCOHOL": {"total": {"direction": "DOWN", "difference": 1.0}}}
     assert past == {"ALCOHOL": {"total": {"direction": "DOWN", "difference": 8.0}}}
+
+
+def test_week_comparison_skips_records_after_today_for_future_week() -> None:
+    # 일요일 밤에 5분 미래로 저장된 월요일 기록이 미래 주 조회에서 비교로 잡히면 안 됨 (#414 지연, CodeRabbit)
+    sunday = THIS_MONDAY - timedelta(days=1)
+    next_week = [log(HealthLogType.WEIGHT, 30, "71.0", hour=0)]
+    this_week = [log(HealthLogType.WEIGHT, 29, "70.0")]
+
+    assert week_comparison(next_week, this_week, THIS_MONDAY, sunday) == {}

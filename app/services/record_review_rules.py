@@ -168,8 +168,9 @@ def week_comparison(
     컨디션은 코드(0~2) 평균이라 비교하지 않음.
     """
     previous_start = week_start - timedelta(days=DAYS_IN_WEEK)
-    until = compare_end(week_start, today, period_of(week_start, today))
-    this_until = week_start + (until - previous_start)
+    until = min(compare_end(week_start, today, period_of(week_start, today)), today)
+    # 미래 주(다음 월요일)를 조회해도 오늘 이후 기록은 빼야 해서 today에서 끊음 (#414 지연, CodeRabbit)
+    this_until = min(week_start + (until - previous_start), today)
     last_summary = summarize_week_logs([row for row in last_rows if kst_date(row.measured_at) <= until])
     this_summary = summarize_week_logs([row for row in rows if kst_date(row.measured_at) <= this_until])
     return compare_weeks({kind: item for kind, item in this_summary.items() if kind != "CONDITION"}, last_summary)
