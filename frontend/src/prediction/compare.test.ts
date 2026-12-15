@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { ModelPredictionDetail } from '../api/predictions'
 import { CHANGE_TITLE } from '../records/riskTrend'
 import { COMPARE_TITLE } from './labels'
-import { compareGroups } from './compare'
+import { compareGroups, isFirstResult } from './compare'
 import type { DiseaseCard } from './view'
 
 const result = (disease: 'HYPERTENSION' | 'DIABETES', id: number): DiseaseCard => ({
@@ -76,5 +76,17 @@ describe('compareGroups (S-09 지난번과 비교)', () => {
   it('5-3을 못 불러온 질환·관리 중 카드는 빠짐', () => {
     const managed: DiseaseCard = { kind: 'MANAGED', disease: 'DIABETES', lines: [] }
     expect(compareGroups([result('HYPERTENSION', 2), managed], [null, null])).toEqual([])
+  })
+})
+
+describe('isFirstResult (화면 개선안 M04 처음 결과 안내)', () => {
+  it('모든 결과에 지난 예측이 없으면 처음', () => {
+    expect(isFirstResult([detail('HYPERTENSION', 40, null), detail('DIABETES', 30, null)])).toBe(true)
+  })
+
+  it('하나라도 지난 예측이 있거나 5-3을 못 불러왔으면 처음이라고 하지 않음', () => {
+    expect(isFirstResult([detail('HYPERTENSION', 40, null), detail('DIABETES', 30, 35)])).toBe(false)
+    expect(isFirstResult([detail('HYPERTENSION', 40, null), null])).toBe(false)
+    expect(isFirstResult([])).toBe(false)
   })
 })

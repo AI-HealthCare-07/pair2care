@@ -347,3 +347,10 @@
   color: var(--color-muted);
   word-break: keep-all;
 }
+
+/* 화면 개선안 M04 (12/15) : 처음 결과 안내, 접는 계산 방법 */
+.pred-compare__first { margin: 8px 0 0; color: var(--color-muted); font-size: 15px; line-height: 1.5; word-break: keep-all; }
+.pred-next { margin: 16px 0 8px; }
+.pred-method { margin: 8px 4px 16px; }
+.pred-method > summary { cursor: pointer; color: var(--color-muted); font-size: 15px; font-weight: 700; padding: 8px 0; }
+.pred-method > .pred-info { margin-top: 4px; }
