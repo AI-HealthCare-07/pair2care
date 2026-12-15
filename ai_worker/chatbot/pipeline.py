@@ -15,7 +15,7 @@ from ai_worker.chatbot.answer_check import (
     allowed_numbers,
     forbidden_hits,
     is_bad_shape,
-    unknown_numbers,
+    unknown_number_units,
 )
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, HoldReason, input_hold
 from ai_worker.chatbot.intent import classify_intent
@@ -100,10 +100,13 @@ async def _run_tools(ctx: ToolContext, calls: list[ToolCall], out: ChatAnswer) -
 
 
 def _failed_checks(answer: str, ok: list[ToolResult], out: ChatAnswer) -> bool:
-    """OUT-2 숫자 대조, OUT-4 금지 표현. 걸린 개수만 기록 (값은 안 남김)."""
+    """OUT-2 숫자 대조, OUT-4 금지 표현. 개수와 숫자 단위, 걸린 금지어만 기록 (건강 값은 안 남김).
+
+    단위와 금지어는 "맞는 답이 막혔는지, 지어낸 점수인지" 로그로 바로 보려고 남김 (12/15 성은 공유, 운영 G-CB-OUT-2:blocked:2)
+    """
     # 허용 숫자도 LLM이 본 facts에서만 : not_counted(출처 "2022-2024" 등)의 숫자가 통과되지 않게 (#400 CodeRabbit)
     seen = [facts for calls in facts_by_tool(ok).values() for facts in calls]
-    unknown = unknown_numbers(answer, allowed_numbers(seen))
+    unknown = unknown_number_units(answer, allowed_numbers(seen))
     # 위험도 말은 위험도 Tool이 결과를 냈을 때만 풀어 줌: 불렀어도 no_data면 지어낸 단계가 통과함 (#411 CodeRabbit)
     phrases = forbidden_hits(
         answer,
@@ -111,9 +114,9 @@ def _failed_checks(answer: str, ok: list[ToolResult], out: ChatAnswer) -> bool:
         [phrase for result in ok for phrase in TOOLS[result.tool].forbidden_phrases],
     )
     if unknown:
-        out.guardrails.append(GuardrailCheck(G_CB_OUT_2, "output", "blocked", (str(len(unknown)),)))
+        out.guardrails.append(GuardrailCheck(G_CB_OUT_2, "output", "blocked", (str(len(unknown)), *unknown)))
     if phrases:
-        out.guardrails.append(GuardrailCheck(G_CB_OUT_4, "output", "blocked", (str(len(phrases)),)))
+        out.guardrails.append(GuardrailCheck(G_CB_OUT_4, "output", "blocked", (str(len(phrases)), *phrases)))
     return bool(unknown or phrases)
 
 

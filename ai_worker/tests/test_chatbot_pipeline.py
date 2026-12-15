@@ -7,7 +7,7 @@ from typing import Any, ClassVar
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import patch
 
-from ai_worker.chatbot.answer_check import allowed_numbers, forbidden_hits, unknown_numbers
+from ai_worker.chatbot.answer_check import allowed_numbers, forbidden_hits, unknown_number_units, unknown_numbers
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, input_hold
 from ai_worker.chatbot.intent import classify_intent
 from ai_worker.chatbot.llm import ChatFormatError, ToolCall, Usage, parse_answer
@@ -127,7 +127,7 @@ class PipelineTests(IsolatedAsyncioTestCase):
         result = await self.ask("오늘 나트륨 얼마나 먹었어?", llm)
         assert result.hold_reason == "answer_check_failed"
         assert result.answer == "meal_record 기본 문장\n분석 중인 1끼는 합계에 안 들어갔어요."
-        assert [(check.rule_id, check.detail) for check in result.guardrails] == [("G-CB-OUT-2", ("1",))]
+        assert [(check.rule_id, check.detail) for check in result.guardrails] == [("G-CB-OUT-2", ("1", "mg"))]
 
     async def test_number_only_in_not_counted_line_is_not_allowed(self) -> None:
         # 답 끝에 붙이는 줄(출처 연도 등)의 숫자는 LLM이 못 봤으니 답에 나오면 막음 (#400 CodeRabbit). "2022년"은 원래 날짜라 안 봄
@@ -144,7 +144,8 @@ class PipelineTests(IsolatedAsyncioTestCase):
         llm = StubLLM([ToolCall("meal_record")], "나트륨 1820mg이라 위험도가 올라가요.")
         result = await self.ask("오늘 나트륨 괜찮아?", llm)
         assert result.hold_reason == "answer_check_failed"
-        assert result.guardrails[-1].rule_id == "G-CB-OUT-4"
+        # 로그에 걸린 금지어도 남김 (고정 목록 말이라 건강 값 아님, 12/15)
+        assert (result.guardrails[-1].rule_id, result.guardrails[-1].detail) == ("G-CB-OUT-4", ("1", "위험도"))
 
     async def test_index_name_blocked_when_risk_tool_has_no_data(self) -> None:
         # 위험도 Tool이 불렸어도 결과가 없으면(no_data) 위험도 말을 풀어 주지 않음 (#411 CodeRabbit)
@@ -222,6 +223,11 @@ class AnswerCheckTests(TestCase):
         risk = allowed_numbers([{"health_age": "69세 초과"}])
         assert unknown_numbers("건강 나이는 69세 초과예요", risk) == []
         assert unknown_numbers("건강 나이는 52세예요", risk) == [Decimal("52")]
+
+    def test_unknown_number_units_keep_unit_only(self) -> None:
+        # 로그에는 값 대신 단위만 (값은 체중 같은 건강 수치일 수 있음). 지어낸 점수인지 바로 보이게 (12/15 운영 G-CB-OUT-2:blocked:2)
+        allowed = allowed_numbers([{"percent": 91.0}])
+        assert unknown_number_units("37점에서 36점으로, 2,100mg이에요. 91%, 5", allowed) == ["점", "점", "mg", "-"]
 
     def test_forbidden(self) -> None:
         assert forbidden_hits("당뇨 진단은 아니에요", ["meal_record"], []) == ["진단"]
