@@ -133,7 +133,15 @@ export function mockDashboardSummary(name: string, weeklySurveyDone: boolean): D
     priority_disease: 'HYPERTENSION',
     latest_risk: [mockRisk('DIABETES', 'LOW', 12), mockRisk('HYPERTENSION', 'CAUTION', 34)],
     managed_diseases: [],
-    logs: { BLOOD_PRESSURE: { count: 4, avg_value: 131.2, avg_value2: 83.5, last_measured_at: '2026-12-10T07:40:00+09:00' } },
+    logs: {
+      BLOOD_PRESSURE: {
+        count: 4,
+        avg_value: 131.2,
+        avg_value2: 83.5,
+        last_measured_at: '2026-12-10T07:40:00+09:00',
+        vs_last_week: { systolic: { direction: 'DOWN', difference: 3.5 }, diastolic: { direction: 'SAME', difference: 0 } },
+      },
+    },
     meal: { days_logged: 3, kcal_avg: 1450.5, sodium_avg_mg: 2310, sugar_avg_g: 42.3 },
   }
   if (name === 'managed')
@@ -143,7 +151,10 @@ export function mockDashboardSummary(name: string, weeklySurveyDone: boolean): D
       ...base,
       priority_disease: 'DIABETES',
       latest_risk: [mockRisk('DIABETES', 'LOW', 18), mockRisk('HYPERTENSION', 'LOW', 9)],
-      logs: { STEPS: { days_logged: 3, avg_value: 6120 }, EXERCISE: { count: 2, avg_value: 30, total_value: 60 } },
+      logs: {
+        STEPS: { days_logged: 3, avg_value: 6120, vs_last_week: { average: { direction: 'UP', difference: 820 } } },
+        EXERCISE: { count: 2, avg_value: 30, total_value: 60, vs_last_week: null },
+      },
     }
   if (name === 'no_survey') return { ...base, priority_disease: null, latest_risk: [], logs: {}, meal: null }
   return base

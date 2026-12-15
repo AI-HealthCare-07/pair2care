@@ -3,7 +3,7 @@
 //  - 대화는 서버에 저장하지 않음 → 이 화면을 떠나면 사라짐 (최근 3턴만 질문과 같이 보냄, 13-1)
 //  - 위기 표현은 109 카드, 나머지 멈춤 답은 받은 문장 그대로 (13-2 hold_reason)
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { askQuestion, isChatBusy, isChatEnabled, waitAnswer, withRecheckedAnswer, type ChatTurn } from '../api/chat'
 import { ApiError } from '../api/client'
 import Button from '../components/common/Button'
@@ -24,7 +24,9 @@ const CRISIS_TITLE = '혹시 마음이 힘드신가요?' // 서버 CRISIS_NOTICE
 export default function ChatPage() {
   const navigate = useNavigate()
   const [turns, setTurns] = useState<ChatTurn[]>([])
-  const [draft, setDraft] = useState('')
+  const [searchParams, setSearchParams] = useSearchParams()
+  // 기록 화면 "지난주랑 비교해 줘" 칩(M07)이 ?q=로 질문을 넘김. 입력칸만 채우고 보내기는 사용자가 누름
+  const [draft, setDraft] = useState(() => (searchParams.get('q') ?? '').slice(0, MAX_QUESTION_LENGTH))
   const [pending, setPending] = useState<string | null>(null) // 답을 기다리는 질문
   const [rechecking, setRechecking] = useState<number | null>(null) // 늦은 답을 다시 확인하는 턴
   const [error, setError] = useState<string | null>(null)
@@ -32,6 +34,10 @@ export default function ChatPage() {
   const bottom = useRef<HTMLDivElement>(null)
 
   useEffect(() => () => controller.current?.abort(), []) // 화면을 떠나면 기다리던 답은 버림
+  // ?q=는 처음 한 번만 읽고 주소에서 지움 : 남아 있으면 보낸 뒤 새로고침할 때 질문이 다시 채워짐 (#426 현영 리뷰)
+  useEffect(() => {
+    if (searchParams.has('q')) setSearchParams({}, { replace: true })
+  }, [searchParams, setSearchParams])
   // 중괄호로 감쌈 : 요즘 크롬은 scrollIntoView가 Promise를 돌려줘서, 그대로 돌려주면 React가 정리 함수로 부르다 깨짐
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' })

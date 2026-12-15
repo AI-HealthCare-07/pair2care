@@ -10,8 +10,9 @@
 
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
+import { isChatEnabled } from '../api/chat'
 import { ApiError } from '../api/client'
-import { getDailyPoints, getDashboardSummary, setMockDashboardScenario, type DashboardSummary, type DayPoint } from '../api/dashboard'
+import { getDailyPoints, getDashboardSummary, setMockDashboardScenario, type DashboardSummary, type DayPoint, type SummaryLog } from '../api/dashboard'
 import { listHealthLogs, type HealthLog } from '../api/healthLogs'
 import MedicalNotice from '../components/common/MedicalNotice'
 import ChallengeRateCard from '../components/record/ChallengeRateCard'
@@ -22,6 +23,7 @@ import RiskTrendCard from '../components/record/RiskTrendCard'
 import WeeklySurveyCard from '../components/record/WeeklySurveyCard'
 import '../components/record/record.css'
 import { DEFAULT_RECORD_KIND, formatLogValue, isUnusualValue, recordTypeOf, type RecordType } from '../records/recordTypes'
+import { compareQuestion, weekCells } from '../records/weekSummary'
 import { dayPosition, logTimeLabel, recentRange, unusualLogsByDay } from '../records/recordView'
 
 const LIST_LIMIT = 7 // 목록엔 최근 7개만 (그래프는 2주 전부)
@@ -61,14 +63,14 @@ export default function RecordsPage() {
       <ChallengeRateCard />
       <RecordTabs />
       {/* key: 탭을 바꾸면 카드 상태(불러오는 중·오류)를 새로 시작 */}
-      <RecordCard key={type.kind} type={type} />
+      <RecordCard key={type.kind} type={type} week={summary?.logs[type.logType]} />
       {type.trendDisease && <RiskTrendCard key={`trend-${type.kind}`} disease={type.trendDisease} />}
       <MedicalNotice />
     </main>
   )
 }
 
-function RecordCard({ type }: { type: RecordType }) {
+function RecordCard({ type, week }: { type: RecordType; week?: SummaryLog }) {
   const [load, setLoad] = useState<Load | null>(null)
   const [retryKey, setRetryKey] = useState(0)
 
@@ -105,12 +107,36 @@ function RecordCard({ type }: { type: RecordType }) {
           </button>
         </div>
       )}
+      {load && 'logs' in load && <WeekSummary type={type} log={week} />}
       {load && 'logs' in load && <RecordHistory type={type} logs={load.logs} days={load.days} from={load.from} />}
+      {/* 챗봇을 꺼 두면 /chat이 /home으로 보내서 칩도 숨김 (#426 CodeRabbit) */}
+      {isChatEnabled && load && 'logs' in load && week && (
+        <Link className="ui-chip record-chip" to={`/chat?q=${encodeURIComponent(compareQuestion(type))}`}>
+          지난주랑 비교해 줘
+        </Link>
+      )}
 
       <Link className="ui-btn ui-btn--secondary ui-btn--full" to={`/records/${type.kind}/new`}>
         + 오늘 {type.title} 기록하기
       </Link>
     </section>
+  )
+}
+
+function WeekSummary({ type, log }: { type: RecordType; log?: SummaryLog }) {
+  const cells = weekCells(type, log)
+  if (!cells) return null
+  return (
+    <dl className="record-week" aria-label={`이번 주 ${type.title} 요약`}>
+      {cells.map((cell) => (
+        <div key={cell.label} className="record-week__cell">
+          <dt>{cell.label}</dt>
+          {cell.lines.map((line) => (
+            <dd key={line}>{line}</dd>
+          ))}
+        </div>
+      ))}
+    </dl>
   )
 }
 
