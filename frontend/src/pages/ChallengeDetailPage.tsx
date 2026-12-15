@@ -47,7 +47,6 @@ export default function ChallengeDetailPage() {
   const [progressState, setProgress] = useState<{ forId: number; forWeek: string; value: ChallengeProgress } | null>(null)
   const progress = progressState?.forId === challengeId && progressState.forWeek === thisWeek ? progressState.value : null
   const [progressKey, setProgressKey] = useState(0) // 체크를 바꾸면 늘려서 다시 부름
-  const [loadKey, setLoadKey] = useState(0) // 끝낸 뒤 상세를 다시 부름
   const [managing, setManaging] = useState<'end' | 'delete' | null>(null)
   const [manageError, setManageError] = useState('')
   // 끝내기, 삭제 응답이 왔을 때 아직 이 챌린지 화면인지 (떠난 뒤 이동, 상태 갱신이 일어나지 않게, #410 CodeRabbit)
@@ -83,7 +82,7 @@ export default function ChallengeDetailPage() {
       if (!controller.signal.aborted) setError(problem instanceof Error ? problem.message : '챌린지를 불러오지 못했어요.')
     })
     return () => controller.abort()
-  }, [challengeId, loadKey])
+  }, [challengeId])
 
   // 종료 여부와 체크 가능은 불러온 날이 아니라 화면 기준 날짜로 다시 계산
   // (불러온 뒤 종료일이 지나면 마지막 주를 기록에 넣고, 시작 전엔 체크를 막음. 서버도 시작 전 체크는 거절)
@@ -130,11 +129,9 @@ export default function ChallengeDetailPage() {
     setManageError('')
     try {
       if (action === 'end') {
-        await endChallenge(startedFor)
-        if (activeId.current !== startedFor) return
-        // 다시 불러오기가 실패해도 끝난 상태로 그려서, 끝내기를 또 눌러 409가 나지 않게 (#410 CodeRabbit)
-        setResult((current) => (current?.id === startedFor ? { ...current, isOver: true, canCheck: false } : current))
-        setLoadKey((key) => key + 1)
+        const ended = await endChallenge(startedFor)
+        // end 200이 상세와 같은 본문이라 다시 불러오지 않고 그대로 그림 → 끝낸 날까지만 기록, 끝내기 버튼 없음 (#408, #410 지희, CodeRabbit)
+        if (activeId.current === startedFor) setResult(ended)
       } else {
         await deleteChallenge(startedFor)
         if (activeId.current === startedFor) navigate('/challenges', { replace: true })

@@ -107,7 +107,11 @@ export async function readChallenge(id: number, signal: AbortSignal) {
   if (isChallengeDemo) return (await loadMock()).readChallenge(id)
   const response = await apiFetch('/challenges/' + id, { signal })
   if (!response.ok) throw await toApiError(response)
-  const challenge: {
+  return toChallengeDetail(await response.json())
+}
+
+// 8-9 상세 본문을 화면 값으로 (8-8 end 200도 같은 본문이라 같이 씀, #408)
+function toChallengeDetail(challenge: {
     id: number; title: string; status: string; times_per_week: number; mode: string;
     challenge_template_id?: number | null; // 기본 습관 id, 직접 만든 거면 null (다시 도전하기용)
     starts_on: string; ends_on: string | null;
@@ -116,7 +120,7 @@ export async function readChallenge(id: number, signal: AbortSignal) {
     is_owner?: boolean; // 호스트인지 (12/14 초안, 서버 전엔 없음)
     participants: { is_me: boolean; status: string; times_per_week: number; nickname: string }[];
     my_checks: string[];
-  } = await response.json()
+}) {
   const today = dateInSeoul()
   const me = challenge.participants.find((member) => member.is_me)
   const isOver = challenge.status !== 'ACTIVE' || (challenge.ends_on !== null && today > challenge.ends_on)
@@ -147,6 +151,7 @@ export async function endChallenge(id: number) {
   if (isChallengeDemo) return (await loadMock()).endChallenge(id)
   const response = await apiFetch('/challenges/' + id + '/end', { method: 'POST' })
   if (!response.ok) throw await toApiError(response)
+  return toChallengeDetail(await response.json())
 }
 
 /** 8-8 DELETE : 잘못 만든 챌린지 지우기. 호스트, 같이 하는 사람 없음, 체크 0개일 때만 (12/14 초안) */

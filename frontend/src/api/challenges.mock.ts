@@ -144,6 +144,7 @@ export function endChallenge(id: number) {
   if (partners[id]) throw new ApiError(409, '함께하는 분이 있어서 끝낼 수 없어요.')
   challenge.status = 'ENDED'
   endedOn[id] = dateInSeoul()
+  return readChallenge(id)
 }
 
 /** 8-8 DELETE : 같이 하는 사람이 없고 체크가 0개일 때만 */
