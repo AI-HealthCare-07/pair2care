@@ -26,7 +26,7 @@ _SKIP_UNITS: Final = ("년", "월", "일", "시", "분", "끼", "주", "가지",
 _MULTIPLIER: Final = {"천": Decimal(1000), "만": Decimal(10000)}
 
 
-def _numbers_in(text: str, *, skip_units: bool) -> Iterator[Decimal]:
+def _numbers_with_unit(text: str, *, skip_units: bool) -> Iterator[tuple[Decimal, str]]:
     for whole, fraction, multiplier, unit in _NUMBER.findall(text):
         if skip_units and unit.startswith(_SKIP_UNITS):
             continue
@@ -34,7 +34,11 @@ def _numbers_in(text: str, *, skip_units: bool) -> Iterator[Decimal]:
             value = Decimal(whole.replace(",", "") + fraction)
         except InvalidOperation:
             continue
-        yield value * _MULTIPLIER[multiplier] if multiplier else value
+        yield (value * _MULTIPLIER[multiplier] if multiplier else value), unit
+
+
+def _numbers_in(text: str, *, skip_units: bool) -> Iterator[Decimal]:
+    return (value for value, _ in _numbers_with_unit(text, skip_units=skip_units))
 
 
 def _walk(value: Any) -> Iterator[Any]:
@@ -68,6 +72,28 @@ def unknown_numbers(answer: str, allowed: set[Decimal]) -> list[Decimal]:
     """답에 있는데 facts에 없는 숫자 (OUT-2). 값만 비교함."""
     # shortcut: 단위(mg과 g)를 구분하지 않고 값만 비교함. 단위가 달라 통과하는 오답이 자동 채점에서 보이면 단위까지 묶기
     return [value for value in _numbers_in(answer, skip_units=True) if value.normalize() not in allowed]
+
+
+def unknown_number_units(answer: str, allowed: set[Decimal]) -> list[str]:
+    """OUT-2 로그용 : facts에 없는 숫자의 단위만 (값은 건강 수치일 수 있어 안 남김). 단위가 없으면 "-"."""
+    return [
+        _unit_only(unit)
+        for value, unit in _numbers_with_unit(answer, skip_units=True)
+        if value.normalize() not in allowed
+    ]
+
+
+# OUT-2 로그에 남겨도 되는 단위만 (긴 것 먼저). 목록 밖 글자는 답의 일부라 "-"로 (#413 성은, CodeRabbit : "2 HIV예요"의 HIV가 로그에 남지 않게)
+_LOG_UNITS: Final = (
+    "인분", "개비", "시간", "단계", "걸음", "칼로리", "퍼센트",
+    "점", "살", "세", "잔", "보", "번", "회", "개", "명", "캔", "병", "칸", "배",
+    "kcal", "mmHg", "mg", "kg", "cm", "ml", "mL", "g", "L", "%",
+)  # fmt: skip
+
+
+def _unit_only(unit: str) -> str:
+    """조사까지 붙어 잡힌 단위에서 목록에 있는 단위만 : "mg이에요" → "mg", "점에서" → "점", 목록에 없으면 "-"."""
+    return next((known for known in _LOG_UNITS if unit.startswith(known)), "-")
 
 
 def forbidden_hits(answer: str, tool_names: Iterable[str], tool_phrases: Iterable[str]) -> list[str]:
