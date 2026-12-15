@@ -7,6 +7,7 @@
 
 import type { SkippedReason } from '../../api/predictions'
 import './prediction.css'
+import { InfoIcon } from '../common/UiIcons'
 
 const TIPS = ['몸 상태에 맞게 걷기 같은 운동을 꾸준히 (일주일에 150분 이상이 권장돼요)', '국, 찌개 국물은 덜 먹기', '1년에 한 번 혈압, 혈당 재 보기']
 
@@ -25,7 +26,7 @@ export default function GeneralGuide({ reason }: { reason: SkippedReason }) {
         ))}
       </ul>
       <p className="pred-info">
-        <span className="pred-info__icon" aria-hidden="true">i</span>
+        <InfoIcon className="pred-info__icon" size={18} />
         <span>{REASON_TEXT[reason]}</span>
       </p>
     </section>

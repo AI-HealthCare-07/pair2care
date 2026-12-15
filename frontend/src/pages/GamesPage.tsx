@@ -11,7 +11,7 @@ import SudokuGame from '../components/games/SudokuGame'
 import { maxGameLevel } from '../components/games/GameRound'
 import { usePreviewRewards } from '../components/games/previewRewards'
 import './games.css'
-import { DropIcon, TrophyIcon } from '../components/common/UiIcons'
+import { DropIcon, LifeIcon, SparkIcon, TrophyIcon } from '../components/common/UiIcons'
 
 const games = [
   { id: 'cats', title: '고양이 찾기', rule: '고양이들이 숨기 전에 위치를 기억하고 다시 찾아요.', Board: CatMemoryGame },
@@ -50,7 +50,7 @@ function useHasHistory() {
 function GameThumbnail({ game }: { game: GameId }) {
   const artwork = {
     cats: <><span className="game-thumb-cat game-thumb-cat--back"><CatArt coat={3} /></span><span className="game-thumb-cat game-thumb-cat--front"><CatArt coat={0} /></span></>,
-    memory: <><i className="game-thumb-card game-thumb-card--back">✦</i><i className="game-thumb-card game-thumb-card--front">♥</i></>,
+    memory: <><i className="game-thumb-card game-thumb-card--back"><SparkIcon size={16} /></i><i className="game-thumb-card game-thumb-card--front"><LifeIcon size={16} /></i></>,
     differences: <><i className="game-thumb-picture" /><i className="game-thumb-picture game-thumb-picture--changed" /></>,
     sudoku: <span className="game-thumb-grid">{['1', '', '', '4', '', '4', '', '', '', '', '4', '', '4', '', '', '1'].map((digit, index) => <i key={index}>{digit}</i>)}</span>,
   }

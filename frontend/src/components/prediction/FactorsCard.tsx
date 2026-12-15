@@ -11,6 +11,7 @@ import { AGE_IN_SCORE_NOTICE, DISEASE_LABEL, YEARS_NOTICE } from '../../predicti
 import { factorsByDirection, type FactorLine } from '../../prediction/view'
 import type { Disease } from '../../api/predictions'
 import './prediction.css'
+import { InfoIcon } from '../common/UiIcons'
 
 export interface FactorGroup {
   disease: Disease
@@ -58,12 +59,12 @@ export default function FactorsCard({ groups }: { groups: FactorGroup[] }) {
 
       {hasYears && (
         <p className="pred-info">
-          <span className="pred-info__icon" aria-hidden="true">i</span>
+          <InfoIcon className="pred-info__icon" size={18} />
           <span>{YEARS_NOTICE}</span>
         </p>
       )}
       <p className="pred-info">
-        <span className="pred-info__icon" aria-hidden="true">i</span>
+        <InfoIcon className="pred-info__icon" size={18} />
         <span>{AGE_IN_SCORE_NOTICE}</span>
       </p>
     </section>
