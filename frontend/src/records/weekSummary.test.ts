@@ -25,12 +25,12 @@ describe('weekCells (M07 그래프 위 이번 주 요약)', () => {
   it('걸음은 날 수, 음주는 합계로 비교', () => {
     expect(weekCells(steps, { days_logged: 3, avg_value: 6120, vs_last_week: { average: { direction: 'UP', difference: 820 } } })).toEqual([
       { label: '이번 주 평균', lines: ['6,120 보'] },
-      { label: '지난주보다', lines: ['↑ 820'] },
+      { label: '지난주보다', lines: ['↑ 820 보'] },
       { label: '이번 주 기록', lines: ['3일'] },
     ])
     expect(weekCells(alcohol, { count: 2, avg_value: 1.5, total_value: 3, vs_last_week: { total: { direction: 'DOWN', difference: 2 } } })?.slice(0, 2)).toEqual([
       { label: '이번 주 합계', lines: ['3 잔'] },
-      { label: '지난주보다', lines: ['↓ 2'] },
+      { label: '지난주보다', lines: ['↓ 2 잔'] },
     ])
   })
 

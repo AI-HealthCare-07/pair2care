@@ -19,10 +19,11 @@ function num(n: number): string {
   return n.toLocaleString('ko-KR', { maximumFractionDigits: 1 })
 }
 
-function change(name: string, value: WeekChange | undefined): string | null {
+function change(name: string, value: WeekChange | undefined, unit = ''): string | null {
   if (!value) return null
   const prefix = name ? `${name} ` : ''
-  return value.direction === 'SAME' ? `${prefix}같음` : `${prefix}${ARROW[value.direction]} ${num(value.difference)}`
+  const suffix = unit ? ` ${unit}` : ''
+  return value.direction === 'SAME' ? `${prefix}같음` : `${prefix}${ARROW[value.direction]} ${num(value.difference)}${suffix}`
 }
 
 /** 이번 주 기록이 없으면 null (요약 줄을 숨김) */
@@ -42,7 +43,7 @@ export function weekCells(type: RecordType, log: SummaryLog | undefined): WeekCe
         ? ['지난주 기록 없음']
         : type.logType === 'BLOOD_PRESSURE'
           ? [change('수축기', vs.systolic), change('이완기', vs.diastolic)]
-          : [change('', TOTAL_TYPES.has(type.logType) ? vs.total : vs.average)]
+          : [change('', TOTAL_TYPES.has(type.logType) ? vs.total : vs.average, type.unit)] // 혈압은 '수축기'가 앞에 있어 단위 없이도 읽힘 (#426 현영 리뷰)
     const shown = lines.filter((line): line is string => line !== null)
     cells.push({ label: '지난주보다', lines: shown.length > 0 ? shown : ['지난주 기록 없음'] })
   }
