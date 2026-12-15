@@ -228,6 +228,8 @@ class AnswerCheckTests(TestCase):
         # 로그에는 값 대신 단위만 (값은 체중 같은 건강 수치일 수 있음). 지어낸 점수인지 바로 보이게 (12/15 운영 G-CB-OUT-2:blocked:2)
         allowed = allowed_numbers([{"percent": 91.0}])
         assert unknown_number_units("37점에서 36점으로, 2,100mg이에요. 91%, 5", allowed) == ["점", "점", "mg", "-"]
+        # 목록에 없는 글자는 남기지 않음 (답의 일부가 로그에 새지 않게, #413 성은, CodeRabbit)
+        assert unknown_number_units("검사 결과는 2 HIV예요. 나트륨은 약 844예요.", allowed) == ["-", "-"]
 
     def test_forbidden(self) -> None:
         assert forbidden_hits("당뇨 진단은 아니에요", ["meal_record"], []) == ["진단"]

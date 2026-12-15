@@ -83,10 +83,17 @@ def unknown_number_units(answer: str, allowed: set[Decimal]) -> list[str]:
     ]
 
 
+# OUT-2 로그에 남겨도 되는 단위만 (긴 것 먼저). 목록 밖 글자는 답의 일부라 "-"로 (#413 성은, CodeRabbit : "2 HIV예요"의 HIV가 로그에 남지 않게)
+_LOG_UNITS: Final = (
+    "인분", "개비", "시간", "단계", "걸음", "칼로리", "퍼센트",
+    "점", "살", "세", "잔", "보", "번", "회", "개", "명", "캔", "병", "칸", "배",
+    "kcal", "mmHg", "mg", "kg", "cm", "ml", "mL", "g", "L", "%",
+)  # fmt: skip
+
+
 def _unit_only(unit: str) -> str:
-    """조사까지 붙어 잡힌 단위에서 단위만 : "mg이에요" → "mg", "점에서" → "점", 없으면 "-"."""
-    found = re.match(r"[a-zA-Z%]+|.", unit)
-    return found.group() if found else "-"
+    """조사까지 붙어 잡힌 단위에서 목록에 있는 단위만 : "mg이에요" → "mg", "점에서" → "점", 목록에 없으면 "-"."""
+    return next((known for known in _LOG_UNITS if unit.startswith(known)), "-")
 
 
 def forbidden_hits(answer: str, tool_names: Iterable[str], tool_phrases: Iterable[str]) -> list[str]:
