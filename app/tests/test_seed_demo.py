@@ -63,6 +63,12 @@ class TestSeedDemo(TestCase):
 
         steps = await HealthLog.filter(user_id=second.user_id, log_type=HealthLogType.STEPS).count()
         assert steps == 29  # 28일 전 ~ 오늘, 하루 1행
+        glucose = await HealthLog.filter(user_id=second.user_id, log_type=HealthLogType.BLOOD_GLUCOSE).order_by(
+            "measured_at"
+        )
+        assert len(glucose) == 14  # 혈압 안 재는 날(이틀에 한 번), 어제 포함이라 이번 주 기록이 있음
+        assert all(70 <= log.value < 126 for log in glucose)  # 평소 범위 안 공복 혈당 (그래프 빨간 점 없음)
+        assert glucose[0].value > glucose[-1].value
         assert all(log.measured_at <= NOW for log in await HealthLog.filter(user_id=second.user_id))
 
 
