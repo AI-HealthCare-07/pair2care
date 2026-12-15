@@ -13,6 +13,7 @@ import {
   checkupHeading,
   DISEASE_LABEL,
   HEALTH_AGE_SURVEY_ONLY_NOTE,
+  INDEX_NAME_BY_DISEASE,
   LEVEL_LABEL,
   MANAGED_MESSAGE,
   MANAGED_TITLE,
@@ -83,7 +84,7 @@ export default function DiseaseCard({ card, checkedOn = null }: Props) {
       </div>
 
       {percent !== null && (
-        <div className="pred-gauge" role="img" aria-label={`위험도 ${score}점, ${LEVEL_LABEL[level]}`}>
+        <div className="pred-gauge" role="img" aria-label={`${INDEX_NAME_BY_DISEASE[card.disease]} ${score}점, ${LEVEL_LABEL[level]}`}>
           <div className="pred-gauge__track">
             {/* 단계 구분선 30 · 60 */}
             <span className="pred-gauge__divider" style={{ left: `${CAUTION_MIN_SCORE}%` }} />

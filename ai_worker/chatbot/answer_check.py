@@ -8,11 +8,14 @@ from collections.abc import Iterable, Iterator
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Final
 
+from app.services.prediction.display_text import INDEX_NAME
+
 ANSWER_MAX_CHARS: Final = 300
 
 # 1층 : 모든 Tool 공통 (진단, 처방, 원인 단정). 2층 : 위험도 Tool이 아닌 답에만 (#318 7절)
 COMMON_FORBIDDEN: Final = ("진단", "처방", "치료", "복용", "약을", "발병", "때문에")
-RISK_ONLY_PHRASES: Final = ("위험도", "위험 단계", "건강 나이")
+# INDEX_NAME은 12/14 "위험도" 대신 쓰는 화면 이름(관리 지수). 사용자가 "위험도"라고도 물어서 둘 다 둠
+RISK_ONLY_PHRASES: Final = ("위험도", INDEX_NAME, "위험 단계", "건강 나이")
 RISK_TOOL: Final = "risk_explain"
 
 # 숫자 + (천, 만) + 뒤에 붙은 글자. 소수, 쉼표 허용

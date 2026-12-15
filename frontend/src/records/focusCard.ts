@@ -3,7 +3,7 @@
 //  - 7-3 요약 하나로 그림 (새 API 없음, 12/11 지연 님 의견)
 //  - 우선 질환은 서버 priority_disease 그대로: 관리 중 → 단계 높은 쪽 → 점수 높은 쪽 → 당뇨
 //  - 관리 중: S-09 관리 중 문장 그대로, 다른 질환이 주의·높음이면 한 줄 덧붙여 숨기지 않음
-//  - 주의·높음: "○○ 위험도 참고값이 △△예요" + S-09 단계별 한 줄 (진단 표현 없음)
+//  - 주의·높음: "혈당(혈압) 관리 지수 참고값이 △△예요" + S-09 단계별 한 줄 (진단 표현 없음)
 //  - 낮음: 단계 문장 없이 이번 주 활동만. 7-3은 MODEL 행만 봐서 검진 수치가 높아도 낮음일 수 있음 (12/11 현지 결정)
 //  - 기록 줄은 그 질환 탭(RECORD_TYPES trendDisease)의 이번 주 평균, 식단 줄은 고혈압 나트륨 %, 당뇨 당류 %
 //    (7-3 sugar_avg_g, api.md 7-3. 서버 배포 전 응답엔 없어서 그땐 열량)
@@ -13,7 +13,7 @@ import type { DashboardSummary, SummaryLog, SummaryMeal } from '../api/dashboard
 import type { Disease, RiskLevel } from '../api/predictions'
 import { MEDICAL_NOTICE_LINES } from '../components/common/medicalNoticeText'
 import { formatAmount } from '../components/meal/mealFeedback'
-import { DISEASE_LABEL, LEVEL_LABEL, LEVEL_MESSAGE, MANAGED_MESSAGE, MANAGED_TITLE } from '../prediction/labels'
+import { DISEASE_LABEL, INDEX_NAME_BY_DISEASE, LEVEL_LABEL, LEVEL_MESSAGE, MANAGED_MESSAGE, MANAGED_TITLE } from '../prediction/labels'
 import { RECORD_TYPES, formatLogValue, type RecordType } from './recordTypes'
 
 /** 나트륨 하루 기준치 (api.md 10-9 daily_reference, S-23과 같은 값) */
@@ -93,7 +93,7 @@ export function buildFocusCard(summary: DashboardSummary): FocusCard | null {
       disease,
       title: `${DISEASE_LABEL[disease]} ${MANAGED_TITLE}`,
       message: MANAGED_MESSAGE,
-      extra: other ? `${DISEASE_LABEL[other.disease]} 위험도 참고값은 ${levelIs(other.level)}.` : null,
+      extra: other ? `${INDEX_NAME_BY_DISEASE[other.disease]} 참고값은 ${levelIs(other.level)}.` : null,
       record: recordLine(disease, summary.logs),
       meal: mealLine(disease, summary.meal),
       notice: other ? CARD_NOTICE : null,
@@ -106,7 +106,7 @@ export function buildFocusCard(summary: DashboardSummary): FocusCard | null {
   return {
     kind: 'ELEVATED',
     disease,
-    title: `${DISEASE_LABEL[disease]} 위험도 참고값이 ${levelIs(row.level)}`,
+    title: `${INDEX_NAME_BY_DISEASE[disease]} 참고값이 ${levelIs(row.level)}`,
     message: LEVEL_MESSAGE[row.level],
     record: recordLine(disease, summary.logs),
     meal: mealLine(disease, summary.meal),

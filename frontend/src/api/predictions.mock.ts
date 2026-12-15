@@ -4,6 +4,7 @@
 // 요인 예시는 #121에서 진짜 v1 모델로 계산한 45세 남성 당뇨 결과(아버지 가족력 +5 → bmi +3 …)를 따름.
 // years: 조회 때 계산한 가감 나이. means_by_sex가 없거나 예전 행이면 null (similar·health_age_null 경우)
 
+import { INDEX_NAME } from '../prediction/labels'
 import { ApiError } from './client'
 import type {
   CheckupBands,
@@ -426,7 +427,7 @@ export async function retryPredictions(): Promise<void> {
   await wait()
   const { latest } = build(current())
   if (latest === 'NO_SURVEY') throw new ApiError(404, '아직 설문 기록이 없어요.')
-  if (current() === 'failed_again') throw new ApiError(503, '위험도를 계산하지 못했어요. 잠시 후 다시 시도해 주세요.')
-  if (current() !== 'failed') throw new ApiError(409, '이미 계산된 위험도가 있어요.')
+  if (current() === 'failed_again') throw new ApiError(503, `${INDEX_NAME}를 계산하지 못했어요. 잠시 후 다시 시도해 주세요.`)
+  if (current() !== 'failed') throw new ApiError(409, `이미 계산된 ${INDEX_NAME}가 있어요.`)
   recovered = true
 }

@@ -19,9 +19,10 @@ import Input from '../components/common/Input'
 import TopBar from '../components/common/TopBar'
 import '../components/record/record.css'
 import { CHECKUP_FIELDS, checkCheckup, isCheckupKey, type CheckupField, type CheckupKey } from '../checkup/checkupFields'
+import { INDEX_NAME } from '../prediction/labels'
 
 const SAVE_FAILED = '저장하지 못했어요. 잠시 후 다시 시도해 주세요.'
-const PREDICTION_FAILED = '검진은 저장했어요. 위험도 계산만 잠깐 안 됐어요. 검진을 다시 저장하면 다시 계산돼요.'
+const PREDICTION_FAILED = `검진은 저장했어요. ${INDEX_NAME} 계산만 잠깐 안 됐어요. 검진을 다시 저장하면 다시 계산돼요.`
 const PHOTO_FAILED = '결과지를 읽지 못했어요. 다시 올리거나 직접 입력해 주세요.'
 const PHOTO_EMPTY = '결과지에서 수치를 찾지 못했어요. 직접 입력해 주세요.'
 const CHECK_HINT = '결과지와 다르면 고쳐 주세요'
@@ -213,7 +214,7 @@ export default function CheckupPage() {
           <br />
           수치로도 확인할 수 있어요
         </h2>
-        <p className="record-muted">없어도 괜찮아요. 설문만으로도 위험도를 볼 수 있어요.</p>
+        <p className="record-muted">없어도 괜찮아요. 설문만으로도 {INDEX_NAME}를 볼 수 있어요.</p>
 
         <input
           ref={photoInput}
@@ -268,7 +269,7 @@ export default function CheckupPage() {
           </p>
         )}
         <Button type="submit" fullWidth loading={saving}>
-          {saving ? '저장하고 있어요' : '위험도 보기'}
+          {saving ? '저장하고 있어요' : `${INDEX_NAME} 보기`}
         </Button>
         <Button type="button" variant="ghost" fullWidth onClick={back}>
           취소

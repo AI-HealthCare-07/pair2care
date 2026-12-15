@@ -12,6 +12,17 @@ export const DISEASE_LABEL: Record<Disease, string> = {
   DIABETES: '당뇨',
 }
 
+/**
+ * 점수 이름 (서버 display_text.py INDEX_NAME, INDEX_NAME_BY_DISEASE와 같은 글). 복지부 비의료 건강관리서비스
+ * 가이드라인(2차) 20쪽 "발병위험도 등 … 다른 용어로 대체 필요"로 "위험도"를 바꿈 (12/14 팀 결정).
+ * 복지부 답이 안 된다면 여기와 display_text.py만 고침. 받침 없는 이름만: 문장에 조사(가, 를, 는)가 붙어 있음
+ */
+export const INDEX_NAME = '관리 지수' // 두 질환을 같이 말할 때
+export const INDEX_NAME_BY_DISEASE: Record<Disease, string> = {
+  HYPERTENSION: '혈압 관리 지수',
+  DIABETES: '혈당 관리 지수',
+}
+
 /** 단계 글자: 색만으로 구분하지 않도록 배지·게이지 라벨에 항상 같이 보여 줌 (팀장님 11/25) */
 export const LEVEL_LABEL: Record<RiskLevel, string> = {
   LOW: '낮음',
@@ -42,14 +53,14 @@ export const COMPARE_TITLE = '지난번과 비교'
 
 /** 관리 중 카드 (진단 "예" → 예측 안 함, api.md 5-0 managed_diseases). 진단만 받고 치료는 안 받는 분도 있어서 "진료를 이어 가세요" 대신 (12/1 1-⑧). 챗봇 위험도 Tool과 같은 문장 (#321 성은 리뷰) */
 export const MANAGED_TITLE = '관리 중'
-export const MANAGED_MESSAGE = '이미 진단받은 질환은 위험도를 보여 드리지 않아요. 담당 의료진과 꾸준히 관리해 보세요.'
+export const MANAGED_MESSAGE = `이미 진단받은 질환은 ${INDEX_NAME}를 보여 드리지 않아요. 담당 의료진과 꾸준히 관리해 보세요.`
 
 /** 질환 하나만 계산이 안 됐을 때 그 카드에 보이는 문구 */
-export const MISSING_MESSAGE = '이번에는 위험도를 계산하지 못했어요'
+export const MISSING_MESSAGE = `이번에는 ${INDEX_NAME}를 계산하지 못했어요`
 
 // 예측 실패 화면 (5-5 다시 계산)
-export const FAILED_TITLE = '위험도를 계산하지 못했어요'
-export const FAILED_MESSAGE = '설문은 저장됐고, 위험도 계산만 실패했어요. 아래 버튼으로 다시 계산해 볼 수 있어요.'
+export const FAILED_TITLE = `${INDEX_NAME}를 계산하지 못했어요`
+export const FAILED_MESSAGE = `설문은 저장됐고, ${INDEX_NAME} 계산만 실패했어요. 아래 버튼으로 다시 계산해 볼 수 있어요.`
 export const RETRY_BUTTON = '다시 계산하기'
 export const RETRY_BUSY = '계산하고 있어요'
 export const RETRY_FAILED_AGAIN = '지금은 계산할 수 없어요. 잠시 후 다시 시도해 주세요.'
@@ -191,7 +202,7 @@ export const CHECKUP_PROMPT_TEXT = {
 } as const
 
 /** 설문만으로는 알 수 없는 것 (REQ-PRED-002, wireframe.md S-09). 요인 카드 아래 ℹ️ */
-export const SURVEY_LIMIT_NOTICE = '위험도는 설문 답으로 계산해요. 실제 혈압, 혈당 수치는 설문만으로는 알 수 없어요'
+export const SURVEY_LIMIT_NOTICE = `${INDEX_NAME}는 설문 답으로 계산해요. 실제 혈압, 혈당 수치는 설문만으로는 알 수 없어요`
 
 /**
  * 예측 모델을 만든 자료의 출처. 결과(S-09)와 홈 건강 나이 카드에 한 줄 (12/14 장성은 님 요청).

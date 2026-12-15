@@ -90,7 +90,7 @@ describe('changeNote (api.md 5-3 previous.change, #147 리뷰)', () => {
   const rows = [{ name: '체중', before: '80', after: '78kg' }]
 
   it('문구는 서버 _CHANGE_TITLE과 같은 글', () => {
-    expect(CHANGE_TITLE).toEqual({ DOWN: '지난번보다 위험도가 낮아졌어요.', UP: '지난번보다 위험도가 높아졌어요.' })
+    expect(CHANGE_TITLE).toEqual({ DOWN: '지난번보다 관리 지수가 낮아졌어요.', UP: '지난번보다 관리 지수가 높아졌어요.' })
   })
 
   it('change가 DOWN이면 낮아짐, UP이면 높아짐, 달라진 응답과 같이', () => {
@@ -139,7 +139,7 @@ describe('trendCardKind (진단받은 질환은 추이 대신 관리 중 카드,
     expect(trendCardKind(undefined)).toBeNull()
   })
   it('관리 중 카드는 맨 위 맞춤 카드와 같은 말을 되풀이하지 않고 추이 자리의 역할을 말함 (#359 지연 님)', () => {
-    expect(MANAGED_TREND_NOTE).toBe('관리 중인 질환이라 위험도 추이를 따로 계산하지 않아요.')
+    expect(MANAGED_TREND_NOTE).toBe('관리 중인 질환이라 관리 지수 추이를 따로 계산하지 않아요.')
     expect(MANAGED_TREND_NOTE).not.toMatch(/진단|확정/) // 예측 화면 문구 규칙
   })
 })

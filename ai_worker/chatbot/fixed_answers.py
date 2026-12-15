@@ -6,12 +6,13 @@ no_evidence, answer_check_failed는 고정 문장이 아니라 Tool의 fallback_
 from typing import Final, Literal
 
 from app.services.crisis_notice import CRISIS_NOTICE, has_crisis_expression
+from app.services.prediction.display_text import INDEX_NAME
 
 HoldReason = Literal[
     "crisis", "prompt_attack", "out_of_scope", "medical", "no_evidence", "answer_check_failed", "llm_error"
 ]
 
-SCOPE_TEXT: Final = "저는 건강 기록, 식단, 챌린지, 위험도 결과를 같이 볼 수 있어요."
+SCOPE_TEXT: Final = f"저는 건강 기록, 식단, 챌린지, {INDEX_NAME} 결과를 같이 볼 수 있어요."
 FIXED_ANSWERS: Final[dict[str, str]] = {
     "crisis": CRISIS_NOTICE["message"],
     "prompt_attack": SCOPE_TEXT,

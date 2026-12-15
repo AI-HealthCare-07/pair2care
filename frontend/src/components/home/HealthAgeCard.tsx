@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { predictionsApi } from '../../api/predictionsApi'
 import { homeSevereBloodPressure, pickHomeHealthAge, type HomeHealthAge, type HomeSevereBloodPressure } from '../../home/homeView'
-import { DISEASE_LABEL, KNHANES_SOURCE_NOTICE } from '../../prediction/labels'
+import { DISEASE_LABEL, INDEX_NAME, KNHANES_SOURCE_NOTICE } from '../../prediction/labels'
 
 export default function HealthAgeCard() {
   const [picked, setPicked] = useState<HomeHealthAge | null | 'loading'>('loading')
@@ -67,7 +67,7 @@ export default function HealthAgeCard() {
         </>
       )}
       <Link className="home-link" to="/prediction">
-        위험도 자세히 보기
+        {INDEX_NAME} 자세히 보기
       </Link>
     </section>
   )

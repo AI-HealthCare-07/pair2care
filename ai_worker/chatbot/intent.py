@@ -7,6 +7,8 @@
 import re
 from typing import Final, Literal
 
+from app.services.prediction.display_text import INDEX_NAME
+
 Intent = Literal["HEALTH_RECORD", "MEDICAL", "OUT_OF_SCOPE"]
 
 # 구 단위로 잡음. "약" 한 글자면 "예약", "약속", "약간"도 걸림 (#247)
@@ -72,6 +74,7 @@ HEALTH_WORDS: Final = (
     "술",
     "마셨",
     "위험",
+    INDEX_NAME,  # 12/14 "위험도" 대신 쓰는 화면 이름 관리 지수 ("혈당 관리 지수"는 "혈당"으로도 잡힘)
     "가능성",
     "건강 나이",
     "당뇨",

@@ -68,7 +68,7 @@ class TestRetryAPI(TestCase):
             user = await User.get(email="retry-twice@example.com")
 
         assert second.status_code == status.HTTP_409_CONFLICT
-        assert second.json() == {"detail": "이미 계산된 위험도가 있어요."}
+        assert second.json() == {"detail": "이미 계산된 관리 지수가 있어요."}
         assert await RiskPrediction.filter(user_id=user.id).count() == 2  # 질환 2개, 쌓이지 않음
 
     async def test_retry_fails_again_is_503_and_saves_nothing(self) -> None:
@@ -79,7 +79,7 @@ class TestRetryAPI(TestCase):
             user = await User.get(email="retry-503@example.com")
 
         assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
-        assert response.json() == {"detail": "위험도를 계산하지 못했어요. 잠시 후 다시 시도해 주세요."}
+        assert response.json() == {"detail": "관리 지수를 계산하지 못했어요. 잠시 후 다시 시도해 주세요."}
         assert await RiskPrediction.filter(user_id=user.id).count() == 0
 
     async def test_nothing_to_predict_is_200_with_managed(self) -> None:

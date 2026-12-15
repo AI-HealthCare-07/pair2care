@@ -11,6 +11,7 @@ import { clearPendingInvite } from '../auth/pendingInvite'
 import { acceptInvite, isFinalAcceptError, isPairChallengeEnabled, isPairEnabled, readInvite, type InvitePreview, type PairPartner } from '../api/pairs'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
+import { INDEX_NAME } from '../prediction/labels'
 import '../components/pair/pair.css'
 
 type View =
@@ -150,7 +151,7 @@ function Invite({ code }: { code: string }) {
           <div className="pair-card">
             <h1 className="pair-invite__headline">{view.invite.requester_nickname}님이 짝꿍 초대를 보냈어요</h1>
             <p className="pair-muted">
-              짝꿍이 되면 서로의 챌린지 완료 여부만 볼 수 있어요. 건강 수치나 위험도는 보이지 않아요.
+              짝꿍이 되면 서로의 챌린지 완료 여부만 볼 수 있어요. 건강 수치나 {INDEX_NAME}는 보이지 않아요.
             </p>
             <p className="pair-muted">{monthDay(view.invite.expires_at)}까지 수락할 수 있어요.</p>
             {acceptError && (

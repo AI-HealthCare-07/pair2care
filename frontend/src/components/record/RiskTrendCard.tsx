@@ -1,10 +1,10 @@
 // frontend/src/components/record/RiskTrendCard.tsx
-// 기록 탭 아래 "고혈압(당뇨) 위험도 추이" 카드 (Figma M07) · api.md 7-1, 5-3
+// 기록 탭 아래 "혈압(혈당) 관리 지수 추이" 카드 (Figma M07) · api.md 7-1, 5-3
 //  - 최근 4주, 주마다 마지막 예측 1개를 막대로 (예측 없는 주는 막대 없음)
 //  - 마지막 점이 직전 막대보다, 그리고 5-3 previous보다도 낮을 때만 "낮아졌어요" + 달라진 응답 (REQ-NFR-003)
 //  - 5-3 상세를 못 불러오면 문구만 빼고 막대는 보여 줌
 //  - 막대 아래 건강 나이 첫 점 → 마지막 점 한 줄 (7-1 health_age, #214). 사실만, 평가 말 없음
-//  - 진단받은 질환(managed)은 막대 대신 "○○ 위험도 추이" 제목 + 왜 막대가 없는지 회색 한 줄 (S-18, 12/11 지연 님 의견).
+//  - 진단받은 질환(managed)은 막대 대신 "○○ 관리 지수 추이" 제목 + 왜 막대가 없는지 회색 한 줄 (S-18, 12/11 지연 님 의견).
 //    맨 위 맞춤 카드 제목이 이미 "○○ 관리 중"이라 같은 말을 두 번 쓰지 않음 (#359 지연 님)
 //    예측이 하나도 없으면 숨김
 
@@ -12,7 +12,7 @@ import { useEffect, useState } from 'react'
 import { getRiskTrend, type TrendPoint } from '../../api/dashboard'
 import { predictionsApi } from '../../api/predictionsApi'
 import type { Disease } from '../../api/predictions'
-import { DISEASE_LABEL, LEVEL_LABEL } from '../../prediction/labels'
+import { INDEX_NAME_BY_DISEASE, LEVEL_LABEL } from '../../prediction/labels'
 import {
   barPercent,
   CHANGE_TITLE,
@@ -73,7 +73,7 @@ export default function RiskTrendCard({ disease }: { disease: Disease }) {
     return (
       <section className="record-card" aria-labelledby={titleId}>
         <h2 id={titleId} className="record-card__title">
-          {DISEASE_LABEL[disease]} 위험도 추이
+          {INDEX_NAME_BY_DISEASE[disease]} 추이
         </h2>
         <p className="record-muted">{MANAGED_TREND_NOTE}</p>
       </section>
@@ -85,11 +85,11 @@ export default function RiskTrendCard({ disease }: { disease: Disease }) {
     <section className="record-card" aria-labelledby={titleId}>
       <div className="record-card__head">
         <h2 id={titleId} className="record-card__title">
-          {DISEASE_LABEL[disease]} 위험도 추이
+          {INDEX_NAME_BY_DISEASE[disease]} 추이
         </h2>
         <span className="record-muted">최근 {TREND_WEEKS}주</span>
       </div>
-      <ol className="trend-bars" aria-label={`주별 ${DISEASE_LABEL[disease]} 위험도, 마지막 ${LEVEL_LABEL[last.level]}`}>
+      <ol className="trend-bars" aria-label={`주별 ${INDEX_NAME_BY_DISEASE[disease]}, 마지막 ${LEVEL_LABEL[last.level]}`}>
         {trend.points.map((point) => (
           <li key={point.week_start} className="trend-bars__item">
             <span className="trend-bars__track" aria-hidden="true">

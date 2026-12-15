@@ -35,6 +35,7 @@ import '../components/prediction/prediction.css'
 import {
   FAILED_MESSAGE,
   FAILED_TITLE,
+  INDEX_NAME,
   INVITE_CARD_BUTTON,
   INVITE_CARD_TEXT,
   INVITE_CARD_TITLE,
@@ -105,7 +106,7 @@ export default function PredictionPage() {
           return
         }
         // 401(세션 만료)은 화면에서 옮기지 않음: AuthProvider가 guest로 바뀌고 RequireAuth가 보던 화면(from)을 담아 /login으로 보냄 (#134)
-        setState({ status: 'error', message: '위험도를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 불러와 주세요.' })
+        setState({ status: 'error', message: `${INDEX_NAME}를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 불러와 주세요.` })
       })
     return () => {
       ignore = true
@@ -165,7 +166,7 @@ export default function PredictionPage() {
     <div className="pred-screen">
       {/* 처음 쓰는 사람은 ‹가 홈으로 간다는 걸 모름 → 화살표 대신 오른쪽 위 집 아이콘 + 내용 끝 "홈으로 가기" (12/4 운영 확인) */}
       <TopBar
-        title={isGeneral ? '건강 안내' : '나의 위험도'}
+        title={isGeneral ? '건강 안내' : `나의 ${INDEX_NAME}`}
         right={
           <button type="button" className="ui-topbar__icon" onClick={goHome} aria-label="홈으로 가기">
             <HomeIcon size={24} />
@@ -179,7 +180,7 @@ export default function PredictionPage() {
 
         {state.status === 'loading' && (
           <p className="pred-status" role="status">
-            위험도를 불러오고 있어요.
+            {INDEX_NAME}를 불러오고 있어요.
           </p>
         )}
 
@@ -201,7 +202,7 @@ export default function PredictionPage() {
 
         {state.status === 'ready' && state.view.kind === 'GENERAL' && (
           <>
-            <h2 className="pred-title">{'지금은 위험도 대신\n일반 건강 안내를 보여 드려요'}</h2>
+            <h2 className="pred-title">{`지금은 ${INDEX_NAME} 대신\n일반 건강 안내를 보여 드려요`}</h2>
             {state.view.checkup && <GeneralCheckupCard checkup={state.view.checkup} />}
             {state.view.metabolic && <MetabolicCard metabolic={state.view.metabolic} />}
             <GeneralGuide reason={state.view.reason} />

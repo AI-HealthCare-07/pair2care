@@ -19,6 +19,7 @@ import Button from '../components/common/Button'
 import ComingSoon from '../components/common/ComingSoon'
 import { PairIcon } from '../components/common/NavIcons'
 import { copyText, copyWhenReady } from '../pair/copyText'
+import { INDEX_NAME } from '../prediction/labels'
 import '../components/pair/pair.css'
 
 // 짝꿍 목록과 보낸 초대는 따로 불러옴 : 하나가 실패해도 다른 쪽의 끊기, 취소 버튼은 남게 (#283 CodeRabbit)
@@ -170,7 +171,7 @@ function Pairs() {
   return (
     <section className="pair-page" aria-labelledby="pair-title">
       <h1 id="pair-title">짝꿍</h1>
-      <p className="pair-muted">짝꿍에게는 닉네임과 챌린지 완료 여부만 보여요. 건강 수치나 위험도는 보이지 않아요.</p>
+      <p className="pair-muted">짝꿍에게는 닉네임과 챌린지 완료 여부만 보여요. 건강 수치나 {INDEX_NAME}는 보이지 않아요.</p>
 
       {message?.isError && (
         <p className="pair-alert" role="alert">

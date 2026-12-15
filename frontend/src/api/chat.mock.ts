@@ -1,8 +1,9 @@
 // frontend/src/api/chat.mock.ts
 // 가짜 모드 챗봇 답. 낱말만 보고 공통 틀 7절 문장이나 Tool 답 예시를 돌려줌 (진짜는 워커가 Tool과 LLM으로 만듦)
+import { INDEX_NAME } from '../prediction/labels'
 import type { ChatAnswer } from './chat'
 
-const SCOPE = '저는 건강 기록, 식단, 챌린지, 위험도 결과를 같이 볼 수 있어요.'
+const SCOPE = `저는 건강 기록, 식단, 챌린지, ${INDEX_NAME} 결과를 같이 볼 수 있어요.`
 
 export async function askQuestion(question: string): Promise<ChatAnswer> {
   await new Promise((resolve) => setTimeout(resolve, 700)) // 워커가 생각하는 시간 흉내

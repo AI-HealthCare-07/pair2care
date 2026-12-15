@@ -68,7 +68,7 @@ docs/               # planning docs + meeting notes (section 7)
 - LLM / OCR / embedding calls are `async` with a Semaphore cap; retry with exponential backoff at most 3 times (no infinite retry). Tests use mocked responses
 - Apply prompt caching to fixed system prompts and grounding docs; cache answers to identical questions
 - Log params, data version and metrics of every training run to MLflow. Never deploy a model without a record
-- Show predictions only as a "risk reference value". Never write "diagnosis" or "confirmed onset"
+- Show predictions only as a "management index reference value" (screen names "혈당 관리 지수", "혈압 관리 지수"; never "위험도" in user-facing text since 12/14, MOHW non-medical health service guideline p.20). Take the name from `INDEX_NAME` / `INDEX_NAME_BY_DISEASE` in `frontend/src/prediction/labels.ts` and `app/services/prediction/display_text.py`. Never write "diagnosis" or "confirmed onset"
 - LLM advice answers only within official guidelines (KDCA etc.). With no grounding, answer "don't know"
 - Prediction and advice screens carry the "not a medical diagnosis, consult a professional" notice
 - No target leakage in preprocessing (columns from the same time point or outcome as the target)

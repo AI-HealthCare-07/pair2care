@@ -12,6 +12,7 @@ import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import { MEDICAL_NOTICE_LINES } from '../components/common/medicalNoticeText'
 import TopBar from '../components/common/TopBar'
 import { hasPreviousEntry } from '../navigation/historyState'
+import { INDEX_NAME } from '../prediction/labels'
 import '../components/chat/chat.css'
 
 const MAX_QUESTION_LENGTH = 300 // 13-1
@@ -96,7 +97,7 @@ export default function ChatPage() {
         {turns.length === 0 && !pending && (
           <>
             <p className="chat-intro">
-              내 건강 기록, 식단, 챌린지, 위험도 결과를 물어보세요.
+              내 건강 기록, 식단, 챌린지, {INDEX_NAME} 결과를 물어보세요.
               <br />
               기록에 있는 값으로만 답해요.
             </p>

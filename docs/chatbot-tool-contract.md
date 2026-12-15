@@ -108,7 +108,7 @@ LLM은 Tool 코드를 못 보고 `description`만 보고 고름. 설명이 겹�
 description = (
     "이번 주나 지난주 건강 기록(걸음 수, 혈압, 혈당, 체중, 음주, 운동)을 요약하고 지난주와 비교해요. "
     "예 : '지난주 혈압 어땠어?', '이번 주 많이 걸었어?' "
-    "위험도나 건강 나이는 risk_explain, 챌린지 달성률은 challenge_progress로 가요. "
+    "관리 지수(위험도)나 건강 나이는 risk_explain, 챌린지 달성률은 challenge_progress로 가요. "
     "direction : UP 늘어남, DOWN 줄어듦, SAME 같음. severe_bp_count : 집 혈압 180/120 이상 횟수"
 )
 ```
@@ -203,18 +203,19 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 | 결과 있는 질환이 0개, 질환마다 이유가 다름, 또는 예측 실패인데 화면이 FAILED가 아님 | `no_data`, 첫 질환 이유 | `lines` : 질환별 한 줄 (+ 관리 중 질환 검진 줄) | `fallback_text` : `lines` 그대로 (진단받은 분께 "결과를 못 만들었어요"만 나가지 않게) |
 | 결과 있는 질환이 1개 이상 | `ok` | `diseases`, 결과 없는 질환이 있으면 `not_counted` | LLM 답. 검사에 걸리면 `fallback_text` |
 
-- `not_counted`, `lines`의 질환별 한 줄 : "고혈압은 이미 진단받은 질환이라 위험도를 보여 드리지 않아요. …", "당뇨는 이번에는 위험도 결과를 만들지 못했어요." (`not_shown_text`). 관리 중 질환은 바로 뒤에 그 질환 검진 줄(예 "혈압이 매우 높아요. 가능한 빨리 진료를 받아 보세요."). `not_counted`는 공통 틀이 답 끝에 붙임 (7절)
-- 다시 계산 안내("결과 화면에서 다시 시도해 볼 수 있어요", `NO_DATA_TEXT`)는 화면이 FAILED(다시 계산 버튼)일 때만 : 예측 행 0개이고 관리 중 질환 0개 (`view.ts` buildPredictionView). 관리 중 질환이 있으면 화면은 "계산하지 못했어요" 카드만 있고 버튼이 없어서 "이번에는 위험도 결과를 만들지 못했어요."만 (#384 리뷰)
+- `not_counted`, `lines`의 질환별 한 줄 : "고혈압은 이미 진단받은 질환이라 관리 지수를 보여 드리지 않아요. …", "당뇨는 이번에는 관리 지수 결과를 만들지 못했어요." (`not_shown_text`). 관리 중 질환은 바로 뒤에 그 질환 검진 줄(예 "혈압이 매우 높아요. 가능한 빨리 진료를 받아 보세요."). `not_counted`는 공통 틀이 답 끝에 붙임 (7절)
+- 다시 계산 안내("결과 화면에서 다시 시도해 볼 수 있어요", `NO_DATA_TEXT`)는 화면이 FAILED(다시 계산 버튼)일 때만 : 예측 행 0개이고 관리 중 질환 0개 (`view.ts` buildPredictionView). 관리 중 질환이 있으면 화면은 "계산하지 못했어요" 카드만 있고 버튼이 없어서 "이번에는 관리 지수 결과를 만들지 못했어요."만 (#384 리뷰)
 
 **`diseases[]` 한 칸에 넣는 것** (`disease_facts`, status `ok`일 때)
 
 | 키 | 언제 들어가나 | 값 | 화면 기준 |
 | --- | --- | --- | --- |
 | `disease`, `level`, `level_label` | 항상 | "당뇨", `CAUTION`, "주의" | 질환 카드 |
+| `index_name` | 항상 | "혈당 관리 지수" (고혈압은 "혈압 관리 지수"). 답에서 점수 이름은 이것으로 (12/14 "위험도" 대신, display_text.py `INDEX_NAME_BY_DISEASE`) | labels.ts `INDEX_NAME_BY_DISEASE` |
 | `level_message` | 항상 | 단계 한 줄. 모델 HIGH인데 그 질환 검진 기준(`CHECKUP_CRITERIA` 행)이 LOW면 바뀐 문장. 기준표 행은 `checkup_bands`가 있을 때만 씀(1년 넘은 검진이면 null, `view.ts` criteriaOf) | `view.ts` levelMessage |
 | `health_age`, `health_age_compare` | 5-3 `health_age`가 있을 때. 범위 밖이면 "30세 미만 수준", "69세 초과 수준" | "50대 수준", "실제 나이보다 높게 나왔어요" | 건강 나이 카드 |
 | `factors[]` | 문장이 있는 요인이 하나라도 있을 때, 최대 3개 | `{"text": "체중(BMI)이 같은 성별 평균보다 높아요", "years": "+5~9살"}`. 5-3 `years`가 없으면 `text`만 | 요인 카드 |
-| `change`, `change_text` | 5-3 `previous.change`가 UP, DOWN일 때만. SAME, null이면 둘 다 없음. 오르내림과 달라진 응답을 한 문장으로 묶음(따로 넘기면 LLM이 오르내림만 말함, 12/14 운영 확인). 달라진 응답이 없으면 오르내림만 | `DOWN`, "지난번보다 위험도가 낮아졌어요. 달라진 응답: 체중 80 → 78.2kg" | 지난번 비교 (REQ-NFR-003, S-09) |
+| `change`, `change_text` | 5-3 `previous.change`가 UP, DOWN일 때만. SAME, null이면 둘 다 없음. 오르내림과 달라진 응답을 한 문장으로 묶음(따로 넘기면 LLM이 오르내림만 말함, 12/14 운영 확인). 달라진 응답이 없으면 오르내림만 | `DOWN`, "지난번보다 관리 지수가 낮아졌어요. 달라진 응답: 체중 80 → 78.2kg" | 지난번 비교 (REQ-NFR-003, S-09) |
 | `checkup_lines` | 그 질환 검진 값이 있을 때 | 고혈압 = 혈압 한 줄, 당뇨 = 넣은 값마다 (공복혈당 → 당화혈색소) | `view.ts` checkupLines |
 | `checkup_advice` | 그 질환 검진 기준(위와 같이 `checkup_bands`가 있을 때만)이 LOW, 없음이 아니고, 모델이 HIGH가 아니고, 고혈압 혈압 매우 높음이 아닐 때 | "보건소나 병원에서 한 번 확인해 보길 권해요" | `view.ts` shouldShowAdvice |
 
@@ -228,10 +229,10 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 | --- | --- |
 | `no_data` + `lines` 있음 | `lines`를 줄마다 |
 | `no_data` | 그 이유의 화면 문장 (`NO_DATA_TEXT`) |
-| `ok` | 질환마다 "당뇨 위험도는 '주의' 단계예요. (단계 한 줄)." + 검진 줄 + `checkup_advice`(있을 때, #384 리뷰), 끝에 "자세한 내용은 결과 화면에서 볼 수 있어요." (`not_counted`는 공통 틀이 붙이므로 안 넣음) |
+| `ok` | 질환마다 "혈당 관리 지수는 '주의' 단계예요. (단계 한 줄)." + `change_text`(있을 때) + 건강 나이 줄 + 요인 줄(최대 3개, 구간 있으면 "(건강 나이 +5~9살)") + 검진 줄 + `checkup_advice`(있을 때, #384 리뷰), 끝에 "자세한 내용은 결과 화면에서 볼 수 있어요." (`not_counted`는 공통 틀이 붙이므로 안 넣음) |
 
 - `forbidden_phrases` : "확률", "걸릴" (개인 판정, 앞날 예측 말. 12/11 법률 검토)
-- "위험도", "위험 단계", "건강 나이"는 이 Tool 답에서는 써도 됨 (7번 금지 목록 참고)
+- "관리 지수", "위험 단계", "건강 나이"는 이 Tool 답에서는 써도 됨 (7번 금지 목록 참고). "위험도"는 12/14부터 이 Tool 답에서도 금지(답에 나오면 대체 문장), 점수 이름은 facts `index_name`(혈당 관리 지수, 혈압 관리 지수)
 
 ## 7. 공통 틀이 대신 해 주는 것 (Tool 담당은 안 해도 됨)
 
@@ -242,7 +243,7 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 - `ToolArgs` 검증 실패 시 다시 묻거나 고정 문장
 - LLM 호출, 재시도, 사용량 기록
 - 숫자 대조(OUT-2), 금지 표현(OUT-4) + Tool별 `forbidden_phrases`
-  - 금지 목록은 두 층 : 모든 Tool 공통(진단, 원인 단정, 앞날 예측 등)과 위험도 Tool이 아닌 Tool에만 거는 말("위험도", "위험 단계", "건강 나이"). 위험도 Tool은 자기 결과를 설명해야 하니까 (현지 리뷰)
+  - 금지 목록은 두 층 : 모든 Tool 공통(진단, 원인 단정, 앞날 예측 등)과 위험도 Tool이 아닌 Tool에만 거는 말("위험도", "관리 지수", "위험 단계", "건강 나이"). 위험도 Tool은 자기 결과를 설명해야 하니까 (현지 리뷰)
   - 출력 쪽은 숫자 대조가 먼저. 나머지 출력 가드레일은 시간이 모자라면 뺄 수 있음 (4주차 멘토링)
 - 보류 이유 기록 (#247 `GuardrailCheck` 재사용, 건강 값은 로그에 안 남김)
 - facts의 `not_counted`(문자열 리스트, 빠진 기록 알림) 중 답에 없는 문장마다 답 끝에 한 줄씩 붙임. LLM 답과 `answer_check_failed`의 `fallback_text` 둘 다 붙이므로 `fallback_text`에는 이 문장을 넣지 않음 (`chatbot-common-frame.md` 1절)

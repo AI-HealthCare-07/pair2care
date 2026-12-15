@@ -17,6 +17,8 @@ from app.models.users import User
 from app.services.prediction.display_text import (
     CHECKUP_ADVICE,
     DISEASE_LABEL,
+    INDEX_NAME,
+    INDEX_NAME_BY_DISEASE,
     KNHANES_SOURCE_NOTICE,
     LEVEL_LABEL,
     NO_DATA_TEXT,
@@ -78,6 +80,8 @@ def disease_facts(
     level = detail["level"]
     facts: dict[str, Any] = {
         "disease": DISEASE_LABEL[disease],
+        # 점수 이름 (12/14 "위험도" 대신, 화면과 같은 글). LLM이 "위험도"라고 하지 않고 이 이름을 쓰게 같이 넘김
+        "index_name": INDEX_NAME_BY_DISEASE[disease],
         "level": level,
         "level_label": LEVEL_LABEL[level],
         "level_message": level_message(level, checkup_level),
@@ -167,7 +171,7 @@ def _no_result_lines(latest: dict[str, Any], missing: list[tuple[str, NoDataReas
 
     이유가 하나면 화면과 같은 문장 한 번(+ 관리 중 검진 줄). 질환마다 이유가 다르면 질환별 문장.
     예측 실패의 다시 계산 안내는 화면이 FAILED(예측 0개, 관리 중 0개)일 때만, 그래야 다시 계산 버튼이 있음
-    (view.ts buildPredictionView, #384 CodeRabbit). 아니면 질환별 문장("이번에는 위험도 결과를 만들지 못했어요.")
+    (view.ts buildPredictionView, #384 CodeRabbit). 아니면 질환별 문장("이번에는 관리 지수 결과를 만들지 못했어요.")
     """
     reasons = {reason for _, reason in missing}
     reason = missing[0][1]
@@ -191,11 +195,14 @@ def _ok_facts(latest: dict[str, Any], items: list[dict[str, Any]], not_counted: 
 
 
 class RiskExplainTool:
-    name: ClassVar[str] = "risk_explain"  # 공통 틀이 이 이름일 때만 "위험도", "위험 단계", "건강 나이"를 풀어 줌
+    # 공통 틀이 이 이름일 때만 "위험도", INDEX_NAME(관리 지수), "위험 단계", "건강 나이"를 풀어 줌
+    name: ClassVar[str] = "risk_explain"
     description: ClassVar[str] = (
-        "설문으로 계산한 당뇨, 고혈압 위험도 결과를 결과 화면과 같은 문장으로 돌려줘요. "
+        f"설문으로 계산한 {INDEX_NAME_BY_DISEASE['DIABETES']}(당뇨), {INDEX_NAME_BY_DISEASE['HYPERTENSION']}(고혈압) "
+        "결과를 결과 화면과 같은 문장으로 돌려줘요. "
+        "사용자가 '위험도'라고 물어도 이 Tool이에요. "
         "단계, 건강 나이, 영향을 준 요인, 지난번보다 높아졌는지 낮아졌는지, 검진 줄이 들어 있어요. "
-        "예 : '나 당뇨일 가능성 있어?', '내 위험도 왜 높게 나왔어?' "
+        f"예 : '나 당뇨일 가능성 있어?', '내 {INDEX_NAME} 왜 높게 나왔어?', '내 위험도 왜 높게 나왔어?' "
         "한 질환만 물으면 disease를 고르고, 둘 다 물으면 disease 없이 한 번만 불러요. "
         "주간 기록(혈압, 걸음 수)은 record_review, 오늘 추천은 daily_action, 챌린지는 challenge_progress로 가요. "
         "level : LOW 낮음, CAUTION 주의, HIGH 높음. "
@@ -206,7 +213,8 @@ class RiskExplainTool:
     )
     args_model: ClassVar[type[ToolArgs]] = RiskExplainArgs
     # 개인 판정, 앞날 예측 말 (12/11 법률 검토: 개인 판정 문구 불가, 점수 숫자도 안 넘김)
-    forbidden_phrases: ClassVar[tuple[str, ...]] = ("확률", "걸릴")
+    # "위험도": 12/14 이름을 관리 지수로 바꿈(복지부 가이드라인 20쪽). 답에 나오면 화면과 같은 대체 문장으로
+    forbidden_phrases: ClassVar[tuple[str, ...]] = ("확률", "걸릴", "위험도")
 
     async def run(self, ctx: ToolContext, args: RiskExplainArgs) -> ToolResult:
         user = await User.get(id=ctx.user_id)
@@ -233,7 +241,16 @@ class RiskExplainTool:
             return NO_DATA_TEXT[str(result.reason)]  # 설문 없음, 임신 중, 검진 줄 없는 나이 범위 밖
         lines: list[str] = []
         for item in result.facts["diseases"]:
-            lines.append(f"{item['disease']} 위험도는 '{item['level_label']}' 단계예요. {item['level_message']}.")
+            lines.append(f"{item['index_name']}는 '{item['level_label']}' 단계예요. {item['level_message']}.")
+            change_text = item.get("change_text")
+            if change_text:  # "지난번보다 올랐어?"에 대체 답변이 나가도 오르내림은 답하게 (12/14 운영 확인)
+                lines.append(change_text if change_text.endswith(".") else f"{change_text}.")
+            # 건강 나이, 요인도 description이 약속한 질문이라 대체 답변에 같이 (12/14, 화면 카드와 같은 글)
+            if item.get("health_age"):
+                lines.append(f"건강 나이는 {item['health_age']}이고, {item['health_age_compare']}.")
+            for factor in item.get("factors", []):
+                years = factor.get("years")
+                lines.append(f"{factor['text']} (건강 나이 {years})." if years else f"{factor['text']}.")
             lines += _sentences(item.get("checkup_lines", []))
             if item.get("checkup_advice"):  # 화면처럼 검진 줄 뒤에 (#384 CodeRabbit)
                 lines.append(f"{item['checkup_advice']}.")
