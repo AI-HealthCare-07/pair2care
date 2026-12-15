@@ -132,7 +132,7 @@ export default function TodayChallenges() {
           </Button>
         </div>
       )}
-      {/* 없을 때도 카드로 (한 줄만 있으면 비어 보임, 12/4). 누르면 S-13에서 7종을 바로 고름 */}
+      {/* 없을 때도 카드로 (한 줄만 있으면 비어 보임, 12/4). 누르면 S-14 챌린지 만들기로 바로 (화면 개선안 M05, 12/15) */}
       {!loading && !error && challenges.length === 0 && (
         <div className="home-card home-challenges__empty">
           <span className="habit-badge" aria-hidden="true">
@@ -140,8 +140,8 @@ export default function TodayChallenges() {
           </span>
           <strong>아직 참여 중인 챌린지가 없어요</strong>
           <p className="home-muted">걷기, 물 마시기처럼 작은 습관 하나부터 시작해 볼까요?</p>
-          <Link className="ui-btn ui-btn--primary ui-btn--full" to="/challenges">
-            챌린지 둘러보기
+          <Link className="ui-btn ui-btn--primary ui-btn--full" to="/challenges/new">
+            챌린지 만들기
           </Link>
         </div>
       )}
