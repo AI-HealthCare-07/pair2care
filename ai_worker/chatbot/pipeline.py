@@ -85,8 +85,10 @@ def answer_facts(ok: list[ToolResult], empty: list[ToolResult]) -> dict[str, lis
     "기록으로 알려 드릴 수 없어요"처럼 덧붙여 뒤 문장과 어긋남 (12/15 현지 E2E)
     """
     facts = facts_by_tool(ok)
-    if empty:
-        facts["no_record"] = sorted({result.tool for result in empty})
+    # 같은 Tool이 오늘은 ok, 어제는 no_data처럼 섞이면 빼지 않음 : 넣으면 오늘 기록까지 쓰지 말라는 말이 됨 (#424 CodeRabbit)
+    no_record = sorted({result.tool for result in empty} - set(facts))
+    if no_record:
+        facts["no_record"] = no_record
     return facts
 
 

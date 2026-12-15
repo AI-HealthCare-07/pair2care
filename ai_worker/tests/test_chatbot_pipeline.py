@@ -11,7 +11,7 @@ from ai_worker.chatbot.answer_check import allowed_numbers, forbidden_hits, unkn
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, input_hold
 from ai_worker.chatbot.intent import classify_intent
 from ai_worker.chatbot.llm import ChatFormatError, ToolCall, Usage, parse_answer
-from ai_worker.chatbot.pipeline import answer_question, clean_history
+from ai_worker.chatbot.pipeline import answer_facts, answer_question, clean_history
 from ai_worker.chatbot.tool_base import ToolArgs, ToolContext, ToolResult
 from ai_worker.chatbot.tools.daily_action import DailyActionTool
 
@@ -172,6 +172,11 @@ class PipelineTests(IsolatedAsyncioTestCase):
         # 기록 없는 쪽은 이름만 no_record로 넘김 : 답에서 빼라고 (12/15 현지 E2E "나트륨은 facts에 없어서")
         assert llm.facts["no_record"] == ["record_review"]
         assert "record_review" not in {key for key in llm.facts if key != "no_record"}
+
+    def test_same_tool_ok_and_no_data_is_not_no_record(self) -> None:
+        # 오늘 식단은 있고 어제는 없을 때 meal_record를 no_record에 넣으면 오늘 기록까지 빼라는 말이 됨 (#424 CodeRabbit)
+        yesterday = ToolResult("meal_record", "no_data", {}, "NO_RECORD")
+        assert answer_facts([MEAL_OK], [yesterday]) == {"meal_record": [MEAL_LLM_FACTS]}
 
     async def test_no_tool_or_bad_args_is_out_of_scope(self) -> None:
         assert (await self.ask("혈압 노래 불러 줘", StubLLM([]))).hold_reason == "out_of_scope"
