@@ -3,7 +3,7 @@
 숫자와 판정은 서버가 정하고 LLM은 문장만 씀. 메모는 다루지 않음. DB 없이 도는 순수 함수 테스트.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from app.models.health_logs import HealthLog, HealthLogType
@@ -16,6 +16,7 @@ from app.services.record_review_rules import (
     missing_days,
     record_review_fallback,
     review_facts,
+    week_comparison,
 )
 
 WEEK_START = date(2026, 11, 23)  # 월요일
@@ -298,3 +299,21 @@ def test_fallback_change_sentence_for_same_and_totals() -> None:
 
     assert "지난주 같은 요일까지보다 음주는 합계 2잔 줄었어요." in text
     assert "지난주 같은 요일까지보다 체중은 평균이 같아요." in text
+
+
+def test_week_comparison_is_shared_by_dashboard_and_chatbot() -> None:
+    # 7-3 logs[종류].vs_last_week도 같은 함수 (M07 "지난주보다", 12/15 지연). 그래프 숫자와 챗봇 답이 늘 같게
+    this_week = [log(HealthLogType.ALCOHOL, 30, "2"), log(HealthLogType.CONDITION, 30, "2")]
+    last_week = [
+        log(HealthLogType.ALCOHOL, 25, "3"),
+        log(HealthLogType.ALCOHOL, 27, "7"),
+        log(HealthLogType.CONDITION, 23, "0"),
+    ]
+
+    # 이번 주(오늘 수요일)는 지난주도 수요일까지만, 컨디션은 비교 안 함
+    current = week_comparison(this_week, last_week, THIS_MONDAY, TODAY)
+    # 다 끝난 주를 보면 그 전 주 7일 전체
+    past = week_comparison(this_week, last_week, THIS_MONDAY, TODAY + timedelta(days=7))
+
+    assert current == {"ALCOHOL": {"total": {"direction": "DOWN", "difference": 1.0}}}
+    assert past == {"ALCOHOL": {"total": {"direction": "DOWN", "difference": 8.0}}}
