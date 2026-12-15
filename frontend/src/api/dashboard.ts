@@ -58,6 +58,12 @@ export interface SummaryRisk {
   created_at: string
 }
 
+/** 7-3 logs[종류].vs_last_week 값 하나 (늘었다·줄었다만, 좋고 나쁨은 안 정함) */
+export interface WeekChange {
+  direction: 'UP' | 'DOWN' | 'SAME'
+  difference: number
+}
+
 /**
  * 7-3 logs 한 종류 (이번 주 월~일, KST). 기록이 없는 종류는 키가 없음.
  * 걸음(하루 1행)은 days_logged·avg_value, 나머지는 count·avg_value·last_measured_at, 혈압 avg_value2, 음주·운동 total_value
@@ -69,6 +75,8 @@ export interface SummaryLog {
   days_logged?: number
   total_value?: number
   last_measured_at?: string
+  /** 그 전 주 대비 (12/15, api.md 7-3). 혈압 systolic·diastolic, 음주·운동 total, 나머지 average. 비교 못 하면 null, 배포 전 응답엔 없음 */
+  vs_last_week?: Partial<Record<'systolic' | 'diastolic' | 'total' | 'average', WeekChange>> | null
 }
 
 /** 7-3 meal: 음식을 고른 식단이 있는 날만 센 하루 평균. 기록한 날이 없으면 null */
