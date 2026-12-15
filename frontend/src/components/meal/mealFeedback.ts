@@ -24,9 +24,15 @@ export function nutrientTone(feedback: MealFeedback, key: FeedbackKey): Nutrient
   return feedback.watch.includes(key) ? 'WATCH' : null
 }
 
-/** 33.3 → "33.3", 47.0 → "47" (서버가 소수 첫째 자리로 보냄) */
+/**
+ * 퍼센트를 정수로 반올림해 "%"까지 붙임: 273.7 → "274%", 33.3 → "33%"
+ *  - 0보다 크고 1 미만 → "1% 미만" (0%로 보이면 막대와 어긋남)
+ *  - 100 초과인데 반올림하면 100 → "101%" ("기준치를 넘었어요" 문장과 맞춤)
+ */
 export function formatPercent(n: number): string {
-  return Number.isInteger(n) ? String(n) : n.toFixed(1)
+  if (n > 0 && n < 1) return '1% 미만'
+  const rounded = Math.round(n)
+  return `${n > 100 && rounded <= 100 ? 101 : rounded}%`
 }
 
 /** 1266.3 → "1,266.3" */
@@ -68,14 +74,14 @@ export function highlights(feedback: MealFeedback): Highlight[] {
         key: i.key,
         level: i.level,
         title: `오늘 ${SUBJECT[i.key]} 하루 기준치를 넘었어요`,
-        detail: `${reason}기록한 끼니까지 합치면 하루 기준치의 ${formatPercent(i.percent)}%예요. 이 한 끼는 ${formatPercent(i.meal_percent)}%예요.`,
+        detail: `${reason}기록한 끼니까지 합치면 하루 기준치의 ${formatPercent(i.percent)}예요. 이 한 끼는 ${formatPercent(i.meal_percent)}예요.`,
       }
     }
     return {
       key: i.key,
       level: i.level,
-      title: `${SUBJECT[i.key]} 하루 기준치의 ${formatPercent(i.meal_percent)}%예요`,
-      detail: `${reason}이 한 끼가 하루 기준치의 ${formatPercent(i.meal_percent)}%예요.`,
+      title: `${SUBJECT[i.key]} 하루 기준치의 ${formatPercent(i.meal_percent)}예요`,
+      detail: `${reason}이 한 끼가 하루 기준치의 ${formatPercent(i.meal_percent)}예요.`,
     }
   })
 }

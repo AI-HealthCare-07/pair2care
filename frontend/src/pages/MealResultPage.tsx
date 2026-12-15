@@ -135,7 +135,7 @@ export default function MealResultPage() {
                     <span className="meal-nutrient__value">
                       {i.meal_value == null || i.meal_percent == null
                         ? '정보 없음'
-                        : `${formatAmount(i.meal_value)}${NUTRIENT_UNIT[i.key]} (${formatPercent(i.meal_percent)}%)`}
+                        : `${formatAmount(i.meal_value)}${NUTRIENT_UNIT[i.key]} (${formatPercent(i.meal_percent)})`}
                     </span>
                   </div>
                   {i.meal_percent != null && (
