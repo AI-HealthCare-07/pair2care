@@ -53,7 +53,7 @@ export function listPastChallenges(): PastChallenge[] {
         mode: challenge.mode,
         starts_on: startsOn,
         ends_on: endsOn,
-        ended_at: early ? `${demoEndedOn()}T20:30:00+09:00` : null,
+        ended_at: early ? `${endedOn[challenge.id] ?? demoEndedOn()}T20:30:00+09:00` : null,
         end_type: early ? 'EARLY' : 'PERIOD_OVER',
         total_checked: detail.myChecks.length,
         streak_weeks: challenge.streak_weeks ?? 0,
@@ -114,7 +114,7 @@ export function readChallenge(id: number) {
   const created = createdPeriods[id]
   const period = created ?? demoPeriod(id)
   const startsOn = period.startsOn
-  const endsOn = challenge.status === 'ENDED' ? demoEndedOn() : period.endsOn // 직접 끝낸 것은 끝낸 날까지 (서버 ended_at과 같게)
+  const endsOn = challenge.status === 'ENDED' ? (endedOn[id] ?? demoEndedOn()) : period.endsOn // 직접 끝낸 것은 끝낸 날까지 (서버 ended_at과 같게)
   const isOver = challenge.status === 'ENDED' || (endsOn !== null && dateInSeoul() > endsOn)
   return {
     id,
@@ -127,9 +127,32 @@ export function readChallenge(id: number) {
     endsOn,
     isOver,
     partners: partners[id] ? [partners[id].nickname] : [],
+    hasOthers: Boolean(partners[id]),
+    isOwner: true,
     // 끝난 챌린지는 마지막 날까지만, 체험 모드 날짜별 체크, 취소도 반영 (#353)
     myChecks: withDateChecks(id, created ? [] : demoChecks(challenge, startsOn)).filter((day) => endsOn === null || day <= endsOn),
   }
+}
+
+// 체험 모드에서 직접 끝낸 날 (8-8 end)
+const endedOn: Record<number, string> = {}
+
+/** 8-8 end : 서버와 같은 순서로 거절 (호스트 확인은 체험 모드에선 늘 나) */
+export function endChallenge(id: number) {
+  const challenge = findChallenge(id)
+  if (isPast(challenge)) throw new ApiError(409, '이미 끝난 챌린지예요.')
+  if (partners[id]) throw new ApiError(409, '함께하는 분이 있어서 끝낼 수 없어요.')
+  challenge.status = 'ENDED'
+  endedOn[id] = dateInSeoul()
+  return readChallenge(id)
+}
+
+/** 8-8 DELETE : 같이 하는 사람이 없고 체크가 0개일 때만 */
+export function deleteChallenge(id: number) {
+  findChallenge(id)
+  if (partners[id]) throw new ApiError(409, '함께하는 분이 있어서 지울 수 없어요.')
+  if (readChallenge(id).myChecks.length > 0) throw new ApiError(409, '기록이 있는 챌린지는 지울 수 없어요. 끝내기를 써 주세요.')
+  demoChallenges.splice(demoChallenges.findIndex((item) => item.id === id), 1)
 }
 
 // 체험 모드도 요청 날짜별로 기록을 남김 (지희 #353). 오늘이 아닌 날(자정 넘어 온 어제 요청 등)도 그 날짜로

@@ -1,16 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { readCrisisNotice } from '../api/crisisNotice'
 import { hasPreviousEntry, withoutRouteState } from '../navigation/historyState'
 import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
-import { checkChallenge, dateInSeoul, readChallenge, readChallengeProgress, undoChallengeCheck, type ChallengeProgress } from '../api/challenges'
+import { checkChallenge, dateInSeoul, deleteChallenge, endChallenge, readChallenge, readChallengeProgress, undoChallengeCheck, type ChallengeProgress } from '../api/challenges'
 import { isPairChallengeEnabled } from '../api/pairs'
 import { WEEKDAYS, WEEKDAY_LABEL, memberSummary, slots, weekStartOf, withToday } from '../challenges/progress'
 import { useSeoulToday } from '../challenges/seoulToday'
 import { retryChallengePath } from '../challenges/challengeForm'
 import { monthDay, periodText, recordWeeks } from '../challenges/record'
+import { DELETE_CONFIRM, END_CONFIRM, manageActions } from '../challenges/manage'
 import '../components/challenge/challenge.css'
 import '../components/pair/pair.css'
 
@@ -46,6 +47,16 @@ export default function ChallengeDetailPage() {
   const [progressState, setProgress] = useState<{ forId: number; forWeek: string; value: ChallengeProgress } | null>(null)
   const progress = progressState?.forId === challengeId && progressState.forWeek === thisWeek ? progressState.value : null
   const [progressKey, setProgressKey] = useState(0) // 체크를 바꾸면 늘려서 다시 부름
+  const [managing, setManaging] = useState<'end' | 'delete' | null>(null)
+  const [manageError, setManageError] = useState('')
+  // 끝내기, 삭제 응답이 왔을 때 아직 이 챌린지 화면인지 (떠난 뒤 이동, 상태 갱신이 일어나지 않게, #410 CodeRabbit)
+  const activeId = useRef(challengeId)
+  useEffect(() => {
+    activeId.current = challengeId
+    return () => {
+      activeId.current = Number.NaN
+    }
+  }, [challengeId])
 
   useEffect(() => {
     if (!isPairChallengeEnabled || !Number.isSafeInteger(challengeId) || challengeId < 1) return
@@ -64,7 +75,9 @@ export default function ChallengeDetailPage() {
     if (!Number.isSafeInteger(challengeId) || challengeId < 1) return
     const controller = new AbortController()
     void readChallenge(challengeId, controller.signal).then((challenge) => {
-      if (!controller.signal.aborted) setResult(challenge)
+      if (controller.signal.aborted) return
+      setResult(challenge)
+      setError('') // 끝낸 뒤 다시 부르다 실패했던 오류도 지움
     }).catch((problem: unknown) => {
       if (!controller.signal.aborted) setError(problem instanceof Error ? problem.message : '챌린지를 불러오지 못했어요.')
     })
@@ -104,6 +117,29 @@ export default function ChallengeDetailPage() {
       setSaveError(problem instanceof Error ? problem.message : '완료 체크를 저장하지 못했어요.')
     } finally {
       setSaving(false)
+    }
+  }
+
+  // 끝내기 : 기록은 지난 챌린지로 남고, 이 화면은 끝난 챌린지로 다시 그림 (다시 도전하기가 보임)
+  // 삭제 : 되돌릴 수 없어서 확인을 받고, 지운 뒤엔 목록으로 (뒤로 가기로 지운 화면에 오지 않게 replace)
+  async function manage(action: 'end' | 'delete') {
+    if (managing || !window.confirm(action === 'end' ? END_CONFIRM : DELETE_CONFIRM)) return
+    const startedFor = challengeId
+    setManaging(action)
+    setManageError('')
+    try {
+      if (action === 'end') {
+        const ended = await endChallenge(startedFor)
+        // end 200이 상세와 같은 본문이라 다시 불러오지 않고 그대로 그림 → 끝낸 날까지만 기록, 끝내기 버튼 없음 (#408, #410 지희, CodeRabbit)
+        if (activeId.current === startedFor) setResult(ended)
+      } else {
+        await deleteChallenge(startedFor)
+        if (activeId.current === startedFor) navigate('/challenges', { replace: true })
+      }
+    } catch (problem) {
+      if (activeId.current === startedFor) setManageError(problem instanceof Error ? problem.message : '처리하지 못했어요. 잠시 후 다시 시도해 주세요.')
+    } finally {
+      setManaging(null)
     }
   }
 
@@ -186,6 +222,15 @@ export default function ChallengeDetailPage() {
           </section>
         )}
         {detail && <ChallengeRecord challenge={detail} today={today} />}
+        {detail && (
+          <ChallengeManage
+            actions={manageActions({ isOwner: detail.isOwner, hasOthers: detail.hasOthers, isOver: detail.isOver, checkCount: detail.myChecks.length })}
+            busy={managing}
+            error={manageError}
+            onEnd={() => void manage('end')}
+            onDelete={() => void manage('delete')}
+          />
+        )}
       </div>
     </div>
   )
@@ -218,6 +263,45 @@ function ChallengeSettings({ challenge, today }: { challenge: Detail; today: str
           </div>
         )}
       </dl>
+    </section>
+  )
+}
+
+/** 끝내기, 삭제 (api.md 8-8). 할 수 있는 게 없으면 카드째 뺌 */
+function ChallengeManage({ actions, busy, error, onEnd, onDelete }: {
+  actions: { canEnd: boolean; canDelete: boolean }
+  busy: 'end' | 'delete' | null
+  error: string
+  onEnd: () => void
+  onDelete: () => void
+}) {
+  if (!actions.canEnd && !actions.canDelete) return null
+  return (
+    <section className="challenge-detail__card" aria-labelledby="manage-title">
+      <h2 id="manage-title" className="challenge-section__title">
+        챌린지 정리
+      </h2>
+      {actions.canEnd && (
+        <>
+          <p className="challenge-muted">끝내도 그동안 한 기록은 지난 챌린지에 남아요.</p>
+          <Button variant="secondary" fullWidth loading={busy === 'end'} disabled={busy !== null} onClick={onEnd}>
+            챌린지 끝내기
+          </Button>
+        </>
+      )}
+      {actions.canDelete && (
+        <>
+          <p className="challenge-muted">아직 체크한 기록이 없어서 지울 수 있어요. 잘못 만들었다면 지워 주세요.</p>
+          <Button variant="ghost" fullWidth loading={busy === 'delete'} disabled={busy !== null} onClick={onDelete}>
+            챌린지 삭제
+          </Button>
+        </>
+      )}
+      {error && (
+        <p className="challenge-alert" role="alert">
+          {error}
+        </p>
+      )}
     </section>
   )
 }
