@@ -1,6 +1,8 @@
-"""의도 분류 (IN-3, 공통 틀 2절). 1차는 후보 A 규칙(구 단위 키워드).
+"""의도 분류 (IN-3, 공통 틀 2절)의 규칙 쪽.
 
-후보 비교(하이쿠, 임베딩, Jev) 결정이 나면 이 함수 속만 바꿈. 모양은 고정.
+12/15 팀 결정으로 본 분류는 하이쿠(llm.classify)가 함. 여기 규칙은 두 군데 씀
+- 앞단 : 약 구, 약 이름이 걸리면 하이쿠를 안 부르고 바로 MEDICAL (is_medical)
+- 폴백 : 하이쿠가 2초를 넘기거나 실패하면 classify_intent로 가름
 규칙이 놓친 기록 질문은 툴 콜링이 한 번 더 받지 않으므로 HEALTH_WORDS는 넉넉하게 잡음.
 """
 
@@ -100,11 +102,15 @@ def _mentions_drug(question: str) -> bool:
     return "약" in question or any(name in question for name in DRUG_NAMES)
 
 
-async def classify_intent(question: str) -> Intent:
+def is_medical(question: str) -> bool:
     # 약 자체를 묻는 구가 먼저. 기록 질문에 약 얘기만 섞이면 ("혈압약 먹는데 나트륨 괜찮아?") 구가 안 걸려 기록 쪽으로 감
     if any(phrase in question for phrase in MEDICAL_PHRASES):
-        return "MEDICAL"
-    if any(phrase in question for phrase in DRUG_ONLY_PHRASES) and _mentions_drug(question):
+        return True
+    return any(phrase in question for phrase in DRUG_ONLY_PHRASES) and _mentions_drug(question)
+
+
+async def classify_intent(question: str) -> Intent:
+    if is_medical(question):
         return "MEDICAL"
     if any(word in question for word in HEALTH_WORDS):
         return "HEALTH_RECORD"
