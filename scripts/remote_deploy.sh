@@ -72,6 +72,13 @@ main() {
     docker compose up -d --pull always
   elif [[ -n "$DEPLOY_SERVICES" ]]; then
     echo "Deploying services: $DEPLOY_SERVICES"
+    if [[ " $DEPLOY_SERVICES " == *" fastapi "* ]]; then
+      # 새 이미지로 마이그레이션을 먼저 돌리고 컨테이너를 바꿈: 새 코드가 먼저 뜨면 새 컬럼이 생기기 전 몇 초 동안 500이 남 (#408 CodeRabbit)
+      # shortcut: 컬럼 추가처럼 옛 코드가 계속 돌 수 있는 마이그레이션만 안전함, 컬럼 삭제나 이름 바꾸기가 생기면 두 번에 나눠 배포
+      docker compose pull fastapi
+      echo "aerich upgrade (새 이미지, 컨테이너 바꾸기 전)"
+      docker compose run --rm --no-deps -T fastapi uv run --no-sync aerich upgrade </dev/null
+    fi
     docker compose up -d --pull always --no-deps $DEPLOY_SERVICES
   fi
 
@@ -79,7 +86,7 @@ main() {
   # (fastapi IP가 바뀌어도 nginx resolver가 요청마다 다시 찾아서 502는 안 남, #196)
   docker compose up -d --no-deps --force-recreate nginx
 
-  # 새 마이그레이션 반영. 이미 다 적용됐으면 아무것도 안 해서 매번 돌려도 안전함
+  # 첫 배포는 mysql이 이제 막 떠서 여기서 반영. 위에서 이미 했으면 아무것도 안 해서 매번 돌려도 안전함
   echo "aerich upgrade"
   # </dev/null 필수: exec -T는 stdin을 읽는데 이 스크립트 자체가 stdin(heredoc)이라, 없으면 뒤 줄을 다 먹고 조용히 exit 0으로 끝남
   # (11/30 v1.3.0에서 확인: 이 뒤 image prune이 한 번도 안 돌았음, #182의 nginx 줄도 같은 이유로 안 돌았던 것)
