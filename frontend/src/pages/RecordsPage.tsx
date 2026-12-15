@@ -134,8 +134,6 @@ function WeekSummary({ type, log }: { type: RecordType; log?: SummaryLog }) {
           {cell.lines.map((line) => (
             <dd key={line}>{line}</dd>
           ))}
-          {/* 값 아래에 둬서 세 칸의 이름, 첫 값 줄 높이가 맞게 (12/15 지연) */}
-          {cell.note && <dd className="record-week__note">{cell.note}</dd>}
         </div>
       ))}
     </dl>

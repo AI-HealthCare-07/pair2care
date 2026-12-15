@@ -9,8 +9,6 @@ import type { RecordType } from './recordTypes'
 export interface WeekCell {
   label: string
   lines: string[]
-  /** 칸 이름 아래 작은 글씨 (진행 중인 주의 "화요일까지") */
-  note?: string
 }
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] // getUTCDay 순서
@@ -49,15 +47,23 @@ export function weekCells(type: RecordType, log: SummaryLog | undefined, today: 
           ? [change('수축기', vs.systolic), change('이완기', vs.diastolic)]
           : [change('', TOTAL_TYPES.has(type.logType) ? vs.total : vs.average, type.unit)] // 혈압은 '수축기'가 앞에 있어 단위 없이도 읽힘 (#426 현영 리뷰)
     const shown = lines.filter((line): line is string => line !== null)
-    // 서버는 진행 중인 주(월~토)엔 지난주도 같은 요일까지만 비교함 (#357). 일요일엔 두 주 모두 다 차서 안 붙임 (12/15 현지 E2E)
-    // "같은 요일까지"는 어느 요일인지 바로 안 읽혀서 오늘 요일을 씀 (12/15 지연). 위 칸 이름이 "지난주보다"라 요일만
-    const weekday = new Date(`${today}T00:00:00Z`).getUTCDay()
-    cells.push({ label: '지난주보다', lines: shown.length > 0 ? shown : ['지난주 기록 없음'], ...(weekday === 0 ? {} : { note: `${WEEKDAYS[weekday]}요일까지` }) })
+    cells.push({ label: vsLastWeekLabel(today), lines: shown.length > 0 ? shown : ['지난주 기록 없음'] })
   }
 
   const days = log.days_logged ?? log.count
   if (days != null) cells.push({ label: '이번 주 기록', lines: [log.days_logged != null ? `${days}일` : `${days}번`] })
   return cells
+}
+
+/**
+ * "지난주보다" 칸 이름. 서버는 진행 중인 주엔 지난주도 오늘과 같은 요일까지만 비교함 (#357, 12/15 현지 E2E에서 "계산 오류"로 보임)
+ * → 비교한 범위를 이름에 넣음 (12/15 지연) : 월요일 "지난주 월요일보다", 화~토 "지난주 월~화보다", 일요일은 두 주 다 차서 "지난주보다"
+ */
+export function vsLastWeekLabel(today: string): string {
+  const weekday = new Date(`${today}T00:00:00Z`).getUTCDay()
+  if (weekday === 0) return '지난주보다'
+  if (weekday === 1) return '지난주 월요일보다'
+  return `지난주 월~${WEEKDAYS[weekday]}보다`
 }
 
 /** 그래프 아래 칩 → 챗봇 입력칸에 미리 넣을 질문 (Figma M07 개선안 7번) */

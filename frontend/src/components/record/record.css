@@ -162,10 +162,9 @@
 
 /* 그래프 위 이번 주 요약 세 줄 (M07 개선안 1번). 지난주보다는 늘었다, 줄었다만이라 좋고 나쁨 색을 쓰지 않음 */
 .record-week { display: flex; flex-direction: column; gap: 6px; margin: 0; }
-/* 한 줄에 한 항목 : 왼쪽 이름(+ 아래 요일), 오른쪽 값 (12/15 지연, 세 칸으로 나누면 혈압 평균이 칸에 안 들어감) */
+/* 한 줄에 한 항목 : 왼쪽 이름, 오른쪽 값 (12/15 지연, 세 칸으로 나누면 혈압 평균이 칸에 안 들어감) */
 .record-week__cell { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; align-items: baseline; padding: 10px 12px; border-radius: 10px; background: var(--color-bg); }
 .record-week dt { grid-column: 1; color: var(--color-muted); font-size: 13px; white-space: nowrap; }
 .record-week dd { grid-column: 2; margin: 0; color: var(--color-text); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
 .record-week dd + dd { margin-top: 2px; }
-.record-week .record-week__note { grid-column: 1; grid-row: 2; margin-top: 2px; color: var(--color-muted); font-size: 11px; font-weight: 400; text-align: left; }
 .record-chip { align-self: flex-start; text-decoration: none; }
