@@ -172,3 +172,8 @@
 .my-profile__edit { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding-top: 12px; border-top: 1px solid var(--color-line); color: var(--color-primary); font-size: 16px; font-weight: 700; text-decoration: none; }
 .my-profile__edit::after { transform: rotate(-45deg); }
 .my-profile__toggle:focus-visible, .my-profile__edit:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+/* 화면 개선안 M05 (12/15) : 보조 카드는 "더 보기"로 접음 */
+.home-more { border-radius: 16px; background: var(--color-surface); border: 1px solid var(--color-line); }
+.home-more > summary { cursor: pointer; padding: 16px 18px; font-size: 16px; font-weight: 700; color: var(--color-text); list-style-position: inside; }
+.home-more__body { display: flex; flex-direction: column; gap: 12px; padding: 0 16px 16px; }
