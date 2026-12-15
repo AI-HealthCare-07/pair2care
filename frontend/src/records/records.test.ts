@@ -7,6 +7,7 @@ import {
   DEFAULT_RECORD_KIND,
   formatLogValue,
   isSevereBloodPressure,
+  impossibleValueText,
   isUnusualValue,
   glucoseAlert,
   parseFieldValue,
@@ -163,5 +164,25 @@ describe('glucoseAlert (저장 뒤 안내 카드, #349 성은 리뷰)', () => {
     expect(glucoseAlert('BLOOD_GLUCOSE', 70)).toBe(null)
     expect(glucoseAlert('BLOOD_GLUCOSE', 69)).toBe('low')
     expect(glucoseAlert('BLOOD_PRESSURE', 400)).toBe(null)
+  })
+})
+
+describe('impossibleValueText (서버가 422로 막는 값은 확인 창 없이 바로 막음, 12/15 현지 E2E)', () => {
+  it('수축기가 이완기보다 낮거나 같으면 막음', () => {
+    expect(impossibleValueText('BLOOD_PRESSURE', 70, 120)).toBe('수축기 혈압(높은 값)이 이완기 혈압(낮은 값)보다 커야 해요.')
+    expect(impossibleValueText('BLOOD_PRESSURE', 90, 90)).not.toBeNull()
+  })
+
+  it('서버 범위 밖이면 그 칸의 범위를 알려 줌', () => {
+    expect(impossibleValueText('BLOOD_PRESSURE', 9999, -5)).toBe('수축기 혈압은 60~260 사이로 입력해 주세요.')
+    expect(impossibleValueText('BLOOD_PRESSURE', 130, -5)).toBe('이완기 혈압은 30~160 사이로 입력해 주세요.')
+    expect(impossibleValueText('BLOOD_GLUCOSE', 700)).toBe('혈당은 40~600 사이로 입력해 주세요.')
+  })
+
+  it('경계값과 평소 범위를 벗어난 값(확인 창 대상)은 막지 않음', () => {
+    expect(impossibleValueText('BLOOD_PRESSURE', 260, 160)).toBeNull()
+    expect(impossibleValueText('BLOOD_PRESSURE', 190, 125)).toBeNull()
+    expect(impossibleValueText('BLOOD_GLUCOSE', 40)).toBeNull()
+    expect(impossibleValueText('WEIGHT', 70)).toBeNull()
   })
 })
