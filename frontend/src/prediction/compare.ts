@@ -20,6 +20,11 @@ export interface CompareGroup {
  * ⚠️ `details[i]`는 `cards[i]`의 5-3 응답(못 불러왔으면 null)이라 **두 배열의 순서·길이가 같아야** 함.
  *    PredictionPage `loadDetails`가 RESULT 카드만 걸러 같은 배열로 5-3을 불러 넘김 (관리 중 카드가 섞인 전체 카드를 넘기면 질환이 어긋남)
  */
+/** 결과 카드 모두 5-3을 불러왔고 그중 지난 예측이 하나도 없으면 처음 계산한 결과 (못 불러온 카드가 있으면 처음이라고 하지 않음) */
+export function isFirstResult(details: (PredictionDetail | null)[]): boolean {
+  return details.length > 0 && details.every((detail) => detail !== null && detail.previous === null)
+}
+
 export function compareGroups(cards: DiseaseCard[], details: (PredictionDetail | null)[]): CompareGroup[] {
   return cards.flatMap((card, i) => {
     if (card.kind !== 'RESULT') return []
