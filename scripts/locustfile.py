@@ -12,6 +12,8 @@
 - 한 컴퓨터(한 IP)에서 보내서 nginx 전체 제한(IP당 초당 50번, 한꺼번에 150번)에 닿으면 429가 나옴.
   429는 서버가 느린 게 아니라 제한이 동작한 것이라 실패 이름을 "429 레이트 리밋"으로 따로 셈
 - 비밀번호는 DEMO_PASSWORD 환경 변수로만 받고 어디에도 찍지 않음
+- 지금 서버는 HTTP라 로그인 비밀번호와 토큰이 암호화 없이 감. 데모 계정 전용 비밀번호만 쓰고, HTTPS 주소가 생기면 --host를 바꿈
+- 준비(로그인, 상세 화면 id 찾기)가 하나라도 실패하면 요청을 보내기 전에 멈춤. 목록이 정상으로 비어 있을 때만 그 상세 요청을 건너뜀
 """
 
 import os
@@ -20,10 +22,15 @@ from typing import Any
 
 import requests
 from locust import HttpUser, LoadTestShape, between, events, task  # type: ignore[import-not-found]
+from locust.exception import StopUser  # type: ignore[import-not-found]
 
 DEMO_EMAIL = os.environ.get("DEMO_EMAIL", "demo@example.com")
 STEPS = [int(users) for users in os.environ.get("LOCUST_STEPS", "5,10,20").split(",")]
 STEP_SECONDS = int(os.environ.get("LOCUST_STEP_SECONDS", "60"))
+if (
+    STEP_SECONDS <= 0 or not STEPS or min(STEPS) <= 0
+):  # 0이면 tick()에서 0으로 나눔, 음수면 단계가 거꾸로 감 (#415 CodeRabbit)
+    raise SystemExit("LOCUST_STEP_SECONDS와 LOCUST_STEPS는 0보다 큰 수여야 해요.")
 
 SHARED: dict[str, Any] = {"token": None, "ids": {}}
 
@@ -32,8 +39,8 @@ def first_id(
     session: requests.Session, base_url: str, path: str, key: str = "items", method: str | None = None
 ) -> int | None:
     response = session.get(base_url + path, timeout=10)
-    if response.status_code != 200:
-        return None
+    if response.status_code != 200:  # 서버 오류를 빈 목록처럼 넘기면 상세 요청을 끝까지 건너뜀 (#415 CodeRabbit)
+        raise SystemExit(f"준비 실패: {path} ({response.status_code})")
     rows = response.json().get(key) or []
     ids = [row["id"] for row in rows if isinstance(row, dict) and (method is None or row.get("method") == method)]
     return ids[0] if ids else None
@@ -48,18 +55,23 @@ def login_once(environment: Any, **_: Any) -> None:
         )
     base_url = environment.host
     session = requests.Session()
-    response = session.post(
-        base_url + "/api/v1/auth/login", json={"email": DEMO_EMAIL, "password": password}, timeout=10
-    )
-    if response.status_code != 200:
-        raise SystemExit(f"데모 계정 로그인 실패 ({response.status_code})")
-    SHARED["token"] = response.json()["access_token"]
-    session.headers["Authorization"] = f"Bearer {SHARED['token']}"
-    SHARED["ids"] = {
-        "prediction": first_id(session, base_url, "/api/v1/risk-predictions/latest", "predictions", "MODEL"),
-        "checkup": first_id(session, base_url, "/api/v1/checkup-records?limit=1"),
-        "challenge": first_id(session, base_url, "/api/v1/challenges"),
-    }
+    # 타임아웃, 연결 오류, 깨진 JSON도 멈춤. 일반 예외는 Locust가 기록만 하고 Bearer None으로 계속 보냄 (#415 CodeRabbit)
+    try:
+        response = session.post(
+            base_url + "/api/v1/auth/login", json={"email": DEMO_EMAIL, "password": password}, timeout=10
+        )
+        if response.status_code != 200:
+            raise SystemExit(f"데모 계정 로그인 실패 ({response.status_code})")
+        token = response.json()["access_token"]
+        session.headers["Authorization"] = f"Bearer {token}"
+        ids = {
+            "prediction": first_id(session, base_url, "/api/v1/risk-predictions/latest", "predictions", "MODEL"),
+            "checkup": first_id(session, base_url, "/api/v1/checkup-records?limit=1"),
+            "challenge": first_id(session, base_url, "/api/v1/challenges"),
+        }
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        raise SystemExit(f"준비 실패: {type(exc).__name__}") from exc
+    SHARED["token"], SHARED["ids"] = token, ids
 
 
 class AppUser(HttpUser):  # type: ignore[misc]
@@ -68,6 +80,8 @@ class AppUser(HttpUser):  # type: ignore[misc]
     wait_time = between(1, 3)
 
     def on_start(self) -> None:
+        if not SHARED["token"]:  # 준비가 안 끝났으면 요청하지 않음
+            raise StopUser()
         self.client.headers["Authorization"] = f"Bearer {SHARED['token']}"
 
     def get(self, name: str, path: str) -> None:
