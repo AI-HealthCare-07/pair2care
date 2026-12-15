@@ -130,7 +130,10 @@ function WeekSummary({ type, log }: { type: RecordType; log?: SummaryLog }) {
     <dl className="record-week" aria-label={`이번 주 ${type.title} 요약`}>
       {cells.map((cell) => (
         <div key={cell.label} className="record-week__cell">
-          <dt>{cell.label}</dt>
+          <dt>
+            {cell.label}
+            {cell.note && <span className="record-week__note">{cell.note}</span>}
+          </dt>
           {cell.lines.map((line) => (
             <dd key={line}>{line}</dd>
           ))}

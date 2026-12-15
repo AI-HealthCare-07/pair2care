@@ -1,5 +1,5 @@
 // frontend/src/records/weekSummary.test.ts
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { recordTypeOf } from './recordTypes'
 import { compareQuestion, weekCells } from './weekSummary'
 
@@ -8,6 +8,13 @@ const steps = recordTypeOf('steps')!
 const alcohol = recordTypeOf('alcohol')!
 
 describe('weekCells (M07 그래프 위 이번 주 요약)', () => {
+  // 아래 기존 경우는 일요일(주가 다 참)로 고정. 진행 중인 주의 "같은 요일까지"는 마지막 경우에서
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-13T03:00:00Z')) // 일요일 12시 KST
+  })
+  afterEach(() => vi.useRealTimers())
+
   it('혈압은 평균을 정수로, 지난주보다는 수축기, 이완기 따로, 기록은 횟수', () => {
     const cells = weekCells(bp, {
       count: 4,
@@ -38,6 +45,15 @@ describe('weekCells (M07 그래프 위 이번 주 요약)', () => {
     expect(weekCells(steps, { days_logged: 1, avg_value: 4000, vs_last_week: null })?.[1]).toEqual({ label: '지난주보다', lines: ['지난주 기록 없음'] })
     expect(weekCells(steps, { days_logged: 1, avg_value: 4000 })?.map((cell) => cell.label)).toEqual(['이번 주 평균', '이번 주 기록'])
     expect(weekCells(steps, undefined)).toBeNull()
+  })
+
+  it('진행 중인 주(월~토, KST)엔 지난주보다 칸 아래 "같은 요일까지", 일요일엔 안 붙임', () => {
+    const log = { days_logged: 1, avg_value: 4000, vs_last_week: null }
+    expect(weekCells(steps, log, '2026-12-15')?.[1]).toEqual({ label: '지난주보다', lines: ['지난주 기록 없음'], note: '같은 요일까지' })
+    expect(weekCells(steps, log, '2026-12-14')?.[1].note).toBe('같은 요일까지')
+    expect(weekCells(steps, log, '2026-12-13')?.[1].note).toBeUndefined()
+    // 일요일 낮 KST로 고정한 기본값(todayKst)도 일요일로 봄
+    expect(weekCells(steps, log)?.[1].note).toBeUndefined()
   })
 
   it('챗봇 칩 질문', () => {

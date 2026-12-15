@@ -3,11 +3,14 @@
 // 숫자는 7-3 logs 그대로. 지난주보다는 늘었다, 줄었다만 보여 주고 좋고 나쁨은 정하지 않음 (api.md 7-3, REQ-NFR-003)
 
 import type { SummaryLog, WeekChange } from '../api/dashboard'
+import { todayKst } from '../components/meal/mealSlots'
 import type { RecordType } from './recordTypes'
 
 export interface WeekCell {
   label: string
   lines: string[]
+  /** 칸 이름 아래 작은 글씨 (진행 중인 주의 "같은 요일까지") */
+  note?: string
 }
 
 const ARROW: Record<WeekChange['direction'], string> = { UP: '↑', DOWN: '↓', SAME: '' }
@@ -27,7 +30,7 @@ function change(name: string, value: WeekChange | undefined, unit = ''): string 
 }
 
 /** 이번 주 기록이 없으면 null (요약 줄을 숨김) */
-export function weekCells(type: RecordType, log: SummaryLog | undefined): WeekCell[] | null {
+export function weekCells(type: RecordType, log: SummaryLog | undefined, today: string = todayKst()): WeekCell[] | null {
   if (!log) return null
   const isTotal = TOTAL_TYPES.has(type.logType) && log.total_value != null
   const round = (n: number) => num(ROUND_TYPES.has(type.logType) ? Math.round(n) : n)
@@ -45,7 +48,9 @@ export function weekCells(type: RecordType, log: SummaryLog | undefined): WeekCe
           ? [change('수축기', vs.systolic), change('이완기', vs.diastolic)]
           : [change('', TOTAL_TYPES.has(type.logType) ? vs.total : vs.average, type.unit)] // 혈압은 '수축기'가 앞에 있어 단위 없이도 읽힘 (#426 현영 리뷰)
     const shown = lines.filter((line): line is string => line !== null)
-    cells.push({ label: '지난주보다', lines: shown.length > 0 ? shown : ['지난주 기록 없음'] })
+    // 서버는 진행 중인 주(월~토)엔 지난주도 같은 요일까지만 비교함 (#357). 일요일엔 두 주 모두 다 차서 안 붙임 (12/15 현지 E2E)
+    const isSunday = new Date(`${today}T00:00:00Z`).getUTCDay() === 0
+    cells.push({ label: '지난주보다', lines: shown.length > 0 ? shown : ['지난주 기록 없음'], ...(isSunday ? {} : { note: '같은 요일까지' }) })
   }
 
   const days = log.days_logged ?? log.count
