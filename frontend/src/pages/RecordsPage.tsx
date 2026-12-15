@@ -130,13 +130,12 @@ function WeekSummary({ type, log }: { type: RecordType; log?: SummaryLog }) {
     <dl className="record-week" aria-label={`이번 주 ${type.title} 요약`}>
       {cells.map((cell) => (
         <div key={cell.label} className="record-week__cell">
-          <dt>
-            {cell.label}
-            {cell.note && <span className="record-week__note">{cell.note}</span>}
-          </dt>
+          <dt>{cell.label}</dt>
           {cell.lines.map((line) => (
             <dd key={line}>{line}</dd>
           ))}
+          {/* 값 아래에 둬서 세 칸의 이름, 첫 값 줄 높이가 맞게 (12/15 지연) */}
+          {cell.note && <dd className="record-week__note">{cell.note}</dd>}
         </div>
       ))}
     </dl>

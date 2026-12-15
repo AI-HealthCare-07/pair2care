@@ -9,10 +9,11 @@ import type { RecordType } from './recordTypes'
 export interface WeekCell {
   label: string
   lines: string[]
-  /** 칸 이름 아래 작은 글씨 (진행 중인 주의 "같은 요일까지") */
+  /** 칸 이름 아래 작은 글씨 (진행 중인 주의 "화요일까지") */
   note?: string
 }
 
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] // getUTCDay 순서
 const ARROW: Record<WeekChange['direction'], string> = { UP: '↑', DOWN: '↓', SAME: '' }
 const TOTAL_TYPES = new Set(['ALCOHOL', 'EXERCISE'])
 const ROUND_TYPES = new Set(['BLOOD_PRESSURE', 'BLOOD_GLUCOSE', 'STEPS'])
@@ -49,8 +50,9 @@ export function weekCells(type: RecordType, log: SummaryLog | undefined, today: 
           : [change('', TOTAL_TYPES.has(type.logType) ? vs.total : vs.average, type.unit)] // 혈압은 '수축기'가 앞에 있어 단위 없이도 읽힘 (#426 현영 리뷰)
     const shown = lines.filter((line): line is string => line !== null)
     // 서버는 진행 중인 주(월~토)엔 지난주도 같은 요일까지만 비교함 (#357). 일요일엔 두 주 모두 다 차서 안 붙임 (12/15 현지 E2E)
-    const isSunday = new Date(`${today}T00:00:00Z`).getUTCDay() === 0
-    cells.push({ label: '지난주보다', lines: shown.length > 0 ? shown : ['지난주 기록 없음'], ...(isSunday ? {} : { note: '같은 요일까지' }) })
+    // "같은 요일까지"는 어느 요일인지 바로 안 읽혀서 오늘 요일을 씀 (12/15 지연). 위 칸 이름이 "지난주보다"라 요일만
+    const weekday = new Date(`${today}T00:00:00Z`).getUTCDay()
+    cells.push({ label: '지난주보다', lines: shown.length > 0 ? shown : ['지난주 기록 없음'], ...(weekday === 0 ? {} : { note: `${WEEKDAYS[weekday]}요일까지` }) })
   }
 
   const days = log.days_logged ?? log.count

@@ -162,8 +162,8 @@
 
 /* 그래프 위 이번 주 요약 세 칸 (M07 개선안 1번). 지난주보다는 늘었다, 줄었다만이라 좋고 나쁨 색을 쓰지 않음 */
 .record-week { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-.record-week__cell { flex: 1 1 auto; padding: 8px; border-radius: 10px; background: var(--color-bg); }
+.record-week__cell { flex: 1 1 0; min-width: 0; padding: 8px; border-radius: 10px; background: var(--color-bg); }
 .record-week dt { color: var(--color-muted); font-size: 12px; white-space: nowrap; }
-.record-week__note { display: block; font-size: 11px; }
-.record-week dd { margin: 2px 0 0; color: var(--color-text); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.record-week .record-week__note { margin-top: 4px; color: var(--color-muted); font-size: 11px; font-weight: 400; }
+.record-week dd { margin: 2px 0 0; color: var(--color-text); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; word-break: keep-all; overflow-wrap: anywhere; }
 .record-chip { align-self: flex-start; text-decoration: none; }
