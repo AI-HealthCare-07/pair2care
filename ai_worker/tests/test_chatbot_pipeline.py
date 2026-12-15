@@ -16,6 +16,7 @@ from ai_worker.chatbot.llm import AnthropicChat, ChatFormatError, ToolCall, Usag
 from ai_worker.chatbot.pipeline import answer_facts, answer_question, clean_history
 from ai_worker.chatbot.tool_base import ToolArgs, ToolContext, ToolResult
 from ai_worker.chatbot.tools.daily_action import DailyActionTool
+from ai_worker.tasks.guardrails import format_guardrail_log
 
 CTX = ToolContext(user_id=1, today=date(2026, 12, 12), now=datetime(2026, 12, 12, 9, 0))
 
@@ -309,6 +310,9 @@ class HaikuIntentTests(IsolatedAsyncioTestCase):
             result = await self.ask("오늘 나트륨 얼마나 먹었어?", llm)
         assert result.hold_reason is None  # 규칙이 기록 쪽으로 보냄
         assert result.guardrails[0].detail == ("RULE_FALLBACK", "timeout")
+        assert (
+            format_guardrail_log(tuple(result.guardrails)) == "G-CB-IN-3:pass:RULE_FALLBACK,timeout"
+        )  # 워커 로그에 남음
         assert len(result.usages) == 2  # 취소된 분류는 사용량을 모름
 
     async def test_failed_haiku_falls_back_to_rule(self) -> None:

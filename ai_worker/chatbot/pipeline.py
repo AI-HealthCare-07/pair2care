@@ -28,7 +28,7 @@ from ai_worker.tasks.guardrails import GuardrailCheck
 G_CB_IN_1 = "G-CB-IN-1"  # 위기
 G_CB_IN_2 = "G-CB-IN-2"  # 공격
 G_CB_IN_3 = "G-CB-IN-3"  # 의도 분류, Tool 안 고름
-INTENT_TIMEOUT_SEC = 2.0  # 넘기면 규칙으로 (12/15 실측 하이쿠 P95 818ms)
+INTENT_TIMEOUT_SEC = 2.0  # 넘기면 규칙으로 (12/15 실측 하이쿠 P95 961ms)
 G_CB_IN_4 = "G-CB-IN-4"  # 인자 검증
 G_CB_IN_6 = "G-CB-IN-6"  # 근거 없음
 G_CB_OUT_1 = "G-CB-OUT-1"  # 답 모양
