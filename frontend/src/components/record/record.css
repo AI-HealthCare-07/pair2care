@@ -166,3 +166,5 @@
 .record-week dt { color: var(--color-muted); font-size: 12px; white-space: nowrap; }
 .record-week dd { margin: 2px 0 0; color: var(--color-text); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .record-chip { align-self: flex-start; text-decoration: none; }
+/* 맨 위 카드 링크로 내려올 때 위의 항목 탭 줄도 보이게 (12/15) */
+#record-card { scroll-margin-top: 72px; }
