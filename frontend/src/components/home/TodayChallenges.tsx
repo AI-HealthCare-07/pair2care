@@ -18,6 +18,7 @@ import Button from '../common/Button'
 import ChallengeRow from '../common/ChallengeRow'
 import { ChallengeIcon } from '../common/NavIcons'
 import '../challenge/challenge.css'
+import { EMPTY_CHALLENGE_ACTION } from '../../home/homeView'
 
 const remaining = (challenge: Challenge) => challenge.this_week.target - challenge.this_week.checked
 
@@ -140,8 +141,8 @@ export default function TodayChallenges() {
           </span>
           <strong>아직 참여 중인 챌린지가 없어요</strong>
           <p className="home-muted">걷기, 물 마시기처럼 작은 습관 하나부터 시작해 볼까요?</p>
-          <Link className="ui-btn ui-btn--primary ui-btn--full" to="/challenges/new">
-            챌린지 만들기
+          <Link className="ui-btn ui-btn--primary ui-btn--full" to={EMPTY_CHALLENGE_ACTION.to}>
+            {EMPTY_CHALLENGE_ACTION.label}
           </Link>
         </div>
       )}
