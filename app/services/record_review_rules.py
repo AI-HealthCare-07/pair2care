@@ -58,6 +58,8 @@ LABELS: Final[dict[str, str]] = {
     "CONDITION": "컨디션",
 }
 PERIOD_LABELS: Final[dict[str, str]] = {"this_week": "이번 주", "last_week": "지난주"}
+# 비교한 주를 부르는 이름. 키가 vs_last_week라 지난주를 물어도 LLM이 비교한 주까지 "지난주"라고 불러서 이름을 따로 넘김 (12/15 현영 운영 확인)
+COMPARE_NAMES: Final[dict[str, str]] = {"this_week": "지난주", "last_week": "그 전 주"}
 
 
 def is_severe_blood_pressure(systolic: Decimal, diastolic: Decimal | None) -> bool:
@@ -256,6 +258,7 @@ def review_facts(
     }
     previous_start = week_start - timedelta(days=DAYS_IN_WEEK)
     until = compare_end(week_start, today, period)
+    facts["compare_name"] = COMPARE_NAMES[period]
     facts["vs_last_week_range"] = f"{day_text(previous_start)} ~ {day_text(until)}"
     facts["vs_last_week"] = week_comparison(rows, last_rows, week_start, today)
     return RecordReviewFacts("ok", facts)
