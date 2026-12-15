@@ -175,6 +175,23 @@ class TestDashboardAPI(TestCase):
         assert body["weekly_survey_done"] is True  # 이번 주 가입 설문도 "이번 주 설문 완료"
         assert body["challenge"] is None and body["meal"] is None
 
+    async def test_summary_logs_vs_last_week_same_as_chatbot(self) -> None:
+        # M07 "지난주보다" (12/15 지연): 챗봇 기록 Tool과 같은 함수. 다 끝난 주는 그 전 주 7일 전체와 비교
+        last_monday = this_monday() - timedelta(days=7)
+        async with new_client() as client:
+            await self.login(client, "db-summary-vs@example.com")
+            for day, value in ((last_monday - timedelta(days=7), 71.0), (last_monday + timedelta(days=2), 70.4)):
+                await client.post(LOGS_URL, json={"log_type": "WEIGHT", "value": value, "measured_at": at(day, 8)})
+            await client.post(  # 그 전 주엔 걸음 기록이 없음 → 비교 안 함
+                LOGS_URL,
+                json={"log_type": "STEPS", "value": 6000, "measured_at": at(last_monday + timedelta(days=1), 21)},
+            )
+            response = await client.get(f"{URL}/summary", params={"week_start": str(last_monday)})
+
+        logs = response.json()["logs"]
+        assert logs["WEIGHT"]["vs_last_week"] == {"average": {"direction": "DOWN", "difference": 0.6}}
+        assert logs["STEPS"]["vs_last_week"] is None
+
     async def test_summary_weekly_survey_done_by_week(self) -> None:
         # S-11 진입 카드 (12/1): 그 주(월~일)에 ONBOARDING·WEEKLY를 했는지. EDIT는 안 셈 (12-3 재설문 기준과 같게)
         monday = this_monday()

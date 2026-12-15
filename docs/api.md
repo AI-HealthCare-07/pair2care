@@ -914,8 +914,9 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
   "priority_disease": "DIABETES",
   "latest_risk": [ { "disease": "DIABETES", "score": 34, "level": "CAUTION", "created_at": "2026-11-19T10:40:00+09:00" } ],
   "logs": {
-    "BLOOD_PRESSURE": { "count": 4, "avg_value": 131.2, "avg_value2": 83.5, "last_measured_at": "2026-11-19T07:40:00+09:00" },
-    "STEPS": { "days_logged": 3, "avg_value": 6120 }
+    "BLOOD_PRESSURE": { "count": 4, "avg_value": 131.2, "avg_value2": 83.5, "last_measured_at": "2026-11-19T07:40:00+09:00",
+      "vs_last_week": { "systolic": { "direction": "DOWN", "difference": 3.5 }, "diastolic": { "direction": "SAME", "difference": 0.0 } } },
+    "STEPS": { "days_logged": 3, "avg_value": 6120, "vs_last_week": { "average": { "direction": "UP", "difference": 820.0 } } }
   },
   "managed_diseases": [],
   "weekly_record_done": true,
@@ -929,6 +930,11 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
 - `logs`: 이번 주(월 00:00 ~ 다음 주 월 00:00, KST) 일일 기록. 기록이 없는 종류는 뺌
   - 걸음 수·컨디션(하루 1행): `{ "days_logged", "avg_value" }`
   - 나머지: `{ "count", "avg_value", "last_measured_at" }` + 혈압 `avg_value2`, 음주·운동 `total_value`(주간 합계)
+  - `vs_last_week` (12/15 추가, M07 "지난주보다", 지연): 그 전 주와 비교. 챗봇 기록 Tool(record_review)과 같은 함수라 그래프 위 숫자와 챗봇 답이 같음
+    - 값 이름: 혈압 `systolic`·`diastolic`, 음주·운동 `total`(합계), 나머지 `average`(평균). 값마다 `{ "direction": "UP" | "DOWN" | "SAME", "difference" }` (차이는 부호 없이 소수 첫째 자리)
+    - 진행 중인 주(이번 주)는 그 전 주도 **같은 요일까지만** 비교 (수요일이면 월~수끼리). 다 끝난 주는 그 전 주 7일 전체. 두 주 모두 오늘 이후 기록은 뺌
+    - 그 전 주에 같은 종류 기록이 없으면 `null`. 컨디션은 코드(0~2) 평균이라 늘 `null`
+    - 좋아졌다·나빠졌다는 화면이 정하지 않음 (늘었다·줄었다만, REQ-NFR-003)
 - `weekly_record_done`: 그 주 주간 기록(6-4)을 **하나라도** 저장했으면 true
 - `weekly_survey_done`: 그 주(월~일, KST)에 가입 설문(`ONBOARDING`)이나 주간 재설문(`WEEKLY`)을 했으면 true. `EDIT`(정보 수정)는 안 셈 (12-3 재설문 알림 기준과 같게). S-11 진입 카드가 "이번 주 설문 완료"로 바뀌는 기준 (12/1). 같은 주에 두 번 해도 막지 않음
 - `week_start`가 월요일이 아니면 422 `"week_start는 그 주 월요일 날짜로 보내 주세요."`. 설문 전이어도 200 (`priority_disease: null`, `latest_risk: []`)
