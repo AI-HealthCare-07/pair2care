@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 
 from tortoise import BaseDBAsyncClient
+from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
 
 from app.models.challenge_checks import ChallengeCheck
@@ -12,6 +13,7 @@ from app.models.challenge_participants import (
     ParticipantStatus,
 )
 from app.models.challenges import Challenge, ChallengeStatus
+from app.models.pairs import Pair, PairStatus
 
 VISIBLE_STATUSES = (
     ParticipantStatus.INVITED,
@@ -196,7 +198,8 @@ class ChallengeRepository:
     async def lock_challenge(self, challenge_id: int, using_db: BaseDBAsyncClient) -> Challenge | None:
         """챌린지 행 잠금 (SELECT … FOR UPDATE). 종료(8-8)·체크(8-10) 같은 챌린지 쓰기의 첫 문장 → 서로 한 줄로 섬.
 
-        후속 join·leave·continue-solo도 이 잠금을 먼저 (잠금 순서 : challenges 행 → 참여·체크). 없으면 None
+        join·decline·continue-solo도 이 잠금을 먼저 (잠금 순서 : challenges 행 → 참여·체크). 없으면 None.
+        8-6 끊기만 짝꿍 행을 먼저 잠근 뒤 이 행을 잠금 (pairs → challenges, 거꾸로 잡는 흐름 없음)
         """
         return await Challenge.filter(id=challenge_id).using_db(using_db).select_for_update().first()
 
@@ -225,6 +228,148 @@ class ChallengeRepository:
             Challenge.filter(id=challenge_id)
             .using_db(using_db)
             .update(status=ChallengeStatus.ENDED, ended_at=ended_at, updated_at=ended_at)
+        )
+
+    async def lock_accepted_pairs(self, pair_keys: list[str], using_db: BaseDBAsyncClient) -> dict[str, int]:
+        """8-7 초대 대상과의 ACCEPTED 짝꿍 행 잠금 → {pair_key: pairs.id}. 없는 키는 빠짐 (짝꿍 아님).
+
+        id 순으로 잠가서 8-6 끊기(같은 pairs 행 잠금)와 한 줄로 섬 → 만드는 도중 끊긴 짝꿍을 초대하지 않음
+        """
+        pairs = (
+            await Pair.filter(pair_key__in=pair_keys, status=PairStatus.ACCEPTED)
+            .using_db(using_db)
+            .select_for_update()
+            .order_by("id")
+        )
+        return {pair.pair_key: pair.id for pair in pairs if pair.pair_key is not None}
+
+    async def create_shared(
+        self,
+        *,
+        user_id: int,
+        template_id: int | None,
+        title: str,
+        times_per_week: int,
+        starts_on: date,
+        ends_on: date | None,
+        joined_at: datetime,
+        pair_id: int | None,
+        invite_user_ids: list[int],
+        using_db: BaseDBAsyncClient,
+    ) -> Challenge:
+        """8-7 PAIR·GROUP : 챌린지 + 호스트 JOINED + 초대 대상 INVITED (짝꿍 행을 잠근 트랜잭션 안에서 부름)."""
+        challenge = await Challenge.create(
+            created_by_id=user_id,
+            challenge_template_id=template_id,
+            pair_id=pair_id,
+            title=title,
+            times_per_week=times_per_week,
+            starts_on=starts_on,
+            ends_on=ends_on,
+            status=ChallengeStatus.ACTIVE,
+            using_db=using_db,
+        )
+        await ChallengeParticipant.create(
+            challenge_id=challenge.id,
+            user_id=user_id,
+            status=ParticipantStatus.JOINED,
+            joined_at=joined_at,
+            using_db=using_db,
+        )
+        await ChallengeParticipant.bulk_create(
+            [
+                ChallengeParticipant(challenge_id=challenge.id, user_id=invited_id, status=ParticipantStatus.INVITED)
+                for invited_id in invite_user_ids
+            ],
+            using_db=using_db,
+        )
+        return challenge
+
+    async def join_challenge(
+        self, participant_id: int, times_per_week: int | None, joined_at: datetime, using_db: BaseDBAsyncClient
+    ) -> None:
+        """8-8 join : INVITED → JOINED, 수락 시각, 개인 목표(null이면 챌린지 기본값). update()는 auto_now가 안 돌아 직접 넣음."""
+        await (
+            ChallengeParticipant.filter(id=participant_id)
+            .using_db(using_db)
+            .update(
+                status=ParticipantStatus.JOINED,
+                joined_at=joined_at,
+                times_per_week=times_per_week,
+                updated_at=joined_at,
+            )
+        )
+
+    async def decline_invite(self, participant_id: int, declined_at: datetime, using_db: BaseDBAsyncClient) -> None:
+        """8-8 decline : INVITED → LEFT (행은 남김)."""
+        await (
+            ChallengeParticipant.filter(id=participant_id)
+            .using_db(using_db)
+            .update(status=ParticipantStatus.LEFT, updated_at=declined_at)
+        )
+
+    async def get_pair_statuses(
+        self, pair_ids: list[int], using_db: BaseDBAsyncClient | None = None
+    ) -> dict[int, PairStatus]:
+        """짝꿍 관계 상태를 한 번에 (8-9 decision_required, 8-8 join·체크). 잠그지 않는 일반 조회.
+
+        챌린지 쪽 흐름은 짝꿍 행을 잠그지 않음 → 잠금 순서가 늘 pairs → challenges 한 방향 (8-6 끊기만 둘 다 잠금)
+        """
+        if not pair_ids:
+            return {}
+        rows = await Pair.filter(id__in=pair_ids).using_db(using_db).values_list("id", "status")
+        return {pair_id: PairStatus(pair_status) for pair_id, pair_status in rows}
+
+    async def list_participant_statuses(
+        self, challenge_id: int, using_db: BaseDBAsyncClient
+    ) -> dict[int, ParticipantStatus]:
+        """{user_id: 참여 상태}. 챌린지 행을 잠근 뒤 같은 트랜잭션에서 읽음 (decision_required 판단)."""
+        rows = (
+            await ChallengeParticipant.filter(challenge_id=challenge_id)
+            .using_db(using_db)
+            .values_list("user_id", "status")
+        )
+        return {user_id: ParticipantStatus(participant_status) for user_id, participant_status in rows}
+
+    async def lock_running_pair_challenges(self, pair_id: int, today: date, using_db: BaseDBAsyncClient) -> list[int]:
+        """8-6 끊기 : 이 짝꿍 관계로 묶인 진행 중(ACTIVE, 종료일 안 지남) 1:1 챌린지 행을 id 순으로 잠금 → id 목록.
+
+        짝꿍 행을 잠근 뒤 부름 (잠금 순서 pairs → challenges → 참여 행). id 순이라 여러 챌린지를 잠가도 순서가 같음
+        """
+        challenges = (
+            await Challenge.filter(pair_id=pair_id, status=ChallengeStatus.ACTIVE)
+            .filter(Q(ends_on__isnull=True) | Q(ends_on__gte=today))
+            .using_db(using_db)
+            .select_for_update()
+            .order_by("id")
+        )
+        return [challenge.id for challenge in challenges]
+
+    async def lock_participants(self, challenge_id: int, using_db: BaseDBAsyncClient) -> list[ChallengeParticipant]:
+        """참여 행을 잠그고 최신 값으로 읽음 (FOR UPDATE는 트랜잭션 시작 때 본 옛 값이 아니라 커밋된 최신 행을 봄)."""
+        return (
+            await ChallengeParticipant.filter(challenge_id=challenge_id)
+            .using_db(using_db)
+            .select_for_update()
+            .order_by("id")
+        )
+
+    async def mark_left(self, participant_id: int, left_at: datetime, using_db: BaseDBAsyncClient) -> None:
+        """8-6 끊기로 챌린지에서 빠짐 : → LEFT. 참여 행·체크는 지우지 않음 (기록 보존)."""
+        await (
+            ChallengeParticipant.filter(id=participant_id)
+            .using_db(using_db)
+            .update(status=ParticipantStatus.LEFT, updated_at=left_at)
+        )
+
+    async def continue_solo(
+        self, challenge_id: int, owner_id: int, updated_at: datetime, using_db: BaseDBAsyncClient
+    ) -> None:
+        """8-8 continue-solo : pair_id를 비워 혼자 챌린지로, 고른 사람이 호스트 (12/15 결정 ④). 참여·체크는 그대로."""
+        await (
+            Challenge.filter(id=challenge_id)
+            .using_db(using_db)
+            .update(pair_id=None, created_by_id=owner_id, updated_at=updated_at)
         )
 
     async def list_active_joined(self, user_id: int) -> list[tuple[Challenge, ChallengeParticipant]]:

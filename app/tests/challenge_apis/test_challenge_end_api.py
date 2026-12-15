@@ -189,17 +189,23 @@ class TestChallengeEndAPI(TestCase):
         assert (await Challenge.get(id=challenge_id)).status == ChallengeStatus.ACTIVE
 
     async def test_solo_creation_never_leaves_pending_invites(self) -> None:
-        # 미수락 초대 정책은 후속 짝꿍 작업에서 정함. 지금 8-7은 SOLO만 만들고 초대를 받지 않아 INVITED가 생기지 않음
+        # SOLO는 초대를 받지 않아 INVITED가 생기지 않음. 거절된 만들기 요청도 INVITED를 남기지 않음
+        # (8-7 : SOLO에 초대 대상 422, 짝꿍이 아닌 사람을 PAIR로 초대 409)
         async with new_client() as client:
             me = await login(client, "end-solo-premise@example.com")
             other = await make_user("end-solo-premise-other@example.com")
             created = await client.post(URL, json={"title": "걷기", "times_per_week": 2, "mode": "SOLO"})
-            rejected = await client.post(
+            solo_with_invite = await client.post(
+                URL, json={"title": "혼자 걷기", "times_per_week": 2, "mode": "SOLO", "invite_user_ids": [other.id]}
+            )
+            not_my_pair = await client.post(
                 URL, json={"title": "같이 걷기", "times_per_week": 2, "mode": "PAIR", "invite_user_ids": [other.id]}
             )
 
         assert created.status_code == status.HTTP_201_CREATED
-        assert rejected.status_code == status.HTTP_400_BAD_REQUEST
+        assert solo_with_invite.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert not_my_pair.status_code == status.HTTP_409_CONFLICT
+        assert await Challenge.filter(created_by_id=me.id).count() == 1  # 거절된 두 요청은 아무것도 만들지 않음
         participants = await ChallengeParticipant.filter(challenge_id=created.json()["id"]).values_list(
             "user_id", "status"
         )

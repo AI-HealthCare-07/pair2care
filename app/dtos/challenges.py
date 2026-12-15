@@ -24,6 +24,12 @@ class ChallengeCreateRequest(BaseModel):
     invite_user_ids: list[int] = Field(default_factory=list)
 
 
+class ChallengeJoinRequest(BaseModel):
+    """8-8 join. 개인 목표(1~7), 안 보내면 챌린지 기본값."""
+
+    times_per_week: int | None = Field(default=None, ge=1, le=7)
+
+
 class ChallengeCheckRequest(BaseModel):
     """8-10. 챌린지 완료 체크 요청."""
 

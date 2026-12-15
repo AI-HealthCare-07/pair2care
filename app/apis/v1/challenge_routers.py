@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Response, status
 from fastapi.responses import ORJSONResponse
 
 from app.dependencies.security import get_request_user
-from app.dtos.challenges import ChallengeCheckRequest, ChallengeCreateRequest, ChallengeView
+from app.dtos.challenges import ChallengeCheckRequest, ChallengeCreateRequest, ChallengeJoinRequest, ChallengeView
 from app.models.challenges import ChallengeStatus
 from app.models.users import User
 from app.services.challenges import ChallengeService
@@ -24,7 +24,7 @@ async def create_challenge(
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[ChallengeService, Depends(ChallengeService)],
 ) -> dict[str, Any]:
-    """8-7. SOLO 챌린지 생성."""
+    """8-7. 챌린지 생성 (SOLO, PAIR·GROUP은 나와 ACCEPTED 짝꿍만 초대)."""
     return await service.create(user, data)
 
 
@@ -55,8 +55,41 @@ async def end_challenge(
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[ChallengeService, Depends(ChallengeService)],
 ) -> dict[str, Any]:
-    """8-8. 챌린지 끝내기 (호스트, JOINED가 나 혼자일 때만). 200이면 상세(8-9)와 같은 본문. 404·403·409"""
+    """8-8. 챌린지 끝내기 (호스트, JOINED가 나 혼자일 때만. 1:1에서 짝꿍이 빠져 고르는 중이면 남은 사람 누구나).
+    200이면 상세(8-9)와 같은 본문. 404·403·409"""
     return await service.end(user, challenge_id)
+
+
+@challenge_router.post("/{challenge_id}/continue-solo")
+async def continue_solo_challenge(
+    challenge_id: int,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[ChallengeService, Depends(ChallengeService)],
+) -> dict[str, Any]:
+    """8-8. 1:1에서 짝꿍이 빠진 뒤 혼자 계속 (pair_id를 비움, 고른 사람이 호스트). 200이면 상세(8-9). 404·409"""
+    return await service.continue_solo(user, challenge_id)
+
+
+@challenge_router.post("/{challenge_id}/join")
+async def join_challenge(
+    challenge_id: int,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[ChallengeService, Depends(ChallengeService)],
+    data: ChallengeJoinRequest | None = None,
+) -> dict[str, Any]:
+    """8-8. 초대 수락 (초대받은 사람). 200이면 상세(8-9)와 같은 본문. 404·409·422"""
+    return await service.join(user, challenge_id, data.times_per_week if data is not None else None)
+
+
+@challenge_router.post("/{challenge_id}/decline", status_code=status.HTTP_204_NO_CONTENT)
+async def decline_challenge(
+    challenge_id: int,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[ChallengeService, Depends(ChallengeService)],
+) -> Response:
+    """8-8. 초대 거절 (초대받은 사람) INVITED → LEFT. 204. 404·409"""
+    await service.decline(user, challenge_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @challenge_router.post("/{challenge_id}/checks")
