@@ -10,6 +10,7 @@
 
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
+import { isChatEnabled } from '../api/chat'
 import { ApiError } from '../api/client'
 import { getDailyPoints, getDashboardSummary, setMockDashboardScenario, type DashboardSummary, type DayPoint, type SummaryLog } from '../api/dashboard'
 import { listHealthLogs, type HealthLog } from '../api/healthLogs'
@@ -108,7 +109,8 @@ function RecordCard({ type, week }: { type: RecordType; week?: SummaryLog }) {
       )}
       {load && 'logs' in load && <WeekSummary type={type} log={week} />}
       {load && 'logs' in load && <RecordHistory type={type} logs={load.logs} days={load.days} from={load.from} />}
-      {load && 'logs' in load && week && (
+      {/* 챗봇을 꺼 두면 /chat이 /home으로 보내서 칩도 숨김 (#426 CodeRabbit) */}
+      {isChatEnabled && load && 'logs' in load && week && (
         <Link className="ui-chip record-chip" to={`/chat?q=${encodeURIComponent(compareQuestion(type))}`}>
           지난주랑 비교해 줘
         </Link>
