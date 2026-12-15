@@ -179,6 +179,14 @@ describe('impossibleValueText (서버가 422로 막는 값은 확인 창 없이 
     expect(impossibleValueText('BLOOD_GLUCOSE', 700)).toBe('혈당은 40~600 사이로 입력해 주세요.')
   })
 
+  it('소수는 서버처럼 정수로 입력하라고 막음 (#425 현지 리뷰 : 185.5가 확인 창부터 뜸)', () => {
+    expect(impossibleValueText('BLOOD_PRESSURE', 185.5, 90)).toBe('수축기 혈압은 정수로 입력해 주세요.')
+    expect(impossibleValueText('BLOOD_PRESSURE', 130, 85.5)).toBe('이완기 혈압은 정수로 입력해 주세요.')
+    expect(impossibleValueText('BLOOD_GLUCOSE', 105.2)).toBe('혈당은 정수로 입력해 주세요.')
+    expect(impossibleValueText('BLOOD_PRESSURE', 999.5, 85.5)).toBe('수축기 혈압은 60~260 사이로 입력해 주세요.') // 범위가 먼저
+    expect(impossibleValueText('BLOOD_PRESSURE', 132.0, 85)).toBeNull()
+  })
+
   it('경계값과 평소 범위를 벗어난 값(확인 창 대상)은 막지 않음', () => {
     expect(impossibleValueText('BLOOD_PRESSURE', 260, 160)).toBeNull()
     expect(impossibleValueText('BLOOD_PRESSURE', 190, 125)).toBeNull()
