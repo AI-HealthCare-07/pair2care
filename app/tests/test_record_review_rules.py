@@ -238,6 +238,7 @@ def test_this_week_compares_with_last_week_until_same_weekday() -> None:
     facts = review_facts(this_week, last_week, THIS_MONDAY, TODAY, "this_week", "ALCOHOL").facts
 
     assert facts["vs_last_week_range"] == "11월 23일 ~ 11월 25일"
+    assert facts["compare_name"] == "지난주 같은 요일까지"
     assert facts["vs_last_week"] == {"ALCOHOL": {"total": {"direction": "DOWN", "difference": 1.0}}}
 
 
@@ -248,6 +249,8 @@ def test_last_week_compares_whole_weeks() -> None:
     facts = review_facts(last, before, date(2026, 11, 23), TODAY, "last_week", "ALCOHOL").facts
 
     assert facts["vs_last_week_range"] == "11월 16일 ~ 11월 22일"
+    # 지난주를 물으면 비교한 주는 "그 전 주". LLM이 둘 다 "지난주"라고 부르던 것 (12/15 운영 확인)
+    assert facts["compare_name"] == "그 전 주"
     assert facts["vs_last_week"] == {"ALCOHOL": {"total": {"direction": "DOWN", "difference": 8.0}}}
 
 
