@@ -195,7 +195,9 @@ def daily_logs(user: User, now: datetime, rng: random.Random) -> list[HealthLog]
             systolic = round(142 - 12 * progress + rng.randint(-3, 3))
             diastolic = round(92 - 8 * progress + rng.randint(-2, 2))
             logs.append(make_log(user, HealthLogType.BLOOD_PRESSURE, systolic, at(7, 30), value2=diastolic))
-        else:  # 공복 혈당은 혈압 안 재는 날 (12/15 운영 데모에 혈당 기록이 없어 혈당 탭이 비었음)
+        # 공복 혈당은 혈압 안 재는 날 + 오늘 (12/15 운영 데모에 혈당이 없어 혈당 탭이 비었음)
+        # 오늘도 넣어야 월요일에 시드해도 이번 주 기록이 있음 (#428 현영, CodeRabbit)
+        if days_ago % 2 == 1 or days_ago == 0:
             glucose = round(118 - 14 * progress + glucose_rng.randint(-4, 4))
             logs.append(make_log(user, HealthLogType.BLOOD_GLUCOSE, glucose, at(7, 35)))
         if days_ago % 7 == 0:
