@@ -74,6 +74,14 @@ ml = [
 torch = [
     { index = "pytorch-cpu" },
 ]
+# torchvision·torchaudio도 같은 CPU 저장소에서 받아야 torch +cpu 빌드와 짝이 맞음
+# (PyPI torchvision은 CUDA torch용이라 같이 쓰면 torchvision::nms 연산자가 없다고 터짐)
+torchvision = [
+    { index = "pytorch-cpu" },
+]
+torchaudio = [
+    { index = "pytorch-cpu" },
+]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
