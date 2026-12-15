@@ -8,6 +8,7 @@ import subprocess
 import sys
 from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
@@ -124,6 +125,22 @@ def test_tool_shape() -> None:
     assert tool.args_model is RecordReviewArgs
     for phrase in ("challenge_progress", "risk_explain", "meal_record", "severe_bp_count", "missing_dates", "UP"):
         assert phrase in tool.description
+
+
+def test_description_takes_better_or_worse_questions() -> None:
+    # 12/15 운영 확인: "지난주보다 혈압 좋아졌어?"에 도구를 안 골라 도움말 답이 나옴.
+    # 좋고 나쁨을 물어도 이 Tool이 받아서 방향과 차이로 답한다고 적어 둠 (좋아졌다는 말은 여전히 금지어)
+    description = RecordReviewTool().description
+
+    assert "좋아졌어?" in description
+    assert "방향과 차이" in description
+
+
+def test_answer_prompt_does_not_call_future_days_missing() -> None:
+    # 12/15 운영 확인: 이번 주 걸음 답 끝에 "나머지 날은 기록이 없어요" (16~20일은 아직 안 온 날)
+    prompt = (Path(__file__).parents[1] / "prompts" / "chatbot_answer.txt").read_text(encoding="utf-8")
+
+    assert "오늘 이후 날" in prompt
 
 
 def test_tools_package_import_registers_record_review_tool() -> None:
