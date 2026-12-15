@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { readCrisisNotice } from '../api/crisisNotice'
 import { hasPreviousEntry, withoutRouteState } from '../navigation/historyState'
@@ -50,6 +50,14 @@ export default function ChallengeDetailPage() {
   const [loadKey, setLoadKey] = useState(0) // 끝낸 뒤 상세를 다시 부름
   const [managing, setManaging] = useState<'end' | 'delete' | null>(null)
   const [manageError, setManageError] = useState('')
+  // 끝내기, 삭제 응답이 왔을 때 아직 이 챌린지 화면인지 (떠난 뒤 이동, 상태 갱신이 일어나지 않게, #410 CodeRabbit)
+  const activeId = useRef(challengeId)
+  useEffect(() => {
+    activeId.current = challengeId
+    return () => {
+      activeId.current = Number.NaN
+    }
+  }, [challengeId])
 
   useEffect(() => {
     if (!isPairChallengeEnabled || !Number.isSafeInteger(challengeId) || challengeId < 1) return
@@ -68,7 +76,9 @@ export default function ChallengeDetailPage() {
     if (!Number.isSafeInteger(challengeId) || challengeId < 1) return
     const controller = new AbortController()
     void readChallenge(challengeId, controller.signal).then((challenge) => {
-      if (!controller.signal.aborted) setResult(challenge)
+      if (controller.signal.aborted) return
+      setResult(challenge)
+      setError('') // 끝낸 뒤 다시 부르다 실패했던 오류도 지움
     }).catch((problem: unknown) => {
       if (!controller.signal.aborted) setError(problem instanceof Error ? problem.message : '챌린지를 불러오지 못했어요.')
     })
@@ -115,18 +125,22 @@ export default function ChallengeDetailPage() {
   // 삭제 : 되돌릴 수 없어서 확인을 받고, 지운 뒤엔 목록으로 (뒤로 가기로 지운 화면에 오지 않게 replace)
   async function manage(action: 'end' | 'delete') {
     if (managing || !window.confirm(action === 'end' ? END_CONFIRM : DELETE_CONFIRM)) return
+    const startedFor = challengeId
     setManaging(action)
     setManageError('')
     try {
       if (action === 'end') {
-        await endChallenge(challengeId)
+        await endChallenge(startedFor)
+        if (activeId.current !== startedFor) return
+        // 다시 불러오기가 실패해도 끝난 상태로 그려서, 끝내기를 또 눌러 409가 나지 않게 (#410 CodeRabbit)
+        setResult((current) => (current?.id === startedFor ? { ...current, isOver: true, canCheck: false } : current))
         setLoadKey((key) => key + 1)
       } else {
-        await deleteChallenge(challengeId)
-        navigate('/challenges', { replace: true })
+        await deleteChallenge(startedFor)
+        if (activeId.current === startedFor) navigate('/challenges', { replace: true })
       }
     } catch (problem) {
-      setManageError(problem instanceof Error ? problem.message : '처리하지 못했어요. 잠시 후 다시 시도해 주세요.')
+      if (activeId.current === startedFor) setManageError(problem instanceof Error ? problem.message : '처리하지 못했어요. 잠시 후 다시 시도해 주세요.')
     } finally {
       setManaging(null)
     }
