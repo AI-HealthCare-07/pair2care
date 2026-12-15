@@ -1,5 +1,5 @@
 // frontend/src/api/meals.test.ts
-// 식단 API가 서버에 아직 없을 때(404·405) 화면을 "준비 중"으로 바꾸는 판정, 서버 기본 오류 문구 바꾸기
+// 식단 API가 서버에 아직 없을 때(404) 화면을 "준비 중"으로 바꾸는 판정, 서버 기본 오류 문구 바꾸기
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiFetch } from './client'
@@ -25,8 +25,8 @@ describe('isMealFeatureMissing', () => {
     expect(isMealFeatureMissing(new MealApiError(404, 'Not Found'))).toBe(true)
   })
 
-  it('405도 준비 중으로 봄 (POST /meals만 있고 10-3 GET 목록이 없을 때, 12/15 운영)', () => {
-    expect(isMealFeatureMissing(new MealApiError(405, 'Method Not Allowed'))).toBe(true)
+  it('405는 준비 중으로 보지 않음 (12/15 운영: POST /meals는 되고 10-3 GET 목록만 405라, 올리기까지 막히면 안 됨)', () => {
+    expect(isMealFeatureMissing(new MealApiError(405, 'Method Not Allowed'))).toBe(false)
   })
 
   it('다른 상태 코드나 일반 오류는 준비 중이 아님', () => {

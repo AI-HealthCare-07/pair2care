@@ -42,10 +42,11 @@ export class MealApiError extends Error {
 /**
  * 식단 API(10-x)가 서버에 아직 없으면 목록 조회도 404 → 화면은 "준비 중"으로 보여 줌 (12/4 운영 확인).
  * 10-3 목록은 데이터가 없어도 200 + 빈 목록이라, 404는 라우터가 없다는 뜻으로만 씀.
- * 405도 같음: 같은 주소에 다른 메서드만 있을 때 (POST /meals만 있고 GET 목록이 없던 12/15 운영)
+ * 405는 넣지 않음: POST /meals(올리기)는 되고 GET 목록만 없을 때라(12/15 운영), 준비 중으로 보면 올리기까지 막힘.
+ * 이때 목록 오류 줄은 errorText가 "아직 준비 중인 기능이에요"로 바꿔 보여 줌
  */
 export function isMealFeatureMissing(err: unknown): boolean {
-  return err instanceof MealApiError && (err.status === 404 || err.status === 405)
+  return err instanceof MealApiError && err.status === 404
 }
 
 const DEFAULT_ERROR_TEXT = '요청을 처리하지 못했어요.'
