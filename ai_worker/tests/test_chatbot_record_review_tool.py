@@ -156,3 +156,14 @@ def test_tools_package_import_registers_record_review_tool() -> None:
         "assert type(TOOLS['record_review']).__name__ == 'RecordReviewTool'"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_description_leaves_diagnosis_criteria_questions() -> None:
+    # 12/15 성은 배포 점검: "고혈압 기준", "당뇨 기준"에 이번 주 기록 요약으로 답함
+    assert "진단 기준을 물으면" in RecordReviewTool().description
+
+
+def test_answer_prompt_keeps_alert_meaning() -> None:
+    prompt = (Path(__file__).parents[1] / "prompts" / "chatbot_answer.txt").read_text(encoding="utf-8")
+
+    assert "진단 기준 아님" in prompt
