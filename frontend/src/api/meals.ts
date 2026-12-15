@@ -71,7 +71,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export interface MealTaskResponse {
   meal_id: number
   task_id: string
-  status: 'PENDING'
+  /** 보통 PENDING. 큐 응답만 잃고 워커가 먼저 가져간 경우엔 지금 상태 (api.md 10-1) */
+  status: MealStatus
 }
 
 /** 10-1 POST /meals (multipart). 202 + task_id. 503이면 task_id 없음 → SSE 기다리지 않음 */
