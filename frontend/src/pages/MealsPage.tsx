@@ -37,7 +37,7 @@ export default function MealsPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
-  // 서버에 식단 API가 아직 없음 (404) → 오류 대신 준비 중 안내, 올리기 막음
+  // 서버에 식단 API가 아직 없음 (404·405) → 오류 대신 준비 중 안내, 올리기 막음
   const [unavailable, setUnavailable] = useState(false)
 
   const load = useCallback(async () => {

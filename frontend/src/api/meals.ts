@@ -41,16 +41,31 @@ export class MealApiError extends Error {
 
 /**
  * 식단 API(10-x)가 서버에 아직 없으면 목록 조회도 404 → 화면은 "준비 중"으로 보여 줌 (12/4 운영 확인).
- * 10-3 목록은 데이터가 없어도 200 + 빈 목록이라, 404는 라우터가 없다는 뜻으로만 씀
+ * 10-3 목록은 데이터가 없어도 200 + 빈 목록이라, 404는 라우터가 없다는 뜻으로만 씀.
+ * 405도 같음: 같은 주소에 다른 메서드만 있을 때 (POST /meals만 있고 GET 목록이 없던 12/15 운영)
  */
 export function isMealFeatureMissing(err: unknown): boolean {
-  return err instanceof MealApiError && err.status === 404
+  return err instanceof MealApiError && (err.status === 404 || err.status === 405)
+}
+
+const DEFAULT_ERROR_TEXT = '요청을 처리하지 못했어요.'
+const NOT_READY_TEXT = '아직 준비 중인 기능이에요. 조금만 기다려 주세요.'
+const HANGUL = /[가-힣]/
+
+/**
+ * 화면에 보여 줄 오류 문구. 우리 서버가 쓴 detail은 한글이라 그대로 쓰고,
+ * 한글이 없으면 FastAPI 기본 문구("Not Found", "Method Not Allowed" 등)라 사용자 문구로 바꿈 (12/15 운영)
+ */
+function errorText(status: number, detail: string | null): string {
+  if (detail && HANGUL.test(detail)) return detail
+  if (status === 404 || status === 405) return NOT_READY_TEXT
+  return DEFAULT_ERROR_TEXT
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await apiFetch(path, options)
   if (!res.ok) {
-    let detail = '요청을 처리하지 못했어요.'
+    let detail: string | null = null
     try {
       const body = (await res.json()) as Partial<ApiErrorBody>
       // 422(검증 오류)는 detail이 배열일 수 있어서 문자열일 때만 사용
@@ -58,7 +73,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     } catch {
       // 본문이 JSON이 아니면 기본 문구
     }
-    throw new MealApiError(res.status, detail)
+    throw new MealApiError(res.status, errorText(res.status, detail))
   }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
