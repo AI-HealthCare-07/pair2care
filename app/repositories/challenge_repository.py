@@ -250,3 +250,23 @@ class ChallengeRepository:
         for challenge_id, checked_on in rows:
             dates.setdefault(challenge_id, []).append(checked_on)
         return dates
+
+    async def list_joined_members(self, challenge_id: int) -> list[dict]:
+        """8-11 JOINED 참여자의 user_id·닉네임·개인 목표·수락 시각 (닉네임까지 한 번에, 사람마다 따로 읽지 않음)."""
+        return await (
+            ChallengeParticipant.filter(challenge_id=challenge_id, status=ParticipantStatus.JOINED)
+            .order_by("id")
+            .values("user_id", "times_per_week", "joined_at", nickname="user__nickname")
+        )
+
+    async def checked_dates_by_user(self, challenge_id: int, week_start: date, week_end: date) -> dict[int, list[date]]:
+        """8-11 그 주 [week_start, week_end) 이 챌린지의 체크를 사람별로 (한 번에 조회)."""
+        rows = (
+            await ChallengeCheck.filter(challenge_id=challenge_id, checked_on__gte=week_start, checked_on__lt=week_end)
+            .order_by("checked_on")
+            .values_list("user_id", "checked_on")
+        )
+        dates: dict[int, list[date]] = defaultdict(list)
+        for user_id, checked_on in rows:
+            dates[user_id].append(checked_on)
+        return dates

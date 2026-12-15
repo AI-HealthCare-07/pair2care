@@ -5,6 +5,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
+from fastapi.exceptions import RequestValidationError
 from tortoise import BaseDBAsyncClient
 from tortoise.transactions import in_transaction
 
@@ -16,7 +17,7 @@ from app.models.challenges import Challenge, ChallengeStatus
 from app.models.users import User
 from app.repositories.challenge_repository import ChallengeRepository
 from app.repositories.challenge_template_repository import ChallengeTemplateRepository
-from app.services.challenge_progress import week_progress
+from app.services.challenge_progress import MemberWeek, is_week_start, team_progress, week_progress
 from app.services.challenge_rules import (
     active_week_counts,
     actual_end_date,
@@ -35,6 +36,26 @@ KST = ZoneInfo("Asia/Seoul")
 CRISIS_TITLE_SHARED_DETAIL = (
     "함께하는 챌린지 이름은 짝꿍에게 보여서 이 표현은 쓸 수 없어요. 혼자 하기로 만들거나 이름을 바꿔 주세요."
 )
+
+
+def week_range_end(week_start: date) -> date:
+    """8-11 week_start 검사 → 다음 주 월요일. 월요일이 아니거나 다음 주를 만들 수 없는 끝 날짜(9999-12-27)는
+    날짜 형식 오류와 같은 FastAPI 기본 422 (값만 봐도 틀린 요청이라 권한 404보다 먼저)."""
+    try:
+        if not is_week_start(week_start):
+            raise ValueError("월요일이 아님")
+        return week_start + timedelta(days=7)
+    except (ValueError, OverflowError) as error:
+        raise RequestValidationError(
+            [
+                {
+                    "type": "value_error",
+                    "loc": ("query", "week_start"),
+                    "msg": "주의 시작인 월요일 날짜를 보내 주세요.",
+                    "input": week_start.isoformat(),
+                }
+            ]
+        ) from error
 
 
 def challenge_mode(challenge: Challenge, participants: list[ChallengeParticipant]) -> str:
@@ -150,6 +171,31 @@ class ChallengeService:
             "my_checks": [],
             "crisis_notice": crisis_notice,
         }
+
+    async def team_progress(self, user: User, challenge_id: int, week_start: date) -> dict:
+        """8-11 함께 채운 칸. 권한은 상세(8-9)와 같음 : 내가 INVITED·JOINED가 아니면 404 (있는지도 모르게).
+
+        칸에는 JOINED만 (INVITED·LEFT는 빼고, 나간 사람의 체크 행은 지우지 않음). 쿼리 수는 참여자 수와 상관없이 고정
+        """
+        week_end = week_range_end(week_start)
+        repo = ChallengeRepository()
+        result = await repo.get_for_user(challenge_id, user.id)
+        if result is None:
+            raise HTTPException(status_code=404, detail="챌린지를 찾을 수 없어요.")
+        challenge, _ = result
+        joined = await repo.list_joined_members(challenge_id)
+        dates = await repo.checked_dates_by_user(challenge_id, week_start, week_end)
+        members = [
+            MemberWeek(
+                user_id=row["user_id"],
+                nickname=row["nickname"],
+                target=row["times_per_week"] if row["times_per_week"] is not None else challenge.times_per_week,
+                joined_at=row["joined_at"],
+                checked_dates=dates.get(row["user_id"], []),
+            )
+            for row in joined
+        ]
+        return team_progress(week_start, user.id, members)
 
     async def get_detail(self, user: User, challenge_id: int) -> dict:
         """8-9. 챌린지 상세 조회."""

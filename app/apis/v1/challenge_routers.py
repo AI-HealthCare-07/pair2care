@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from fastapi.responses import ORJSONResponse
 
 from app.dependencies.security import get_request_user
@@ -47,6 +47,17 @@ async def get_challenge_detail(
 ) -> dict[str, Any]:
     """8-9. 챌린지 상세 조회."""
     return await service.get_detail(user, challenge_id)
+
+
+@challenge_router.get("/{challenge_id}/progress")
+async def get_challenge_progress(
+    challenge_id: int,
+    week_start: Annotated[date, Query()],
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[ChallengeService, Depends(ChallengeService)],
+) -> dict[str, Any]:
+    """8-11. 함께 채운 칸 (JOINED 사람별 min(체크, 목표)의 합 ÷ 목표의 합). week_start는 필수 월요일, 아니면 422. 404"""
+    return await service.team_progress(user, challenge_id, week_start)
 
 
 @challenge_router.post("/{challenge_id}/end")
