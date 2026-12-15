@@ -3,7 +3,7 @@
 from datetime import date, datetime, time, timedelta
 from typing import Any, Final
 
-from app.models.health_logs import HealthLogType
+from app.models.health_logs import HealthLog, HealthLogType
 from app.models.health_profiles import HealthProfile, SurveyKind
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
 from app.models.users import User
@@ -26,6 +26,7 @@ from app.services.dashboard_rules import (
 )
 from app.services.health_log_rules import KST, RULES, kst_day_range, unprocessable
 from app.services.prediction.service import explain_of
+from app.services.record_review_rules import week_comparison
 
 UNKNOWN_TYPE_DETAIL: Final = "알 수 없는 기록 종류예요."
 WEEKLY_TYPE_DETAIL: Final = "주간 기록은 주간 기록 API로 조회해 주세요."
@@ -38,6 +39,15 @@ MAX_RANGE_DAYS: Final = 366
 MAX_RAW_POINTS: Final = 1000  # raw는 6-2와 같은 한도
 MAX_BUCKET_ROWS: Final = 20000  # 묶을 때는 점이 줄어서 넉넉히 (하루 50번 × 366일 정도)
 WEEKLY_TYPES: Final = [log_type for log_type, rule in RULES.items() if rule.is_weekly]
+
+
+def logs_with_comparison(
+    week_logs: list[HealthLog], last_week_logs: list[HealthLog], week_start: date, today: date
+) -> dict[str, dict[str, Any]]:
+    """7-3 logs : 종류별 요약 + vs_last_week (두 주 모두 기록한 값만, 없으면 null. 컨디션은 늘 null)."""
+    logs = summarize_week_logs(week_logs)
+    comparison = week_comparison(week_logs, last_week_logs, week_start, today)
+    return {kind: {**item, "vs_last_week": comparison.get(kind)} for kind, item in logs.items()}
 
 
 class DashboardService:
@@ -93,6 +103,10 @@ class DashboardService:
         week_logs = await self.log_repo.list_in_range(
             user.id, list(HealthLogType), week_from, week_from + timedelta(days=7), MAX_BUCKET_ROWS
         )
+        # M07 "지난주보다" (12/15 지연): 챗봇 기록 Tool과 같은 함수로 그 전 주와 비교
+        last_week_logs = await self.log_repo.list_in_range(
+            user.id, list(HealthLogType), week_from - timedelta(days=7), week_from, MAX_BUCKET_ROWS
+        )
         weekly_rows = await self.log_repo.list_at(user.id, WEEKLY_TYPES, week_from)
         priority = choose_priority_disease(latest_rows, managed)
 
@@ -109,7 +123,7 @@ class DashboardService:
                 for row in latest_rows
             ],
             "managed_diseases": [disease.value for disease in managed],
-            "logs": summarize_week_logs(week_logs),
+            "logs": logs_with_comparison(week_logs, last_week_logs, week_start, today_kst()),
             "weekly_record_done": bool(weekly_rows),
             # 그 주(월~일)에 가입 설문·주간 재설문을 했는지 → S-11 진입 카드 "이번 주 설문 완료" (12/1 현지 질문)
             # EDIT(정보 수정)는 빼고 12-3 재설문 알림 기준(ONBOARDING·WEEKLY)과 같게
