@@ -106,3 +106,9 @@ export function unusualLogsByDay(logs: HealthLog[], logType: DailyLogType): Map<
   }
   return byDay
 }
+
+/** 기록 항목 탭 줄의 ‹ › 버튼 한 번에 움직일 거리 (보이는 폭의 60%, 왼쪽은 음수) */
+export function tabScrollStep(direction: 'left' | 'right', visibleWidth: number): number {
+  const step = visibleWidth * 0.6
+  return direction === 'left' ? -step : step
+}
