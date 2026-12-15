@@ -30,6 +30,15 @@ class MealRepository:
         """내 식단만. 없거나 남의 id면 None → 404."""
         return await self._model.get_or_none(id=meal_id, user_id=user_id)
 
+    async def list_on_day(self, user_id: int, start: datetime, end: datetime) -> list[Meal]:
+        """10-3 [start, end)에 먹은 내 식단 전부 (분석 중·실패·고르기 전 포함). (eaten_at, id) 오름차순.
+
+        list_chosen_on_day와 같은 기간·정렬에서 '음식을 고른 식단만' 조건만 뺌 (그쪽은 10-9 누적용이라 그대로 둠)
+        """
+        return await self._model.filter(user_id=user_id, eaten_at__gte=start, eaten_at__lt=end).order_by(
+            "eaten_at", "id"
+        )
+
     async def list_chosen_on_day(self, user_id: int, start: datetime, end: datetime) -> list[Meal]:
         """[start, end)에 먹은, 음식을 고른 식단 (10-9 누적용). (eaten_at, id) 오름차순."""
         return await self._model.filter(

@@ -53,7 +53,7 @@ class TestMealDetailAPI(TestCase):
 
     async def make_meal(self, user: User, **values: Any) -> Meal:
         defaults: dict[str, Any] = {
-            "image_url": "https://example.com/meals/fake.jpg",
+            "image_url": f"meals/{user.id}/{'a' * 32}.jpg",  # 저장 키 (10-1 "사진 저장소")
             "eaten_at": datetime(2026, 11, 19, 12, 30, tzinfo=KST),
             "status": MealStatus.COMPLETED,
         }
@@ -99,7 +99,7 @@ class TestMealDetailAPI(TestCase):
         saved = await Meal.get(id=meal.id)
         assert response.json() == {
             "id": meal.id,
-            "image_url": "https://example.com/meals/fake.jpg",
+            "image_url": f"/api/v1/media/meals/{user.id}/{'a' * 32}.jpg",  # 키가 아니라 서명 URL (로컬은 media 주소)
             "eaten_at": "2026-11-19T12:30:00+09:00",
             "category": "MEAL",
             "status": "COMPLETED",
