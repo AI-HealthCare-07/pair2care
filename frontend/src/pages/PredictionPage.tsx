@@ -41,6 +41,7 @@ import {
   INVITE_CARD_TEXT,
   INVITE_CARD_TITLE,
   KNHANES_SOURCE_NOTICE,
+  HEALTH_AGE_METHOD_NOTICE,
   METHOD_TITLE,
   NEXT_ACTION_BUTTON,
   RETRY_BUSY,
@@ -273,6 +274,10 @@ export default function PredictionPage() {
               <p className="pred-info">
                 <InfoIcon className="pred-info__icon" size={18} />
                 <span>{SURVEY_LIMIT_NOTICE}</span>
+              </p>
+              <p className="pred-info">
+                <InfoIcon className="pred-info__icon" size={18} />
+                <span>{HEALTH_AGE_METHOD_NOTICE}</span>
               </p>
             </details>
             <MedicalNotice />
