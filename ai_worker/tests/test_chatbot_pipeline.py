@@ -11,7 +11,7 @@ from ai_worker.chatbot.answer_check import allowed_numbers, forbidden_hits, unkn
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, input_hold
 from ai_worker.chatbot.intent import classify_intent
 from ai_worker.chatbot.llm import ChatFormatError, ToolCall, Usage, parse_answer
-from ai_worker.chatbot.pipeline import answer_question, clean_history
+from ai_worker.chatbot.pipeline import answer_facts, answer_question, clean_history
 from ai_worker.chatbot.tool_base import ToolArgs, ToolContext, ToolResult
 from ai_worker.chatbot.tools.daily_action import DailyActionTool
 
@@ -169,6 +169,14 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert result.hold_reason is None
         assert result.answer.splitlines()[-1] == "record_review 기록이 없어요."
         assert result.tools == ["meal_record", "record_review"]
+        # 기록 없는 쪽은 이름만 no_record로 넘김 : 답에서 빼라고 (12/15 현지 E2E "나트륨은 facts에 없어서")
+        assert llm.facts["no_record"] == ["record_review"]
+        assert "record_review" not in {key for key in llm.facts if key != "no_record"}
+
+    def test_same_tool_ok_and_no_data_is_not_no_record(self) -> None:
+        # 오늘 식단은 있고 어제는 없을 때 meal_record를 no_record에 넣으면 오늘 기록까지 빼라는 말이 됨 (#424 CodeRabbit)
+        yesterday = ToolResult("meal_record", "no_data", {}, "NO_RECORD")
+        assert answer_facts([MEAL_OK], [yesterday]) == {"meal_record": [MEAL_LLM_FACTS]}
 
     async def test_no_tool_or_bad_args_is_out_of_scope(self) -> None:
         assert (await self.ask("혈압 노래 불러 줘", StubLLM([]))).hold_reason == "out_of_scope"
@@ -239,6 +247,10 @@ class AnswerCheckTests(TestCase):
         assert forbidden_hits("혈당 관리 지수는 주의예요", ["risk_explain"], []) == []
         assert forbidden_hits("혈당 관리 지수는 주의예요", ["meal_record"], []) == ["관리 지수"]
         assert forbidden_hits("좋아졌어요", ["record_review"], ["좋아졌"]) == ["좋아졌"]
+        # 내부 영어 이름 : 한글이 바로 붙어도 잡고, 단위(mmHg, kcal, mg)는 안 잡음 (12/15 현지 E2E)
+        assert forbidden_hits("나트륨 기록은 facts에 없어서 몰라요", ["meal_record"], []) == ["내부 말"]
+        assert forbidden_hits("meal_record 기록이 없어요", ["meal_record"], []) == ["내부 말"]
+        assert forbidden_hits("혈압은 128/82mmHg, 나트륨은 844mg, 520kcal예요", ["meal_record"], []) == []
 
     def test_index_name_allowed_when_risk_and_daily_action_together(self) -> None:
         # 두 Tool을 같이 부르면 금지어가 합쳐짐 → daily_action 금지어에 화면 이름이 있으면 정상 답도 막힘 (#411 CodeRabbit)

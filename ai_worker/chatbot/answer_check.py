@@ -16,6 +16,12 @@ ANSWER_MAX_CHARS: Final = 300
 COMMON_FORBIDDEN: Final = ("진단", "처방", "치료", "복용", "약을", "발병", "때문에")
 # INDEX_NAME은 12/14 "위험도" 대신 쓰는 화면 이름(관리 지수). 사용자가 "위험도"라고도 물어서 둘 다 둠
 RISK_ONLY_PHRASES: Final = ("위험도", INDEX_NAME, "위험 단계", "건강 나이")
+INTERNAL_WORD: Final = "내부 말"
+# facts, meal_record 같은 내부 영어 이름. 프롬프트로 막아도 "facts에 없어서"가 샌 걸 12/15 E2E에서 봄 (현지).
+# 한글이 바로 붙어도("facts에") 잡히게 \b 대신 영문자 기준으로 끊음. mmHg, kcal 같은 단위는 밑줄이 없어 안 걸림
+_INTERNAL_RE: Final = re.compile(
+    r"(?<![A-Za-z])facts?(?![A-Za-z])|(?<![A-Za-z0-9_])[a-z]+(?:_[a-z]+)+(?![A-Za-z0-9_])", re.I
+)
 RISK_TOOL: Final = "risk_explain"
 
 # 숫자 + (천, 만) + 뒤에 붙은 글자. 소수, 쉼표 허용
@@ -97,12 +103,15 @@ def _unit_only(unit: str) -> str:
 
 
 def forbidden_hits(answer: str, tool_names: Iterable[str], tool_phrases: Iterable[str]) -> list[str]:
-    """OUT-4 : 공통 금지 + Tool별 금지 + (위험도 Tool을 안 불렀으면) 위험도 말."""
+    """OUT-4 : 공통 금지 + Tool별 금지 + (위험도 Tool을 안 불렀으면) 위험도 말 + 내부 영어 이름."""
     names = set(tool_names)
     phrases = [*COMMON_FORBIDDEN, *tool_phrases]
     if RISK_TOOL not in names:
         phrases += RISK_ONLY_PHRASES
-    return sorted({phrase for phrase in phrases if phrase and phrase in answer})
+    hits = {phrase for phrase in phrases if phrase and phrase in answer}
+    if _INTERNAL_RE.search(answer):
+        hits.add(INTERNAL_WORD)  # 걸린 단어 대신 "내부 말"만 기록
+    return sorted(hits)
 
 
 def is_bad_shape(answer: str | None) -> bool:
