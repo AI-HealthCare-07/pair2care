@@ -48,7 +48,7 @@ class RecordReviewTool:
         "records : 종류별 횟수(count)나 기록한 날 수(days_logged)와 평균(avg), 음주·운동은 합계(total), "
         "컨디션은 좋음·보통·나쁨 날 수. "
         "vs_last_week : 그 전 주 대비, direction UP 늘어남, DOWN 줄어듦, SAME 같음, difference는 차이(부호 없음). "
-        "이번 주는 그 전 주도 같은 요일까지만 비교해요(vs_last_week_range). "
+        "이번 주는 그 전 주도 같은 요일까지만 비교해요(vs_last_week_range, 부르는 이름은 compare_name). "
         "'지난주보다 좋아졌어?'처럼 좋고 나쁨을 물어도 이 도구로 방향과 차이만 알려 주고, 좋아졌다, 나빠졌다는 말하지 않아요. "
         "severe_bp_count : 180/120 이상으로 잰 횟수, glucose_high_count : 혈당 300 이상 횟수, "
         "glucose_low_count : 혈당 70 미만 횟수. "

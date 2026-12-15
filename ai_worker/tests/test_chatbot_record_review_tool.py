@@ -143,6 +143,13 @@ def test_answer_prompt_does_not_call_future_days_missing() -> None:
     assert "오늘 이후 날" in prompt
 
 
+def test_answer_prompt_names_compared_week_from_facts() -> None:
+    # 12/15 운영 확인: "지난주(12월 7일~13일) … 지난주(11월 30일~12월 6일)보다"처럼 두 주를 다 "지난주"라고 부름
+    prompt = (Path(__file__).parents[1] / "prompts" / "chatbot_answer.txt").read_text(encoding="utf-8")
+
+    assert "compare_name" in prompt
+
+
 def test_tools_package_import_registers_record_review_tool() -> None:
     code = (
         "import ai_worker.chatbot.tools; from ai_worker.chatbot.tool_base import TOOLS; "
