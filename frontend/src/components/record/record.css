@@ -149,3 +149,12 @@
 .checkup-photo-note { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--color-surface); border: 1px solid var(--color-line); color: var(--color-text); font-size: 15px; line-height: 1.5; word-break: keep-all; }
 .checkup-field--check .ui-field__input { border-color: var(--color-warn-line); background: var(--color-warn-bg); }
 .checkup-field--check .ui-field__note { color: var(--color-warn-text); }
+/* 화면 개선안 M03 (12/15) : 결과지 버튼 묶음, 확인 필요 요약, 직접 입력 구분 */
+.checkup-photo { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 16px; background: #eef1ff; border: 1px solid var(--color-line); }
+.checkup-photo__lead { margin: 0; font-size: 15px; font-weight: 700; color: var(--color-primary); word-break: keep-all; }
+.checkup-photo .ui-btn { gap: 8px; }
+.checkup-photo__hint { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--color-muted); word-break: keep-all; }
+.checkup-photo__hint .ui-icon { flex: none; }
+.checkup-check-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--color-warn-bg); border: 1px solid var(--color-warn-line); color: var(--color-warn-text); font-size: 15px; font-weight: 700; }
+.checkup-check-summary__go { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.checkup-divider { margin: 4px 0 0; font-size: 14px; font-weight: 700; color: var(--color-muted); }

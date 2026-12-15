@@ -4,7 +4,9 @@
 //  - 보내기 전에 checkCheckup으로 범위까지 막고(서버 422는 칸별 문구가 없어서), 400은 서버 문구를 그대로 보여 줌
 //  - 저장하면 서버가 예측을 다시 계산 → S-09로. prediction_error면 검진은 저장됐다고 알리고 머묾
 //  - ?focus=fasting_glucose 처럼 오면 그 칸으로 바로 이동 (S-09 "검진 수치를 더 입력하면" 링크용, 접힌 칸이면 펼침)
-//  - "결과지 사진이나 PDF로 채우기" : 4-6으로 읽은 값을 칸에 채움. 확인 필요 칸은 안내를 붙이고, 사용자가 고친 뒤 저장하면 source OCR (12/12)
+//  - 화면 개선안 M03 (12/15) : 결과지 버튼을 맨 위 진한 버튼으로, 가림과 걸리는 시간 한 줄, "또는 직접 입력" 구분,
+//    인식 뒤 "확인 필요 N개"와 첫 칸 이동, 확인 안 한 칸이 남으면 저장 전에 한 번 더 물음 (막지는 않음, 현영 제안)
+//  - "결과지 사진 찍기, PDF 올리기" : 4-6으로 읽은 값을 칸에 채움. 확인 필요 칸은 안내를 붙이고, 사용자가 고친 뒤 저장하면 source OCR (12/12)
 //    두 번째부터는 빈 칸만 채움 : 종합검진은 수치가 여러 쪽에 흩어져 있어 쪽마다 캡처해 올림
 // 빠진 것: 지난 검진 고치기(4-2·4-4, 마이)
 
@@ -17,8 +19,10 @@ import { ApiError, DEFAULT_ERROR_DETAIL, hasServerDetail } from '../api/client'
 import Button from '../components/common/Button'
 import Input from '../components/common/Input'
 import TopBar from '../components/common/TopBar'
+import { AlertIcon, CameraIcon, LockIcon } from '../components/common/UiIcons'
 import '../components/record/record.css'
 import { CHECKUP_FIELDS, checkCheckup, isCheckupKey, type CheckupField, type CheckupKey } from '../checkup/checkupFields'
+import { firstToCheck, uncheckedConfirmText } from '../checkup/needsCheck'
 import { INDEX_NAME } from '../prediction/labels'
 
 const SAVE_FAILED = '저장하지 못했어요. 잠시 후 다시 시도해 주세요.'
@@ -162,6 +166,12 @@ export default function CheckupPage() {
       }
       return
     }
+    // 확인 안 한 칸이 남으면 막지 않고 한 번 더 물음. 아니오면 첫 칸으로 (화면 개선안 M03, 현영 제안)
+    const toCheck = firstToCheck(needsCheck)
+    if (toCheck && !window.confirm(uncheckedConfirmText(needsCheck.size))) {
+      focusField(toCheck)
+      return
+    }
     setSaving(true)
     try {
       const saved = await createCheckup(check.checkedOn, check.values, fromPhoto ? 'OCR' : 'MANUAL')
@@ -225,14 +235,32 @@ export default function CheckupPage() {
           tabIndex={-1}
           onChange={(event) => void readPhoto(event)}
         />
-        <Button type="button" variant="secondary" fullWidth loading={reading} onClick={() => photoInput.current?.click()}>
-          {reading ? '결과지를 읽고 있어요' : '결과지 사진이나 PDF로 채우기'}
-        </Button>
+        <section className="checkup-photo" aria-label="결과지로 채우기">
+          <p className="checkup-photo__lead">결과지가 있으면 사진이 제일 빨라요</p>
+          <Button type="button" fullWidth loading={reading} onClick={() => photoInput.current?.click()}>
+            {!reading && <CameraIcon size={20} />}
+            {reading ? '결과지를 읽고 있어요' : '결과지 사진 찍기, PDF 올리기'}
+          </Button>
+          <p className="checkup-photo__hint">
+            <LockIcon size={14} />
+            이름, 주민번호, 연락처는 가린 뒤 읽어요. 읽는 데 몇 초 걸려요
+          </p>
+        </section>
         {photoMessage && (
           <p className={photoMessage.isError ? 'record-form__error' : 'checkup-photo-note'} role={photoMessage.isError ? 'alert' : 'status'}>
             {photoMessage.text}
           </p>
         )}
+        {needsCheck.size > 0 && (
+          <p className="checkup-check-summary">
+            <AlertIcon size={18} />
+            <span>확인 필요 {needsCheck.size}개.</span>
+            <button type="button" className="checkup-check-summary__go" onClick={() => focusField(firstToCheck(needsCheck) ?? 'checked_on')}>
+              첫 칸으로 이동
+            </button>
+          </p>
+        )}
+        <p className="checkup-divider">또는 직접 입력</p>
 
         <Input
           id="checkup-checked_on"
