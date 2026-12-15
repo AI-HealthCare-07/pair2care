@@ -121,6 +121,23 @@ export function isUnusualValue(logType: DailyLogType, key: RecordField['key'], v
   return unusualDistance(logType, key, value) > 0
 }
 
+// 서버가 422로 막는 값 (app/services/health_log_rules.py RULES, 문구도 같음). 확인 창을 띄우지 않고 바로 막음
+// (12/15 현지 E2E: 70/120, 9999/-5에도 "맞아요, 이 값으로 저장"이 떠서 눌러 봐야 서버 오류가 났음)
+const ALLOWED_RANGE: Partial<Record<DailyLogType, Partial<Record<RecordField['key'], readonly [number, number, string]>>>> = {
+  BLOOD_GLUCOSE: { value: [40, 600, '혈당은'] },
+  BLOOD_PRESSURE: { value: [60, 260, '수축기 혈압은'], value2: [30, 160, '이완기 혈압은'] },
+}
+
+/** 저장할 수 없는 값이면 안내 문구, 아니면 null */
+export function impossibleValueText(logType: DailyLogType, value: number, value2?: number | null): string | null {
+  for (const [key, input] of [['value', value], ['value2', value2]] as const) {
+    const range = ALLOWED_RANGE[logType]?.[key]
+    if (range && input != null && (input < range[0] || input > range[1])) return `${range[2]} ${range[0]}~${range[1]} 사이로 입력해 주세요.`
+  }
+  if (logType === 'BLOOD_PRESSURE' && value2 != null && value <= value2) return '수축기 혈압(높은 값)이 이완기 혈압(낮은 값)보다 커야 해요.'
+  return null
+}
+
 // 혈당 300 이상, 70 미만은 저장 뒤 재측정, 진료 안내 카드 (#349 성은 리뷰: 오타가 아니면 이미 진료가 필요할 수 있는 값)
 export function glucoseAlert(logType: DailyLogType, value: number): 'high' | 'low' | null {
   if (logType !== 'BLOOD_GLUCOSE') return null

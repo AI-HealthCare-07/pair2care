@@ -24,6 +24,7 @@ import '../components/record/record.css'
 import {
   formatLogValue,
   isSevereBloodPressure,
+  impossibleValueText,
   isUnusualValue,
   glucoseAlert,
   parseFieldValue,
@@ -74,6 +75,13 @@ function RecordForm({ type }: { type: RecordType }) {
     }
     setMissing(null)
     setServerError(null) // 확인 문구로 멈출 때도 이전 저장 오류가 같이 남지 않게 (CodeRabbit #349)
+    const [[, firstValue], secondValue] = values as [readonly ['value', number], (readonly ['value2', number])?]
+    const impossible = impossibleValueText(type.logType, firstValue, secondValue?.[1])
+    if (impossible) {
+      setUnusualText(null) // 확인 문구가 떠 있던 뒤에 고친 값이 불가능해도 "맞아요" 버튼이 남지 않게
+      setServerError(impossible)
+      return
+    }
     if (!unusualText && values.some(([key, value]) => isUnusualValue(type.logType, key, value as number))) {
       const [[, first], second] = values as [readonly ['value', number], (readonly ['value2', number])?]
       setUnusualText(`${formatLogValue(type, first, second?.[1] ?? null)}은 평소 범위를 크게 벗어난 값이에요. 맞게 넣었는지 한 번만 확인해 주세요.`)
