@@ -14,7 +14,7 @@ import {
   RECORD_TYPES,
   recordTypeOf,
 } from './recordTypes'
-import { chartLines, chartTicks, dayPosition, logTimeLabel, nowInSeoulInput, unusualLogsByDay } from './recordView'
+import { chartLines, chartTicks, dayPosition, logTimeLabel, nowInSeoulInput, tabScrollStep, unusualLogsByDay } from './recordView'
 
 describe('recordTypes', () => {
   it('탭 순서는 Figma M07 (혈압·혈당·체중·걸음·운동·음주), 기본은 혈압', () => {
@@ -192,5 +192,12 @@ describe('impossibleValueText (서버가 422로 막는 값은 확인 창 없이 
     expect(impossibleValueText('BLOOD_PRESSURE', 190, 125)).toBeNull()
     expect(impossibleValueText('BLOOD_GLUCOSE', 40)).toBeNull()
     expect(impossibleValueText('WEIGHT', 70)).toBeNull()
+  })
+})
+
+describe('tabScrollStep (기록 항목 탭 ‹ › 버튼, 12/15 팀 의견)', () => {
+  it('보이는 폭의 60%만큼, 왼쪽은 음수', () => {
+    expect(tabScrollStep('right', 300)).toBe(180)
+    expect(tabScrollStep('left', 300)).toBe(-180)
   })
 })
