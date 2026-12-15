@@ -40,7 +40,8 @@ export default function RecordTabs() {
     <div className={`record-tabs-wrap${more.left ? ' has-left' : ''}${more.right ? ' has-right' : ''}`}>
       <nav ref={listRef} className="record-tabs" aria-label="기록 항목">
         {TABS.map((tab) => (
-          <NavLink key={tab.kind} to={tab.path} end className={({ isActive }) => `record-tab${isActive ? ' record-tab--active' : ''}`}>
+          // 탭만 바꾸는 거라 ScrollRestoration이 맨 위로 올리지 않게 (12/15 폰에서 탭 누르면 맨 위로 튐)
+          <NavLink key={tab.kind} to={tab.path} end preventScrollReset className={({ isActive }) => `record-tab${isActive ? ' record-tab--active' : ''}`}>
             {tab.tab}
           </NavLink>
         ))}
