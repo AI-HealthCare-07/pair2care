@@ -49,6 +49,16 @@ async def get_challenge_detail(
     return await service.get_detail(user, challenge_id)
 
 
+@challenge_router.post("/{challenge_id}/end")
+async def end_challenge(
+    challenge_id: int,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[ChallengeService, Depends(ChallengeService)],
+) -> dict[str, Any]:
+    """8-8. 챌린지 끝내기 (호스트, JOINED가 나 혼자일 때만). 200이면 상세(8-9)와 같은 본문. 404·403·409"""
+    return await service.end(user, challenge_id)
+
+
 @challenge_router.post("/{challenge_id}/checks")
 async def check_challenge(
     challenge_id: int,

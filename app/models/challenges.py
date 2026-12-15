@@ -43,9 +43,14 @@ class Challenge(models.Model):
         enum_type=ChallengeStatus,
         default=ChallengeStatus.ACTIVE,
     )
+    # 8-8 end로 일찍 끝낸 시각만 (기간 만료는 채우지 않음, ends_on은 그대로). api.md 8-8·8-9, ERD 12/10 초안
+    ended_at = fields.DatetimeField(null=True)
 
     created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)
+
+    # 외래키 id 칸 (Tortoise가 만들어 줌, 타입 검사용 선언만. DB 변경 없음)
+    created_by_id: int
 
     class Meta:
         table = "challenges"
