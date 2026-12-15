@@ -90,7 +90,9 @@ class TestChatWorker(TruncationTestCase):
         }
         assert await self.redis.exists(question_key(task_id)) == 0  # 끝나면 질문은 지움
         logs = await LlmUsageLog.filter(user_id=self.user.id).order_by("id")
-        assert [(log.feature, log.is_success) for log in logs] == [(LlmFeature.CHATBOT_ANSWER, True)] * 2
+        assert [(log.feature, log.is_success) for log in logs] == [
+            (LlmFeature.CHATBOT_ANSWER, True)
+        ] * 3  # 의도 분류도 한 줄
         assert await self.redis.get(self.count_key) == "1"
 
     async def test_three_failures_publish_failed_and_return_count(self) -> None:
@@ -122,7 +124,7 @@ class TestChatWorker(TruncationTestCase):
         with patch("ai_worker.main.asyncio.sleep", AsyncMock()):
             assert await self.process(message_id, fields, llm) == "FAILED"
         logs = await LlmUsageLog.filter(user_id=self.user.id)
-        assert [log.is_success for log in logs] == [False] * 3  # 재시도 3번 x 툴 콜링 1번
+        assert [log.is_success for log in logs] == [False] * 6  # 재시도 3번 x (의도 분류 + 툴 콜링)
         await self.redis.xdel("ai:tasks:dead", *[i for i, _ in await self.redis.xrevrange("ai:tasks:dead", count=1)])
 
     async def test_expired_question_publishes_failed_and_404(self) -> None:

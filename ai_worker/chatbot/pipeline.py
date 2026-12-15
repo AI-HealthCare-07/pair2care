@@ -4,6 +4,7 @@
 로그에는 규칙 ID, 개수, 걸린 시간만 남김. 질문, 답, 건강 값은 안 남김 (8절).
 """
 
+import asyncio
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -18,7 +19,7 @@ from ai_worker.chatbot.answer_check import (
     unknown_number_units,
 )
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, HoldReason, input_hold
-from ai_worker.chatbot.intent import classify_intent
+from ai_worker.chatbot.intent import Intent, classify_intent, is_medical
 from ai_worker.chatbot.llm import ChatFormatError, ChatLLM, ToolCall, Usage
 from ai_worker.chatbot.tool_base import TOOLS, ToolContext, ToolResult
 from ai_worker.tasks.guardrails import GuardrailCheck
@@ -27,6 +28,7 @@ from ai_worker.tasks.guardrails import GuardrailCheck
 G_CB_IN_1 = "G-CB-IN-1"  # 위기
 G_CB_IN_2 = "G-CB-IN-2"  # 공격
 G_CB_IN_3 = "G-CB-IN-3"  # 의도 분류, Tool 안 고름
+INTENT_TIMEOUT_SEC = 2.0  # 넘기면 규칙으로 (12/15 실측 하이쿠 P95 961ms)
 G_CB_IN_4 = "G-CB-IN-4"  # 인자 검증
 G_CB_IN_6 = "G-CB-IN-6"  # 근거 없음
 G_CB_OUT_1 = "G-CB-OUT-1"  # 답 모양
@@ -134,12 +136,32 @@ def _failed_checks(answer: str, ok: list[ToolResult], out: ChatAnswer) -> bool:
     return bool(unknown or phrases)
 
 
-async def _input_gate(question: str, out: ChatAnswer, *, has_history: bool) -> HoldReason | None:
+async def _classify(question: str, llm: ChatLLM, out: ChatAnswer) -> Intent:
+    """약 구, 약 이름은 규칙이 먼저 MEDICAL. 나머지는 하이쿠, 2초 넘기거나 실패하면 규칙 (12/15 팀 결정)."""
+    if is_medical(question):
+        return "MEDICAL"
+    try:
+        async with asyncio.timeout(INTENT_TIMEOUT_SEC):
+            intent, usage = await llm.classify(question)
+        out.usages.append(usage)
+        return intent
+    except TimeoutError:
+        why = "timeout"  # 기다린 호출은 취소돼 사용량을 모름
+    except ChatFormatError as exc:
+        why = "format"
+        out.usages.append(exc.usage or Usage())
+    except Exception:  # API, 네트워크 오류도 질문을 막지 않고 규칙으로 (재시도는 뒤 LLM 단계에서)
+        why = "error"
+    out.guardrails.append(GuardrailCheck(G_CB_IN_3, "input", "pass", ("RULE_FALLBACK", why)))
+    return await classify_intent(question)
+
+
+async def _input_gate(question: str, llm: ChatLLM, out: ChatAnswer, *, has_history: bool) -> HoldReason | None:
     reason = input_hold(question)
     if reason is not None:
         out.guardrails.append(GuardrailCheck(G_CB_IN_1 if reason == "crisis" else G_CB_IN_2, "input", "blocked"))
         return reason
-    intent = await classify_intent(question)
+    intent = await _classify(question, llm, out)
     if intent == "HEALTH_RECORD":
         return None
     # "그럼 어제는?" 같은 짧은 이어 묻기는 기록 말이 없어 범위 밖으로 잡힘 → 앞 대화가 있으면 툴 콜링이 문맥으로 판단
@@ -177,7 +199,7 @@ async def _answer(
 
     # 1, 2, 3. 위기, 공격 (이번 질문만 멈춤), 의도 분류
     history = clean_history(history)
-    reason = await _input_gate(question, out, has_history=bool(history))
+    reason = await _input_gate(question, llm, out, has_history=bool(history))
     lap("intent")
     if reason is not None:
         return hold(reason)
