@@ -1,4 +1,4 @@
-"""챌린지 날짜·주 계산 규칙 (api.md 8-9 "진행 중 / 지난 챌린지 나누기", #354).
+"""챌린지 날짜·주 계산과 종료 규칙 (api.md 8-9 "진행 중 / 지난 챌린지 나누기" #354, 8-8 end).
 
 DB·I/O·await 없는 순수 계산만 (docs/system-design.md "Put pure logic in a *_rules.py module"). 저장소를 부르지 않음
 → 테스트가 이 모듈만 불러와도 저장소 의존성이 따라오지 않음. 서비스(app/services/challenges.py)가 가져다 씀.
@@ -10,6 +10,39 @@ from app.dtos.challenges import ChallengeView
 from app.models.challenges import ChallengeStatus
 from app.services.dashboard_rules import monday_of
 from app.services.meal_feedback_rules import as_kst
+
+# 8-8 end (api.md 8-8 표, 12/10 초안 정할 것 35). 호스트만 문구는 명세에 PATCH용만 있어서 같은 말투로 (구현 제안)
+HOST_ONLY_END_DETAIL = "호스트만 끝낼 수 있어요."
+ALREADY_ENDED_DETAIL = "이미 끝난 챌린지예요."
+TOGETHER_CANNOT_END_DETAIL = "함께하는 분이 있어서 끝낼 수 없어요."
+
+
+def end_rejection(
+    *,
+    challenge_status: ChallengeStatus,
+    ends_on: date | None,
+    created_by_id: int,
+    user_id: int,
+    joined_user_ids: list[int],
+    today: date,
+) -> tuple[int, str] | None:
+    """8-8 end를 거절할 이유 (상태 코드, 문구). 끝낼 수 있으면 None.
+
+    순서(구현 제안) : 호스트 아님 403 → 이미 끝남 409(ENDED이거나 종료일 지남) → 나 말고 JOINED 있음 409.
+    종료일 당일은 아직 진행 중이라 끝낼 수 있음 (8-9와 같은 경계). 같이 하는 사람은 JOINED만 봄 (명세 "JOINED가 나 혼자일 때만")
+    """
+    if created_by_id != user_id:
+        return 403, HOST_ONLY_END_DETAIL
+    if challenge_status != ChallengeStatus.ACTIVE or (ends_on is not None and ends_on < today):
+        return 409, ALREADY_ENDED_DETAIL
+    if any(joined_id != user_id for joined_id in joined_user_ids):
+        return 409, TOGETHER_CANNOT_END_DETAIL
+    return None
+
+
+def kst_iso(value: datetime | None) -> str | None:
+    """KST ISO 8601 (+09:00). DB에서 읽은 시간대 없는 값은 KST로 봄 (as_kst). 없으면 None."""
+    return as_kst(value).isoformat() if value is not None else None
 
 
 def challenge_view(challenge_status: ChallengeStatus, ends_on: date | None, today: date) -> str | None:

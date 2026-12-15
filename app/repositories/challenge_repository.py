@@ -3,6 +3,7 @@
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
+from tortoise import BaseDBAsyncClient
 from tortoise.transactions import in_transaction
 
 from app.models.challenge_checks import ChallengeCheck
@@ -145,12 +146,14 @@ class ChallengeRepository:
         challenge_id: int,
         user_id: int,
         checked_on: date,
+        using_db: BaseDBAsyncClient | None = None,
     ) -> tuple[ChallengeCheck, bool]:
-        """완료 체크를 생성하고, 이미 있으면 기존 기록을 반환한다."""
+        """완료 체크를 생성하고, 이미 있으면 기존 기록을 반환한다 (챌린지 행을 잠근 트랜잭션 안에서 부름)."""
         return await ChallengeCheck.get_or_create(
             challenge_id=challenge_id,
             user_id=user_id,
             checked_on=checked_on,
+            using_db=using_db,
         )
 
     async def count_checks_for_week(
@@ -158,27 +161,71 @@ class ChallengeRepository:
         challenge_id: int,
         user_id: int,
         week_start: date,
+        using_db: BaseDBAsyncClient | None = None,
     ) -> int:
         """해당 주의 완료 체크 횟수를 조회한다."""
-        return await ChallengeCheck.filter(
-            challenge_id=challenge_id,
-            user_id=user_id,
-            checked_on__gte=week_start,
-            checked_on__lt=week_start + timedelta(days=7),
-        ).count()
+        return (
+            await ChallengeCheck.filter(
+                challenge_id=challenge_id,
+                user_id=user_id,
+                checked_on__gte=week_start,
+                checked_on__lt=week_start + timedelta(days=7),
+            )
+            .using_db(using_db)
+            .count()
+        )
 
     async def delete_check(
         self,
         challenge_id: int,
         user_id: int,
         checked_on: date,
+        using_db: BaseDBAsyncClient | None = None,
     ) -> int:
         """특정 날짜의 완료 체크 기록을 삭제한다."""
-        return await ChallengeCheck.filter(
-            challenge_id=challenge_id,
-            user_id=user_id,
-            checked_on=checked_on,
-        ).delete()
+        return (
+            await ChallengeCheck.filter(
+                challenge_id=challenge_id,
+                user_id=user_id,
+                checked_on=checked_on,
+            )
+            .using_db(using_db)
+            .delete()
+        )
+
+    async def lock_challenge(self, challenge_id: int, using_db: BaseDBAsyncClient) -> Challenge | None:
+        """챌린지 행 잠금 (SELECT … FOR UPDATE). 종료(8-8)·체크(8-10) 같은 챌린지 쓰기의 첫 문장 → 서로 한 줄로 섬.
+
+        후속 join·leave·continue-solo도 이 잠금을 먼저 (잠금 순서 : challenges 행 → 참여·체크). 없으면 None
+        """
+        return await Challenge.filter(id=challenge_id).using_db(using_db).select_for_update().first()
+
+    async def get_visible_membership(
+        self, challenge_id: int, user_id: int, using_db: BaseDBAsyncClient
+    ) -> ChallengeParticipant | None:
+        """내 참여 행 (INVITED·JOINED만, LEFT면 None → 404). 챌린지 행을 잠근 뒤 같은 트랜잭션에서 읽음."""
+        return (
+            await ChallengeParticipant.filter(challenge_id=challenge_id, user_id=user_id, status__in=VISIBLE_STATUSES)
+            .using_db(using_db)
+            .first()
+        )
+
+    async def list_joined_user_ids(self, challenge_id: int, using_db: BaseDBAsyncClient) -> list[int]:
+        """지금 JOINED인 참여자 user_id (8-8 end "JOINED가 나 혼자일 때만" 판단용)."""
+        rows = (
+            await ChallengeParticipant.filter(challenge_id=challenge_id, status=ParticipantStatus.JOINED)
+            .using_db(using_db)
+            .values_list("user_id")
+        )
+        return [row[0] for row in rows]
+
+    async def end_challenge(self, challenge_id: int, ended_at: datetime, using_db: BaseDBAsyncClient) -> None:
+        """8-8 end : ENDED와 끝낸 시각. ends_on·참여·체크는 그대로 (기록 보존). update()는 auto_now가 안 돌아 직접 넣음."""
+        await (
+            Challenge.filter(id=challenge_id)
+            .using_db(using_db)
+            .update(status=ChallengeStatus.ENDED, ended_at=ended_at, updated_at=ended_at)
+        )
 
     async def list_active_joined(self, user_id: int) -> list[tuple[Challenge, ChallengeParticipant]]:
         """7-3 요약 카드: 내가 JOINED인 ACTIVE 챌린지와 내 참여 행 (개인 목표를 보려고 같이)."""

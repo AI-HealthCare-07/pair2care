@@ -5,6 +5,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
+from tortoise import BaseDBAsyncClient
+from tortoise.transactions import in_transaction
 
 from app.core import default_logger as logger
 from app.core.exceptions import AppError, ErrorCode
@@ -19,6 +21,8 @@ from app.services.challenge_rules import (
     active_week_counts,
     actual_end_date,
     challenge_view,
+    end_rejection,
+    kst_iso,
     my_started_on,
     past_end_type,
     past_sort_key,
@@ -190,7 +194,7 @@ class ChallengeService:
             ],
             "my_checks": [check.checked_on.isoformat() for check in checks],
             "my_started_on": started_on.isoformat() if started_on else None,
-            "ended_at": None,  # 8-8 end로 일찍 끝낸 시각만 → 8-8에서 저장하기 전까지 늘 null
+            "ended_at": kst_iso(challenge.ended_at),  # 8-8 end로 일찍 끝낸 시각만 (기간 만료는 null)
         }
 
     async def list_challenges(
@@ -212,9 +216,9 @@ class ChallengeService:
             if challenge_view(challenge.status, challenge.ends_on, today) == view
         ]
         if view == ChallengeView.PAST:
-            # 실제로 끝난 날 늦은 순. 끝난 날을 모르면(ends_on 없는 ENDED, ended_at은 8-8 뒤) 맨 뒤.
+            # 실제로 끝난 날(8-8 ended_at 날짜, 없으면 ends_on) 늦은 순. 둘 다 없는 ENDED는 맨 뒤.
             # 정렬은 안정 정렬이라 같은 날은 기존 순서(최근 만든 순) 그대로
-            challenges.sort(key=lambda challenge: past_sort_key(challenge.ends_on, None))
+            challenges.sort(key=lambda challenge: past_sort_key(challenge.ends_on, challenge.ended_at))
 
         # 참여자·내 체크를 챌린지 묶음으로 한 번씩만 조회 (챌린지 수와 상관없이 쿼리 수 고정, #235)
         challenge_ids = [challenge.id for challenge in challenges]
@@ -240,9 +244,9 @@ class ChallengeService:
             )
             started_on = my_started_on(challenge.starts_on, me.joined_at)
             if view == ChallengeView.PAST:
-                # ended_at은 8-8 end 뒤에 생김 → 지금은 ends_on으로 끝난 날을 봄
+                # 끝난 주까지 (끝난 날 = ended_at 날짜, ended_at 없는 ENDED·기간 만료는 ends_on)
                 total_weeks, achieved_weeks = past_week_counts(
-                    checked_dates, started_on, actual_end_date(challenge.ends_on, None), target
+                    checked_dates, started_on, actual_end_date(challenge.ends_on, challenge.ended_at), target
                 )
             else:
                 total_weeks, achieved_weeks = active_week_counts(checked_dates, started_on, today, target)
@@ -275,7 +279,7 @@ class ChallengeService:
             if view == ChallengeView.PAST:
                 # 지난 챌린지엔 이번 주가 없음. total_checked, streak_weeks는 그대로 (#354)
                 item |= {
-                    "ended_at": None,  # 8-8 end에서 ended_at을 저장한 뒤부터 채움 (지금은 늘 null)
+                    "ended_at": kst_iso(challenge.ended_at),  # 8-8 end로 일찍 끝낸 시각만 (기간 만료는 null)
                     "end_type": past_end_type(challenge.status),
                     "this_week": None,
                     "checked_today": False,
@@ -283,6 +287,46 @@ class ChallengeService:
             items.append(item)
 
         return {"items": items}
+
+    @staticmethod
+    async def _lock_with_membership(
+        repo: ChallengeRepository, challenge_id: int, user_id: int, conn: BaseDBAsyncClient
+    ) -> tuple[Challenge, ChallengeParticipant]:
+        """챌린지 쓰기(8-8 end, 8-10 체크·취소)의 첫 단계 : 챌린지 행 잠금 → 내 참여 행(INVITED·JOINED). 없으면 404.
+
+        잠금 순서는 늘 challenges 행 먼저 (후속 join·leave·continue-solo도 같게)
+        """
+        challenge = await repo.lock_challenge(challenge_id, conn)
+        membership = None if challenge is None else await repo.get_visible_membership(challenge_id, user_id, conn)
+        if challenge is None or membership is None:
+            raise HTTPException(status_code=404, detail="챌린지를 찾을 수 없어요.")
+        return challenge, membership
+
+    async def end(self, user: User, challenge_id: int) -> dict:
+        """8-8 end (SOLO 먼저, 정할 것 35) : ACTIVE → ENDED, ended_at = 지금. ends_on·체크 기록은 그대로.
+
+        챌린지 행을 잠근 뒤 상태·참여자를 다시 읽고 판단 → 동시에 두 번 눌러도 하나만 성공, 체크와도 한 줄로 섬.
+        성공하면 상세(8-9)와 같은 본문 (구현 제안)
+        """
+        repo = ChallengeRepository()
+        async with in_transaction() as conn:
+            challenge, _ = await self._lock_with_membership(repo, challenge_id, user.id, conn)
+            # 지금 시각은 잠금을 얻은 뒤에 : 잠금을 기다리는 동안 시간이 흐르거나 자정을 넘을 수 있음
+            # (종료 가능 날짜 판정과 ended_at이 실제로 끝낸 시각 기준이 되게)
+            now = datetime.now(KST)
+            rejection = end_rejection(
+                challenge_status=challenge.status,
+                ends_on=challenge.ends_on,
+                created_by_id=challenge.created_by_id,
+                user_id=user.id,
+                joined_user_ids=await repo.list_joined_user_ids(challenge_id, conn),
+                today=now.date(),
+            )
+            if rejection is not None:
+                status_code, detail = rejection
+                raise HTTPException(status_code=status_code, detail=detail)
+            await repo.end_challenge(challenge_id, now, conn)
+        return await self.get_detail(user, challenge_id)
 
     async def check(
         self,
@@ -301,46 +345,43 @@ class ChallengeService:
                 detail="오늘 또는 어제 날짜만 체크할 수 있어요.",
             )
 
-        result = await ChallengeRepository().get_for_user(challenge_id, user.id)
+        repo = ChallengeRepository()
+        # 챌린지 행을 잠근 트랜잭션 안에서 검사·저장 → 8-8 end와 한 줄로 섬 (종료 뒤엔 ACTIVE 아님으로 거절)
+        async with in_transaction() as conn:
+            challenge, membership = await self._lock_with_membership(repo, challenge_id, user.id, conn)
 
-        if result is None:
-            raise HTTPException(
-                status_code=404,
-                detail="챌린지를 찾을 수 없어요.",
+            if membership.status != ParticipantStatus.JOINED:
+                raise HTTPException(
+                    status_code=400,
+                    detail="참여 중인 챌린지만 체크할 수 있어요.",
+                )
+
+            if challenge.status != ChallengeStatus.ACTIVE:
+                raise HTTPException(
+                    status_code=400,
+                    detail="진행 중인 챌린지만 체크할 수 있어요.",
+                )
+
+            if target_day < challenge.starts_on or (challenge.ends_on is not None and target_day > challenge.ends_on):
+                raise HTTPException(
+                    status_code=400,
+                    detail="챌린지 진행 기간이 아니에요.",
+                )
+
+            record, created = await repo.get_or_create_check(
+                challenge_id=challenge_id,
+                user_id=user.id,
+                checked_on=target_day,
+                using_db=conn,
             )
 
-        challenge, membership = result
-
-        if membership.status != ParticipantStatus.JOINED:
-            raise HTTPException(
-                status_code=400,
-                detail="참여 중인 챌린지만 체크할 수 있어요.",
+            week_start = target_day - timedelta(days=target_day.weekday())
+            count = await repo.count_checks_for_week(
+                challenge_id=challenge_id,
+                user_id=user.id,
+                week_start=week_start,
+                using_db=conn,
             )
-
-        if challenge.status != ChallengeStatus.ACTIVE:
-            raise HTTPException(
-                status_code=400,
-                detail="진행 중인 챌린지만 체크할 수 있어요.",
-            )
-
-        if target_day < challenge.starts_on or (challenge.ends_on is not None and target_day > challenge.ends_on):
-            raise HTTPException(
-                status_code=400,
-                detail="챌린지 진행 기간이 아니에요.",
-            )
-
-        record, created = await ChallengeRepository().get_or_create_check(
-            challenge_id=challenge_id,
-            user_id=user.id,
-            checked_on=target_day,
-        )
-
-        week_start = target_day - timedelta(days=target_day.weekday())
-        count = await ChallengeRepository().count_checks_for_week(
-            challenge_id=challenge_id,
-            user_id=user.id,
-            week_start=week_start,
-        )
 
         return {
             "checked_on": record.checked_on.isoformat(),
@@ -368,30 +409,26 @@ class ChallengeService:
                 detail="오늘 또는 어제 날짜만 취소할 수 있어요.",
             )
 
-        result = await ChallengeRepository().get_for_user(challenge_id, user.id)
+        repo = ChallengeRepository()
+        # 체크와 같은 챌린지 행 잠금 (8-8 end와 한 줄로 섬)
+        async with in_transaction() as conn:
+            challenge, membership = await self._lock_with_membership(repo, challenge_id, user.id, conn)
 
-        if result is None:
-            raise HTTPException(
-                status_code=404,
-                detail="챌린지를 찾을 수 없어요.",
+            if membership.status != ParticipantStatus.JOINED:
+                raise HTTPException(
+                    status_code=400,
+                    detail="참여 중인 챌린지만 체크를 취소할 수 있어요.",
+                )
+
+            if challenge.status != ChallengeStatus.ACTIVE:
+                raise HTTPException(
+                    status_code=400,
+                    detail="진행 중인 챌린지만 체크를 취소할 수 있어요.",
+                )
+
+            await repo.delete_check(
+                challenge_id=challenge_id,
+                user_id=user.id,
+                checked_on=checked_on,
+                using_db=conn,
             )
-
-        challenge, membership = result
-
-        if membership.status != ParticipantStatus.JOINED:
-            raise HTTPException(
-                status_code=400,
-                detail="참여 중인 챌린지만 체크를 취소할 수 있어요.",
-            )
-
-        if challenge.status != ChallengeStatus.ACTIVE:
-            raise HTTPException(
-                status_code=400,
-                detail="진행 중인 챌린지만 체크를 취소할 수 있어요.",
-            )
-
-        await ChallengeRepository().delete_check(
-            challenge_id=challenge_id,
-            user_id=user.id,
-            checked_on=checked_on,
-        )
