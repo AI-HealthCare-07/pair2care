@@ -10,9 +10,15 @@ export interface ManageInput {
   checkCount: number
 }
 
-export function manageActions({ isOwner, hasOthers, isOver, checkCount }: ManageInput): { canEnd: boolean; canDelete: boolean } {
+// shortcut: 백엔드 DELETE /challenges/{id}가 아직 없어서 삭제 버튼은 숨김 (12/15, 끝내기만 먼저 배포). 지희 님 삭제 API가 머지되면 true로
+export const DELETE_API_READY = false
+
+export function manageActions(
+  { isOwner, hasOthers, isOver, checkCount }: ManageInput,
+  isDeleteReady = DELETE_API_READY,
+): { canEnd: boolean; canDelete: boolean } {
   if (!isOwner || hasOthers) return { canEnd: false, canDelete: false }
-  return { canEnd: !isOver, canDelete: checkCount === 0 }
+  return { canEnd: !isOver, canDelete: isDeleteReady && checkCount === 0 }
 }
 
 export const END_CONFIRM = '이 챌린지를 끝낼까요? 그동안 한 기록은 지난 챌린지에 남아요.'
