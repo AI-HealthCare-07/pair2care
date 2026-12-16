@@ -18,6 +18,9 @@
   새로 만들고 어디에도 찍지 않음. 가입 응답이 토큰을 줘서 로그인 제한(IP당 1분 30번)을 안 거침
 - 챗봇 하루 50번 제한이 사용자당이라 계정을 나눠 씀 (가상 사용자 i는 계정 i % LOCUST_ACCOUNTS)
 - 챗봇은 질문(13-1) → 답(13-2)을 0.5초마다 확인해서 "13 챗봇 왕복"으로 따로 셈 (워커 처리 시간까지)
+- 식단(10-1)은 사진 올리기 → 실제 분류 모델(DINOv3) 추론 → 10-4에서 COMPLETED/FAILED까지를 "10 식단 왕복"으로 셈
+  (12/16 멘토링 정리 7번 : 식단 분류는 실제로). 로컬은 MEAL_STORAGE=local이라 R2를 안 거침.
+  사진은 LOCUST_MEAL_IMAGE=<음식 사진 경로>로 줌 (사전 점검 : 224px 이상, 흐리거나 어둡지 않게, 얼굴 없이). 없으면 식단 작업만 건너뜀
 - 결과지 인식(4-6)은 CLOVA OCR(외부 API)도 불러서 이번엔 뺌 (LLM 모킹은 LLM만 대신함)
 - 단계 : 5명 → 10명 → 20명, 단계마다 60초 (LOCUST_STEPS, LOCUST_STEP_SECONDS)
 """
@@ -45,8 +48,11 @@ TERMS_VERSION: Final = "v1.0"  # app/core/config.py TERMS_VERSION과 같아야 �
 CHAT_QUESTIONS: Final = ("이번 주 혈압 어땠어?", "지난주 걸음 수 어땠어?", "이번 주에 기록 안 한 날 있어?")
 CHAT_POLL_SECONDS: Final = 0.5
 CHAT_TIMEOUT_SECONDS: Final = 30.0
+MEAL_POLL_SECONDS: Final = 1.0
+MEAL_TIMEOUT_SECONDS: Final = 60.0  # 첫 식단 작업은 모델 로드(몇 초)까지 들어감
+MEAL_IMAGE_PATH = os.environ.get("LOCUST_MEAL_IMAGE", "")
 
-SHARED: dict[str, Any] = {"tokens": []}
+SHARED: dict[str, Any] = {"tokens": [], "meal_image": None}
 NEXT_USER = itertools.count()
 
 
@@ -93,6 +99,12 @@ def create_accounts(environment: Any, **_: Any) -> None:
     except (requests.RequestException, ValueError, KeyError) as exc:
         raise SystemExit(f"준비 실패: {type(exc).__name__}") from exc
     SHARED["tokens"] = tokens
+    if MEAL_IMAGE_PATH:
+        try:
+            with open(MEAL_IMAGE_PATH, "rb") as image:
+                SHARED["meal_image"] = (os.path.basename(MEAL_IMAGE_PATH), image.read())
+        except OSError as exc:
+            raise SystemExit(f"LOCUST_MEAL_IMAGE를 읽지 못했어요 ({type(exc).__name__})") from exc
 
 
 class AppUser(HttpUser):  # type: ignore[misc]
@@ -105,6 +117,18 @@ class AppUser(HttpUser):  # type: ignore[misc]
             raise StopUser()
         token = SHARED["tokens"][next(NEXT_USER) % len(SHARED["tokens"])]
         self.client.headers["Authorization"] = f"Bearer {token}"
+
+    def round_trip(self, name: str, started: float, status: str) -> None:
+        """올리기부터 결과까지 걸린 시간을 따로 셈 (워커 대기와 처리 포함)."""
+        events.request.fire(
+            request_type="ROUND",
+            name=name,
+            response_time=(time.perf_counter() - started) * 1000,
+            response_length=0,
+            exception=None if status == "COMPLETED" else RuntimeError(f"상태 {status}"),
+            context={},
+            started_at=datetime.now(UTC).timestamp(),
+        )
 
     def check(self, response: Any, ok: tuple[int, ...]) -> None:
         if response.status_code == 429:
@@ -155,15 +179,30 @@ class AppUser(HttpUser):  # type: ignore[misc]
                 if response.status_code != 200:
                     return
                 status = response.json()["status"]
-        events.request.fire(
-            request_type="CHAT",
-            name="13 챗봇 왕복(질문~답)",
-            response_time=(time.perf_counter() - started) * 1000,
-            response_length=0,
-            exception=None if status == "COMPLETED" else RuntimeError(f"답 상태 {status}"),
-            context={},
-            started_at=datetime.now(UTC).timestamp(),
-        )
+        self.round_trip("13 챗봇 왕복(질문~답)", started, status)
+
+    @task(1)
+    def upload_meal(self) -> None:
+        """10-1 사진 올리기 → 워커가 실제 모델로 분류 → 10-4가 COMPLETED/FAILED가 될 때까지 확인."""
+        if SHARED["meal_image"] is None:
+            return
+        name, image = SHARED["meal_image"]
+        started = time.perf_counter()
+        files = {"image": (name, image, "image/jpeg")}
+        with self.client.post("/api/v1/meals", files=files, name="10-1 식단 사진", catch_response=True) as response:
+            self.check(response, (202,))
+            if response.status_code != 202:
+                return
+            meal_id = response.json()["meal_id"]
+        status = "PENDING"
+        while status in ("PENDING", "PROCESSING") and time.perf_counter() - started < MEAL_TIMEOUT_SECONDS:
+            time.sleep(MEAL_POLL_SECONDS)
+            with self.client.get(f"/api/v1/meals/{meal_id}", name="10-4 식단 확인", catch_response=True) as response:
+                self.check(response, (200,))
+                if response.status_code != 200:
+                    return
+                status = response.json()["status"]
+        self.round_trip("10 식단 왕복(사진~분류)", started, status)
 
 
 class StepShape(LoadTestShape):  # type: ignore[misc]
