@@ -45,6 +45,7 @@
 
 ## 그린 그림
 - [service-flow.html](service-flow.html) : 서비스 전체 흐름 (가입부터 기록이 다음 추천으로 돌아가는 고리까지, 예시)
+- [chatbot-flow.html](chatbot-flow.html) : 챗봇 답이 나오는 흐름 (검사 네 곳과 멈출 때 정해진 답, `ai_worker/chatbot/pipeline.py` 기준)
 
 ## 프로필을 바꿀 때
 `docs/diagrams/pair2care-profile.md`를 고치는 PR을 올리고, 머지되면 각자 3번 복사를 다시 함.

@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pair n Care 챗봇 답이 나오는 흐름</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Noto+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper: #ffffff;
+      --color-ink: #141a40;
+      --color-muted: #575d7c;
+      --font-sans: 'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', system-ui, sans-serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--color-paper); color: var(--color-ink); padding: 3rem 2rem; display: flex; justify-content: center; }
+    .frame { max-width: 1000px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.5rem; }
+    h1 { font-size: clamp(1.5rem, 2.4vw + 0.75rem, 1.75rem); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin-bottom: 0.5rem; word-break: keep-all; }
+    .lead { color: var(--color-muted); font-size: 0.95rem; line-height: 1.6; margin-bottom: 1.5rem; word-break: keep-all; }
+    svg { width: 100%; min-width: 1000px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Flowchart</p>
+    <h1>챗봇 답이 나오는 흐름</h1>
+    <p class="lead">질문은 바로 202로 받고, AI 워커가 아래 순서로 처리함. 네 군데 검사 중 하나라도 걸리면 LLM이 지어낸 답 대신 정해진 답으로 멈춤 (<code>ai_worker/chatbot/pipeline.py</code> 기준, 12/16).</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1000 920" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="chatbot-flow-title chatbot-flow-desc">
+        <title id="chatbot-flow-title">챗봇 답이 나오는 흐름</title>
+        <desc id="chatbot-flow-desc">질문이 위기와 공격 검사, 의도 분류, Tool 실행, 근거 확인, 답 쓰기, 숫자 대조를 거쳐 답이 되고, 검사에 걸리면 정해진 답으로 멈추는 챗봇 처리 순서.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#575d7c"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5b5be8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#ffffff"/>
+
+        <g font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif">
+
+        <line x1="440" y1="88" x2="440" y2="116" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="440" y1="216" x2="440" y2="244" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="440" y1="344" x2="440" y2="372" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="440" y1="432" x2="440" y2="452" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="440" y1="552" x2="440" y2="580" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="440" y1="640" x2="440" y2="660" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="440" y1="760" x2="440" y2="788" stroke="#5b5be8" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+        <line x1="540" y1="168" x2="676" y2="168" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="540" y1="296" x2="676" y2="296" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="540" y1="504" x2="676" y2="504" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="540" y1="712" x2="676" y2="712" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <rect x="448" y="222" width="44" height="16" rx="2" fill="#ffffff"/>
+        <text x="452" y="234" fill="#575d7c" font-size="12" font-weight="500">아니오</text>
+        <rect x="448" y="350" width="20" height="16" rx="2" fill="#ffffff"/>
+        <text x="452" y="362" fill="#575d7c" font-size="12" font-weight="500">예</text>
+        <rect x="448" y="558" width="20" height="16" rx="2" fill="#ffffff"/>
+        <text x="452" y="570" fill="#575d7c" font-size="12" font-weight="500">예</text>
+        <rect x="448" y="766" width="20" height="16" rx="2" fill="#ffffff"/>
+        <text x="452" y="778" fill="#5b5be8" font-size="12" font-weight="600">예</text>
+        <rect x="598" y="142" width="20" height="16" rx="2" fill="#ffffff"/>
+        <text x="608" y="154" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">예</text>
+        <rect x="586" y="270" width="44" height="16" rx="2" fill="#ffffff"/>
+        <text x="608" y="282" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">아니오</text>
+        <rect x="586" y="478" width="44" height="16" rx="2" fill="#ffffff"/>
+        <text x="608" y="490" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">아니오</text>
+        <rect x="586" y="686" width="44" height="16" rx="2" fill="#ffffff"/>
+        <text x="608" y="698" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">아니오</text>
+
+        <text x="324" y="290" fill="#575d7c" font-size="12" text-anchor="end">하이쿠로 분류</text>
+        <text x="324" y="308" fill="#575d7c" font-size="12" text-anchor="end">약 질문과 2초 초과는 규칙</text>
+
+        <rect x="360" y="40" width="160" height="48" rx="20" fill="#f4f5fc" stroke="rgba(20,26,64,0.30)" stroke-width="1"/>
+        <text x="440" y="69" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">질문 보냄</text>
+
+        <polygon points="440,120 540,168 440,216 340,168" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="440" y="173" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">위기, 공격?</text>
+
+        <polygon points="440,248 540,296 440,344 340,296" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="440" y="301" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">기록 질문?</text>
+
+        <rect x="352" y="376" width="176" height="56" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="440" y="400" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">Tool 고르고 실행</text>
+        <text x="440" y="419" fill="#575d7c" font-size="12" text-anchor="middle">LLM 1회차, 내 기록만</text>
+
+        <polygon points="440,456 540,504 440,552 340,504" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="440" y="509" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">근거 있음?</text>
+
+        <rect x="352" y="584" width="176" height="56" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="440" y="608" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">답 쓰기</text>
+        <text x="440" y="627" fill="#575d7c" font-size="12" text-anchor="middle">LLM 2회차</text>
+
+        <polygon points="440,664 540,712 440,760 340,712" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="440" y="717" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">숫자 맞음?</text>
+
+        <rect x="340" y="792" width="200" height="56" rx="20" fill="#eef0ff" stroke="#5b5be8" stroke-width="1.4"/>
+        <text x="440" y="816" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">답 보여 줌</text>
+        <text x="440" y="835" fill="#3f3fc4" font-size="12" font-weight="500" text-anchor="middle">저장, 다음 행동 링크</text>
+
+        <rect x="680" y="120" width="260" height="640" rx="6" fill="#f4f5fc" stroke="#141a40" stroke-width="1"/>
+        <text x="700" y="144" fill="#575d7c" font-size="12" font-weight="500">멈추고 정해진 답</text>
+        <text x="700" y="173" fill="#141a40" font-size="13" font-weight="600">위기, 공격</text>
+        <text x="700" y="192" fill="#575d7c" font-size="12">상담 안내, 저장 안 함</text>
+        <text x="700" y="301" fill="#141a40" font-size="13" font-weight="600">범위 밖, 약 상담</text>
+        <text x="700" y="320" fill="#575d7c" font-size="12">할 수 있는 일 안내</text>
+        <text x="700" y="509" fill="#141a40" font-size="13" font-weight="600">기록 없음</text>
+        <text x="700" y="528" fill="#575d7c" font-size="12">기록하러 가기 링크</text>
+        <text x="700" y="717" fill="#141a40" font-size="13" font-weight="600">숫자 안 맞음</text>
+        <text x="700" y="736" fill="#575d7c" font-size="12">Tool 문장 그대로</text>
+
+        <line x1="40" y1="872" x2="960" y2="872" stroke="rgba(20,26,64,0.12)" stroke-width="0.8"/>
+        <text x="40" y="896" fill="#575d7c" font-size="12" font-weight="500">범례</text>
+        <rect x="88" y="886" width="28" height="14" rx="7" fill="#f4f5fc" stroke="rgba(20,26,64,0.30)" stroke-width="1"/>
+        <text x="124" y="898" fill="#575d7c" font-size="12">시작</text>
+        <rect x="172" y="886" width="28" height="14" rx="2" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="208" y="898" fill="#575d7c" font-size="12">처리</text>
+        <polygon points="260,886 272,893 260,900 248,893" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="280" y="898" fill="#575d7c" font-size="12">검사</text>
+        <rect x="328" y="886" width="28" height="14" rx="7" fill="#eef0ff" stroke="#5b5be8" stroke-width="1.4"/>
+        <text x="364" y="898" fill="#575d7c" font-size="12">끝까지 통과한 답</text>
+        <rect x="488" y="886" width="28" height="14" rx="2" fill="#f4f5fc" stroke="#141a40" stroke-width="1"/>
+        <text x="524" y="898" fill="#575d7c" font-size="12">멈춘 경우 (LLM 답 대신 정해진 문장)</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
