@@ -36,3 +36,11 @@
 .chat-notice { display: flex; align-items: flex-start; gap: 8px; position: sticky; top: 56px; z-index: 1; margin: -16px -16px 0; padding: 10px 16px; background: var(--color-bg); border-bottom: 1px solid var(--color-line); /* 불투명 : 반투명은 폰에서 뒤로 지나가는 답 글자가 비쳐 겹쳐 보임 (12/14 현지) */ color: var(--color-muted); font-size: 13px; line-height: 1.5; word-break: keep-all; }
 .ui-btn.chat-form__send { flex: 0 0 auto; width: 56px; height: 56px; padding: 0; } /* 정사각형 (높이는 .ui-btn 56px 접근성 기준). .ui-btn 좌우 여백 24px을 이겨야 아이콘 자리가 생김 */
 .chat-form__send svg { flex-shrink: 0; }
+/* 답 기다리는 말풍선 : 단계 문구 + 점 세 개 (12/15 멘토링, 식단 분석 중 점과 같은 모양) */
+.chat-wait { display: inline-flex; align-items: center; gap: 8px; }
+.chat-dots { display: inline-flex; gap: 4px; flex-shrink: 0; }
+.chat-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); animation: chat-dot-bounce 0.9s ease-in-out infinite; }
+.chat-dots span:nth-child(2) { animation-delay: 0.15s; }
+.chat-dots span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes chat-dot-bounce { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .chat-dots span { animation: none; } }
