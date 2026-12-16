@@ -17,7 +17,9 @@ import {
   mealRoute,
   rowSummary,
   slotOf,
+  slotUpload,
   todayKst,
+  type Slot,
 } from '../components/meal/mealSlots'
 import '../components/meal/meal.css'
 import { CameraIcon } from '../components/common/UiIcons'
@@ -29,6 +31,8 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 export default function MealsPage() {
   const navigate = useNavigate()
   const fileRef = useRef<HTMLInputElement>(null)
+  // "+ 기록" 칸으로 파일 창을 열었으면 그 끼니, "식단 사진 올리기"면 null. 창을 열 때마다 새로 씀
+  const slotRef = useRef<Slot | null>(null)
 
   // 가짜 모드(VITE_USE_MOCK=true)면 가짜 데이터가 들어 있는 날짜, 아니면 오늘(KST)
   const [date] = useState(() => mealsApi.demoDate ?? todayKst())
@@ -85,8 +89,11 @@ export default function MealsPage() {
     void load()
   }
 
-  function openPicker() {
-    setUploadError(null)
+  function openPicker(slot: Slot | null) {
+    const blocked = slot ? slotUpload(date, slot, new Date()).blocked : undefined
+    setUploadError(blocked ?? null)
+    if (blocked) return
+    slotRef.current = slot
     fileRef.current?.click()
   }
 
@@ -106,7 +113,10 @@ export default function MealsPage() {
     setUploading(true)
     setUploadError(null)
     try {
-      const res = await mealsApi.uploadMeal(file)
+      // 파일 창을 띄워 둔 사이 끼니가 바뀔 수 있어 올리기 직전에 계산
+      const slot = slotRef.current
+      const eatenAt = slot ? slotUpload(date, slot, new Date()).eatenAt : undefined
+      const res = await mealsApi.uploadMeal(file, eatenAt)
       navigate(`/records/meals/${res.meal_id}`) // S-22에서 분석 결과를 기다림
     } catch (err) {
       if (isMealFeatureMissing(err)) {
@@ -209,7 +219,7 @@ export default function MealsPage() {
             )}
 
             {emptySlot && (
-              <button type="button" className="meal-empty" onClick={openPicker} disabled={uploading}>
+              <button type="button" className="meal-empty" onClick={() => openPicker(emptySlot)} disabled={uploading}>
                 <span className="meal-empty__text">
                   <span className="meal-empty__slot">{emptySlot}</span>
                   <span className="meal-empty__msg">아직 기록하지 않았어요</span>
@@ -224,7 +234,7 @@ export default function MealsPage() {
           variant="secondary"
           fullWidth
           className="meal-mt-16"
-          onClick={openPicker}
+          onClick={() => openPicker(null)}
           loading={uploading}
           disabled={unavailable}
         >

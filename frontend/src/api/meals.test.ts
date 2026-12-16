@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { apiFetch } from './client'
-import { MealApiError, isMealFeatureMissing, listFoods, listMeals } from './meals'
+import { MealApiError, isMealFeatureMissing, listFoods, listMeals, uploadMeal } from './meals'
 import type { MealStatus, MealTaskResponse } from './meals'
 
 vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<typeof import('./client')>()), apiFetch: vi.fn() }))
@@ -66,6 +66,26 @@ describe('서버 오류 문구', () => {
     vi.mocked(apiFetch).mockResolvedValue(jsonResponse(404, { detail: '식단을 찾을 수 없어요.' }))
     const err = await errorOf(listFoods())
     expect(err.message).toBe('식단을 찾을 수 없어요.')
+  })
+})
+
+describe('uploadMeal', () => {
+  const photo = new File(['x'], 'meal.jpg', { type: 'image/jpeg' })
+  const sentForm = () => vi.mocked(apiFetch).mock.calls[0][1]?.body as FormData
+
+  beforeEach(() => {
+    vi.mocked(apiFetch).mockReset()
+    vi.mocked(apiFetch).mockResolvedValue(jsonResponse(202, { meal_id: 1, task_id: 't', status: 'PENDING' }))
+  })
+
+  it('먹은 시각이 있으면 eaten_at으로 보냄', async () => {
+    await uploadMeal(photo, '2026-12-16T12:30:00+09:00')
+    expect(sentForm().get('eaten_at')).toBe('2026-12-16T12:30:00+09:00')
+  })
+
+  it('먹은 시각이 없으면 eaten_at을 안 보냄 (서버가 지금으로 저장)', async () => {
+    await uploadMeal(photo)
+    expect(sentForm().has('eaten_at')).toBe(false)
   })
 })
 

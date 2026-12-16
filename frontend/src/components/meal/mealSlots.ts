@@ -26,6 +26,35 @@ export function firstEmptySlot(items: MealListItem[]): Slot | null {
   return SLOTS.find((s) => !used.has(s)) ?? null
 }
 
+/** 끼니별 대표 시각. 지난 끼니는 실제 먹은 시각을 알 수 없어 이 값으로 저장함 */
+const SLOT_TIME: Record<Slot, string> = { 아침: '08:00', 점심: '12:30', 저녁: '18:30' }
+
+/** 기기 시간대와 상관없이 KST로 본 시각. 'YYYY-MM-DDTHH:mm:ss+09:00' */
+function kstIso(now: Date): string {
+  return `${new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 19)}+09:00`
+}
+
+/** 아직 안 온 끼니를 눌렀을 때 안내에 쓰는 시작 시각 (slotOf 경계와 같음). 아침은 하루의 첫 끼니라 안 온 경우가 없음 */
+const SLOT_OPENS: Record<Exclude<Slot, '아침'>, string> = { 점심: '점심은 오전 11시', 저녁: '저녁은 오후 4시' }
+
+/** 올려도 되면 eatenAt(없으면 서버가 지금으로 저장), 안 되면 blocked(안내 문구) */
+export type SlotUpload = { eatenAt?: string; blocked?: undefined } | { eatenAt?: undefined; blocked: string }
+
+/**
+ * "+ 기록" 칸으로 올릴 때 서버에 보낼 먹은 시각(eaten_at, api.md 10-1).
+ * 지난 끼니는 대표 시각, 지금 끼니는 보내지 않음(대표 시각이 아직 미래면 서버가 422로 막음), 아직 안 온 끼니는 막음.
+ */
+export function slotUpload(date: string, slot: Slot, now: Date): SlotUpload {
+  const nowKst = kstIso(now)
+  const current = slotOf(nowKst)
+  const isToday = date === nowKst.slice(0, 10) // 자정을 넘겨 켜 둔 화면이면 모든 끼니가 지난 끼니
+  if (isToday && slot === current) return {}
+  if (isToday && slot !== '아침' && SLOTS.indexOf(slot) > SLOTS.indexOf(current)) {
+    return { blocked: `${SLOT_OPENS[slot]}부터 기록할 수 있어요. 지금 먹은 식단은 '식단 사진 올리기'로 올려 주세요.` }
+  }
+  return { eatenAt: `${date}T${SLOT_TIME[slot]}:00+09:00` }
+}
+
 /** 오늘 날짜(KST) YYYY-MM-DD */
 export function todayKst(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date())
