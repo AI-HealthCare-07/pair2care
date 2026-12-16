@@ -18,12 +18,14 @@
 
 | 순서 | 할 일 | 표 |
 |---|---|---|
+| 0 | `users` 행 잠그기 | `SELECT ... FROM users WHERE id = {user_id} FOR UPDATE` (api.md 2-8과 같음, 지우는 사이에 올라온 식단 기록이 남지 않게) |
 | 1 | 건강 정보 지우기 | `health_profiles`, `checkup_records`, `risk_predictions`, `health_logs`, `meals`, `recommendations`, `recommendation_feedbacks`, `chat_messages`(#447 머지 뒤) |
 | 2 | 동의 기록 지우기 | `user_consents` |
-| 3 | 계정 가리기 | `users` : `is_active = false`, 이메일을 `deleted_{user_id}@invalid`, 닉네임을 "탈퇴한 사용자"로, 생일, 지역, 방해 금지 시간 비우기 |
+| 3 | 계정 가리기 | `users` : `is_active = false`, 이메일을 `deleted_{user_id}@invalid`, 닉네임을 "탈퇴한 사용자"로, 비밀번호 해시를 어떤 비밀번호로도 맞지 않는 값(`!`)으로, 생일을 `1900-01-01`로, 지역과 방해 금지 시간 비우기. 성별은 그대로 둠 |
 | 4 | 그대로 둠 | `llm_usage_logs`(비용 집계용, 질문 내용 없음), 상대에게 남는 `challenge_checks` |
 
-- 1번부터 3번은 한 트랜잭션으로 함. `meals`를 지우기 **전에** 아래 1-3에 쓸 `meals` 행의 사진 키를 먼저 뽑아 둠
+- 0번부터 3번은 한 트랜잭션으로 함. 1-3은 `user_id`만으로 사진을 찾으니 `user_id`만 적어 둠
+- `birthday`, `gender`는 NOT NULL이라 비우면 오류가 나고 트랜잭션 전체가 되돌아감. 생일은 정해진 값으로 바꾸고, 성별은 그것만으로 사람을 알아볼 수 없어 그대로 둠
 - [제안] 손으로 SQL을 치는 대신 `scripts/`에 `user_id`를 받는 삭제 스크립트를 두는 쪽이 실수가 적음 (후속)
 
 ### 1-3. 식단 사진 (R2) (담당 : 여현지)
