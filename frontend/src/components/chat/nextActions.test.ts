@@ -20,8 +20,15 @@ describe('nextActions', () => {
     expect(nextActions({ holdReason: null, tools: ['record_review', 'daily_action'] }).followUps).toEqual([])
   })
 
+  it('답 확인 실패는 DB 값 문장이라 근거 화면만 붙이고 꼬리 질문은 안 붙임', () => {
+    expect(nextActions({ holdReason: 'answer_check_failed', tools: ['record_review'] })).toEqual({
+      links: [{ label: '기록 탭에서 보기', to: '/records' }],
+      followUps: [],
+    })
+  })
+
   it('위기, 약 상담, 범위 밖, 오류 답엔 아무것도 안 붙임', () => {
-    for (const holdReason of ['crisis', 'medical', 'out_of_scope', 'llm_error', 'answer_check_failed'] as const) {
+    for (const holdReason of ['crisis', 'medical', 'out_of_scope', 'llm_error'] as const) {
       expect(nextActions({ holdReason, tools: ['record_review'] })).toEqual({ links: [], followUps: [] })
     }
   })
