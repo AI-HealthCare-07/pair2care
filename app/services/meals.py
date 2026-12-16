@@ -1,11 +1,13 @@
-"""10장 식단 상세·음식 고르기 (api.md 10-4·10-5, 피드백 10-9)."""
+"""10장 식단 목록·상세·음식 고르기 (api.md 10-3·10-4·10-5, 피드백 10-9)."""
 
 from collections.abc import Mapping
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Final
 
 from fastapi import HTTPException, status
+from fastapi.exceptions import RequestValidationError
+from starlette.concurrency import run_in_threadpool
 
 from app.core import default_logger as logger
 from app.dtos.meals import MealUpdateRequest
@@ -13,12 +15,14 @@ from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
 from app.repositories.food_repository import FoodRepository
 from app.repositories.meal_repository import SELECTABLE_STATUSES, MealRepository
+from app.services import meal_storage
 from app.services.health_log_rules import KST
 from app.services.meal_feedback_rules import (
     FEEDBACK_BASIS,
     NUTRIENT_KEYS,
     ONE_DECIMAL,
     as_kst,
+    day_totals,
     feedback_items,
     nutrient_snapshot,
     running_totals,
@@ -39,12 +43,41 @@ class MealService:
         self._meals = MealRepository()
         self._foods = FoodRepository()
 
+    async def list_day(self, user_id: int, day: date) -> dict[str, Any]:
+        """10-3 그날(KST) 내 식단 전부 (분석 중·실패·고르기 전 포함), eaten_at·id 순.
+
+        음식 요약은 한 번에 조회(식단마다 조회하지 않음), 사진 주소도 한 번의 스레드 호출로 만듦.
+        daily_total은 음식을 고른 식단만 (영양값 6개, null은 0)
+        """
+        start, end = kst_day_range(day)
+        meals = await self._meals.list_on_day(user_id, start, end)
+        foods = await self._foods.get_many(meal.food_id for meal in meals if meal.food_id is not None)
+        urls = await run_in_threadpool(photo_urls, [(meal.id, meal.image_url) for meal in meals])
+        items = []
+        for meal, url in zip(meals, urls, strict=True):
+            food = foods.get(meal.food_id) if meal.food_id is not None else None
+            items.append(
+                {
+                    "id": meal.id,
+                    "image_url": url,
+                    "eaten_at": as_kst(meal.eaten_at).isoformat(),
+                    "status": meal.status,
+                    "food": None
+                    if food is None
+                    else {"id": food.id, "name": food.name, "model_label": food.model_label},
+                    "portion": to_number(meal.portion),
+                    "nutrients": meal.nutrients if meal.food_id is not None else None,
+                }
+            )
+        chosen = [meal.nutrients for meal in meals if meal.food_id is not None and meal.nutrients is not None]
+        return {"date": day.isoformat(), "items": items, "daily_total": json_numbers(day_totals(chosen))}
+
     async def get_detail(self, meal: Meal) -> dict[str, Any]:
         """10-4 응답. 소유자 확인은 라우터 의존성(get_owned_meal)이 끝낸 상태로 받음."""
         food = None if meal.food_id is None else await self._foods.get(meal.food_id)
         return {
             "id": meal.id,
-            "image_url": meal.image_url,
+            "image_url": await run_in_threadpool(photo_url, meal.id, meal.image_url),
             "eaten_at": as_kst(meal.eaten_at).isoformat(),
             "category": meal.category,
             "status": meal.status,
@@ -159,6 +192,42 @@ def food_summary(food: Food) -> dict[str, Any]:
         "serving_size": to_number(food.serving_size),
         "serving_unit": food.serving_unit,
     }
+
+
+def kst_day_range(day: date) -> tuple[datetime, datetime]:
+    """10-3 그날 KST 0시 ~ 다음 날 0시. DB는 UTC로 바꿔 비교하므로 두 경계 모두 UTC로 나타낼 수 있어야 함.
+
+    9999-12-31(다음 날 0시를 못 만듦), 0001-01-01(KST 0시가 UTC로는 0년)은 OverflowError → 500이 아니라
+    날짜 형식 오류와 같은 FastAPI 기본 422 (10-1 eaten_at과 같은 처리, #391 리뷰)
+    """
+    try:
+        start = datetime.combine(day, time.min, tzinfo=KST)
+        end = start + timedelta(days=1)
+        start.astimezone(UTC)
+        end.astimezone(UTC)
+    except OverflowError as error:
+        raise RequestValidationError(
+            [{"type": "value_error", "loc": ("query", "date"), "msg": "조회할 수 없는 날짜예요.", "input": None}]
+        ) from error
+    return start, end
+
+
+def photo_url(meal_id: int, key: str) -> str:
+    """응답 image_url (10-3·10-4) : 저장 키로 만든 서명 URL (R2 10분, 로컬은 /api/v1/media/{키}). 동기 함수.
+
+    키 형식이 아니거나 서명에 실패하면 그 식단만 빈 문자열 (image_url은 늘 문자열이라는 프론트 계약 유지,
+    MealPhoto는 빈 주소면 사진 자리를 그림). 저장 키·서명 URL·오류 문구는 로그에 남기지 않음 (식단 id와 오류 종류만)
+    """
+    try:
+        return meal_storage.signed_url(key)
+    except Exception as error:  # noqa: BLE001 - 사진 주소 하나 때문에 목록·상세 전체가 실패하지 않게
+        logger.warning("식단 %s 사진 주소를 만들지 못해 빈 주소로 응답 (%s)", meal_id, type(error).__name__)
+        return ""
+
+
+def photo_urls(meals: list[tuple[int, str]]) -> list[str]:
+    """10-3 목록의 사진 주소를 한 번의 스레드 호출로 (식단마다 스레드를 오가지 않게)."""
+    return [photo_url(meal_id, key) for meal_id, key in meals]
 
 
 def to_number(value: Decimal | None) -> float | None:

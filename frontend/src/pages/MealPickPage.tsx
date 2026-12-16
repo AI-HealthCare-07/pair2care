@@ -44,6 +44,8 @@ const fromFood = (f: Food): Choice => ({
   kcal: f.kcal,
 })
 
+const SLOW_WAIT_MS = 15_000
+
 export default function MealPickPage() {
   const { id } = useParams()
   const mealId = Number(id)
@@ -106,6 +108,17 @@ export default function MealPickPage() {
       clearInterval(timer)
     }
   }, [waiting, mealId, load])
+
+  // 15초 넘게 기다리면 문구만 바꿈 (실패 기준 아님). 다시 분석하면 새로 셈
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => setSlow(true), SLOW_WAIT_MS)
+    return () => {
+      clearTimeout(timer)
+      setSlow(false)
+    }
+  }, [waiting])
 
   function goBack() {
     navigate('/records/meals')
@@ -181,14 +194,28 @@ export default function MealPickPage() {
       <TopBar title="음식 고르기" onBack={goBack} />
 
       <div className="meal-screen__body">
-        <MealPhoto key={meal.id} src={meal.image_url} onExpired={() => void load()} />
+        <MealPhoto key={meal.id} src={meal.image_url} onExpired={() => void load()} scanning={waiting} />
 
-        {/* 분석 중 (PENDING·PROCESSING) */}
+        {/* 분석 중 (PENDING·PROCESSING): 진행률이 없어서 퍼센트·단계 없이 문구와 빈 후보 자리만 */}
         {waiting && (
-          <div className="meal-wait" role="status">
-            <p className="meal-wait__title">사진을 분석하고 있어요</p>
-            <p className="meal-wait__desc">끝나면 후보가 여기에 나타나요. 잠시만 기다려 주세요.</p>
-          </div>
+          <>
+            <h2 className="meal-section meal-scan-title" role="status">
+              {slow ? '예상보다 분석이 길어지고 있어요' : '사진 속 음식을 찾고 있어요'}
+              <span className="meal-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+            </h2>
+            <div className="meal-candidates" aria-busy="true">
+              {[46, 34, 54].map((w) => (
+                <div key={w} className="meal-skeleton" aria-hidden="true">
+                  <span className="meal-skeleton__bar" style={{ width: `${w}%` }} />
+                  <span className="meal-skeleton__bar meal-skeleton__bar--detail" />
+                </div>
+              ))}
+            </div>
+          </>
         )}
 
         {/* 분석 실패 (C-02) */}
@@ -207,7 +234,7 @@ export default function MealPickPage() {
         {/* 후보 5개 */}
         {meal.status === 'COMPLETED' && (
           <>
-            <h2 className="meal-section">어떤 음식인가요?</h2>
+            <h2 className="meal-section">사진과 가장 비슷한 음식을 골라 주세요</h2>
             <p className="meal-section__desc">AI가 고른 후보예요. 가능성 높은 순서예요. 맞는 걸 눌러 주세요.</p>
           </>
         )}
