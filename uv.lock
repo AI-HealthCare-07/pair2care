@@ -87,6 +87,7 @@ dev = [
     { name = "types-python-dateutil" },
 ]
 ml = [
+    { name = "huggingface-hub" },
     { name = "matplotlib" },
     { name = "mlflow" },
     { name = "numpy" },
@@ -150,6 +151,7 @@ dev = [
     { name = "types-python-dateutil", specifier = ">=2.9.0.20260124" },
 ]
 ml = [
+    { name = "huggingface-hub", specifier = ">=1.3.3" },
     { name = "matplotlib", specifier = ">=3.10" },
     { name = "mlflow", specifier = ">=3.18.0" },
     { name = "numpy", specifier = ">=2.4.1" },
