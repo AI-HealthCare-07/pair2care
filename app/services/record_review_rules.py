@@ -143,6 +143,27 @@ def day_text(day: date) -> str:
     return f"{day.month}월 {day.day}일"
 
 
+WEEKDAY_NAMES: Final = ("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")
+
+
+def date_info(week_start: date, today: date, period: PeriodArg) -> dict[str, str]:
+    """LLM이 오늘이 언제인지 알게 넘기는 날짜 메타데이터 (12/15 멘토링 : LLM은 원래 오늘을 모름, 날짜는 메타데이터로).
+
+    이번 주면 며칠째인지와 아직 안 온 날을 같이 넘겨서 "나머지 날은 기록이 없어요" 같은 말을 뿌리부터 막음.
+    """
+    info = {"today": f"{day_text(today)} {WEEKDAY_NAMES[today.weekday()]}"}
+    if period == "last_week":
+        info["days_passed"] = "끝난 주 (7일 모두 지남)"
+        return info
+    week_end = week_start + timedelta(days=DAYS_IN_WEEK - 1)
+    passed = (today - week_start).days + 1
+    info["days_passed"] = f"이번 주 {passed}일째 ({day_text(week_start)} ~ {day_text(today)})"
+    if today < week_end:
+        tomorrow = today + timedelta(days=1)
+        info["not_yet"] = f"{day_text(tomorrow)} ~ {day_text(week_end)}"
+    return info
+
+
 def week_text(week_start: date) -> str:
     return f"{day_text(week_start)} ~ {day_text(week_start + timedelta(days=DAYS_IN_WEEK - 1))}"
 
@@ -229,7 +250,7 @@ def review_facts(
     kinds = (log_type,) if log_type else DAILY_LOG_TYPES
     rows = [row for row in rows if row.log_type in kinds]
     summary = summarize_week_logs(rows)
-    base = {"period": period, "week": week_text(week_start)}
+    base = {"period": period, "week": week_text(week_start), "date_info": date_info(week_start, today, period)}
     if not summary:
         return RecordReviewFacts("no_data", {**base, "log_type": log_type}, "NO_RECORD")
 

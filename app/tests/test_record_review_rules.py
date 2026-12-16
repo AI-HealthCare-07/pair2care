@@ -331,3 +331,29 @@ def test_week_comparison_skips_records_after_today_for_future_week() -> None:
     this_week = [log(HealthLogType.WEIGHT, 29, "70.0")]
 
     assert week_comparison(next_week, this_week, THIS_MONDAY, sunday) == {}
+
+
+def test_date_info_tells_llm_what_today_is() -> None:
+    # LLM은 오늘을 모름 → 날짜를 숫자로만 넘기지 말고 메타데이터로 (12/15 멘토링). 아직 안 온 날을 빠진 날로 말하던 것의 뿌리
+    this_week = review_facts([log(HealthLogType.STEPS, 30, "5000")], [], THIS_MONDAY, TODAY, "this_week", None).facts
+    last_week = review_facts([log(HealthLogType.STEPS, 23, "5000")], [], date(2026, 11, 23), TODAY, "last_week", None)
+
+    assert this_week["date_info"] == {
+        "today": "12월 2일 수요일",
+        "days_passed": "이번 주 3일째 (11월 30일 ~ 12월 2일)",
+        "not_yet": "12월 3일 ~ 12월 6일",
+    }
+    assert last_week.facts["date_info"] == {"today": "12월 2일 수요일", "days_passed": "끝난 주 (7일 모두 지남)"}
+
+
+def test_date_info_is_there_even_without_records() -> None:
+    facts = review_facts([], [], THIS_MONDAY, TODAY, "this_week", "STEPS").facts
+
+    assert facts["date_info"]["today"] == "12월 2일 수요일"
+
+
+def test_date_info_on_sunday_has_no_future_days() -> None:
+    sunday = THIS_MONDAY + timedelta(days=6)
+    facts = review_facts([log(HealthLogType.STEPS, 30, "5000")], [], THIS_MONDAY, sunday, "this_week", None).facts
+
+    assert facts["date_info"] == {"today": "12월 6일 일요일", "days_passed": "이번 주 7일째 (11월 30일 ~ 12월 6일)"}
