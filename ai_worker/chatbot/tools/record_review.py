@@ -54,6 +54,7 @@ class RecordReviewTool:
         "glucose_low_count : 혈당 70 미만 횟수. "
         "혈압은 1번 이상이면 다시 재 보고 비슷하면 진료를 권하고, 혈당은 glucose_guide 문장을 그대로 안내해요. "
         "기준값을 말할 땐 alert_rules 문장을 그대로 써요. "
+        "'고혈압 기준', '당뇨 기준'처럼 진단 기준을 물으면 이 도구를 고르지 않아요(이번 주 기록 요약은 기준 답이 아님). "
         "missing_dates : 그 주 오늘까지 기록이 없는 날"
     )
     args_model: ClassVar[type[ToolArgs]] = RecordReviewArgs
