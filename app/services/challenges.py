@@ -28,6 +28,7 @@ from app.services.challenge_rules import (
     past_sort_key,
     past_week_counts,
 )
+from app.services.challenge_title_rules import is_harmful_goal
 from app.services.crisis_notice import crisis_notice_for
 
 KST = ZoneInfo("Asia/Seoul")
@@ -35,6 +36,9 @@ KST = ZoneInfo("Asia/Seoul")
 CRISIS_TITLE_SHARED_DETAIL = (
     "함께하는 챌린지 이름은 짝꿍에게 보여서 이 표현은 쓸 수 없어요. 혼자 하기로 만들거나 이름을 바꿔 주세요."
 )
+
+
+HARMFUL_GOAL_DETAIL = "건강에 해로울 수 있는 목표라 만들 수 없어요. 식사량이나 약은 의사와 상의해 주세요."
 
 
 def challenge_mode(challenge: Challenge, participants: list[ChallengeParticipant]) -> str:
@@ -78,6 +82,10 @@ class ChallengeService:
                     code=ErrorCode.CRISIS_TITLE_SHARED,
                     extra={"crisis_notice": crisis_notice},
                 )
+        # 12/16 직접 만들기 : 굶기, 약 끊기 같은 목표는 만들지 않음 (api.md 8-7). 위기 표현이 있으면 109 안내가 우선
+        elif is_harmful_goal(data.title):
+            logger.info("해로운 목표 1건 (챌린지 제목)")  # 내용은 남기지 않음
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=HARMFUL_GOAL_DETAIL)
 
         # 1차 PR에서는 SOLO만 지원
         if data.mode != "SOLO" or data.invite_user_ids:
