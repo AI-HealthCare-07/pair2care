@@ -50,7 +50,7 @@
 
 <rect x="215" y="400" width="160" height="68" rx="12" fill="#fff" stroke="#5b6070" stroke-dasharray="5 4"/>
 <text x="295" y="428" text-anchor="middle" font-size="15" font-weight="700">certbot</text>
-<text x="295" y="450" text-anchor="middle" fill="#5b6070">도메인 붙이면 HTTPS</text>
+<text x="295" y="450" text-anchor="middle" fill="#5b6070">HTTPS 인증서 (ZeroSSL)</text>
 
 <text x="880" y="56" font-size="15" font-weight="800">바깥 서비스</text>
 <rect x="880" y="80" width="260" height="66" rx="12" fill="#fff" stroke="#111318"/>
@@ -66,7 +66,7 @@
 <text x="1010" y="298" text-anchor="middle" fill="#5b6070">Hugging Face (백본 처음 받을 때만)</text>
 
 <line x1="150" y1="262" x2="211" y2="262" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
-<text x="168" y="252" text-anchor="middle" font-size="12" fill="#5b6070">HTTP</text>
+<text x="169" y="252" text-anchor="middle" font-size="11" fill="#5b6070">HTTPS</text>
 <line x1="375" y1="245" x2="416" y2="245" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 <text x="397" y="236" text-anchor="middle" font-size="12" fill="#5b6070">/api</text>
 <path d="M589 300 H612 V475 H631" fill="none" stroke="#5b6070" stroke-width="1.6" marker-start="url(#a)" marker-end="url(#a)"/>
@@ -79,17 +79,20 @@
 <line x1="745" y1="255" x2="745" y2="229" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
 <text x="756" y="246" font-size="12" fill="#1e3bd6" font-weight="700">③ 끝남 발행</text>
 <path d="M635 170 H600 V215 H589" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
-<text x="606" y="196" font-size="12" fill="#1e3bd6" font-weight="700">④</text>
+<text x="596" y="190" text-anchor="end" font-size="12" fill="#1e3bd6" font-weight="700">④ 받음</text>
 <path d="M415 300 H385" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
 <path d="M215 300 H156" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
-<text x="24" y="345" font-size="12" fill="#1e3bd6" font-weight="700">⑤ SSE 신호</text>
-<text x="24" y="362" font-size="12" fill="#1e3bd6" font-weight="700">⑥ 결과 다시 조회</text>
+<path d="M156 313 H211" fill="none" stroke="#1e3bd6" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#b)"/>
+<path d="M375 313 H411" fill="none" stroke="#1e3bd6" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#b)"/>
+<text x="24" y="345" font-size="12" fill="#1e3bd6" font-weight="700">⑤ SSE 신호 (실선, 화면으로)</text>
+<text x="24" y="362" font-size="12" fill="#1e3bd6" font-weight="700">⑥ 결과 조회 (점선, 서버로)</text>
 <line x1="720" y1="409" x2="720" y2="442" stroke="#1e3bd6" stroke-width="2" marker-start="url(#b)" marker-end="url(#b)"/>
 <text x="731" y="430" font-size="12" fill="#1e3bd6">읽기, 저장</text>
 
 <path d="M805 280 H845 V113 H876" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 <path d="M845 203 H876" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 <path d="M805 378 H876" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="840" y="370" text-anchor="middle" font-size="12" fill="#5b6070">사진 읽기</text>
 <path d="M805 300 H876" fill="none" stroke="#5b6070" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#a)"/>
 <path d="M440 320 V518 H900 V415" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 <text x="908" y="470" font-size="12" fill="#5b6070">식단 사진 저장</text>
