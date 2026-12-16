@@ -4,8 +4,7 @@
 GROUP 챌린지, 이미 끝난 챌린지.
 """
 
-import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from unittest.mock import patch
 
 from httpx import AsyncClient
@@ -20,7 +19,7 @@ from app.models.users import User
 from app.repositories.challenge_repository import ChallengeRepository
 from app.services.challenges import KST, ChallengeService
 from app.services.pairs import PairService
-from app.tests.challenge_apis.test_challenge_end_api import HOLD_SECONDS, outcome, slow
+from app.tests.challenge_apis.race_helpers import Gate, race
 from app.tests.challenge_apis.test_challenge_invite_api import (
     URL,
     body,
@@ -170,6 +169,29 @@ class TestPairEndLeavesOneToOneChallenge(TestCase):
         assert decline.status_code == status.HTTP_204_NO_CONTENT
         assert (await Challenge.get(id=challenge_id)).status == ChallengeStatus.ACTIVE  # 자동 종료 안 함
 
+    async def test_pair_end_rechecks_date_after_challenge_lock(self) -> None:
+        """자정 경계 : 끊기가 시각을 읽은 뒤 챌린지 잠금을 기다리는 동안 자정을 넘으면, 잠금 뒤 KST 날짜로 다시 봄.
+
+        끊기가 읽은 시각을 '어제 23:59:59'로 두고 챌린지 종료일을 어제로 → 잠금을 얻은 지금(오늘)은 이미 끝난 챌린지라
+        참여 상태·체크를 바꾸지 않음 (짝꿍 관계는 끊김)."""
+        async with new_client() as host, new_client() as guest:
+            me = await login(host, "pe-midnight@example.com")
+            partner = await login(guest, "pe-midnight-guest@example.com")
+            pair, challenge_id = await joined_pair_challenge(host, guest, me, partner)
+            today = datetime.now(KST).date()
+            yesterday = today - timedelta(days=1)
+            await Challenge.filter(id=challenge_id).update(starts_on=yesterday - timedelta(days=7), ends_on=yesterday)
+            before_midnight = datetime.combine(yesterday, time(23, 59, 59), tzinfo=KST)
+            with patch("app.services.pairs.now_kst", return_value=before_midnight):
+                await end_pair(guest, pair)
+
+        assert (await Pair.get(id=pair.id)).status == PairStatus.ENDED
+        assert await participants_of(challenge_id) == {
+            me.id: ParticipantStatus.JOINED,
+            partner.id: ParticipantStatus.JOINED,
+        }
+        assert await ChallengeCheck.filter(challenge_id=challenge_id).count() == 2
+
     async def test_finished_and_group_challenges_are_untouched(self) -> None:
         """① 진행 중인 1:1만. 종료일 지난 1:1, ENDED 1:1, GROUP(정책 확인 전)은 그대로."""
         async with new_client() as host, new_client() as guest:
@@ -242,6 +264,32 @@ class TestContinueSolo(TestCase):
         challenge = await Challenge.get(id=challenge_id)
         assert (challenge.pair_id, challenge.created_by_id) == (None, me.id)
 
+    async def test_continue_solo_closes_remaining_invite(self) -> None:
+        """호스트가 끊었을 때 상대가 아직 INVITED면 참여 행은 그대로(보류 ③)인데, 호스트가 혼자 계속을 고르면
+        pair_id가 비어 짝꿍 검사 없이 뒤늦게 수락할 수 있었음 → 같은 트랜잭션에서 남은 INVITED를 LEFT로.
+        응답은 SOLO, 그 초대로는 참여 못 함(404), 참여 행·체크는 지우지 않음."""
+        async with new_client() as host, new_client() as guest:
+            me = await login(host, "cs-invited@example.com")
+            partner = await login(guest, "cs-invited-guest@example.com")
+            pair = await make_pair(me, partner)
+            challenge_id = await create_pair_challenge(host, partner)
+            assert (await host.post(f"{URL}/{challenge_id}/checks", json={})).status_code == status.HTTP_201_CREATED
+            await end_pair(host, pair)
+
+            continued = await host.post(f"{URL}/{challenge_id}/continue-solo")
+            late_join = await guest.post(f"{URL}/{challenge_id}/join")
+            detail = await host.get(f"{URL}/{challenge_id}")
+
+        assert continued.status_code == status.HTTP_200_OK
+        assert continued.json()["mode"] == "SOLO"
+        assert detail.json()["mode"] == "SOLO"
+        assert late_join.status_code == status.HTTP_404_NOT_FOUND
+        assert await participants_of(challenge_id) == {
+            me.id: ParticipantStatus.JOINED,
+            partner.id: ParticipantStatus.LEFT,
+        }
+        assert await ChallengeCheck.filter(challenge_id=challenge_id, user_id=me.id).count() == 1
+
     async def test_continue_solo_errors(self) -> None:
         async with new_client() as host, new_client() as guest, new_client() as other:
             me = await login(host, "cs-err@example.com")
@@ -296,11 +344,14 @@ class TestPairEndConcurrency(TruncationTestCase):
         끊기가 최신 참여 행(JOINED)을 보고 끊은 호스트를 LEFT로. 남은 손님은 골라야 함."""
         host, guest, pair, challenge_id = await self.make_challenge("race-join-pe", ParticipantStatus.INVITED)
         repo = ChallengeRepository
-        with patch.object(repo, "join_challenge", slow(repo.join_challenge)):
-            joining = asyncio.create_task(outcome(ChallengeService().join(guest, challenge_id, None)))
-            await asyncio.sleep(HOLD_SECONDS / 3)
-            ending = asyncio.create_task(outcome(PairService().end_pair(host, pair.id, "ACCEPTED")))
-            results = await asyncio.gather(joining, ending)
+        gate = Gate()
+        with patch.object(repo, "join_challenge", gate.hold(repo.join_challenge)):
+            results = await race(
+                ChallengeService().join(guest, challenge_id, None),
+                gate,
+                lambda: PairService().end_pair(host, pair.id, "ACCEPTED"),
+                "challenges",
+            )
 
         assert results == [200, 200]
         assert await participants_of(challenge_id) == {
@@ -315,11 +366,14 @@ class TestPairEndConcurrency(TruncationTestCase):
         """끊기가 챌린지 잠금까지 쥔 채 머묾 → join은 끊기 커밋 뒤 ENDED 짝꿍을 보고 409 (보류 ③이라 참여 행은 그대로)."""
         host, guest, pair, challenge_id = await self.make_challenge("race-pe-join", ParticipantStatus.INVITED)
         repo = ChallengeRepository
-        with patch.object(repo, "lock_participants", slow(repo.lock_participants)):
-            ending = asyncio.create_task(outcome(PairService().end_pair(host, pair.id, "ACCEPTED")))
-            await asyncio.sleep(HOLD_SECONDS / 3)
-            joining = asyncio.create_task(outcome(ChallengeService().join(guest, challenge_id, None)))
-            results = await asyncio.gather(ending, joining)
+        gate = Gate()
+        with patch.object(repo, "lock_participants", gate.hold(repo.lock_participants)):
+            results = await race(
+                PairService().end_pair(host, pair.id, "ACCEPTED"),
+                gate,
+                lambda: ChallengeService().join(guest, challenge_id, None),
+                "challenges",
+            )
 
         assert results == [200, 409]
         assert await participants_of(challenge_id) == {
@@ -330,11 +384,14 @@ class TestPairEndConcurrency(TruncationTestCase):
     async def test_pair_end_first_then_check_is_blocked(self) -> None:
         host, guest, pair, challenge_id = await self.make_challenge("race-pe-check", ParticipantStatus.JOINED)
         repo = ChallengeRepository
-        with patch.object(repo, "mark_left", slow(repo.mark_left)):
-            ending = asyncio.create_task(outcome(PairService().end_pair(guest, pair.id, "ACCEPTED")))
-            await asyncio.sleep(HOLD_SECONDS / 3)
-            checking = asyncio.create_task(outcome(ChallengeService().check(host, challenge_id)))
-            results = await asyncio.gather(ending, checking)
+        gate = Gate()
+        with patch.object(repo, "mark_left", gate.hold(repo.mark_left)):
+            results = await race(
+                PairService().end_pair(guest, pair.id, "ACCEPTED"),
+                gate,
+                lambda: ChallengeService().check(host, challenge_id),
+                "challenges",
+            )
 
         assert results == [200, 409]  # 끊기 커밋 뒤 잠금을 얻은 체크는 골라야 하는 상태를 봄
         assert await ChallengeCheck.filter(challenge_id=challenge_id).count() == 0
@@ -342,11 +399,14 @@ class TestPairEndConcurrency(TruncationTestCase):
     async def test_check_first_is_kept_then_pair_end(self) -> None:
         host, guest, pair, challenge_id = await self.make_challenge("race-check-pe", ParticipantStatus.JOINED)
         repo = ChallengeRepository
-        with patch.object(repo, "get_or_create_check", slow(repo.get_or_create_check)):
-            checking = asyncio.create_task(outcome(ChallengeService().check(host, challenge_id)))
-            await asyncio.sleep(HOLD_SECONDS / 3)
-            ending = asyncio.create_task(outcome(PairService().end_pair(guest, pair.id, "ACCEPTED")))
-            results = await asyncio.gather(checking, ending)
+        gate = Gate()
+        with patch.object(repo, "get_or_create_check", gate.hold(repo.get_or_create_check)):
+            results = await race(
+                ChallengeService().check(host, challenge_id),
+                gate,
+                lambda: PairService().end_pair(guest, pair.id, "ACCEPTED"),
+                "challenges",
+            )
 
         assert results == [200, 200]
         assert await ChallengeCheck.filter(challenge_id=challenge_id, user_id=host.id).count() == 1

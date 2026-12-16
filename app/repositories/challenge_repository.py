@@ -331,10 +331,13 @@ class ChallengeRepository:
         )
         return {user_id: ParticipantStatus(participant_status) for user_id, participant_status in rows}
 
-    async def lock_running_pair_challenges(self, pair_id: int, today: date, using_db: BaseDBAsyncClient) -> list[int]:
-        """8-6 끊기 : 이 짝꿍 관계로 묶인 진행 중(ACTIVE, 종료일 안 지남) 1:1 챌린지 행을 id 순으로 잠금 → id 목록.
+    async def lock_running_pair_challenges(
+        self, pair_id: int, today: date, using_db: BaseDBAsyncClient
+    ) -> list[Challenge]:
+        """8-6 끊기 : 이 짝꿍 관계로 묶인 진행 중(ACTIVE, 종료일 안 지남) 1:1 챌린지 행을 id 순으로 잠금 → 잠근 행.
 
-        짝꿍 행을 잠근 뒤 부름 (잠금 순서 pairs → challenges → 참여 행). id 순이라 여러 챌린지를 잠가도 순서가 같음
+        짝꿍 행을 잠근 뒤 부름 (잠금 순서 pairs → challenges → 참여 행). id 순이라 여러 챌린지를 잠가도 순서가 같음.
+        잠금을 기다리는 동안 자정을 넘을 수 있어서, 부르는 쪽이 잠금 뒤 날짜로 status·ends_on을 다시 봄
         """
         challenges = (
             await Challenge.filter(pair_id=pair_id, status=ChallengeStatus.ACTIVE)
@@ -343,7 +346,7 @@ class ChallengeRepository:
             .select_for_update()
             .order_by("id")
         )
-        return [challenge.id for challenge in challenges]
+        return list(challenges)
 
     async def lock_participants(self, challenge_id: int, using_db: BaseDBAsyncClient) -> list[ChallengeParticipant]:
         """참여 행을 잠그고 최신 값으로 읽음 (FOR UPDATE는 트랜잭션 시작 때 본 옛 값이 아니라 커밋된 최신 행을 봄)."""
@@ -355,7 +358,7 @@ class ChallengeRepository:
         )
 
     async def mark_left(self, participant_id: int, left_at: datetime, using_db: BaseDBAsyncClient) -> None:
-        """8-6 끊기로 챌린지에서 빠짐 : → LEFT. 참여 행·체크는 지우지 않음 (기록 보존)."""
+        """8-6 끊기로 빠짐, 8-8 continue-solo로 남은 초대를 닫음 : → LEFT. 참여 행·체크는 지우지 않음 (기록 보존)."""
         await (
             ChallengeParticipant.filter(id=participant_id)
             .using_db(using_db)

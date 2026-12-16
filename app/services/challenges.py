@@ -466,7 +466,9 @@ class ChallengeService:
         """8-8 continue-solo : 1:1에서 짝꿍이 빠진 뒤 남은 사람이 "혼자 계속"을 고름 → pair_id = null (SOLO로 보임).
 
         고른 사람이 호스트가 아니면 호스트를 넘김 (12/15 결정 ④, 혼자 남은 챌린지를 나중에 끝낼 수 있게).
-        참여 행·체크·나간 사람 기록은 그대로. end·체크와 같은 챌린지 행 잠금을 먼저. 200 상세(8-9)
+        아직 수락하지 않은 초대(INVITED)는 같은 트랜잭션에서 LEFT로 닫음 : pair_id가 비면 join이 짝꿍 관계를 다시
+        보지 않아서 뒤늦게 수락할 수 있었고, 응답 mode도 SOLO가 아니라 GROUP이 됐음 (#434 CodeRabbit).
+        참여 행·체크·나간 사람 기록은 그대로. 잠금 순서는 챌린지 행 → 참여 행 (end·체크·join과 같음). 200 상세(8-9)
         """
         repo = ChallengeRepository()
         async with in_transaction() as conn:
@@ -481,6 +483,9 @@ class ChallengeService:
             if rejection is not None:
                 status_code, detail = rejection
                 raise HTTPException(status_code=status_code, detail=detail)
+            for participant in await repo.lock_participants(challenge_id, conn):
+                if participant.status == ParticipantStatus.INVITED:
+                    await repo.mark_left(participant.id, now, conn)
             await repo.continue_solo(challenge_id, user.id, now, conn)
         return await self.get_detail(user, challenge_id)
 

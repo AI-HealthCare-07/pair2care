@@ -1,6 +1,5 @@
 """8-7 PAIR·GROUP 챌린지 만들기 + 8-8 초대 수락(join)·거절(decline)."""
 
-import asyncio
 from datetime import date, datetime, timedelta
 from typing import Any
 from unittest.mock import patch
@@ -17,7 +16,7 @@ from app.models.pairs import Pair, PairStatus
 from app.models.users import Gender, User
 from app.repositories.challenge_repository import ChallengeRepository
 from app.services.challenges import KST, ChallengeService
-from app.tests.challenge_apis.test_challenge_end_api import HOLD_SECONDS, outcome, slow
+from app.tests.challenge_apis.race_helpers import Gate, race
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 
 URL = "/api/v1/challenges"
@@ -235,6 +234,26 @@ class TestJoinAndDecline(TestCase):
         row = await ChallengeParticipant.get(challenge_id=challenge_id, user_id=partner.id)
         assert row.status == ParticipantStatus.INVITED
 
+    async def test_join_target_boolean_is_422(self) -> None:
+        """JSON true·false를 1·0으로 바꿔 받지 않음 (strict 정수). 정수는 그대로 받음."""
+        async with new_client() as host, new_client() as guest:
+            me = await login(host, "join-bool-host@example.com")
+            partner = await login(guest, "join-bool-guest@example.com")
+            await make_pair(me, partner)
+            challenge_id = await create_pair_challenge(host, partner)
+            booleans = [
+                await guest.post(f"{URL}/{challenge_id}/join", json={"times_per_week": value})
+                for value in (True, False)
+            ]
+            still_invited = await participants_of(challenge_id)
+            joined = await guest.post(f"{URL}/{challenge_id}/join", json={"times_per_week": 2})
+
+        assert [response.status_code for response in booleans] == [422, 422]
+        assert booleans[0].json()["detail"][0]["loc"] == ["body", "times_per_week"]
+        assert still_invited[partner.id] == ParticipantStatus.INVITED
+        assert joined.status_code == status.HTTP_200_OK
+        assert next(p for p in joined.json()["participants"] if p["is_me"])["times_per_week"] == 2
+
     async def test_only_invited_user_can_join_or_decline(self) -> None:
         async with new_client() as host, new_client() as guest, new_client() as other:
             me = await login(host, "only-invited-host@example.com")
@@ -326,11 +345,11 @@ class TestJoinEndConcurrency(TruncationTestCase):
         host, guest, challenge_id = await self.make_invited_challenge("race-end-join")
         service = ChallengeService()
         repo = ChallengeRepository
-        with patch.object(repo, "end_challenge", slow(repo.end_challenge)):
-            ending = asyncio.create_task(outcome(service.end(host, challenge_id)))
-            await asyncio.sleep(HOLD_SECONDS / 3)  # 종료가 먼저 잠금을 쥠
-            joining = asyncio.create_task(outcome(service.join(guest, challenge_id, None)))
-            results = await asyncio.gather(ending, joining)
+        gate = Gate()
+        with patch.object(repo, "end_challenge", gate.hold(repo.end_challenge)):  # 종료가 챌린지 잠금을 쥔 채 멈춤
+            results = await race(
+                service.end(host, challenge_id), gate, lambda: service.join(guest, challenge_id, None), "challenges"
+            )
 
         assert results == [200, 409]  # 종료 커밋 뒤 잠금을 얻은 join은 ENDED를 봄
         assert (await ChallengeParticipant.get(challenge_id=challenge_id, user_id=guest.id)).status == (
@@ -341,11 +360,11 @@ class TestJoinEndConcurrency(TruncationTestCase):
         host, guest, challenge_id = await self.make_invited_challenge("race-join-end")
         service = ChallengeService()
         repo = ChallengeRepository
-        with patch.object(repo, "join_challenge", slow(repo.join_challenge)):
-            joining = asyncio.create_task(outcome(service.join(guest, challenge_id, None)))
-            await asyncio.sleep(HOLD_SECONDS / 3)  # 수락이 먼저 잠금을 쥠
-            ending = asyncio.create_task(outcome(service.end(host, challenge_id)))
-            results = await asyncio.gather(joining, ending)
+        gate = Gate()
+        with patch.object(repo, "join_challenge", gate.hold(repo.join_challenge)):  # 수락이 챌린지 잠금을 쥔 채 멈춤
+            results = await race(
+                service.join(guest, challenge_id, None), gate, lambda: service.end(host, challenge_id), "challenges"
+            )
 
         assert results == [200, 409]  # 수락 커밋 뒤 end는 JOINED 2명을 보고 "함께하는 분이 있어서" 409
         assert (await Challenge.get(id=challenge_id)).status == ChallengeStatus.ACTIVE
