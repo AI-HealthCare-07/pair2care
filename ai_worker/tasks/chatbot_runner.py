@@ -1,11 +1,11 @@
 """챗봇 답 작업 (api.md 13-3). 질문 읽기 → 공통 틀 → chat:a에 답 쓰기 → 사용량 기록.
 
-대화는 DB에 저장하지 않음. 로그에는 규칙 ID, 개수, 걸린 시간만 (질문, 답, 건강 값, user_id 없음).
+대화는 chat_messages에 1턴 1행 저장 (13-3 3번, 12/16 결정, 위기 표현과 공격 문장 턴은 빼고). 로그에는 규칙 ID, 개수, 걸린 시간만 (질문, 답, 건강 값, user_id 없음).
 결과 발행(ai:results)과 ACK는 main.finish_message가 chatbot_status로 상태를 읽어 함.
 """
 
 import json
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from redis.asyncio import Redis
 from tortoise import Tortoise
@@ -17,6 +17,7 @@ from ai_worker.core import config, default_logger
 from ai_worker.llm_mock import mock_chat, skip_usage_logs
 from ai_worker.tasks.guardrails import format_guardrail_log
 from app.core.db.databases import TORTOISE_ORM
+from app.models.chat_messages import ChatMessage
 from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
 from app.services.chat import CHAT_TTL_SEC, answer_key, daily_count_key, question_key
 from shared.tasks import KST, TaskMessage
@@ -64,6 +65,7 @@ async def run_chatbot(task: TaskMessage, llm: ChatLLM | None = None) -> None:
         raise
     _log(task, result)
     await _save_usage(task, result.usages, is_success=result.hold_reason != "llm_error")
+    await _save_message(task, stored["question"], result)
 
     async with _redis() as redis:
         body = {
@@ -76,6 +78,47 @@ async def run_chatbot(task: TaskMessage, llm: ChatLLM | None = None) -> None:
         # 답이 이미 지워졌으면(10분 지남) 새로 만들지 않음 → 13-2 404, 발행 FAILED
         await redis.set(answer_key(task.task_id), json.dumps(body, ensure_ascii=False), ex=CHAT_TTL_SEC, xx=True)
         await redis.delete(question_key(task.task_id))  # 못 지워도 TTL 10분이 안전장치
+
+
+# DB에 안 남기는 턴 (api.md 13-3 3번) : 질문 자체가 민감정보(위기 표현), 보관할 이유가 없는 공격 문장,
+# 답을 못 만든 턴(llm_error, #444 현지 리뷰)
+NOT_SAVED_HOLDS = frozenset({"crisis", "prompt_attack", "llm_error"})
+
+# 13-3 [제안] 30일 보관 : 워커가 KST 하루 1번, 새벽 4시 넘어서 지움 (#447 현영 리뷰). 13-4도 30일로 거름
+KEEP_DAYS = 30
+PURGE_HOUR = 4
+
+
+def purge_due(now: datetime, last_purged_on: date | None) -> bool:
+    """오늘 아직 안 지웠고 새벽 4시가 지났으면 True. 워커를 4시 뒤에 켜도 그날 한 번 지움."""
+    return now.hour >= PURGE_HOUR and last_purged_on != now.date()
+
+
+async def purge_old_messages(now: datetime) -> int:
+    """created_at이 30일보다 오래된 행을 지우고 지운 수를 돌려줌."""
+    await _init_db()
+    return await ChatMessage.filter(created_at__lt=now - timedelta(days=KEEP_DAYS)).delete()
+
+
+async def _save_message(task: TaskMessage, question: str, result: ChatAnswer) -> None:
+    """chat:a를 쓰기 전에 저장 : 실패하면 재시도가 다시 처리함. 같은 task_id면 한 행.
+
+    다시 처리할 때 답이 달라질 수 있어서 새 답으로 덮어씀 → DB와 13-2가 같은 답 (CodeRabbit #447).
+    이번에 저장 안 하는 턴이면 앞 시도에서 남긴 행을 지움.
+    """
+    if result.hold_reason in NOT_SAVED_HOLDS:
+        await ChatMessage.filter(task_id=task.task_id).delete()
+        return
+    await ChatMessage.update_or_create(
+        task_id=task.task_id,
+        defaults={
+            "user_id": task.user_id,
+            # 짝 없는 서로게이트(\ud800)는 DB 드라이버가 인코딩 못 해 저장에서 터짐 → ?로 바꿔 저장 (CodeRabbit #447)
+            "question": question.encode("utf-8", "replace").decode("utf-8"),
+            "answer": result.answer.encode("utf-8", "replace").decode("utf-8"),
+            "hold_reason": result.hold_reason,
+        },
+    )
 
 
 def _log(task: TaskMessage, result: ChatAnswer) -> None:
@@ -117,4 +160,7 @@ async def chatbot_status(task: TaskMessage, *, mark_failed: bool = False) -> str
             await redis.set(answer_key(task.task_id), json.dumps(stored), xx=True, keepttl=True)
             await redis.decr(daily_count_key(task.user_id, task.created_at))
             await redis.delete(question_key(task.task_id))
+            # 앞 시도에서 저장만 되고 chat:a 쓰기에서 실패한 행이 남지 않게 (FAILED 턴은 저장 안 함, CodeRabbit #447)
+            await _init_db()
+            await ChatMessage.filter(task_id=task.task_id).delete()
         return str(stored.get("status"))

@@ -1,5 +1,6 @@
 import asyncio
 import socket
+from datetime import date, datetime
 
 from pydantic import ValidationError
 from redis.asyncio import Redis
@@ -13,7 +14,7 @@ from ai_worker.llm_mock import startup_line
 # 설정이 틀리면(운영인데 MEAL_STORAGE=local, R2 값 빔, 짧은 SECRET_KEY) Redis 작업을 받기 전에 끝남
 # (#326 CodeRabbit 지적 2). 함수 안으로 옮기면 이 검사가 사라짐 → ai_worker/tests/test_worker_startup_config.py
 from ai_worker.tasks.meal_runner import meal_status, run_meal_classify
-from shared.tasks import DEAD_LETTER_KEY, GROUP_NAME, RESULT_CHANNEL, STREAM_KEY, TaskMessage, TaskResult, TaskType
+from shared.tasks import DEAD_LETTER_KEY, GROUP_NAME, KST, RESULT_CHANNEL, STREAM_KEY, TaskMessage, TaskResult, TaskType
 
 CONSUMER_NAME = config.WORKER_NAME or socket.gethostname()
 # ↑ Consumer 이름이 워커마다 달라야 "내 Pending"이 안 섞임 (같은 이름이면 두 워커가 서로의 메시지를 재처리)
@@ -217,7 +218,18 @@ async def main() -> None:
 
     loop = asyncio.get_running_loop()
     last_claim = loop.time()  # 마지막으로 멈춘 메시지를 확인한 시각 (초)
+    from ai_worker.tasks.chatbot_runner import purge_due, purge_old_messages
+
+    last_purged_on: date | None = None  # 30일 지난 대화를 마지막으로 지운 날 (KST)
     while True:
+        # C. 하루 1번 30일 지난 챗봇 대화 지우기 (api.md 13-3). 실패해도 작업 처리는 계속, 다음 날 다시
+        now = datetime.now(KST)
+        if purge_due(now, last_purged_on):
+            last_purged_on = now.date()
+            try:
+                logger.info("30일 지난 대화 지움: %d행", await purge_old_messages(now))
+            except Exception:
+                logger.exception("30일 지난 대화 지우기 실패")
         # B. 30초마다 다른 워커가 놓친 메시지 확인
         # 아래 xreadgroup이 block=5000이라 메시지가 없어도 5초마다 여기로 돌아옴 → 확인이 밀리지 않음
         if loop.time() - last_claim >= CLAIM_EVERY_SEC:
