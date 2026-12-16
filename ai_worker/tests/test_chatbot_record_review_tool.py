@@ -17,12 +17,13 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from pydantic import ValidationError
 
+from ai_worker.chatbot.answer_check import forbidden_hits
 from ai_worker.chatbot.tool_base import ToolContext, ToolResult
 from ai_worker.chatbot.tools.record_review import RecordReviewArgs, RecordReviewTool
 from app.models.health_logs import HealthLog, HealthLogType
 from app.services.dashboard import MAX_BUCKET_ROWS
 from app.services.health_log_rules import KST
-from app.services.record_review_rules import DAILY_LOG_TYPES
+from app.services.record_review_rules import ALERT_MEANING, DAILY_LOG_TYPES
 
 MODULE = "ai_worker.chatbot.tools.record_review"
 CTX = ToolContext(user_id=7, today=date(2026, 12, 9), now=datetime(2026, 12, 9, 13, 0, tzinfo=KST))
@@ -166,3 +167,19 @@ def test_tools_package_import_registers_record_review_tool() -> None:
         "assert type(TOOLS['record_review']).__name__ == 'RecordReviewTool'"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_description_leaves_diagnosis_criteria_questions() -> None:
+    # 12/15 성은 배포 점검: "고혈압 기준", "당뇨 기준"에 이번 주 기록 요약으로 답함
+    assert "진단 기준을 물으면" in RecordReviewTool().description
+
+
+def test_answer_prompt_keeps_alert_meaning() -> None:
+    prompt = (Path(__file__).parents[1] / "prompts" / "chatbot_answer.txt").read_text(encoding="utf-8")
+
+    assert "병을 가리는 기준은 아니에요" in prompt
+
+
+def test_alert_meaning_passes_answer_check() -> None:
+    # 뜻 문장을 LLM이 그대로 쓰면 금지어 검사("진단" 등)에 걸려 기본 문장으로 바뀌던 것 (#437 지연, CodeRabbit)
+    assert forbidden_hits(ALERT_MEANING, ["record_review"], RecordReviewTool.forbidden_phrases) == []
