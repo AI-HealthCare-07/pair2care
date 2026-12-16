@@ -66,9 +66,9 @@ GitHub(develop, main) → Actions에서 이미지와 화면 빌드 → Docker Hu
 - Redis는 작아 보여도 결과지 사진이 최대 10분 올라가서, 결과지가 몰리면 같이 늘어남
 - compose의 ai-worker `mem_limit: 4G`가 서버 메모리(1.9GiB)보다 커서 사실상 한도가 없음. 컨테이너 한도가 전부 1.86GiB로 보임
 - 한가할 때도 스왑을 700MB 넘게 써서, 부하가 걸리면 메모리가 먼저 막힐 수 있음
-- 부하 테스트 2차(최현영, #450 LLM 모킹, #451 쓰기와 챗봇 부하)는 레이트 리밋을 켠 것과 끈 것 둘 다 잼. 식단 작업을 한 번 돌린 뒤에 재야 워커 메모리 최대치가 나오고, 챗봇과 식단 사진이 같이 몰리는 경우도 잼. 그 `docker stats` 숫자로 ai-worker 한도를 정함
+- 부하 테스트 2차(최현영, #450 LLM 모킹, #451 쓰기와 챗봇 부하)는 레이트 리밋을 끈 것(FastAPI 8000 포트로 바로)만 잼. 결과는 [load-test.md](load-test.md) (#465) : API는 20명에서도 P95 30ms 안쪽, 병목은 워커 줄(`count=1`), 식단 모델을 올린 워커 508MiB
 
 ## 남은 일
 - [ ] 무료 도메인 연결 + certbot으로 HTTPS (PWA 설치에도 필요)
-- [ ] 부하 테스트 2차 숫자로 ai-worker `mem_limit` 다시 정하기
+- [ ] ai-worker `mem_limit` 4G → 1G (#464, 서버 memory.peak 745MiB 확인함)
 - [ ] 운영 compose의 redis, nginx, certbot에 `restart: always` 넣기 (지금은 mysql, fastapi, ai-worker만 있음. EC2가 재부팅되면 안 켜짐, 시연 전)
