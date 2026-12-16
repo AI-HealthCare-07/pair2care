@@ -1,4 +1,5 @@
 """Small CI smoke checks for the default-off shadow integration."""
+
 from datetime import date
 
 import pytest

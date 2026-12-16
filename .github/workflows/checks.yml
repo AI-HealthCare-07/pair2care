@@ -39,7 +39,7 @@ jobs:
         run: uv run ruff check .
 
       - name: Run Ruff Format Check
-        run: uv run ruff format . --diff
+        run: uv run ruff format . --check
 
   # 프론트(React+Vite) 검사: eslint + tsc 타입 검사 + vite 빌드 (빌드가 깨진 PR을 막기 위함)
   frontend:
