@@ -12,7 +12,7 @@ from decimal import Decimal
 from typing import Any, Final
 
 from app.services.prediction.features import NOT_APPLICABLE
-from app.services.survey.questions import QUESTIONS
+from app.services.survey.questions import QUESTIONS, is_not_applicable_code
 
 DISEASE_LABEL: Final = {"DIABETES": "당뇨", "HYPERTENSION": "고혈압"}
 
@@ -108,7 +108,6 @@ _NOT_APPLICABLE_LABEL: Final = {
 # 마이 "내 건강 정보"에서 보기에도, 비해당 글에도 없는 건너뛴 값 (profileSummary.ts answerText)
 NOT_APPLICABLE_DEFAULT_TEXT: Final = "해당 없음"
 NO_ANSWER_TEXT: Final = "응답 없음"
-_NOT_APPLICABLE_NUMBER: Final = 888  # 건너뛴 숫자 문항 (16번 하루 개비)
 _QUESTION_UNIT: Final[dict[str, str]] = {question["field"]: question.get("unit", "") for question in QUESTIONS}
 
 # 검진 줄 (labels.ts BLOOD_PRESSURE_BAND_TEXT, GLUCOSE_BAND_TEXT, api.md 5-1)
@@ -296,7 +295,7 @@ def survey_answer_text(field: str, value: Any) -> str:
     options = _OPTION_LABEL.get(field)
     if options is not None and value in options:
         return options[value]
-    if value == (NOT_APPLICABLE if options is not None else _NOT_APPLICABLE_NUMBER):
+    if is_not_applicable_code(field, value):  # 건너뛴 코드는 questions.py 한 곳에서 (보기 문항 8, 16번 888)
         return _NOT_APPLICABLE_LABEL.get(field, NOT_APPLICABLE_DEFAULT_TEXT)
     number = float(value) if isinstance(value, Decimal) else value
     return f"{_number_text(number)}{_QUESTION_UNIT.get(field, '')}"

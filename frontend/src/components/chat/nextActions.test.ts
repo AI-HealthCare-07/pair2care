@@ -42,4 +42,10 @@ describe('nextActions', () => {
       { label: '식단 화면 가기', to: '/records/meals' },
     ])
   })
+
+  it('설문 답은 LLM 답이든 서버 글(설문 전체, 진단)이든 마이로', () => {
+    for (const holdReason of [null, 'no_evidence', 'answer_check_failed'] as const) {
+      expect(nextActions({ holdReason, tools: ['survey_answers'] }).links).toEqual([{ label: '마이에서 보기', to: '/my' }])
+    }
+  })
 })
