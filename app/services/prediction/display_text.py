@@ -8,6 +8,7 @@ frontend/src/prediction/labels.ts, healthAge.ts, frontend/src/records/riskTrend.
 import math
 import re
 from collections.abc import Mapping
+from decimal import Decimal
 from typing import Any, Final
 
 from app.services.prediction.features import NOT_APPLICABLE
@@ -99,6 +100,12 @@ _NOT_APPLICABLE_LABEL: Final = {
     "alcohol_amount": "최근 1년 안 마심",
     "smoking_current": "피운 적 없음",
 }
+
+# 마이 "내 건강 정보"에서 보기에도, 비해당 글에도 없는 건너뛴 값 (profileSummary.ts answerText)
+NOT_APPLICABLE_DEFAULT_TEXT: Final = "해당 없음"
+NO_ANSWER_TEXT: Final = "응답 없음"
+_NOT_APPLICABLE_NUMBER: Final = 888  # 건너뛴 숫자 문항 (16번 하루 개비)
+_QUESTION_UNIT: Final[dict[str, str]] = {question["field"]: question.get("unit", "") for question in QUESTIONS}
 
 # 검진 줄 (labels.ts BLOOD_PRESSURE_BAND_TEXT, GLUCOSE_BAND_TEXT, api.md 5-1)
 BLOOD_PRESSURE_BAND_TEXT: Final = {
@@ -272,6 +279,23 @@ def shows_checkup_advice(
         return False
     blood_pressure = (bands or {}).get("blood_pressure") or {}
     return not (disease == "HYPERTENSION" and blood_pressure.get("band") == "SEVERE")
+
+
+def survey_answer_text(field: str, value: Any) -> str:
+    """설문 답 하나를 마이 "내 건강 정보"와 같은 글로 (profileSummary.ts answerText와 같은 순서).
+
+    보기에 있으면 보기 문구(6, 9번 8 "형제자매 없음", 17, 18번 8 "사용한 적 없음"은 진짜 보기), 건너뛴 값이면 비해당 글
+    (보기 문항은 8, 숫자 문항은 888. 숫자 문항의 8은 "8개비" 같은 진짜 답), 숫자는 값 + 단위, 빈칸은 "응답 없음".
+    """
+    if value is None:
+        return NO_ANSWER_TEXT
+    options = _OPTION_LABEL.get(field)
+    if options is not None and value in options:
+        return options[value]
+    if value == (NOT_APPLICABLE if options is not None else _NOT_APPLICABLE_NUMBER):
+        return _NOT_APPLICABLE_LABEL.get(field, NOT_APPLICABLE_DEFAULT_TEXT)
+    number = float(value) if isinstance(value, Decimal) else value
+    return f"{_number_text(number)}{_QUESTION_UNIT.get(field, '')}"
 
 
 def checkup_date_text(checked_on: str) -> str:
