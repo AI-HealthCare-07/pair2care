@@ -208,9 +208,7 @@ async def recover_own_pending(redis: Redis) -> None:
             await handle_claimed(redis, message_id, fields)
 
 
-async def main() -> None:
-    redis = Redis(host=config.REDIS_HOST, port=config.REDIS_PORT, decode_responses=True)
-    await ensure_group(redis)
+def _initialize_shadow() -> None:
     try:
         from ai_worker.tasks.retrieval.shadow_runtime import initialize_from_env
 
@@ -220,6 +218,11 @@ async def main() -> None:
     except Exception:
         logger.warning("Optional retrieval shadow unavailable")
 
+
+async def main() -> None:
+    redis = Redis(host=config.REDIS_HOST, port=config.REDIS_PORT, decode_responses=True)
+    await ensure_group(redis)
+    _initialize_shadow()
     logger.info("워커 시작: %s", CONSUMER_NAME)
     if mock_line := startup_line():  # 로컬 부하 테스트 전용 LLM 모킹 (운영 ENV=prod면 꺼짐)
         logger.warning(mock_line)

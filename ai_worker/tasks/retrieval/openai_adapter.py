@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Iterable, Sequence
 
 import httpx
 
@@ -63,7 +63,7 @@ class OpenAIEmbedder:
     def close(self):
         self._client.close()
 
-    def embed(self, texts: Sequence[str]) -> list[tuple[float, ...]]:
+    def _prepare_batches(self, texts: Sequence[str]) -> list[list[str]]:
         if self._blocked:
             raise AdapterError('adapter_blocked')
         if isinstance(texts, str):
@@ -82,6 +82,10 @@ class OpenAIEmbedder:
         if (self.usage.attempts + len(batches) > self.max_requests or
             self.usage.reserved_bytes + sum(sizes) > self.max_input_bytes):
             raise AdapterError('budget_exceeded')
+        return batches
+
+    def embed(self, texts: Sequence[str]) -> list[tuple[float, ...]]:
+        batches = self._prepare_batches(texts)
         output = []
         for batch in batches:
             self.usage.attempts += 1

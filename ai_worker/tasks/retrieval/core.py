@@ -5,10 +5,11 @@ import hashlib
 import json
 import math
 import unicodedata
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from types import MappingProxyType
-from typing import Iterable, Mapping, Protocol, Sequence
+from typing import Protocol
 
 
 class SearchError(ValueError):
@@ -89,6 +90,23 @@ def parse_date(value: object, *, nullable: bool = False) -> date | None:
         raise SearchError('invalid date') from exc
 
 
+def _validate_metadata(meta: object, value: str) -> None:
+    if not isinstance(meta,dict) or set(meta) != META_FIELDS:
+        raise SearchError('invalid metadata')
+    for k in ('source_id','source_title','source_url','locator','source_version'):
+        if not isinstance(meta[k],str) or not meta[k].strip():
+            raise SearchError('invalid source metadata')
+    if not meta['source_url'].startswith(('https://','http://')):
+        raise SearchError('invalid source URL')
+    if meta['content_sha256'] != hashlib.sha256(value.encode()).hexdigest():
+        raise SearchError('content hash mismatch')
+    if meta['status'] not in ('active','retired','pending_review') or meta['rights_status'] not in ('approved_local','approved_external','pending','denied') or type(meta['key_external_approved']) is not bool:
+        raise SearchError('invalid review metadata')
+    parse_date(meta['published_at'],nullable=True)
+    parse_date(meta['updated_at'],nullable=True)
+    parse_date(meta['retrieved_at'])
+
+
 @dataclass(frozen=True)
 class Record:
     paragraph_id: str
@@ -109,20 +127,7 @@ class Record:
         if len(set(gids)) != len(gids) or not isinstance(keys,list) or not keys:
             raise SearchError('invalid guide IDs or keys')
         normalized = tuple(sorted({normalize(k) for k in keys}))
-        if not isinstance(meta,dict) or set(meta) != META_FIELDS:
-            raise SearchError('invalid metadata')
-        for k in ('source_id','source_title','source_url','locator','source_version'):
-            if not isinstance(meta[k],str) or not meta[k].strip():
-                raise SearchError('invalid source metadata')
-        if not meta['source_url'].startswith(('https://','http://')):
-            raise SearchError('invalid source URL')
-        if meta['content_sha256'] != hashlib.sha256(value.encode()).hexdigest():
-            raise SearchError('content hash mismatch')
-        if meta['status'] not in ('active','retired','pending_review') or meta['rights_status'] not in ('approved_local','approved_external','pending','denied') or type(meta['key_external_approved']) is not bool:
-            raise SearchError('invalid review metadata')
-        parse_date(meta['published_at'],nullable=True)
-        parse_date(meta['updated_at'],nullable=True)
-        parse_date(meta['retrieved_at'])
+        _validate_metadata(meta, value)
         return cls(pid,tuple(sorted(gids)),normalized,value,MappingProxyType(dict(meta)))
 
     def eligible(self, as_of: date) -> bool:

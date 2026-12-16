@@ -6,12 +6,12 @@ import json
 import logging
 import os
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from threading import Lock
 from types import MappingProxyType
-from typing import Mapping, Sequence
 from zoneinfo import ZoneInfo
 
 from .core import GUIDES, SIGNALS, Index, Record, SearchError, build_queries, normalize, parse_date, unit_vector
@@ -51,40 +51,7 @@ class Observer:
             return
         outcome = 'error'
         try:
-            if not allowed_ids:
-                outcome = 'no_candidates'
-                return
-            if today != self.as_of:
-                # The bundle must be explicitly refreshed; do not reuse stale rights metadata.
-                outcome = 'stale_bundle'
-                return
-            allowed = frozenset(allowed_ids)
-            if not allowed <= GUIDES:
-                raise SearchError('unknown allowed guide')
-            # Match the existing risk gate: unvalidated risk flags are not search inputs.
-            query_facts = dict(facts)
-            for disease in ("hypertension", "diabetes"):
-                if query_facts.get(f"{disease}_risk_level") not in ("HIGH", "CAUTION"):
-                    query_facts.pop(f"is_{disease}_risk_elevated", None)
-            queries = build_queries(query_facts, self.templates)
-            if not queries:
-                outcome = 'no_query'
-                return
-            candidates = [r for r in self.index.records if allowed.intersection(r.guide_ids)]
-            comparisons = len(queries) * sum(len(r.keys) for r in candidates)
-            if (
-                comparisons > MAX_COMPARISONS
-                or comparisons * self.provider.dimensions > MAX_COORDINATE_PRODUCTS
-            ):
-                outcome = 'work_limit'
-                return
-            hits = self.index.search(queries, self.provider, allowed_guide_ids=allowed,
-                                     as_of=today, top_k=self.top_k, min_score=self.min_score)
-            if not hits:
-                outcome = 'no_hit'
-            else:
-                # No actual IDs, queries, values, scores, or health facts enter metrics.
-                outcome = 'first_covered' if allowed_ids[0] in hits[0].guide_ids else 'first_not_covered'
+            outcome = self._outcome(facts, allowed_ids, today=today)
         except Exception:
             outcome = 'error'
         finally:
@@ -93,18 +60,46 @@ class Observer:
                 if sum(self._counts.values()) % 20 == 0:
                     logging.getLogger(__name__).info("Retrieval shadow aggregate: %s", dict(self._counts))
 
+    def _queries(self, facts: Mapping[str, object]) -> tuple[str, ...]:
+        # Match the existing risk gate: unvalidated risk flags are not search inputs.
+        query_facts = dict(facts)
+        for disease in ("hypertension", "diabetes"):
+            if query_facts.get(f"{disease}_risk_level") not in ("HIGH", "CAUTION"):
+                query_facts.pop(f"is_{disease}_risk_elevated", None)
+        return build_queries(query_facts, self.templates)
+
+    def _outcome(self, facts: Mapping[str, object], allowed_ids: Sequence[str], *, today: date) -> str:
+        if not allowed_ids:
+            return 'no_candidates'
+        if today != self.as_of:
+            # The bundle must be explicitly refreshed; do not reuse stale rights metadata.
+            return 'stale_bundle'
+        allowed = frozenset(allowed_ids)
+        if not allowed <= GUIDES:
+            raise SearchError('unknown allowed guide')
+        queries = self._queries(facts)
+        if not queries:
+            return 'no_query'
+        candidates = [r for r in self.index.records if allowed.intersection(r.guide_ids)]
+        comparisons = len(queries) * sum(len(r.keys) for r in candidates)
+        if (
+            comparisons > MAX_COMPARISONS
+            or comparisons * self.provider.dimensions > MAX_COORDINATE_PRODUCTS
+        ):
+            return 'work_limit'
+        hits = self.index.search(queries, self.provider, allowed_guide_ids=allowed,
+                                 as_of=today, top_k=self.top_k, min_score=self.min_score)
+        if not hits:
+            return 'no_hit'
+        # No actual IDs, queries, values, scores, or health facts enter metrics.
+        return 'first_covered' if allowed_ids[0] in hits[0].guide_ids else 'first_not_covered'
+
     def counts(self) -> dict[str, int]:
         with self._lock:
             return dict(self._counts)
 
 
-def load_bundle(path: Path, expected_sha256: str, *, today: date, allow_synthetic: bool = False) -> Observer:
-    # Load only during explicit initialization, never on a user request.
-    with path.open('rb') as stream:
-        raw = stream.read(MAX_BYTES + 1)
-    if len(raw) > MAX_BYTES or hashlib.sha256(raw).hexdigest() != expected_sha256:
-        raise SearchError('bundle size or hash mismatch')
-    data = json.loads(raw)
+def _validate_header(data: dict, today: date, allow_synthetic: bool) -> tuple[str, int, float]:
     if set(data) != {'schema_version', 'scope', 'as_of', 'model', 'dimensions', 'min_score', 'records', 'templates', 'vectors'}:
         raise SearchError('invalid bundle fields')
     if data['schema_version'] != 1 or data['as_of'] != today.isoformat():
@@ -120,6 +115,10 @@ def load_bundle(path: Path, expected_sha256: str, *, today: date, allow_syntheti
     threshold = data['min_score']
     if type(threshold) not in (int, float) or not 0 < threshold <= 1:
         raise SearchError('invalid threshold')
+    return model, dim, float(threshold)
+
+
+def _load_records(data: dict, today: date, allow_synthetic: bool) -> tuple[Record, ...]:
     if not isinstance(data['records'], list) or not 0 < len(data['records']) <= MAX_RECORDS:
         raise SearchError('invalid corpus size')
     records = tuple(Record.from_dict(row) for row in data['records'])
@@ -132,6 +131,10 @@ def load_bundle(path: Path, expected_sha256: str, *, today: date, allow_syntheti
         known = [d for d in dates if d is not None]
         if known != sorted(known):
             raise SearchError('inconsistent source dates')
+    return records
+
+
+def _load_templates(data: dict) -> dict[str, tuple[str, ...]]:
     if not isinstance(data['templates'], dict) or not data['templates'].keys() <= SIGNALS:
         raise SearchError('invalid template signals')
     templates = {}
@@ -139,6 +142,19 @@ def load_bundle(path: Path, expected_sha256: str, *, today: date, allow_syntheti
         if not isinstance(phrases, list) or not 0 < len(phrases) <= 3:
             raise SearchError('invalid template list')
         templates[signal] = tuple(sorted({normalize(p) for p in phrases}))
+    return templates
+
+
+def load_bundle(path: Path, expected_sha256: str, *, today: date, allow_synthetic: bool = False) -> Observer:
+    # Load only during explicit initialization, never on a user request.
+    with path.open('rb') as stream:
+        raw = stream.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES or hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise SearchError('bundle size or hash mismatch')
+    data = json.loads(raw)
+    model, dim, threshold = _validate_header(data, today, allow_synthetic)
+    records = _load_records(data, today, allow_synthetic)
+    templates = _load_templates(data)
     texts = {k for r in records for k in r.keys} | {q for qs in templates.values() for q in qs}
     if not 0 < len(texts) <= MAX_KEYS or not isinstance(data['vectors'], dict) or set(data['vectors']) != texts:
         raise SearchError('bundle vector coverage mismatch')
