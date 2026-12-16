@@ -95,8 +95,9 @@ async def _save_message(task: TaskMessage, question: str, result: ChatAnswer) ->
         task_id=task.task_id,
         defaults={
             "user_id": task.user_id,
-            "question": question,
-            "answer": result.answer,
+            # 짝 없는 서로게이트(\ud800)는 DB 드라이버가 인코딩 못 해 저장에서 터짐 → ?로 바꿔 저장 (CodeRabbit #447)
+            "question": question.encode("utf-8", "replace").decode("utf-8"),
+            "answer": result.answer.encode("utf-8", "replace").decode("utf-8"),
             "hold_reason": result.hold_reason,
         },
     )
