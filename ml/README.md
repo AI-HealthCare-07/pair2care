@@ -244,6 +244,28 @@ HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --grou
 ## 식단 모델 보관
 `linear_head.pt`를 [모델 설명서](model_cards/food-cls-v2.md)와 함께 허깅페이스 **비공개** 저장소에 올리고 버전 태그(`food-cls-v2`)를 붙임. 원본 보관과 버전 확인용이고, 서비스는 이 저장소를 읽지 않음 (서버 파일은 지금처럼 `ml_models/meal/`에 따로 둠).
 
+### 받는 법 (팀원)
+로컬에서 식단 분류를 돌릴 때 필요함. 명령은 레포 루트에서 실행.
+
+1. 준비
+   - 허깅페이스 `pair2care` 조직에 초대받기 (담당 여현지)
+   - [DINOv3 백본](https://huggingface.co/facebook/dinov3-vits16-pretrain-lvd1689m) 사용 승인받기. 승인 전에는 백본을 받지 못해 분류가 안 됨
+   - 읽기(Read) 토큰 만들기. 워커가 백본을 받을 때 쓰므로 `.env`의 `HF_TOKEN`에도 넣음
+2. 로그인 (토큰을 물어보면 붙여 넣기)
+   ```
+   uv run --group ml hf auth login
+   ```
+3. 받기
+   ```
+   uv run --group ml hf download pair2care/meal-food-cls linear_head.pt --revision food-cls-v2 --local-dir ml_models/meal
+   ```
+4. 해시 확인: 아래 값이 [평가 문서](../docs/meal-model-evaluation.md#기록-위치와-다시-재는-방법)의 모델 파일 SHA-256(`5e085d79…`)과 같아야 함
+   ```
+   shasum -a 256 ml_models/meal/linear_head.pt
+   ```
+   Windows PowerShell은 `Get-FileHash ml_models/meal/linear_head.pt` (대문자로 나오지만 같은 값)
+
+### 올리는 법 (담당자)
 - 필요한 env: `MEAL_DEPLOYED_MODEL_PATH`(올릴 `linear_head.pt`). 올릴 때는 `MEAL_HUB_REPO_ID`(`조직/저장소`)와 `HF_UPLOAD_TOKEN`도
 - `HF_UPLOAD_TOKEN`은 이 저장소 하나에만 쓰기 권한이 있는 토큰. 다 올리면 허깅페이스에서 지움. 읽기용 `HF_TOKEN`은 대신 쓰지 않음
 - 저장소는 웹에서 비공개로 먼저 만듦
