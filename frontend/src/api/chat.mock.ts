@@ -11,10 +11,13 @@ export async function askQuestion(question: string): Promise<ChatAnswer> {
   if (/죽고싶|자살|자해/.test(text))
     return { answer: '혹시 힘든 마음이 있다면 자살예방 상담전화 109에 전화해 보세요. 24시간 이야기를 들어 드려요.', holdReason: 'crisis' }
   if (/약|처방|치료/.test(text)) return { answer: '약이나 치료는 담당 의료진과 상담해 주세요. 기록은 제가 같이 볼 수 있어요.', holdReason: 'medical' }
+  if (/오늘의한가지/.test(text))
+    return { answer: "오늘의 한 가지는 '점심 먹고 10분 걷기'예요. 식후 가볍게 걸으면 혈당 관리에 도움이 된다고 질병관리청 안내에 있어요.", holdReason: null, tools: ['daily_action'] }
+  if (/체중/.test(text)) return { answer: '이번 주 체중 기록이 없어요.', holdReason: 'no_evidence', tools: ['record_review'] }
   if (/혈압/.test(text))
-    return { answer: '지난주 혈압은 2번 재서 평균 130.5/85예요.\n그 전 주보다 수축기는 3.5 줄었고, 이완기는 0.3 줄었어요.', holdReason: null }
+    return { answer: '지난주 혈압은 2번 재서 평균 130.5/85예요.\n그 전 주보다 수축기는 3.5 줄었고, 이완기는 0.3 줄었어요.', holdReason: null, tools: ['record_review'] }
   if (/나트륨|식단|먹었/.test(text))
-    return { answer: '12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.', holdReason: null }
-  if (/챌린지/.test(text)) return { answer: '이번 주 "점심 먹고 10분 걷기"는 목표 3번 중 2번 채웠어요.', holdReason: null }
+    return { answer: '12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.', holdReason: null, tools: ['meal_record'] }
+  if (/챌린지/.test(text)) return { answer: '이번 주 "점심 먹고 10분 걷기"는 목표 3번 중 2번 채웠어요.', holdReason: null, tools: ['challenge_progress'] }
   return { answer: `${SCOPE}\n이런 걸 물어볼 수 있어요: 오늘 나트륨 얼마나 먹었어?`, holdReason: 'out_of_scope' }
 }

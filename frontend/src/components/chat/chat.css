@@ -36,3 +36,6 @@
 .chat-notice { display: flex; align-items: flex-start; gap: 8px; position: sticky; top: 56px; z-index: 1; margin: -16px -16px 0; padding: 10px 16px; background: var(--color-bg); border-bottom: 1px solid var(--color-line); /* 불투명 : 반투명은 폰에서 뒤로 지나가는 답 글자가 비쳐 겹쳐 보임 (12/14 현지) */ color: var(--color-muted); font-size: 13px; line-height: 1.5; word-break: keep-all; }
 .ui-btn.chat-form__send { flex: 0 0 auto; width: 56px; height: 56px; padding: 0; } /* 정사각형 (높이는 .ui-btn 56px 접근성 기준). .ui-btn 좌우 여백 24px을 이겨야 아이콘 자리가 생김 */
 .chat-form__send svg { flex-shrink: 0; }
+/* 마지막 답 아래 다음 행동 (12/15 멘토링) : 근거 화면 버튼과 꼬리 질문 칩, 말풍선과 같은 왼쪽 줄 */
+.chat-next { display: flex; flex-wrap: wrap; gap: 8px; align-self: flex-start; max-width: 100%; }
+.ui-btn.chat-next__link { height: 40px; padding: 0 14px; font-size: 15px; text-decoration: none; }

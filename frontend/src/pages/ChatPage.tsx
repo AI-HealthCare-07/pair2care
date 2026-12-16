@@ -3,7 +3,7 @@
 //  - 대화는 서버에 저장하지 않음 → 이 화면을 떠나면 사라짐 (최근 3턴만 질문과 같이 보냄, 13-1)
 //  - 위기 표현은 109 카드, 나머지 멈춤 답은 받은 문장 그대로 (13-2 hold_reason)
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { askQuestion, isChatBusy, isChatEnabled, waitAnswer, withRecheckedAnswer, type ChatTurn } from '../api/chat'
 import { ApiError } from '../api/client'
 import Button from '../components/common/Button'
@@ -11,6 +11,7 @@ import Chip from '../components/common/Chip'
 import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import { MEDICAL_NOTICE_LINES } from '../components/common/medicalNoticeText'
 import TopBar from '../components/common/TopBar'
+import { nextActions } from '../components/chat/nextActions'
 import { hasPreviousEntry } from '../navigation/historyState'
 import { INDEX_NAME } from '../prediction/labels'
 import '../components/chat/chat.css'
@@ -124,6 +125,7 @@ export default function ChatPage() {
             ) : (
               <p className="chat-bubble chat-bubble--bot">{turn.answer}</p>
             )}
+            {index === turns.length - 1 && !pending && <NextActionRow turn={turn} onAsk={(text) => void ask(text)} />}
             {turn.lateTaskId && (
               <Button
                 variant="secondary"
@@ -170,6 +172,26 @@ export default function ChatPage() {
           </svg>
         </Button>
       </form>
+    </div>
+  )
+}
+
+/** 마지막 답 아래 다음 행동 : 근거 화면 버튼, 기록이 없으면 기록하러 가기, 꼬리 질문 (12/15 멘토링) */
+function NextActionRow({ turn, onAsk }: { turn: ChatTurn; onAsk: (text: string) => void }) {
+  const { links, followUps } = nextActions(turn)
+  if (links.length === 0 && followUps.length === 0) return null
+  return (
+    <div className="chat-next" aria-label="다음에 할 수 있는 것">
+      {links.map((link) => (
+        <Link key={link.to} className="ui-btn ui-btn--secondary chat-next__link" to={link.to}>
+          {link.label}
+        </Link>
+      ))}
+      {followUps.map((text) => (
+        <Chip key={text} onClick={() => onAsk(text)}>
+          {text}
+        </Chip>
+      ))}
     </div>
   )
 }

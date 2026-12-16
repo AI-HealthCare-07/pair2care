@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest'
+import { DAILY_ACTION_QUESTION, nextActions } from './nextActions'
+
+describe('nextActions', () => {
+  it('기록이 없으면 그 자리에서 기록하러 가게 함', () => {
+    expect(nextActions({ holdReason: 'no_evidence', tools: ['record_review'] })).toEqual({
+      links: [{ label: '기록하러 가기', to: '/records' }],
+      followUps: [],
+    })
+  })
+
+  it('기록 답 뒤엔 근거 화면과 오늘의 한 가지 꼬리 질문', () => {
+    expect(nextActions({ holdReason: null, tools: ['meal_record'] })).toEqual({
+      links: [{ label: '식단 기록 보기', to: '/records/meals' }],
+      followUps: [DAILY_ACTION_QUESTION],
+    })
+  })
+
+  it('오늘의 한 가지를 이미 답했으면 같은 질문을 다시 권하지 않음', () => {
+    expect(nextActions({ holdReason: null, tools: ['record_review', 'daily_action'] }).followUps).toEqual([])
+  })
+
+  it('위기, 약 상담, 범위 밖, 오류 답엔 아무것도 안 붙임', () => {
+    for (const holdReason of ['crisis', 'medical', 'out_of_scope', 'llm_error', 'answer_check_failed'] as const) {
+      expect(nextActions({ holdReason, tools: ['record_review'] })).toEqual({ links: [], followUps: [] })
+    }
+  })
+
+  it('tools가 없는 예전 답(늦은 답 다시 확인 등)도 깨지지 않음', () => {
+    expect(nextActions({ holdReason: null })).toEqual({ links: [], followUps: [] })
+  })
+})
