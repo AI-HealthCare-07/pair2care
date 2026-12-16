@@ -1,4 +1,5 @@
 import re
+import time
 from unittest.mock import patch
 
 from httpx import ASGITransport, AsyncClient
@@ -7,6 +8,7 @@ from tortoise.contrib.test import TestCase
 
 from app.core import config
 from app.core.jwt.backends import TokenBackend
+from app.core.jwt.state import token_backend
 from app.main import app
 from app.models.users import User
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
@@ -59,6 +61,47 @@ class TestJWTTokenRefreshAPI(TestCase):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             response = await client.get("/api/v1/auth/token/refresh")
         assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+
+
+class TestTokenLifetimeAndType(TestCase):
+    """발급한 토큰의 실제 만료 시각(refresh 14일, access 30분)과 종류 검사 (api.md 2장)."""
+
+    async def signup_tokens(self, client: AsyncClient, email: str) -> tuple[str, str]:
+        """가입 응답에서 (access, refresh) 토큰을 꺼냄."""
+        signup = await client.post("/api/v1/auth/signup", json=make_signup_data(email))
+        match = re.search(r"refresh_token=([^;]+)", signup.headers.get("set-cookie", ""))
+        assert match
+        return signup.json()["access_token"], match.group(1)
+
+    async def test_tokens_expire_within_configured_time(self) -> None:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            access_token, refresh_token = await self.signup_tokens(client, "token-exp@example.com")
+            client.cookies["refresh_token"] = refresh_token
+            refreshed = await client.post("/api/v1/auth/token/refresh")
+        now = time.time()
+        for token, minutes in (
+            (refresh_token, 14 * 24 * 60),
+            (access_token, 30),
+            (refreshed.json()["access_token"], 30),
+        ):
+            left_seconds = token_backend.decode(token)["exp"] - now
+            assert minutes * 60 - 60 < left_seconds <= minutes * 60
+
+    async def test_refresh_token_is_not_accepted_as_access(self) -> None:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            _, refresh_token = await self.signup_tokens(client, "refresh-as-access@example.com")
+            response = await client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {refresh_token}"})
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert response.json()["detail"] == "다시 로그인해 주세요."
+
+    async def test_access_token_is_not_accepted_as_refresh(self) -> None:
+        # 통과하면 30분짜리 access 토큰으로 새 토큰을 끝없이 받을 수 있음
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            access_token, _ = await self.signup_tokens(client, "access-as-refresh@example.com")
+            client.cookies["refresh_token"] = access_token
+            response = await client.post("/api/v1/auth/token/refresh")
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert response.json()["detail"] == "다시 로그인해 주세요."
 
 
 class TestTokenAfterKeyRotation(TestCase):
