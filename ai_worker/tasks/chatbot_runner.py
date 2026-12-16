@@ -5,7 +5,7 @@
 """
 
 import json
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from redis.asyncio import Redis
 from tortoise import Tortoise
@@ -80,6 +80,21 @@ async def run_chatbot(task: TaskMessage, llm: ChatLLM | None = None) -> None:
 # DB에 안 남기는 턴 (api.md 13-3 3번) : 질문 자체가 민감정보(위기 표현), 보관할 이유가 없는 공격 문장,
 # 답을 못 만든 턴(llm_error, #444 현지 리뷰)
 NOT_SAVED_HOLDS = frozenset({"crisis", "prompt_attack", "llm_error"})
+
+# 13-3 [제안] 30일 보관 : 워커가 KST 하루 1번, 새벽 4시 넘어서 지움 (#447 현영 리뷰). 13-4도 30일로 거름
+KEEP_DAYS = 30
+PURGE_HOUR = 4
+
+
+def purge_due(now: datetime, last_purged_on: date | None) -> bool:
+    """오늘 아직 안 지웠고 새벽 4시가 지났으면 True. 워커를 4시 뒤에 켜도 그날 한 번 지움."""
+    return now.hour >= PURGE_HOUR and last_purged_on != now.date()
+
+
+async def purge_old_messages(now: datetime) -> int:
+    """created_at이 30일보다 오래된 행을 지우고 지운 수를 돌려줌."""
+    await _init_db()
+    return await ChatMessage.filter(created_at__lt=now - timedelta(days=KEEP_DAYS)).delete()
 
 
 async def _save_message(task: TaskMessage, question: str, result: ChatAnswer) -> None:
