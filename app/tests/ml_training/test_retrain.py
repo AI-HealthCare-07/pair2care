@@ -724,8 +724,9 @@ def test_brier_samples_skip_candidates_that_failed_any_round() -> None:
         return None if calls["count"] == 3 else np.full(len(test_x), 0.5)
 
     candidates = {
-        "good": lambda train_x, train_y, test_x: np.where(labels[test_x.index] == 1, 0.8, 0.2),
-        "good_copy": lambda train_x, train_y, test_x: np.where(labels[test_x.index] == 1, 0.8, 0.2),
+        # 위험 0.7, 정상 0.2: 제곱오차가 0.09, 0.04로 달라 회차마다 뽑힌 위험 비율에 따라 Brier가 달라짐 (#477 CodeRabbit)
+        "good": lambda train_x, train_y, test_x: np.where(labels[test_x.index] == 1, 0.7, 0.2),
+        "good_copy": lambda train_x, train_y, test_x: np.where(labels[test_x.index] == 1, 0.7, 0.2),
         "flat": lambda train_x, train_y, test_x: np.full(len(test_x), 0.5),
         "flat_copy": lambda train_x, train_y, test_x: np.full(len(test_x), 0.5),
         "sometimes": sometimes,
