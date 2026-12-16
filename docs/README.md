@@ -49,6 +49,11 @@
 | [chatbot-tool-contract.md](chatbot-tool-contract.md) | 챗봇 Tool 함수 모양(초안) : 서버가 채우는 인자와 LLM이 고르는 인자, ToolResult, facts 규칙, 기록 돌아보기 예시 |
 | [chatbot-common-frame.md](chatbot-common-frame.md) | 챗봇 공통 틀 명세(초안) : 질문이 지나가는 10단계, 의도 분류, LLM 답 모양, 숫자 대조 범위, 코드 위치, Tool 둘일 때, 고정 문장 |
 
+## ⚙️ 운영, 성능
+| 문서 | 내용 |
+|---|---|
+| [load-test.md](load-test.md) | 부하 테스트 결과 (쓰기·챗봇·식단, LLM 모킹, 워커 줄 병목, 컨테이너 메모리, 다시 재는 법) |
+
 ## 🗓 진행 기록
 | 문서 | 내용 |
 |---|---|
