@@ -254,7 +254,7 @@ Table chat_messages {
     created_at          // 30일 지난 행 지우기
   }
 
-  Note: 'REQ-LLM-006 · 12/16 결정 · 1턴 1행 · 30일 보관 · 짝꿍 비공개 · 로그에는 원문 안 남김'
+  Note: 'REQ-LLM-006, 12/16 결정, 1턴 1행, 30일 보관, 짝꿍 비공개, 로그에는 원문 안 남김'
 }
 
 Table llm_usage_logs {
