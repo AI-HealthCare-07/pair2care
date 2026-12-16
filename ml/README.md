@@ -201,6 +201,7 @@ flowchart TD
 ## 식단 분류 학습
 학습 노트북(`food18_dinov3_linear_probe` v0.7, Colab)의 학습 부분을 옮긴 것. 노트북은 레포에 올리지 않음 (위 규칙).
 
+- 평가 결과와 한계: [docs/meal-model-evaluation.md](../docs/meal-model-evaluation.md)
 - 모델: DINOv3 ViT-S/16(`facebook/dinov3-vits16-pretrain-lvd1689m`, 고정) + 선형 헤드, 18종. 서빙은 `ai_worker/tasks/meal_classify.py`
 - 특징은 서빙과 같은 `decode_image`, `extract_features`로 뽑음 (학습·서빙 어긋남 방지). 백본은 `MEAL_BACKBONE_REVISION`으로 고정
 - 노트북 값 그대로: 분할 8:1:1(stratify, 시드 42), 학습 사진 좌우 반전 특징 추가, AdamW lr 1e-3·wd 1e-2, Cosine, label smoothing 0.1, 100 epoch, 검증 정확도 최고 헤드
