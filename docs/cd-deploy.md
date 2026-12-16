@@ -22,7 +22,7 @@
 | Secret | `DOCKERHUB_TOKEN` | Docker Hub PAT (Read & Write) |
 | Variable | `DOCKER_USER` | 서버 `.env`의 `DOCKER_USER`와 같은 값 |
 | Variable | `DOCKER_REPOSITORY` | 서버 `.env`의 `DOCKER_REPOSITORY`와 같은 값 |
-| Variable | `SERVER_NAME` | nginx `server_name` (지금은 EC2 공인 IP) |
+| Variable | `SERVER_NAME` | nginx `server_name`이자 인증서 도메인 (12/16부터 `pairncare.kro.kr`) |
 
 ### 2. production 환경 (Settings → Environments → New environment)
 
@@ -56,6 +56,6 @@
 - 실패하면 Actions 로그의 ❌ 줄을 봄
 - **롤백** : 옛 버전(예 v1.5.4)을 넣고 다시 실행. 그 태그가 Docker Hub에 있으면 빌드를 건너뛰고 그 이미지로 배포함
 - **같은 버전 번호로 고친 코드를 다시 올릴 수 없음** (이미 있으면 건너뛰므로). 새 코드는 항상 새 버전 번호로
-- nginx는 http 설정을 매번 다시 씀. 도메인과 https를 붙이면 deploy.yml을 https 설정으로 바꾼 뒤 써야 함
+- nginx 설정은 매번 다시 씀. `SERVER_NAME` 인증서와 TLS 설정 파일 두 개(options-ssl-nginx.conf, ssl-dhparams.pem)가 모두 비어 있지 않으면 https, 하나라도 없으면 http. 인증서는 `scripts/certbot.sh`로 받음 (kro.kr는 Let's Encrypt 주 50장 한도에 걸려서 ZeroSSL, #463)
 - 화면은 빌드 결과를 그대로 복사, `aerich upgrade`는 매번 돌아도 안전함
 - 서버 컨테이너를 전부 내려 둔 상태에서 배포하면 첫 배포처럼 전부 다시 뜸 (예전 `deployment.sh`와 같은 동작)

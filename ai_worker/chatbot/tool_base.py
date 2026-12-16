@@ -13,7 +13,7 @@ NoDataReason = Literal[
     "NO_RECORD",  # 그 기간에 기록이 없음
     "NOT_IN_CATALOG",  # 식단 : 18종 밖 음식
     "RECOMMENDATION_HELD",  # 오늘의 한 가지 : 가드레일로 추천 보류
-    "NO_SURVEY",  # 위험도 : 설문 없음 (5-2 404)
+    "NO_SURVEY",  # 위험도, 설문 답 : 설문 없음 (5-2 404)
     "MANAGED_DISEASE",  # 위험도 : 이미 진단받은 질환
     "PREGNANT",  # 위험도 : 임신 중
     "AGE_OUT_OF_RANGE",  # 위험도 : 30~69세 밖
@@ -22,6 +22,7 @@ NoDataReason = Literal[
     "MEAL_ANALYZING",  # 식단 : 사진을 분석하고 있는 끼니
     "NO_CHALLENGE",  # 챌린지 : 참여 중인 챌린지가 없음
     "NO_CHALLENGE_IN_PERIOD",  # 챌린지 : 참여 중인 챌린지는 있지만 지난주 집계 대상이 없음
+    "SERVER_ONLY",  # 설문 답 : 진단, 임신 여부만 물음. 답은 있지만 LLM 없이 서버 문장으로 (공통 금지어 "진단")
 ]
 
 

@@ -2,39 +2,22 @@
 // S-22 음식 고르기 (Figma M10) · REQ-FOOD-001·002 · api.md 10-2, 10-4, 10-5, 10-6, 10-8
 // 흐름: 분석 중 → (완료) 후보 5개에서 고르기 / (실패) 다시 분석 · 직접 고르기(C-02) → PATCH → S-23
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { mealsApi } from '../api/mealsApi'
-import { MealApiError, type Food, type MealCandidate, type MealDetail, type Portion, type ServingUnit } from '../api/meals'
+import { MealApiError, type Food, type MealDetail, type Portion } from '../api/meals'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import CandidateCard from '../components/meal/CandidateCard'
 import FoodSearch from '../components/meal/FoodSearch'
 import MealPhoto from '../components/meal/MealPhoto'
-import { RETRY_MESSAGE, retryState } from '../components/meal/mealRetry'
+import { retryMessage, retryState } from '../components/meal/mealRetry'
 import MedicalNotice from '../components/common/MedicalNotice'
 import PortionChips from '../components/meal/PortionChips'
 import { servingText } from '../components/meal/mealFormat'
-import { saveState } from '../components/meal/mealPick'
+import { fromCandidate, saveState, searchMissingText, selectedChoice, showSaveArea, type Choice } from '../components/meal/mealPick'
 import { afterSavePath } from '../components/meal/mealSlots'
 import '../components/meal/meal.css'
-
-/** 화면에서 고른 음식 (후보·직접 검색·이미 저장된 음식 모두 이 모양으로 맞춤) */
-interface Choice {
-  food_id: number
-  label: string
-  serving_size: number
-  serving_unit: ServingUnit
-  kcal: number | null
-}
-
-const fromCandidate = (c: MealCandidate): Choice => ({
-  food_id: c.food_id,
-  label: c.model_label,
-  serving_size: c.serving_size,
-  serving_unit: c.serving_unit,
-  kcal: c.kcal,
-})
 
 const fromFood = (f: Food): Choice => ({
   food_id: f.id,
@@ -43,6 +26,8 @@ const fromFood = (f: Food): Choice => ({
   serving_unit: f.serving_unit,
   kcal: f.kcal,
 })
+
+const SLOW_WAIT_MS = 15_000
 
 export default function MealPickPage() {
   const { id } = useParams()
@@ -53,10 +38,13 @@ export default function MealPickPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
 
-  // 사용자가 직접 바꾼 값만 따로 저장. 안 바꿨으면 서버 값(후보 1번·저장된 인분)을 그대로 씀
+  // 사용자가 직접 바꾼 값만 따로 저장. 안 바꿨으면 서버 값(저장된 음식·인분)을 그대로 씀
   const [userChoice, setUserChoice] = useState<Choice | null>(null)
   const [userPortion, setUserPortion] = useState<Portion | null>(null)
   const [searching, setSearching] = useState(false)
+  // 음식 검색 API(10-8)가 서버에 아직 없음 → 검색창을 닫고 검색 링크 자리에 준비 중 안내
+  const [searchMissing, setSearchMissing] = useState(false)
+  const searchMissingRef = useRef<HTMLParagraphElement>(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
 
@@ -106,6 +94,27 @@ export default function MealPickPage() {
       clearInterval(timer)
     }
   }, [waiting, mealId, load])
+
+  // 15초 넘게 기다리면 문구만 바꿈 (실패 기준 아님). 다시 분석하면 새로 셈
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => setSlow(true), SLOW_WAIT_MS)
+    return () => {
+      clearTimeout(timer)
+      setSlow(false)
+    }
+  }, [waiting])
+
+  const handleSearchMissing = useCallback(() => {
+    setSearchMissing(true)
+    setSearching(false)
+  }, [])
+
+  // 입력하던 검색창이 사라지므로 포커스를 안내로 옮김 (화면 읽기도 안내를 읽음)
+  useEffect(() => {
+    if (searchMissing) searchMissingRef.current?.focus()
+  }, [searchMissing])
 
   function goBack() {
     navigate('/records/meals')
@@ -159,20 +168,11 @@ export default function MealPickPage() {
 
   // ───── 선택 상태 계산 ─────
   const candidates = meal.candidates ?? []
-  const saved: Choice | null = meal.food
-    ? (() => {
-        const hit = candidates.find((c) => c.food_id === meal.food!.id)
-        return hit
-          ? fromCandidate(hit)
-          : { food_id: meal.food!.id, label: meal.food!.model_label, serving_size: meal.food!.serving_size, serving_unit: meal.food!.serving_unit, kcal: null }
-      })()
-    : null
-  // 화면은 후보 첫 번째를 미리 선택해 보여 줌 (저장은 PATCH 때, api.md 10-4)
-  const selected: Choice | null = userChoice ?? saved ?? (candidates[0] ? fromCandidate(candidates[0]) : null)
+  const selected = selectedChoice(userChoice, meal)
   const portion = userPortion ?? meal.portion
   const isExtra = selected !== null && !candidates.some((c) => c.food_id === selected.food_id)
   const retry = retryState(meal)
-  const save = saveState({ searching })
+  const save = saveState({ searching, hasChoice: selected !== null })
 
   const showPicker = meal.status === 'COMPLETED' || meal.status === 'FAILED'
 
@@ -181,21 +181,35 @@ export default function MealPickPage() {
       <TopBar title="음식 고르기" onBack={goBack} />
 
       <div className="meal-screen__body">
-        <MealPhoto key={meal.id} src={meal.image_url} onExpired={() => void load()} />
+        <MealPhoto key={meal.id} src={meal.image_url} onExpired={() => void load()} scanning={waiting} />
 
-        {/* 분석 중 (PENDING·PROCESSING) */}
+        {/* 분석 중 (PENDING·PROCESSING): 진행률이 없어서 퍼센트·단계 없이 문구와 빈 후보 자리만 */}
         {waiting && (
-          <div className="meal-wait" role="status">
-            <p className="meal-wait__title">사진을 분석하고 있어요</p>
-            <p className="meal-wait__desc">끝나면 후보가 여기에 나타나요. 잠시만 기다려 주세요.</p>
-          </div>
+          <>
+            <h2 className="meal-section meal-scan-title" role="status">
+              {slow ? '예상보다 분석이 길어지고 있어요' : '사진 속 음식을 찾고 있어요'}
+              <span className="meal-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+            </h2>
+            <div className="meal-candidates" aria-busy="true">
+              {[46, 34, 54].map((w) => (
+                <div key={w} className="meal-skeleton" aria-hidden="true">
+                  <span className="meal-skeleton__bar" style={{ width: `${w}%` }} />
+                  <span className="meal-skeleton__bar meal-skeleton__bar--detail" />
+                </div>
+              ))}
+            </div>
+          </>
         )}
 
         {/* 분석 실패 (C-02) */}
         {retry && (
           <div className="meal-wait">
             <p className="meal-wait__title">사진을 분석하지 못했어요</p>
-            <p className="meal-wait__desc">{RETRY_MESSAGE[retry]}</p>
+            <p className="meal-wait__desc">{retryMessage(retry, searchMissing)}</p>
             {retry === 'RETRY' && (
               <Button variant="secondary" fullWidth className="meal-mt-16" onClick={handleRetry} loading={busy}>
                 {busy ? '다시 분석하는 중이에요' : '다시 분석하기'}
@@ -207,7 +221,7 @@ export default function MealPickPage() {
         {/* 후보 5개 */}
         {meal.status === 'COMPLETED' && (
           <>
-            <h2 className="meal-section">어떤 음식인가요?</h2>
+            <h2 className="meal-section">사진과 가장 비슷한 음식을 골라 주세요</h2>
             <p className="meal-section__desc">AI가 고른 후보예요. 가능성 높은 순서예요. 맞는 걸 눌러 주세요.</p>
           </>
         )}
@@ -247,7 +261,12 @@ export default function MealPickPage() {
                 setSearching(false)
               }}
               onClose={() => setSearching(false)}
+              onUnavailable={handleSearchMissing}
             />
+          ) : searchMissing ? (
+            <p ref={searchMissingRef} className="meal-status" tabIndex={-1}>
+              {searchMissingText(candidates.length)}
+            </p>
           ) : (
             <button type="button" className="meal-link" onClick={() => setSearching(true)}>
               {retry === 'PICKED' ? '다른 음식 고르기' : meal.status === 'FAILED' ? '직접 고르기' : '목록에 없어요 → 직접 검색하기'}
@@ -255,14 +274,14 @@ export default function MealPickPage() {
           ))}
 
         {/* 인분 + 저장 */}
-        {showPicker && selected && (
+        {showPicker && showSaveArea({ hasChoice: selected !== null, candidateCount: candidates.length }) && (
           <>
             <h2 className="meal-section">얼마나 드셨어요?</h2>
             <PortionChips value={portion} onChange={setUserPortion} />
             <Button
               fullWidth
               className="meal-mt-24"
-              onClick={() => handleSave(selected, portion)}
+              onClick={() => selected && handleSave(selected, portion)}
               loading={busy}
               disabled={save.disabled}
               aria-describedby={save.hint ? 'meal-save-hint' : undefined}
@@ -270,7 +289,7 @@ export default function MealPickPage() {
               {busy ? '저장하고 있어요' : '영양 분석 보기'}
             </Button>
             {save.hint && (
-              <p id="meal-save-hint" className="meal-status">
+              <p id="meal-save-hint" className="meal-status" role="status">
                 {save.hint}
               </p>
             )}

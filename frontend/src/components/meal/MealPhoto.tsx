@@ -11,9 +11,11 @@ import { nextPhotoState, type PhotoState } from './mealPhotoSrc'
 interface Props {
   src: string
   onExpired?: () => void
+  /** 분석 중이면 사진 위에 스캔선과 모서리 틀을 겹쳐 보여 줌 (장식이라 화면 읽기에서 숨김) */
+  scanning?: boolean
 }
 
-export default function MealPhoto({ src, onExpired }: Props) {
+export default function MealPhoto({ src, onExpired, scanning = false }: Props) {
   const [photo, setPhoto] = useState<PhotoState>({ shown: src, broken: false })
   const askedAgain = useRef(false)
 
@@ -29,26 +31,39 @@ export default function MealPhoto({ src, onExpired }: Props) {
     }
   }
 
-  if (!next.shown || next.broken) {
-    return (
-      <div className="meal-photo meal-photo--empty">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
-          <circle cx="12" cy="13" r="3.5" />
-        </svg>
-        <span>업로드한 사진</span>
-      </div>
-    )
-  }
+  const isEmpty = !next.shown || next.broken
   return (
-    <img
-      className="meal-photo"
-      src={next.shown}
-      alt="업로드한 사진"
-      onError={handleError}
-      onLoad={() => {
-        askedAgain.current = false
-      }}
-    />
+    <div className="meal-photo-frame">
+      {isEmpty ? (
+        <div className="meal-photo meal-photo--empty">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
+            <circle cx="12" cy="13" r="3.5" />
+          </svg>
+          <span>업로드한 사진</span>
+        </div>
+      ) : (
+        <img
+          className="meal-photo"
+          src={next.shown}
+          alt="업로드한 사진"
+          onError={handleError}
+          onLoad={() => {
+            askedAgain.current = false
+          }}
+        />
+      )}
+      {scanning && (
+        <div className="meal-scan" aria-hidden="true">
+          <span className="meal-scan__corner meal-scan__corner--tl" />
+          <span className="meal-scan__corner meal-scan__corner--tr" />
+          <span className="meal-scan__corner meal-scan__corner--bl" />
+          <span className="meal-scan__corner meal-scan__corner--br" />
+          <span className="meal-scan__sweep">
+            <span className="meal-scan__line" />
+          </span>
+        </div>
+      )}
+    </div>
   )
 }

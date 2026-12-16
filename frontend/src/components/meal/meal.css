@@ -269,6 +269,137 @@
   font-size: 14px;
 }
 
+/* 분석 중: 사진 위 스캔선 (사진 둥근 모서리 안에서만 보이게 틀이 잘라 줌) */
+.meal-photo-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+}
+
+.meal-scan {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.meal-scan__corner {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border: 0 solid #fff;
+}
+
+.meal-scan__corner--tl { top: 16px; left: 16px; border-top-width: 2px; border-left-width: 2px; }
+.meal-scan__corner--tr { top: 16px; right: 16px; border-top-width: 2px; border-right-width: 2px; }
+.meal-scan__corner--bl { bottom: 16px; left: 16px; border-bottom-width: 2px; border-left-width: 2px; }
+.meal-scan__corner--br { bottom: 16px; right: 16px; border-bottom-width: 2px; border-right-width: 2px; }
+
+/* 사진과 같은 높이의 투명 층을 10%→90% 옮겨서, 층 맨 위의 선이 사진 높이 기준으로 움직이게 함 */
+.meal-scan__sweep {
+  position: absolute;
+  inset: 0;
+  animation: meal-scan-sweep 1s ease-in-out infinite alternate;
+}
+
+.meal-scan__line {
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 2px;
+  border-radius: 1px;
+  background: #fff;
+  box-shadow: 0 0 6px 2px var(--color-accent), 0 0 16px 4px rgba(91, 91, 232, 0.45);
+}
+
+@keyframes meal-scan-sweep {
+  from { transform: translateY(10%); }
+  to { transform: translateY(90%); }
+}
+
+/* 분석 중 제목 옆 점 세 개 */
+.meal-scan-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  word-break: keep-all;
+}
+
+.meal-dots {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.meal-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  animation: meal-dot-bounce 0.9s ease-in-out infinite;
+}
+
+.meal-dots span:nth-child(2) { animation-delay: 0.15s; }
+.meal-dots span:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes meal-dot-bounce {
+  0%, 60%, 100% { transform: translateY(0); }
+  30% { transform: translateY(-4px); }
+}
+
+/* 분석 중 빈 후보 자리 (실제 후보 카드와 같은 크기, 누를 수 없음) */
+.meal-skeleton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 52px; /* .meal-candidate 실제 높이와 맞춤 (375px에서 잼) */
+  padding: 0 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.meal-skeleton__bar {
+  position: relative;
+  overflow: hidden;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--meal-select-bg);
+}
+
+.meal-skeleton__bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+  transform: translateX(-100%);
+  animation: meal-skeleton-shine 1.6s ease-in-out infinite;
+}
+
+/* 실제 카드 오른쪽의 '1인분 · kcal' 자리 */
+.meal-skeleton__bar--detail {
+  flex-shrink: 0;
+  width: 72px;
+  height: 10px;
+}
+
+@keyframes meal-skeleton-shine {
+  to { transform: translateX(100%); }
+}
+
+/* 움직임 줄이기: 스캔선, 점, 빛을 끄고 모서리 틀, 문구, 빈 자리만 남김 */
+@media (prefers-reduced-motion: reduce) {
+  .meal-scan__sweep,
+  .meal-skeleton__bar::after {
+    display: none;
+  }
+
+  .meal-dots span {
+    animation: none;
+  }
+}
+
 /* 제목 */
 .meal-section {
   margin: 28px 0 0;
@@ -317,7 +448,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap; /* "직접 고른 음식" 꼬리표가 붙어 좁으면 영양값을 아랫줄로 */
+  gap: 4px 12px;
   width: 100%;
   padding: 15px 16px;
   border: 1px solid var(--color-line);
@@ -349,6 +481,7 @@
 }
 
 .meal-candidate__tag {
+  white-space: nowrap;
   padding: 2px 8px;
   border-radius: 999px;
   background: #fff;

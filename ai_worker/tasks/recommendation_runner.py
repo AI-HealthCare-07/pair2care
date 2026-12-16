@@ -16,6 +16,7 @@ from tortoise.exceptions import OperationalError
 from tortoise.transactions import in_transaction
 
 from ai_worker.core import config, default_logger
+from ai_worker.llm_mock import mock_selector, skip_usage_logs
 from ai_worker.tasks.daily_action_facts import gather_daily_action_facts
 from ai_worker.tasks.guardrails import format_guardrail_log
 from ai_worker.tasks.llm_recommendation import MODEL, ClaudeCallError, RecommendationResult, generate_recommendation
@@ -111,18 +112,20 @@ async def _generate_and_save(task: TaskMessage, task_id: UUID) -> None:
     if rec is None:
         return
     try:
-        result = await generate_recommendation(rec.rec_type.value, await _gather_facts(rec))
+        # 모킹이 꺼져 있으면 selector=None → generate_recommendation이 원래대로 AnthropicSelector를 만듦
+        result = await generate_recommendation(rec.rec_type.value, await _gather_facts(rec), selector=mock_selector())
     except ClaudeCallError as exc:
         # 규칙 ID, 가이드 ID만 남김 (건강 값 없음)
         default_logger.warning("추천 가드레일 rec_id=%s 실패 %s", rec.id, format_guardrail_log(exc.guardrails))
-        await LlmUsageLog.create(
-            user_id=rec.user_id,
-            recommendation_id=rec.id,
-            meal_id=rec.meal_id,
-            feature=rec.rec_type.value,
-            model=MODEL,
-            is_success=False,
-        )
+        if not skip_usage_logs():  # 모킹 중엔 비용 집계에 안 섞이게 (llm_mock)
+            await LlmUsageLog.create(
+                user_id=rec.user_id,
+                recommendation_id=rec.id,
+                meal_id=rec.meal_id,
+                feature=rec.rec_type.value,
+                model=MODEL,
+                is_success=False,
+            )
         raise
     guardrail_line = format_guardrail_log(result.guardrails)
     if guardrail_line or result.hold_reason:
@@ -138,7 +141,7 @@ async def _generate_and_save(task: TaskMessage, task_id: UUID) -> None:
         rec.prompt_version = result.prompt_version
         rec.status = GenerationStatus.COMPLETED
         await rec.save(using_db=conn)
-        if result.called_model:
+        if result.called_model and not skip_usage_logs():  # 모킹 중엔 안 쌓음 (llm_mock)
             await LlmUsageLog.create(
                 using_db=conn,
                 user_id=rec.user_id,

@@ -112,3 +112,12 @@ export function tabScrollStep(direction: 'left' | 'right', visibleWidth: number)
   const step = visibleWidth * 0.6
   return direction === 'left' ? -step : step
 }
+
+/** 기록 화면 아래 기록 카드(그래프, 기록하기)의 id. 맨 위 카드 링크가 여기로 내려옴 */
+export const RECORD_CARD_ID = 'record-card'
+
+/** 맨 위 카드 "○○ 기록 보기" 링크 : 탭만 바뀌고 화면은 맨 위라 아무 일 없어 보이던 것 (12/15 성은 배포 점검)
+ *  hash가 있으면 ScrollRestoration이 그 id로 내려감 */
+export function toRecordCard(path: string): { pathname: string; hash: string } {
+  return { pathname: path, hash: `#${RECORD_CARD_ID}` }
+}

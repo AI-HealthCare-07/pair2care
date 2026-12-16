@@ -328,8 +328,10 @@ class FakeClock:
 
         class FakeDatetime(datetime):
             @classmethod
-            def now(cls, tz: Any = None) -> "FakeDatetime":  # type: ignore[override]
-                return cls.fromtimestamp(clock.current.timestamp(), tz)
+            def now(cls, tz: Any = None) -> datetime:  # type: ignore[override]
+                # 진짜 datetime으로 돌려줌 : DB 드라이버(asyncmy)는 정확히 datetime 타입만 시간대를 떼고 보내고,
+                # 하위 클래스는 str()로 '+09:00'을 붙여 보내서 MySQL이 서버 시간대(CI는 UTC)로 바꿔 9시간 어긋남
+                return datetime.fromtimestamp(clock.current.timestamp(), tz)
 
         return FakeDatetime
 

@@ -24,7 +24,7 @@ import WeeklySurveyCard from '../components/record/WeeklySurveyCard'
 import '../components/record/record.css'
 import { DEFAULT_RECORD_KIND, formatLogValue, isUnusualValue, recordTypeOf, type RecordType } from '../records/recordTypes'
 import { compareQuestion, weekCells } from '../records/weekSummary'
-import { dayPosition, logTimeLabel, recentRange, unusualLogsByDay } from '../records/recordView'
+import { dayPosition, logTimeLabel, RECORD_CARD_ID, recentRange, unusualLogsByDay } from '../records/recordView'
 
 const LIST_LIMIT = 7 // 목록엔 최근 7개만 (그래프는 2주 전부)
 
@@ -89,7 +89,7 @@ function RecordCard({ type, week }: { type: RecordType; week?: SummaryLog }) {
 
   const titleId = `record-${type.kind}-title`
   return (
-    <section className="record-card" aria-labelledby={titleId}>
+    <section id={RECORD_CARD_ID} className="record-card" aria-labelledby={titleId}>
       <div className="record-card__head">
         <h2 id={titleId} className="record-card__title">
           {type.title}

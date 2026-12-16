@@ -225,9 +225,11 @@ def test_alert_rules_put_thresholds_into_facts_for_number_check() -> None:
     glucose_rows = [log(HealthLogType.BLOOD_GLUCOSE, 30, "120")]
     glucose = review_facts(glucose_rows, [], THIS_MONDAY, TODAY, "this_week", None).facts
 
-    assert bp["alert_rules"] == {"severe_bp": "180/120 이상"}
+    # 기준값만 말하면 "당뇨 기준"처럼 읽혀서 뜻을 같이 넘김 (12/15 성은 배포 점검: 당뇨 기준은 공복 126)
+    meaning = " (다시 재 보기를 권하는 값이에요. 병을 가리는 기준은 아니에요)"
+    assert bp["alert_rules"] == {"severe_bp": "180/120 이상" + meaning}
     assert "alert_rules" not in steps
-    assert glucose["alert_rules"] == {"glucose_high": "300 이상", "glucose_low": "70 미만"}
+    assert glucose["alert_rules"] == {"glucose_high": "300 이상" + meaning, "glucose_low": "70 미만" + meaning}
 
 
 def test_this_week_compares_with_last_week_until_same_weekday() -> None:
@@ -238,6 +240,7 @@ def test_this_week_compares_with_last_week_until_same_weekday() -> None:
     facts = review_facts(this_week, last_week, THIS_MONDAY, TODAY, "this_week", "ALCOHOL").facts
 
     assert facts["vs_last_week_range"] == "11월 23일 ~ 11월 25일"
+    assert facts["compare_name"] == "지난주 같은 요일까지"
     assert facts["vs_last_week"] == {"ALCOHOL": {"total": {"direction": "DOWN", "difference": 1.0}}}
 
 
@@ -248,6 +251,8 @@ def test_last_week_compares_whole_weeks() -> None:
     facts = review_facts(last, before, date(2026, 11, 23), TODAY, "last_week", "ALCOHOL").facts
 
     assert facts["vs_last_week_range"] == "11월 16일 ~ 11월 22일"
+    # 지난주를 물으면 비교한 주는 "그 전 주". LLM이 둘 다 "지난주"라고 부르던 것 (12/15 운영 확인)
+    assert facts["compare_name"] == "그 전 주"
     assert facts["vs_last_week"] == {"ALCOHOL": {"total": {"direction": "DOWN", "difference": 8.0}}}
 
 
@@ -326,3 +331,29 @@ def test_week_comparison_skips_records_after_today_for_future_week() -> None:
     this_week = [log(HealthLogType.WEIGHT, 29, "70.0")]
 
     assert week_comparison(next_week, this_week, THIS_MONDAY, sunday) == {}
+
+
+def test_date_info_tells_llm_what_today_is() -> None:
+    # LLM은 오늘을 모름 → 날짜를 숫자로만 넘기지 말고 메타데이터로 (12/15 멘토링). 아직 안 온 날을 빠진 날로 말하던 것의 뿌리
+    this_week = review_facts([log(HealthLogType.STEPS, 30, "5000")], [], THIS_MONDAY, TODAY, "this_week", None).facts
+    last_week = review_facts([log(HealthLogType.STEPS, 23, "5000")], [], date(2026, 11, 23), TODAY, "last_week", None)
+
+    assert this_week["date_info"] == {
+        "today": "12월 2일 수요일",
+        "days_passed": "이번 주 3일째 (11월 30일 ~ 12월 2일)",
+        "not_yet": "12월 3일 ~ 12월 6일",
+    }
+    assert last_week.facts["date_info"] == {"today": "12월 2일 수요일", "days_passed": "끝난 주 (7일 모두 지남)"}
+
+
+def test_date_info_is_there_even_without_records() -> None:
+    facts = review_facts([], [], THIS_MONDAY, TODAY, "this_week", "STEPS").facts
+
+    assert facts["date_info"]["today"] == "12월 2일 수요일"
+
+
+def test_date_info_on_sunday_has_no_future_days() -> None:
+    sunday = THIS_MONDAY + timedelta(days=6)
+    facts = review_facts([log(HealthLogType.STEPS, 30, "5000")], [], THIS_MONDAY, sunday, "this_week", None).facts
+
+    assert facts["date_info"] == {"today": "12월 6일 일요일", "days_passed": "이번 주 7일째 (11월 30일 ~ 12월 6일)"}

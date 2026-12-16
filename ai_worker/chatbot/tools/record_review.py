@@ -44,16 +44,18 @@ class RecordReviewTool:
     description: ClassVar[str] = (
         "이번 주나 지난주 건강 기록(혈압, 혈당, 걸음 수, 체중, 음주, 운동, 컨디션)을 요약하고 그 전 주와 비교해요. "
         "예 : '지난주 혈압 어땠어?', '이번 주 많이 걸었어?' "
-        f"{INDEX_NAME}(위험도)나 건강 나이는 risk_explain, 챌린지 달성률은 challenge_progress, 식단은 meal_record로 가요. "
+        f"{INDEX_NAME}(위험도)나 건강 나이는 risk_explain, 챌린지 달성률은 challenge_progress, 식단은 meal_record, "
+        "설문에 답한 키, 몸무게는 survey_answers로 가요. "
         "records : 종류별 횟수(count)나 기록한 날 수(days_logged)와 평균(avg), 음주·운동은 합계(total), "
         "컨디션은 좋음·보통·나쁨 날 수. "
         "vs_last_week : 그 전 주 대비, direction UP 늘어남, DOWN 줄어듦, SAME 같음, difference는 차이(부호 없음). "
-        "이번 주는 그 전 주도 같은 요일까지만 비교해요(vs_last_week_range). "
+        "이번 주는 그 전 주도 같은 요일까지만 비교해요(vs_last_week_range, 부르는 이름은 compare_name). "
         "'지난주보다 좋아졌어?'처럼 좋고 나쁨을 물어도 이 도구로 방향과 차이만 알려 주고, 좋아졌다, 나빠졌다는 말하지 않아요. "
         "severe_bp_count : 180/120 이상으로 잰 횟수, glucose_high_count : 혈당 300 이상 횟수, "
         "glucose_low_count : 혈당 70 미만 횟수. "
         "혈압은 1번 이상이면 다시 재 보고 비슷하면 진료를 권하고, 혈당은 glucose_guide 문장을 그대로 안내해요. "
         "기준값을 말할 땐 alert_rules 문장을 그대로 써요. "
+        "'고혈압 기준', '당뇨 기준'처럼 진단 기준을 물으면 이 도구를 고르지 않아요(이번 주 기록 요약은 기준 답이 아님). "
         "missing_dates : 그 주 오늘까지 기록이 없는 날"
     )
     args_model: ClassVar[type[ToolArgs]] = RecordReviewArgs

@@ -1,6 +1,7 @@
 // frontend/src/pages/HomePage.tsx
-// S-12 홈 (Figma M05). 순서: 인사 → 오늘의 한 가지 → 오늘 할 챌린지(다음 챌린지 포함) → 건강 나이(높은 쪽 하나) → 더 보기(컨디션, 미니게임, 식단 기록)
+// S-12 홈 (Figma M05). 순서: 인사 → 오늘의 한 가지 → 오늘 할 챌린지(다음 챌린지 포함) → 식단 기록하기 → 건강 나이(높은 쪽 하나) → 더 보기(컨디션, 미니게임)
 //  - 화면 개선안 M05 (12/15) : 오늘 할 일(한 가지, 챌린지)을 맨 위로, 보조는 "더 보기"로 접음
+//    식단 기록하기는 더 보기 밖으로 (12/15 멘토링 : 매일 할 일인데 접혀 있으면 안 누름)
 //    건강 나이는 접지 않음 : 혈압 180/120 이상이면 이 카드에 빨간 안내 줄이 함께 나와서 숨기면 안 됨
 //  - 건강 나이는 Figma M05에 자리가 없어서 11/25 팀장님 순서로 넣음, 컨디션은 12/15부터 더 보기 안
 //  - 🔔 알림(12장)·짝꿍 응원(8-12, P2)은 화면이 생기면 붙임
@@ -32,21 +33,21 @@ export default function HomePage() {
       </header>
       <DailyActionCard />
       <TodayChallenges />
+      <Link className="ui-btn ui-btn--secondary ui-btn--full home-meal" to="/records/meals">
+        <span className="ui-icon-label">
+          <CameraIcon />
+          오늘 식단 기록하기
+        </span>
+      </Link>
       <HealthAgeCard />
       <details className="home-more">
-        <summary>더 보기 (컨디션, 미니게임, 식단 기록)</summary>
+        <summary>더 보기 (컨디션, 미니게임)</summary>
         <div className="home-more__body">
           <ConditionPicker />
           <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/games">
             <span className="ui-icon-label">
               <GameIcon />
               미니게임 둘러보기
-            </span>
-          </Link>
-          <Link className="ui-btn ui-btn--secondary ui-btn--full home-meal" to="/records/meals">
-            <span className="ui-icon-label">
-              <CameraIcon />
-              오늘 식단 기록하기
             </span>
           </Link>
         </div>

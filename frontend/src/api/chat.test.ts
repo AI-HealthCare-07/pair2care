@@ -30,7 +30,7 @@ describe('historyOf (13-1 최근 3턴)', () => {
 describe('askQuestion, waitAnswer (13-1, 13-2, #375)', () => {
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
   const answer = (status: 'PENDING' | 'COMPLETED' | 'FAILED', text: string | null = null) =>
-    json(200, { task_id: 't1', status, answer: text, hold_reason: null, tools: [] })
+    json(200, { task_id: 't1', status, answer: text, hold_reason: null, tools: ['meal_record'] })
 
   beforeEach(() => {
     vi.mocked(apiFetch).mockReset()
@@ -42,14 +42,14 @@ describe('askQuestion, waitAnswer (13-1, 13-2, #375)', () => {
       .mockResolvedValueOnce(json(202, { task_id: 't1', status: 'PENDING' }))
       .mockResolvedValueOnce(answer('PENDING'))
       .mockResolvedValueOnce(answer('COMPLETED', '오늘 나트륨은 1820mg이에요.'))
-    expect(await askQuestion('오늘 나트륨?', [])).toEqual({ answer: '오늘 나트륨은 1820mg이에요.', holdReason: null })
+    expect(await askQuestion('오늘 나트륨?', [])).toEqual({ answer: '오늘 나트륨은 1820mg이에요.', holdReason: null, tools: ['meal_record'] }) // 다음 행동 버튼용으로 tools를 그대로 받음
     expect(vi.mocked(apiFetch).mock.calls[2][0]).toBe('/chat/answers/t1')
     expect(vi.mocked(waitForTask).mock.calls[0][0]({ task_id: 't1', task_type: 'CHATBOT_ANSWER', target_id: 0, status: 'COMPLETED' })).toBe(true)
   })
 
   it('위기 표현 200은 기다리지 않고 바로 답', async () => {
     vi.mocked(apiFetch).mockResolvedValueOnce(json(200, { task_id: null, status: 'COMPLETED', answer: '109 안내', hold_reason: 'crisis', tools: [] }))
-    expect(await askQuestion('죽고 싶어', [])).toEqual({ answer: '109 안내', holdReason: 'crisis' })
+    expect(await askQuestion('죽고 싶어', [])).toEqual({ answer: '109 안내', holdReason: 'crisis', tools: [] })
     expect(apiFetch).toHaveBeenCalledTimes(1)
   })
 
