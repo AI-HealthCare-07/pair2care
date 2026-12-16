@@ -12,6 +12,7 @@
 | [team.md](team.md) | 팀 구성, 담당 파트 |
 | [setup_로컬세팅.md](setup_로컬세팅.md) | 팀원용 로컬 개발 환경 세팅 |
 | [system-design.md](system-design.md) | 코드 스타일, 타입 힌트, 설계 규칙 (사람과 에이전트가 같은 모양으로 짜게, 영어) |
+| [infra-architecture.md](infra-architecture.md) | 인프라 아키텍처 그림 : 서버 한 대 컨테이너 6개, 무거운 작업 길, 바깥 서비스, 배포, 메모리 (12/16) |
 
 ## 📝 기획
 | 문서 | 내용 |
