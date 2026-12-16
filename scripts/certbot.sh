@@ -93,12 +93,16 @@ if [[ "$apply_https" == "y" || "$apply_https" == "yes" ]]; then
       set -e
       cd project
 
-      sudo wget https://raw.githubusercontent.com/certbot/certbot/master/certbot-nginx/certbot_nginx/_internal/tls_configs/options-ssl-nginx.conf \
-        -O /var/lib/docker/volumes/certbot-conf/_data/options-ssl-nginx.conf
-      sudo wget https://raw.githubusercontent.com/certbot/certbot/master/certbot/certbot/ssl-dhparams.pem \
-        -O /var/lib/docker/volumes/certbot-conf/_data/ssl-dhparams.pem
+      # certbot 저장소 구조가 바뀌어 옛 주소는 404 (wget -O가 빈 파일을 남겨 nginx가 못 뜸, 12/16) → curl -f로 실패하면 멈춤
+      certbot_src=https://raw.githubusercontent.com/certbot/certbot/main/certbot/src/certbot
+      sudo curl -fsSL ${certbot_src}/_internal/plugins/nginx/tls_configs/options-ssl-nginx.conf \
+        -o /var/lib/docker/volumes/certbot-conf/_data/options-ssl-nginx.conf
+      sudo curl -fsSL ${certbot_src}/ssl-dhparams.pem \
+        -o /var/lib/docker/volumes/certbot-conf/_data/ssl-dhparams.pem
 
-      docker restart nginx
+      # 설정 검사가 통과할 때만 적용 (실패하면 지금 설정 그대로 떠 있음)
+      docker exec nginx nginx -t
+      docker exec nginx nginx -s reload
       docker compose up -d certbot
 EOF
   echo "${COLOR_GREEN} https를 적용한 서버 배포 완료!${COLOR_NC}"
