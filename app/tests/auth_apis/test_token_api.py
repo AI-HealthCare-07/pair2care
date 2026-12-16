@@ -8,6 +8,7 @@ from tortoise.contrib.test import TestCase
 from app.core import config
 from app.core.jwt.backends import TokenBackend
 from app.main import app
+from app.models.users import User
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 
 
@@ -92,3 +93,33 @@ class TestTokenAfterKeyRotation(TestCase):
             response = await client.get("/api/v1/users/me", headers={"Authorization": "Bearer not-a-jwt"})
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
         assert response.json()["detail"] == "다시 로그인해 주세요."
+
+
+class TestInactiveUserToken(TestCase):
+    """계정을 막으면(is_active=false) 이미 로그인한 기기의 토큰도 다음 요청부터 401 (api.md 2-3·2-8)."""
+
+    async def test_access_token_of_inactive_user_is_401(self) -> None:
+        email = "inactive-access@example.com"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            signup = await client.post("/api/v1/auth/signup", json=make_signup_data(email))
+            headers = {"Authorization": f"Bearer {signup.json()['access_token']}"}
+            before = await client.get("/api/v1/users/me", headers=headers)
+            await User.filter(email=email).update(is_active=False)
+            after = await client.get("/api/v1/users/me", headers=headers)
+        assert before.status_code == status.HTTP_200_OK
+        assert after.status_code == status.HTTP_401_UNAUTHORIZED
+
+    async def test_refresh_token_of_inactive_user_is_401(self) -> None:
+        email = "inactive-refresh@example.com"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            signup = await client.post("/api/v1/auth/signup", json=make_signup_data(email))
+            match = re.search(r"refresh_token=([^;]+)", signup.headers.get("set-cookie", ""))
+            assert match
+            client.cookies["refresh_token"] = match.group(1)
+            before = await client.post("/api/v1/auth/token/refresh")
+            await User.filter(email=email).update(is_active=False)
+            after = await client.post("/api/v1/auth/token/refresh")
+        assert before.status_code == status.HTTP_200_OK
+        assert after.status_code == status.HTTP_401_UNAUTHORIZED
+        # 만료·위조와 같은 문구 (막힌 계정인지 알려 주지 않음)
+        assert after.json()["detail"] == "다시 로그인해 주세요."

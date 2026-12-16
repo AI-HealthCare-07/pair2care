@@ -68,13 +68,13 @@ async def token_refresh(
     jwt_service: Annotated[JwtService, Depends(JwtService)],
     refresh_token: Annotated[str | None, Cookie()] = None,
 ) -> Response:
-    """2-3. 상태를 바꾸는 요청이라 POST. 쿠키가 없거나·만료·위조면 모두 401 → 프론트는 로그인 화면으로."""
+    """2-3. 상태를 바꾸는 요청이라 POST. 쿠키가 없거나·만료·위조·막힌 계정이면 모두 401 → 프론트는 로그인 화면으로."""
     if not refresh_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=REFRESH_FAILED_DETAIL)
     try:
-        access_token = jwt_service.refresh_jwt(refresh_token)
+        access_token = await jwt_service.refresh_jwt(refresh_token)
     except HTTPException:
-        # 만료("refresh token has expired.")·위조 모두 같은 문구 "다시 로그인"으로 (api.md 2-3)
+        # 만료("refresh token has expired.")·위조·막힌 계정 모두 같은 문구 "다시 로그인"으로 (api.md 2-3)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=REFRESH_FAILED_DETAIL) from None
     return Response(
         content=TokenRefreshResponse(access_token=str(access_token)).model_dump(), status_code=status.HTTP_200_OK
