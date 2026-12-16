@@ -11,7 +11,7 @@
 <text x="85" y="284" text-anchor="middle" fill="#5b6070">폰 브라우저</text>
 <text x="85" y="302" text-anchor="middle" fill="#5b6070">(PWA)</text>
 
-<rect x="190" y="30" width="640" height="490" rx="16" fill="none" stroke="#111318" stroke-width="1.5"/>
+<rect x="190" y="30" width="640" height="508" rx="16" fill="none" stroke="#111318" stroke-width="1.5"/>
 <text x="210" y="56" font-size="15" font-weight="800">AWS EC2 t3.small</text>
 <text x="210" y="76" fill="#5b6070">vCPU 2, 메모리 1.9GiB, 스왑 4GB, Docker Compose</text>
 
@@ -27,22 +27,26 @@
 <text x="502" y="273" text-anchor="middle" fill="#5b6070">예측은 바로 계산 (ms)</text>
 <text x="502" y="292" text-anchor="middle" fill="#5b6070">SSE로 끝남 신호</text>
 
-<rect x="420" y="390" width="165" height="78" rx="12" fill="#fff" stroke="#111318"/>
-<text x="502" y="420" text-anchor="middle" font-size="15" font-weight="700">MySQL 8.0</text>
-<text x="502" y="443" text-anchor="middle" fill="#5b6070">볼륨 mysql_data</text>
+<rect x="635" y="446" width="170" height="58" rx="12" fill="#fff" stroke="#111318"/>
+<text x="720" y="470" text-anchor="middle" font-size="15" font-weight="700">MySQL 8.0</text>
+<text x="720" y="490" text-anchor="middle" fill="#5b6070">볼륨 mysql_data</text>
 
-<rect x="635" y="90" width="170" height="100" rx="12" fill="#e8ecfd" stroke="#1e3bd6"/>
-<text x="720" y="120" text-anchor="middle" font-size="15" font-weight="700">Redis</text>
-<text x="720" y="144" text-anchor="middle" fill="#1e3bd6">Stream ai:tasks</text>
-<text x="720" y="163" text-anchor="middle" fill="#1e3bd6">Pub/Sub ai:results</text>
+<rect x="635" y="90" width="170" height="135" rx="12" fill="#e8ecfd" stroke="#1e3bd6"/>
+<text x="720" y="116" text-anchor="middle" font-size="15" font-weight="700">Redis</text>
+<text x="720" y="137" text-anchor="middle" fill="#1e3bd6">Stream ai:tasks</text>
+<text x="720" y="155" text-anchor="middle" fill="#1e3bd6">Pub/Sub ai:results</text>
+<text x="720" y="176" text-anchor="middle" font-size="12" fill="#5b6070">잠깐 두는 값 (최대 10분)</text>
+<text x="720" y="193" text-anchor="middle" font-size="12" fill="#5b6070">결과지 사진, 챗봇 질문과 답</text>
+<text x="720" y="210" text-anchor="middle" font-size="12" fill="#5b6070">하루 횟수 키</text>
 
-<rect x="635" y="255" width="170" height="160" rx="12" fill="#e8ecfd" stroke="#1e3bd6"/>
-<text x="720" y="285" text-anchor="middle" font-size="15" font-weight="700">AI 워커</text>
-<text x="720" y="309" text-anchor="middle" fill="#1e3bd6">챗봇, 오늘의 한 가지</text>
-<text x="720" y="328" text-anchor="middle" fill="#1e3bd6">결과지 OCR</text>
-<text x="720" y="347" text-anchor="middle" fill="#1e3bd6">식단 분류 DINOv3</text>
-<text x="720" y="372" text-anchor="middle" fill="#5b6070">모델 파일은 서버 볼륨</text>
-<text x="720" y="390" text-anchor="middle" fill="#5b6070">ml_models</text>
+<rect x="635" y="255" width="170" height="150" rx="12" fill="#e8ecfd" stroke="#1e3bd6"/>
+<text x="720" y="280" text-anchor="middle" font-size="15" font-weight="700">AI 워커</text>
+<text x="720" y="300" text-anchor="middle" fill="#1e3bd6">챗봇, 오늘의 한 가지</text>
+<text x="720" y="317" text-anchor="middle" fill="#1e3bd6">결과지 OCR</text>
+<text x="720" y="334" text-anchor="middle" fill="#1e3bd6">식단 분류 DINOv3</text>
+<text x="720" y="356" text-anchor="middle" font-size="12" fill="#5b6070">작업은 한 번에 하나씩</text>
+<text x="720" y="373" text-anchor="middle" font-size="12" fill="#5b6070">모델은 첫 식단 작업 때 올림</text>
+<text x="720" y="390" text-anchor="middle" font-size="12" fill="#5b6070">파일은 볼륨 ml_models</text>
 
 <rect x="215" y="400" width="160" height="68" rx="12" fill="#fff" stroke="#5b6070" stroke-dasharray="5 4"/>
 <text x="295" y="428" text-anchor="middle" font-size="15" font-weight="700">certbot</text>
@@ -55,40 +59,42 @@
 <rect x="880" y="170" width="260" height="66" rx="12" fill="#fff" stroke="#111318"/>
 <text x="1010" y="198" text-anchor="middle" font-size="15" font-weight="700">CLOVA OCR</text>
 <text x="1010" y="219" text-anchor="middle" fill="#5b6070">결과지 글자 읽기</text>
-<rect x="880" y="300" width="260" height="66" rx="12" fill="#fff" stroke="#111318"/>
-<text x="1010" y="328" text-anchor="middle" font-size="15" font-weight="700">Cloudflare R2</text>
-<text x="1010" y="349" text-anchor="middle" fill="#5b6070">식단 사진 (FastAPI 저장, 워커 읽기)</text>
-<rect x="880" y="400" width="260" height="56" rx="12" fill="#fff" stroke="#5b6070" stroke-dasharray="5 4"/>
-<text x="1010" y="433" text-anchor="middle" fill="#5b6070">Hugging Face (백본 처음 받을 때만)</text>
+<rect x="880" y="345" width="260" height="66" rx="12" fill="#fff" stroke="#111318"/>
+<text x="1010" y="373" text-anchor="middle" font-size="15" font-weight="700">Cloudflare R2</text>
+<text x="1010" y="394" text-anchor="middle" fill="#5b6070">식단 사진 (FastAPI 저장, 워커 읽기)</text>
+<rect x="880" y="265" width="260" height="56" rx="12" fill="#fff" stroke="#5b6070" stroke-dasharray="5 4"/>
+<text x="1010" y="298" text-anchor="middle" fill="#5b6070">Hugging Face (백본 처음 받을 때만)</text>
 
 <line x1="150" y1="262" x2="211" y2="262" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 <text x="168" y="252" text-anchor="middle" font-size="12" fill="#5b6070">HTTP</text>
 <line x1="375" y1="245" x2="416" y2="245" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 <text x="397" y="236" text-anchor="middle" font-size="12" fill="#5b6070">/api</text>
-<line x1="502" y1="320" x2="502" y2="386" stroke="#5b6070" stroke-width="1.6" marker-start="url(#a)" marker-end="url(#a)"/>
-<text x="510" y="358" font-size="12" fill="#5b6070">읽기, 쓰기</text>
+<path d="M589 300 H612 V475 H631" fill="none" stroke="#5b6070" stroke-width="1.6" marker-start="url(#a)" marker-end="url(#a)"/>
+<text x="606" y="420" text-anchor="end" font-size="12" fill="#5b6070">읽기, 쓰기</text>
 
 <path d="M545 200 V140 H631" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
 <text x="552" y="130" font-size="12" fill="#1e3bd6" font-weight="700">① 작업 넣기</text>
-<line x1="700" y1="190" x2="700" y2="251" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
-<text x="694" y="215" text-anchor="end" font-size="12" fill="#1e3bd6" font-weight="700">② 가져감</text>
-<line x1="745" y1="255" x2="745" y2="194" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
-<text x="751" y="240" font-size="12" fill="#1e3bd6" font-weight="700">③ 끝남 발행</text>
+<line x1="700" y1="225" x2="700" y2="251" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
+<text x="689" y="244" text-anchor="end" font-size="12" fill="#1e3bd6" font-weight="700">② 가져감</text>
+<line x1="745" y1="255" x2="745" y2="229" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
+<text x="756" y="246" font-size="12" fill="#1e3bd6" font-weight="700">③ 끝남 발행</text>
 <path d="M635 170 H600 V215 H589" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
 <text x="606" y="196" font-size="12" fill="#1e3bd6" font-weight="700">④</text>
 <path d="M415 300 H385" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
 <path d="M215 300 H156" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
 <text x="24" y="345" font-size="12" fill="#1e3bd6" font-weight="700">⑤ SSE 신호</text>
 <text x="24" y="362" font-size="12" fill="#1e3bd6" font-weight="700">⑥ 결과 다시 조회</text>
-<path d="M635 395 H600 V430 H589" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
-<text x="598" y="388" font-size="12" fill="#1e3bd6">저장</text>
+<line x1="720" y1="409" x2="720" y2="442" stroke="#1e3bd6" stroke-width="2" marker-start="url(#b)" marker-end="url(#b)"/>
+<text x="731" y="430" font-size="12" fill="#1e3bd6">읽기, 저장</text>
 
 <path d="M805 280 H845 V113 H876" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 <path d="M845 203 H876" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
-<path d="M805 333 H876" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
-<path d="M805 400 H860 V428 H876" fill="none" stroke="#5b6070" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#a)"/>
+<path d="M805 378 H876" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M805 300 H876" fill="none" stroke="#5b6070" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#a)"/>
+<path d="M440 320 V518 H900 V415" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="908" y="470" font-size="12" fill="#5b6070">식단 사진 저장</text>
 
-<text x="20" y="560" font-size="15" font-weight="800">배포 (GitHub Actions, 직접 누름)</text>
+<text x="20" y="565" font-size="15" font-weight="800">배포 (GitHub Actions, 직접 누름)</text>
 <rect x="20" y="575" width="200" height="62" rx="12" fill="#f3f4f7" stroke="#d9dce3"/>
 <text x="120" y="602" text-anchor="middle" font-weight="700">GitHub</text>
 <text x="120" y="622" text-anchor="middle" fill="#5b6070">develop, main</text>
@@ -104,7 +110,7 @@
 <line x1="220" y1="606" x2="296" y2="606" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 <line x1="520" y1="606" x2="596" y2="606" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 <line x1="820" y1="606" x2="876" y2="606" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
-<path d="M940 575 V540 H780 V524" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
-<text x="860" y="534" text-anchor="middle" font-size="12" fill="#5b6070">이미지 받아 교체</text>
+<path d="M940 575 V556 H780 V542" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="948" y="569" font-size="12" fill="#5b6070">이미지 받아 교체</text>
 </g>
 </svg>
