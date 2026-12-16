@@ -140,7 +140,12 @@ def resolve_field(
     answers: dict[str, Any],
     previous: dict[str, Any],
 ) -> Any:
-    """문항 하나의 저장 값. 규칙 위반이면 SurveyFieldError. previous는 ONBOARDING이면 빈 dict."""
+    """문항 하나의 저장 값. 규칙 위반이면 SurveyFieldError. previous는 ONBOARDING이면 빈 dict.
+
+    챗봇 설문 답 Tool(ai_worker/chatbot/tools/survey_answers.py `was_asked`)이 이 규칙을 거꾸로 따라가서
+    문항마다 그 값을 실제로 물은 설문 날짜를 찾음 (주간 복사 → 10·14번 확정 답 → 이번 주 건너뛰기 → 13·16번).
+    여기 순서나 조건을 바꾸면 `was_asked`와 그 테스트도 같이 바꿈 (12/16 #457 리뷰).
+    """
     field = str(question["field"])
     value = answers.get(field)
 
