@@ -115,6 +115,7 @@
 | 학습 설정, 전체와 음식별 정확도, 헷갈린 쌍 | MLflow 실험 `pair2care-meal` (담당자 PC, 레포에는 없음). run `47b15de136174569974444995a8fe1e6`, `4d868953e29242ac9fd3dab736ecb9d9` |
 | 데이터 버전 | `c33df177fde1023e7a3cd0489d23e41bf23c267610e50b701b43da0a3b61668e` |
 | 모델 파일 SHA-256 | `5e085d79e0155b21d97c467d065b839dc6d2c4ac9ee97ae5714963d6c5b02ef6` |
+| 모델 파일 원본 | 허깅페이스 비공개 저장소 `pair2care/meal-food-cls`, 태그 `food-cls-v2` (커밋 `4e23d4e90a0f2ef0a4fc61b9e7933493f951b426`, 12/16 올림. 팀원은 초대받아 볼 수 있음, [올리는 방법](../ml/README.md#식단-모델-보관)) |
 | 백본 버전 | `114c1379950215c8b35dfcd4e90a5c251dde0d32` |
 
 - 전체 정확도(상위 1개, 5개)와 음식별 재현율: `ml.meal_train`을 실행하면 다시 계산되고 MLflow에 남음 ([실행 방법](../ml/README.md#식단-분류-학습))

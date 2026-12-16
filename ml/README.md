@@ -212,7 +212,7 @@ flowchart TD
 
 ### 데이터 (레포에 안 넣음)
 - Kaggle "Korean Food Categories" 중 18종 5,383장. **라이선스 Unknown → 사진은 레포·MLflow에 올리지 않음**
-- 사진, `split.csv`, 특징, `linear_head.pt`는 각자 PC에. MLflow·로그에는 개수, 해시, 지표, 음식 이름별 집계만 (경로·파일 이름 없음)
+- 사진, `split.csv`, 특징은 각자 PC에. `linear_head.pt`는 각자 PC와 허깅페이스 비공개 저장소에 ([식단 모델 보관](#식단-모델-보관)). MLflow·로그에는 개수, 해시, 지표, 음식 이름별 집계만 (경로·파일 이름 없음)
 - 데이터 버전 = (사진 상대경로, 분할, 파일 sha256) 전체를 묶은 해시 하나 (`data_version` 태그)
 
 ### 실행
