@@ -224,3 +224,16 @@ HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --grou
 - MLflow 화면은 위 [실행](#실행) 절의 `mlflow ui` 명령 그대로, 실험 `pair2care-meal`에서 run 이름 `food-cls-v2-candidate`
 - 체크포인트는 `MEAL_TRAIN_OUT_DIR/linear_head.pt`와 MLflow artifacts. 12/8 팀 결정으로 서버 `ml_models/meal/`을 이 체크포인트(`food-cls-v2`)로 바꾸기로 함 (바꿀 때 `MEAL_BACKBONE_REVISION`도 체크포인트의 `backbone_revision`과 맞추기)
 - 테스트: `app/tests/ml_training/test_meal_data.py`(torch 없음, CI), `ai_worker/tests/test_meal_train.py`(torch, 맥에서 `--noconftest`)
+
+## 식단 분류 평가
+배포한 모델 파일로 [평가 문서](../docs/meal-model-evaluation.md)의 표를 다시 계산함. 학습은 하지 않음.
+
+- 나오는 값: 상위 1·2·3·5개 정확도(95% 신뢰구간), 음식별 재현율과 정밀도, 확률 기준별 결과, 18종 밖 음식 결과, AUROC
+- 필요한 env: `MEAL_IMAGE_DIR`, `MEAL_OUT_OF_CATALOG_DIR`(18종 밖 음식 사진, `<음식 이름>/` 폴더), `MEAL_DEPLOYED_MODEL_PATH`(평가할 `linear_head.pt`). `MEAL_SPLIT_PATH`를 주면 분할이 같은지도 확인
+```
+HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --group ml --group app python -m ml.meal_evaluate
+```
+- 분류는 서빙 함수(`load_classifier`, `classify`)를 그대로 씀. 풀지 못한 사진이 있거나 18종 음식이 18종 밖 폴더에 섞이면 멈춤
+- MLflow 실험 `pair2care-meal`, run 이름 `meal-evaluation`. 표는 artifact `meal_evaluation.json`, 어떤 모델인지는 `model_sha256` 태그로 구분
+- 사진별 결과, 경로, 파일 이름은 남기지 않음
+- 테스트: `app/tests/ml_training/test_meal_metrics.py`(torch 없음, CI), `ai_worker/tests/test_meal_evaluate.py`(torch, 맥에서 `--noconftest`)
