@@ -30,7 +30,7 @@ def mock_delay_seconds() -> float | None:
     if os.getenv("ENV", "").lower() == "prod":
         return None
     raw = os.getenv(ENV_KEY, "").strip()
-    if not raw.isdigit():
+    if not (raw.isascii() and raw.isdigit()):  # "²", "٣"도 isdigit은 통과해서 ASCII 숫자만 (CodeRabbit)
         return None
     return int(raw) / 1000
 

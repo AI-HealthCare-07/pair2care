@@ -50,7 +50,7 @@ def test_mock_is_off_in_prod_even_with_env(monkeypatch: pytest.MonkeyPatch) -> N
     assert llm_mock.mock_delay_seconds() is None
 
 
-@pytest.mark.parametrize("value", ["abc", "-1", ""])
+@pytest.mark.parametrize("value", ["abc", "-1", "", "²", "٣"])  # 위첨자·아랍 숫자는 isdigit만으론 통과 (CodeRabbit)
 def test_bad_value_means_off(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     monkeypatch.setenv("LLM_MOCK_DELAY_MS", value)
     monkeypatch.setenv("ENV", "local")
