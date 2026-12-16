@@ -402,6 +402,16 @@ async def generate_recommendation(
             NO_EVIDENCE, [], None, version, guardrails=tuple(checks), hold_reason=HOLD_NO_EVIDENCE
         )
     checks.append(GuardrailCheck(G_IN_NO_EVIDENCE, "input", "pass"))
+    # Optional observer: existing candidates and selector prompt remain unchanged.
+    if kind == "DAILY_ACTION" and os.getenv("PAIR2CARE_SHADOW_ENABLED") == "1":
+        try:
+            from ai_worker.tasks.retrieval.shadow_runtime import observe_daily_candidates
+
+            observe_daily_candidates(kind, dict(sanitized), tuple(g.id for g in candidates))
+        except Exception:
+            # Optional retrieval must not interrupt the existing recommendation.
+            pass
+
     chooser = selector or AnthropicSelector()
     try:
         chosen_id, usage = await chooser.choose(build_prompt(kind, sanitized, candidates), [g.id for g in candidates])
