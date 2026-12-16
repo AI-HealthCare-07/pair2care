@@ -13,6 +13,7 @@ from redis.asyncio import Redis
 from tortoise import Tortoise
 
 from ai_worker.core import config, default_logger
+from ai_worker.llm_mock import mock_extractor, skip_usage_logs
 from ai_worker.ocr.clova import ClovaReader, OcrReader
 from ai_worker.ocr.llm_extract import MODEL, AnthropicExtractor, Extractor
 from ai_worker.ocr.pipeline import OcrResult, read_checkup
@@ -48,7 +49,7 @@ async def run_checkup_ocr(
                 await redis.decr(daily_count_key(task.user_id, task.created_at))
             return
     result = await read_checkup(
-        image, datetime.now(KST).date(), reader or ClovaReader(), extractor or AnthropicExtractor()
+        image, datetime.now(KST).date(), reader or ClovaReader(), extractor or mock_extractor() or AnthropicExtractor()
     )
     default_logger.info(
         "결과지 인식 task_id=%s found=%s needs_check=%s llm_ok=%s reason=%s ms=%s",
@@ -78,7 +79,7 @@ async def run_checkup_ocr(
 
 
 async def _save_usage(task: TaskMessage, result: OcrResult) -> None:
-    if not result.usages:
+    if not result.usages or skip_usage_logs():  # 모킹 중엔 비용 집계에 안 섞이게 (llm_mock)
         return
     if LlmUsageLog._meta.default_connection is None:
         await Tortoise.init(config=TORTOISE_ORM)

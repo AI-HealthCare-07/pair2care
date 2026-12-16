@@ -7,6 +7,7 @@ from redis.exceptions import ResponseError
 
 from ai_worker.core import config
 from ai_worker.core import default_logger as logger
+from ai_worker.llm_mock import startup_line
 
 # meal_runner가 app 설정(app.core.config)을 불러옴 → 워커 시작 때 Config 검사가 돌아,
 # 설정이 틀리면(운영인데 MEAL_STORAGE=local, R2 값 빔, 짧은 SECRET_KEY) Redis 작업을 받기 전에 끝남
@@ -210,6 +211,8 @@ async def main() -> None:
     redis = Redis(host=config.REDIS_HOST, port=config.REDIS_PORT, decode_responses=True)
     await ensure_group(redis)
     logger.info("워커 시작: %s", CONSUMER_NAME)
+    if mock_line := startup_line():  # 로컬 부하 테스트 전용 LLM 모킹 (운영 ENV=prod면 꺼짐)
+        logger.warning(mock_line)
     await recover_own_pending(redis)  # A. 시작할 때 한 번: 죽기 전에 못 끝낸 내 메시지부터
 
     loop = asyncio.get_running_loop()

@@ -14,6 +14,7 @@ from ai_worker.chatbot.llm import MODEL, AnthropicChat, ChatLLM, Usage
 from ai_worker.chatbot.pipeline import ChatAnswer, answer_question, usages_of
 from ai_worker.chatbot.tool_base import ToolContext
 from ai_worker.core import config, default_logger
+from ai_worker.llm_mock import mock_chat, skip_usage_logs
 from ai_worker.tasks.guardrails import format_guardrail_log
 from app.core.db.databases import TORTOISE_ORM
 from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
@@ -55,7 +56,9 @@ async def run_chatbot(task: TaskMessage, llm: ChatLLM | None = None) -> None:
     now = datetime.now(KST)
     ctx = ToolContext(user_id=task.user_id, today=now.date(), now=now)
     try:
-        result = await answer_question(ctx, stored["question"], stored.get("history", []), llm or AnthropicChat())
+        result = await answer_question(
+            ctx, stored["question"], stored.get("history", []), llm or mock_chat() or AnthropicChat()
+        )
     except Exception as exc:
         await _save_usage(task, usages_of(exc), is_success=False)  # 재시도 전에 앞서 쓴 사용량도 남김 (#380 CodeRabbit)
         raise
@@ -87,6 +90,8 @@ def _log(task: TaskMessage, result: ChatAnswer) -> None:
 
 
 async def _save_usage(task: TaskMessage, usages: list[Usage], *, is_success: bool) -> None:
+    if skip_usage_logs():  # 모킹 중엔 비용 집계에 안 섞이게 (llm_mock)
+        return
     for usage in usages:
         await LlmUsageLog.create(
             user_id=task.user_id,
