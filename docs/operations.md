@@ -28,7 +28,34 @@
 
 ### 1-3. 식단 사진 (R2) (담당 : 여현지)
 
-> 여현지 작성 예정 : `meals/{user_id}/` 사진과 라벨용 사본을 지우는 순서, 동의만 철회했을 때 라벨용 사본만 지우는 방법 (meal-model-evaluation.md "사람이 라벨" 참고)
+사진은 R2의 `meals/{user_id}/` 아래에 모여 있음. **1-2의 트랜잭션을 커밋한 뒤에** 지움. 계정을 막기 전에 지우면 그사이 새 사진이 올라올 수 있음.
+
+명령은 서버의 `~/project`에서 실행하고, `사용자번호`를 지울 사람의 `user_id`로 바꿈.
+
+#### 삭제 요청이 왔을 때
+
+1. 지울 사진 수 확인. DB의 사진 키 목록이 없어도 `user_id`만으로 찾음 (DB에 기록이 남지 않은 사진까지 같이 찾음)
+   ```
+   docker compose exec -T fastapi uv run --no-sync python -c 'from app.core import config; from app.services.meal_storage import r2_client, user_prefix; print(sum(len(p.get("Contents", [])) for p in r2_client().get_paginator("list_objects_v2").paginate(Bucket=config.R2_BUCKET, Prefix=user_prefix(사용자번호))))'
+   ```
+2. 사진 지우기. **되돌릴 수 없으므로** 실행 전에 번호를 한 번 더 확인
+   ```
+   docker compose exec -T fastapi uv run --no-sync python -c 'from app.services.meal_storage import delete_user; delete_user(사용자번호)'
+   ```
+3. 1번을 다시 실행해서 0인지 확인. 0이 아니거나 오류가 나면 2번부터 다시 함 (여러 번 실행해도 괜찮음)
+4. 라벨용 사본이 있으면 그 사람 것을 모두 지움 (아래)
+
+#### 동의만 철회했을 때
+
+R2의 원본은 **지우지 않음**. 사용자가 자기 식단 기록에서 계속 보는 사진임. 라벨용 사본만 지우고, 다음 학습부터 뺌. 이미 학습한 모델에서는 뺄 수 없음.
+
+#### 라벨용 사본
+
+**지금은 사본이 없어서 할 일이 없음.** 식단 사진은 아직 모델 개선 동의 범위에 들어 있지 않음 ([meal-model-evaluation.md](meal-model-evaluation.md#확장-계획-제안) "사람이 라벨"). 사용자 사진으로 라벨을 시작하기 전에 아래를 먼저 정하고 이 칸에 적음.
+
+- 사본을 두는 곳은 한 곳으로 정하고, `user_id`별 폴더로 나눔. 그래야 한 사람 것만 골라 지울 수 있음. 각자 PC에 따로 받아 두지 않음
+- 지울 때는 그 사람 폴더와 라벨 표에서 그 사람 행을 같이 지움
+- 철회는 사용자가 마이 화면에서 직접 해서 따로 연락이 오지 않음. 라벨을 붙이거나 학습하기 **전마다** `user_consents`의 최신 동의를 확인하고, 철회한 사람의 사본을 지움
 
 ### 1-4. 끝난 뒤
 
