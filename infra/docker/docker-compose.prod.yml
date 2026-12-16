@@ -77,7 +77,9 @@ services:
       - ./ml_models:/app/ml_models:ro  # 식단 분류 모델 파일 (MEAL_MODEL_PATH). S3로 정해지면 받아 오는 단계만 추가
       - hf_cache:/app/.cache/huggingface  # HF_HOME, DINOv3 백본 캐시
     restart: always
-    mem_limit: 4G
+    # 12/16 부하 테스트 2차: 식단 모델을 올린 워커가 508MiB(로컬)·591MB(서버)에서 일정, 분류해도 안 늘어남.
+    # 4G는 서버 전체(t3.small 1.9GiB)보다 커서 제한이 없던 것 → 1G (서버 실측의 약 1.7배, 모델 로드 순간 여유 포함)
+    mem_limit: 1G
     networks:
       - ws
     depends_on:
