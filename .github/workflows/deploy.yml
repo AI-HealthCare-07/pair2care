@@ -126,9 +126,10 @@ jobs:
           set -e
           services=()
           cp infra/docker/docker-compose.prod.yml ~/project/docker-compose.yml
-          # SERVER_NAME 인증서가 있으면(scripts/certbot.sh로 발급) https 설정, 없으면 http (deployment.sh 2번 선택과 같게)
-          # nginx 컨테이너에 붙은 certbot-conf 볼륨을 봄 → 인증서 없이 https 설정을 넣어 nginx가 안 뜨는 일이 없음
-          if docker exec nginx test -f "/etc/letsencrypt/live/${SERVER_NAME}/fullchain.pem" 2>/dev/null; then
+          # SERVER_NAME 인증서와 https 설정이 읽는 TLS 파일 둘이 다 있으면(scripts/certbot.sh) https, 아니면 http (deployment.sh 2번 선택과 같게)
+          # nginx 컨테이너에 붙은 certbot-conf 볼륨을 봄. 받다 실패하면 빈 파일이 남아서 -f 말고 -s (#463 현지 리뷰)
+          le=/etc/letsencrypt
+          if docker exec nginx sh -c "test -s $le/live/${SERVER_NAME}/fullchain.pem && test -s $le/options-ssl-nginx.conf && test -s $le/ssl-dhparams.pem" 2>/dev/null; then
             sed -e "s/server_name .*/server_name ${SERVER_NAME};/g" \
                 -e "s|/etc/letsencrypt/live/[^/]*|/etc/letsencrypt/live/${SERVER_NAME}|g" \
                 infra/nginx/prod_https.conf > ~/project/nginx/default.conf

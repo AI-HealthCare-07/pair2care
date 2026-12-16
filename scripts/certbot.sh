@@ -93,11 +93,12 @@ if [[ "$apply_https" == "y" || "$apply_https" == "yes" ]]; then
       set -e
       cd project
 
-      # certbot 저장소 구조가 바뀌어 옛 주소는 404 (wget -O가 빈 파일을 남겨 nginx가 못 뜸, 12/16) → curl -f로 실패하면 멈춤
-      certbot_src=https://raw.githubusercontent.com/certbot/certbot/main/certbot/src/certbot
-      sudo curl -fsSL ${certbot_src}/_internal/plugins/nginx/tls_configs/options-ssl-nginx.conf \
+      # certbot 저장소 구조가 바뀌어 옛 주소는 404 (wget -O가 빈 파일을 남겨 nginx가 못 뜸, 12/16)
+      # → 버전 고정 주소(v5.0.0, #463 현지 리뷰), curl -f로 실패하면 멈춤
+      certbot_tag=https://raw.githubusercontent.com/certbot/certbot/v5.0.0
+      sudo curl -fsSL ${certbot_tag}/certbot-nginx/src/certbot_nginx/_internal/tls_configs/options-ssl-nginx.conf \
         -o /var/lib/docker/volumes/certbot-conf/_data/options-ssl-nginx.conf
-      sudo curl -fsSL ${certbot_src}/ssl-dhparams.pem \
+      sudo curl -fsSL ${certbot_tag}/certbot/src/certbot/ssl-dhparams.pem \
         -o /var/lib/docker/volumes/certbot-conf/_data/ssl-dhparams.pem
 
       # 설정 검사가 통과할 때만 적용 (실패하면 지금 설정 그대로 떠 있음)
