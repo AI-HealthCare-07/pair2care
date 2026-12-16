@@ -19,6 +19,7 @@
 | [topic_talos.md](topic_talos.md) | 참여기업(Talos) 주제 안내 원문 |
 | [requirements.md](requirements.md) | 요구사항 정의서 (`REQ-USER-001` 형식) |
 | [wireframe.md](wireframe.md) | 와이어프레임 화면 목록 (S-01~S-27) + [Figma](https://www.figma.com/design/MFg6KUvPm3vyVEW3Xkd88M) |
+| [diagrams/README.md](diagrams/README.md) | 플로우차트, 구조 그림 그리는 법 (Diagram Design 스킬, 팀 공통 색 프로필) |
 | [erd.md](erd.md), [erd.dbml](erd.dbml) | ERD, 테이블 명세서, 그림은 [images/erd.png](images/erd.png) |
 | [api.md](api.md) | API 명세서 (장마다 담당자, 각 API에 관련 화면, `REQ` 표기) |
 | [survey-mapping.md](survey-mapping.md) | 설문 ↔ 국건영 코드 대응표 (예측 입력값 저장 규칙) |

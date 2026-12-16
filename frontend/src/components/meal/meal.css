@@ -448,7 +448,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap; /* "직접 고른 음식" 꼬리표가 붙어 좁으면 영양값을 아랫줄로 */
+  gap: 4px 12px;
   width: 100%;
   padding: 15px 16px;
   border: 1px solid var(--color-line);
@@ -480,6 +481,7 @@
 }
 
 .meal-candidate__tag {
+  white-space: nowrap;
   padding: 2px 8px;
   border-radius: 999px;
   background: #fff;
