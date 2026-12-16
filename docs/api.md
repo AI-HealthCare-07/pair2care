@@ -1914,7 +1914,9 @@ data: {"task_id": "8f1c...", "task_type": "MEAL_CLASSIFY", "target_id": 101, "st
 S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatbot-common-frame.md`, Tool 양식은 `docs/chatbot-tool-contract.md`
 
 - 질문은 **워커**가 처리함 (공통 틀 5절). LLM을 최대 2번(의도 분류를 후보 B 하이쿠로 고르면 3번) 불러 몇 초 걸려서 추천(11장)과 같은 길: API → Redis Stream → 워커 → `ai:results` → 공통 SSE(12-6)
-- **대화는 DB에 저장하지 않음** (공통 틀 8절, 1차). 질문과 답은 Redis에 짧게(10분) 두고 지움. 남는 운영 기록은 가드레일 한 줄과 `llm_usage_logs`뿐
+- **대화는 DB `chat_messages`에 30일 저장함** (12/16 스크럼 결정, 12/15 멘토링 의견. 이전 1차는 저장 안 함). 질문과 답 전달은 그대로 Redis(10분)로 하고, 워커가 `COMPLETED` 답을 낼 때 한 행을 같이 저장 (13-3 3번). 지난 대화 보기는 13-4, 전체 지우기는 13-5
+  - 저장 안 하는 턴 : `crisis`(위기 표현, 질문 자체가 민감정보라 6-1 위기 표현과 같은 규칙), `prompt_attack`(보관할 이유 없음), `FAILED`(답 없음)
+  - 로그 규칙은 그대로 : 질문 원문, 답 원문, 건강 값은 로그에 안 남김. DB 행만 원문을 가짐
 - 아래 [제안] 표시는 12/10 초안에서 정한 값. 리뷰에서 바꿀 수 있음
 
 ### 13-1. 질문 보내기 `POST /api/v1/chat/questions` → 202 / 200 / 429 / 503 ⚕️
@@ -1984,7 +1986,29 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 1. `chat:q:{task_id}`를 읽음 (지우지 않음: 워커 재시도 3번이나 XAUTOCLAIM으로 다른 워커가 다시 처리할 때 다시 읽어야 함, 지희 리뷰). 없으면(10분 지남) `chat:a`는 쓰지 않고 `ai:results`에 `FAILED`만 발행하고 끝 → 같은 `task_id` 조회는 13-2대로 404 (CodeRabbit 리뷰)
 2. 공통 틀 1절 1~9단계 (IN-1부터 출력 확인, `not_counted` 붙이기까지)
 3. 결과를 `chat:a:{task_id}`(TTL 10분, `user_id` 유지)에 쓰고 `ai:results`에 `COMPLETED` 또는 `FAILED` 발행. 이때 `chat:q:{task_id}`를 지움 (못 지워도 TTL 10분이 안전장치)
+   - **`COMPLETED`이고 `hold_reason`이 `crisis`, `prompt_attack`이 아니면 `chat_messages`에 한 행 저장** (`chat:a`를 쓰기 전에. 저장이 실패하면 재시도 3번 규칙대로 다시 처리). 같은 `task_id`로 두 번 처리돼도(XAUTOCLAIM) 한 행만 남게 `task_id` 유니크
 4. 가드레일 한 줄(공통 틀 8절), LLM 호출별 `llm_usage_logs`. 질문 원문, 답 원문, 건강 값은 로그에 안 남김
+
+### 13-4. 지난 대화 보기 `GET /api/v1/chat/messages?before_id=&limit=20` → 200 ⚕️
+
+- 챗봇 화면에 들어오면 부름. 내 대화만, 최근 30일 것만, 최신부터 `limit`개(기본 20, 최대 50). 위로 더 보려면 받은 것 중 가장 작은 `id`를 `before_id`로
+- 화면은 받은 것을 오래된 것부터 위에서 아래로 그림. 이어 묻기용 `history`(13-1)는 지금처럼 화면이 최근 3턴을 골라 보냄 (서버 동작은 안 바뀜)
+
+**응답 200**
+```json
+{
+  "items": [
+    { "id": 812, "question": "이번 주 혈압 어땠어?", "answer": "지난주 혈압은 2번 재서 평균 130.5/85예요.", "hold_reason": null, "created_at": "2026-12-16T10:21:05+09:00" }
+  ],
+  "has_more": false
+}
+```
+- `hold_reason` : 13-2와 같은 값 (`crisis`, `prompt_attack`은 저장 안 해서 안 나옴). 화면은 13-2처럼 `answer`를 그대로 보여 줌
+
+### 13-5. 대화 전체 지우기 `DELETE /api/v1/chat/messages` → 204
+
+- 내 `chat_messages`를 전부 지움 (한 턴씩 지우기는 1차에 없음). 되돌릴 수 없어서 화면은 확인 모달을 띄운 뒤 부름
+- 지운 뒤 화면은 빈 대화로 돌아감
 
 ---
 
@@ -2027,3 +2051,4 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | 34 | 식단 사진 저장소 (10-1) | ✅ 12/4 확정: S3 제공 안 됨 → 운영은 Cloudflare R2 `pair2care-meals`(비공개, 김지연 계정, 무료 범위), 로컬은 디스크. `meals.image_url`엔 저장 키, 응답엔 10분 서명 URL. 공통 함수 `app/services/meal_storage.py` | 이지희(10-1 연동)·김지연(R2 계정) |
 | 35 | 종료일 지난 챌린지 (8-9) | 12/10 초안 (지연 제안): DB `status`는 그대로, 목록 `view=ACTIVE/PAST`로 조회 때 날짜로 나눔. 목록에 `starts_on`, `ends_on` 추가. PAST는 JOINED만. 8-8 `end`는 SOLO 먼저. 7-3 요약 카드도 같은 기준(그 주에 끝난 것은 그 주까지). 중도 종료는 `ended_at` 따로 두고 `ends_on` 유지, PAST에 `end_type`, 끝난 챌린지 상세에 다시 도전하기와 `my_started_on`(내 참여 시작일) | 이지희(8장), 7-3 최현영 |
 | 36 | 기록 있는 챌린지 정리 (8-8) | 12/15 초안 (지연, 지희 질문에 답): 실제 삭제는 체크 0개, 함께하는 분 없을 때만(DELETE). 기록이 있으면 혼자든 짝꿍, 그룹이든 지우지 않고 `POST /challenges/{id}/hide`로 내 참여 행에 `hidden_at`만 남겨 내 목록에서 뺌 (다른 사람 기록, 7-3 지난주 대비, 재학습 보존). 지난 챌린지만 숨김, 다시 보이기는 1차에 없음. 중단한 챌린지 이어서 하기는 동결(12/20) 전이라 만들지 않고 다시 도전하기(#395)로 대신 | 이지희(8장) |
+| 37 | 챗봇 대화 저장 (13-4, 13-5) | 12/16 스크럼 결정 : 저장함. [제안] 30일 보관 뒤 하루 1번 지움, `crisis`, `prompt_attack`, `FAILED` 턴은 저장 안 함, 새 동의 항목 없이 민감정보(건강) 동의 범위로 보고 처리방침에 "챗봇 질문과 답, 30일" 추가, 한 턴씩 지우기 없음 | 전원 |

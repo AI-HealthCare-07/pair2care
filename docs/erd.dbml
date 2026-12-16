@@ -232,6 +232,31 @@ Table recommendation_feedbacks {
   updated_at datetime [not null]
 }
 
+Enum chat_hold_reason {
+  out_of_scope
+  medical
+  no_evidence
+  answer_check_failed
+  llm_error
+}
+
+Table chat_messages {
+  id bigint [pk, increment]
+  user_id bigint [not null, ref: > users.id]       // ON DELETE CASCADE
+  task_id char(36) [not null, unique]              // 13-1 작업 ID. XAUTOCLAIM으로 두 번 처리돼도 한 행
+  question varchar(300) [not null]
+  answer text [not null]                           // not_counted 문장까지 붙은 최종 답 (13-2 answer)
+  hold_reason chat_hold_reason [null]              // 통과면 null. crisis, prompt_attack 턴은 저장 안 함
+  created_at datetime [not null]
+
+  indexes {
+    (user_id, id)       // 13-4 최신부터, before_id
+    created_at          // 30일 지난 행 지우기
+  }
+
+  Note: 'REQ-LLM-006 · 12/16 결정 · 1턴 1행 · 30일 보관 · 짝꿍 비공개 · 로그에는 원문 안 남김'
+}
+
 Table llm_usage_logs {
   id bigint [pk, increment]
   user_id bigint [null, ref: > users.id]
