@@ -1,6 +1,8 @@
-"""10장 음식(foods) 조회 저장소 (10-4 후보 정보 붙이기 · 10-5 음식 고르기)."""
+"""10장 음식(foods) 조회 저장소 (10-4 후보 정보 붙이기 · 10-5 음식 고르기 · 10-8 목록·검색)."""
 
 from collections.abc import Iterable
+
+from tortoise.expressions import Q
 
 from app.models.foods import Food
 
@@ -20,3 +22,13 @@ class FoodRepository:
             return {}
         foods = await self._model.filter(id__in=unique_ids)
         return {food.id: food for food in foods}
+
+    async def search(self, keyword: str | None) -> list[Food]:
+        """10-8 keyword가 없으면 전부, 있으면 name·model_label 부분 일치. id 순, 한 번에 조회.
+
+        contains는 %·_를 이스케이프해서 글자 그대로 찾음 (LIKE 와일드카드로 쓰이지 않음).
+        """
+        query = self._model.all()
+        if keyword:
+            query = query.filter(Q(name__contains=keyword) | Q(model_label__contains=keyword))
+        return await query.order_by("id")
