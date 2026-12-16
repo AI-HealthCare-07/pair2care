@@ -42,7 +42,7 @@ class Criterion(StrEnum):
     AGE_GROUP_CALIBRATION = "age_group_calibration"  # 나이대별 상대 기울기가 지금 모델보다 확실히 나빠지지 않음 (12/14)
     # 계수
     COEFFICIENT_SIGN = "coefficient_sign"  # 진료지침과 방향이 맞음 (부호 위반 0)
-    HEALTH_AGE_FACTORS = "health_age_factors"  # 건강 나이 검사 (정확도 v2보다 안 나빠짐, 단조 위반 0)
+    HEALTH_AGE_FACTORS = "health_age_factors"  # 건강 나이 검사 (정확도 지금 모델보다 안 나빠짐, 단조 위반 0)
     # 쌍에 들어간 사람
     SELECTION_BIAS = "selection_bias"  # 쌍 있는 사람이 전체 사용자와 입력이 다르지 않음 (모든 |SMD| < 0.1)
 

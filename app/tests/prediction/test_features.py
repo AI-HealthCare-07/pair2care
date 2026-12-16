@@ -35,6 +35,7 @@ def make_survey(**overrides: Any) -> dict[str, Any]:
         "alcohol_frequency": 5,
         "alcohol_amount": 3,
         "smoking_current": 8,
+        "heated_tobacco": 8,  # 사용한 적 없음
     }
     survey.update(overrides)
     return survey
@@ -43,7 +44,7 @@ def make_survey(**overrides: Any) -> dict[str, Any]:
 def test_feature_names_are_12_in_fixed_order() -> None:
     assert len(FEATURE_NAMES) == 12
     assert FEATURE_NAMES[:3] == ("sex", "age", "bmi")
-    assert len(SURVEY_INPUT_FIELDS) == 11
+    assert len(SURVEY_INPUT_FIELDS) == 12
 
 
 def test_model_inputs_follow_rules() -> None:
@@ -94,12 +95,29 @@ def test_smoking_rules(code: int, expected: int) -> None:
 
 
 @pytest.mark.parametrize(
+    ("smoking_code", "heated_code", "expected"),
+    [
+        (8, 1, 1),  # 궐련형 전자담배만 매일 → 흡연 (v3)
+        (3, 2, 1),  # 일반담배는 끊고 궐련형 전자담배 가끔 → 흡연
+        (1, 3, 1),  # 일반담배 매일, 궐련형은 끊음 → 흡연
+        (1, 1, 1),  # 둘 다
+        (3, 3, 0),  # 둘 다 끊음
+        (8, 8, 0),  # 둘 다 한 적 없음
+    ],
+)
+def test_heated_tobacco_counts_as_smoking(smoking_code: int, heated_code: int, expected: int) -> None:
+    survey = make_survey(smoking_current=smoking_code, heated_tobacco=heated_code)
+    assert to_model_inputs("MALE", 40, survey)["smoking_current"] == expected
+
+
+@pytest.mark.parametrize(
     ("field", "code"),
     [
         ("father_diabetes_history", 2),
         ("alcohol_frequency", 9),  # 국건영 무응답 9는 학습 전에 걸러야 함
         ("alcohol_amount", 6),
         ("smoking_current", 9),
+        ("heated_tobacco", 9),
     ],
 )
 def test_unknown_code_raises(field: str, code: int) -> None:
@@ -153,12 +171,13 @@ def test_feature_vector_order() -> None:
 def test_input_snapshot_shape() -> None:
     snapshot = build_input_snapshot("MALE", 45, make_survey())
 
-    # inputs: 설문 11개 + sex(users.gender 그대로)·age, Decimal은 JSON용 float
+    # inputs: 설문 12개 + sex(users.gender 그대로), age, Decimal은 JSON용 float
     assert set(snapshot["inputs"]) == {*SURVEY_INPUT_FIELDS, "sex", "age"}
     assert snapshot["inputs"]["height_cm"] == 172.5
     assert snapshot["inputs"]["sex"] == "MALE"
     assert snapshot["inputs"]["smoking_current"] == 8  # 변환 전 값 그대로
     assert snapshot["model_inputs"]["smoking_current"] == 0
+    assert snapshot["inputs"]["heated_tobacco"] == 8  # v3: 흡연 계산에 같이 쓰는 값도 저장
 
 
 def test_features_module_has_no_app_imports() -> None:

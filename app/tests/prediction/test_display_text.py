@@ -53,7 +53,7 @@ def test_labels_match_screen() -> None:
         ("father_diabetes_history", "UP", 5, "아버지 가족력이 있어요"),
         ("sibling_hypertension_history", "DOWN", -1, "형제자매 가족력이 없어요"),
         ("alcohol_amount", "DOWN", -2, "술 마시는 양이 같은 성별 평균보다 적어요"),
-        ("smoking_current", "UP", 3, "지금 담배를 피워요"),
+        ("smoking_current", "UP", 3, "지금 담배(궐련형 전자담배 포함)를 피워요"),
         # years None = 옛 평균 기준 행: 체중, 음주만 "같은 성별" 없이
         ("bmi", "UP", None, "체중(BMI)이 평균보다 높아요"),
         ("alcohol_frequency", "DOWN", None, "술 마시는 횟수가 평균보다 적어요"),

@@ -77,7 +77,7 @@ export function changeNote(detail: ModelPredictionDetail | CheckupPredictionDeta
   return rows.length > 0 ? { change, rows } : null
 }
 
-// changed_inputs에 오는 설문 값 11개 (서버 SURVEY_INPUT_FIELDS)의 짧은 이름
+// changed_inputs에 오는 설문 값 12개 (서버 SURVEY_INPUT_FIELDS)의 짧은 이름
 const INPUT_NAME: Record<string, string> = {
   height_cm: '키',
   weight_kg: '체중',
@@ -90,6 +90,7 @@ const INPUT_NAME: Record<string, string> = {
   alcohol_frequency: '술 마시는 횟수',
   alcohol_amount: '한 번에 마시는 양',
   smoking_current: '현재 흡연',
+  heated_tobacco: '궐련형 전자담배',
 }
 const UNIT: Record<string, string> = { height_cm: 'cm', weight_kg: 'kg' }
 // 설문에서 건너뛴 문항은 비해당 8로 저장되는데 보기에 없어서 숫자 8로 보였음 (#322 성은 님).

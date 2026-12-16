@@ -66,7 +66,7 @@ from shared.atomic_file import write_text_atomically
 Candidate = Callable[[pd.DataFrame, pd.Series, pd.DataFrame], np.ndarray | None]
 # v2를 고치는 방법, 덜 고치는 순서: ① 그대로 ② 절편만 ③ 절편과 기울기 ④ 국건영 + 쌍 다시 학습 ⑤ 쌍만 다시 학습
 CANDIDATE_NAMES: Final = ("keep", "intercept", "recalibrate", "refit_with_knhanes", "refit_pairs_only")
-# 계수를 새로 학습하는 후보 (④⑤). ①②③은 건강 나이, 요인, 계수 부호, 줄 세우기가 v2와 같아 자동 통과 (b > 0)
+# 계수를 새로 학습하는 후보 (④⑤). ①②③은 건강 나이, 요인, 계수 부호, 줄 세우기가 지금 모델과 같아 자동 통과 (b > 0)
 REFIT_CANDIDATES: Final = frozenset({"refit_with_knhanes", "refit_pairs_only"})
 BOOTSTRAP_ROUNDS: Final = 100  # 1단계 사람 단위 다시 뽑기 횟수 (Davis 2019 업데이트 고르기)
 BRIER_ROUNDS: Final = 1000  # 2단계 모은 예측을 사람 단위로 다시 뽑는 횟수 (Davis 2019)
@@ -493,7 +493,7 @@ def recalibrated_coefficients(
 
 
 def next_model_version(model_version: str) -> str:
-    """ "diabetes_risk:v2" → "diabetes_risk:v3" (같은 버전 = 같은 계산이라 계수가 바뀌면 버전을 올림)."""
+    """ "diabetes_risk:v3" → "diabetes_risk:v4" (같은 버전 = 같은 계산이라 계수가 바뀌면 버전을 올림)."""
     name, version = model_version.rsplit(":v", 1)
     return f"{name}:v{int(version) + 1}"
 
@@ -540,7 +540,7 @@ def person_bootstrap_rounds(
 
 
 def needs_refit_checks(name: str) -> bool:
-    """건강 나이, 계수 부호, 국건영 비교 검사를 돌려야 하는 후보인가 (④⑤만). ①②③은 v2와 계산이 같아 자동 통과."""
+    """건강 나이, 계수 부호, 국건영 비교 검사를 돌려야 하는 후보인가 (④⑤만). ①②③은 지금 모델과 계산이 같아 자동 통과."""
     return name in REFIT_CANDIDATES
 
 
@@ -1342,7 +1342,7 @@ def screen_change_rate(
 
 @dataclass(frozen=True)
 class HealthAgeRecord:
-    """④⑤ 건강 나이 기록만 (판정 없음). current는 지금 v2 모델 값."""
+    """④⑤ 건강 나이 기록만 (판정 없음). current는 지금 모델(v3) 값."""
 
     factor_max: float
     current_factor_max: float
@@ -1498,7 +1498,7 @@ def run_update_selection(
 
     1 행 정리, 사람 수, 빈 회차, 치우침 → 판정 미룸이면 끝 2 후보 고르기(Davis 2019) → "그대로 쓰기"면 끝
     3 고른 후보를 모든 쌍으로 다시 만들어 안전 검사 8개. ②③은 국건영 나이+BMI 비교, 계수 부호, 건강 나이,
-    국건영 나이대별 상대 기울기가 v2와 계산상 같아 자동 통과(b > 0), ④⑤만 계산 4 결과 이유(final_result), 교체면 새 JSON.
+    국건영 나이대별 상대 기울기가 지금 모델과 계산상 같아 자동 통과(b > 0), ④⑤만 계산 4 결과 이유(final_result), 교체면 새 JSON.
     치우침 집계의 쌍 있는 사람 수는 정리 전 CSV의 이 질환 사람 수와 비교 (집계는 정리를 모름. 같은 실행에서 만들어 정상이면 늘 같음).
     """
     disease_rows = pair_rows[pair_rows["disease"] == cfg.code]

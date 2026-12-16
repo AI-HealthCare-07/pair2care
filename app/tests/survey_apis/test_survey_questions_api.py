@@ -54,7 +54,7 @@ class TestSurveyQuestionsAPI(TestCase):
 
         assert response.status_code == status.HTTP_200_OK
         flags = {q["field"]: q.get("ask_when_applicable") for q in response.json()["questions"]}
-        assert len(flags) == 12
+        assert len(flags) == 14  # 17, 18번 전자담배 포함 (12/16)
         assert flags["binge_frequency"] is False  # 직전에 해당(2) → 다시 안 물음
         assert flags["cigarettes_per_day"] is True  # 직전에 비해당(888) → 해당되면 물음
 

@@ -17,7 +17,6 @@ from app.models.users import User
 from app.services.checkup_records import CheckupRecordService
 from app.services.health_log_rules import KST
 from app.services.prediction.features import FEATURE_NAMES
-from app.services.prediction.model import ARCHIVE_DIR, read_model_file
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
 from app.tests.prediction_apis.test_risk_prediction_api import SURVEY_URL, new_client, onboarding_body
@@ -27,6 +26,7 @@ from scripts.check_input_drift import (
     compare_feature,
     compare_groups,
     compare_inputs,
+    current_model_inputs,
     group_report,
     group_summary,
     latest_model_inputs,
@@ -92,20 +92,28 @@ def test_unused_input_is_not_judged() -> None:
     assert "| 아버지 고혈압 | 0.0% | 100.0% | - | 모델 미사용 |" in report(Disease.DIABETES, MIN_USERS, rows)
 
 
-@pytest.mark.parametrize("disease", list(Disease))
-def test_archived_means_match_current(disease: Disease) -> None:
-    """예전 버전 행도 지금 학습 평균과 비교해도 되는 근거: 보관한 옛 모델 파일의 means가 지금과 같음 (#254).
-
-    새 버전에서 학습 데이터가 바뀌어 means가 달라지면 여기서 실패 → 그때 버전별 비교로 바꿈.
-    """
-    current = read_model_file(disease)["means"]
-    archived = [
-        json.loads(path.read_text(encoding="utf-8"))
-        for path in sorted(ARCHIVE_DIR.glob("*.json"))
-        if json.loads(path.read_text(encoding="utf-8"))["disease"] == disease.value
-    ]
-    assert archived  # v1이 보관돼 있어야 함
-    assert all(model["means"] == current for model in archived)
+def test_current_model_inputs_recomputes_old_rows_with_heated_tobacco() -> None:
+    """v2 때 저장된 행(model_inputs 흡연 0)도 inputs로 다시 계산 → 궐련형 전자담배를 쓰면 흡연 1 (v3 means와 같은 뜻)."""
+    survey_inputs = {
+        "sex": "MALE",
+        "age": 45,
+        "height_cm": 175.0,
+        "weight_kg": 78.2,
+        "father_diabetes_history": 0,
+        "mother_diabetes_history": 0,
+        "sibling_diabetes_history": 8,
+        "father_hypertension_history": 1,
+        "mother_hypertension_history": 0,
+        "sibling_hypertension_history": 8,
+        "alcohol_frequency": 3,
+        "alcohol_amount": 2,
+        "smoking_current": 3,
+        "heated_tobacco": 1,
+    }
+    assert current_model_inputs(survey_inputs)["smoking_current"] == 1
+    assert current_model_inputs({**survey_inputs, "heated_tobacco": 3})["smoking_current"] == 0
+    with pytest.raises(KeyError):
+        current_model_inputs({k: v for k, v in survey_inputs.items() if k != "heated_tobacco"})
 
 
 def test_report_hides_numbers_when_too_few_users() -> None:

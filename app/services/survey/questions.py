@@ -242,7 +242,9 @@ QUESTIONS: Final[list[dict[str, Any]]] = [
 
 QUESTION_BY_FIELD: Final[dict[str, dict[str, Any]]] = {q["field"]: q for q in QUESTIONS}
 
-# WEEKLY(주간 재설문)에서 묻는 문항 (survey-mapping.md "재설문: 물음") — 2·3·10~16·19·20·21번
+# WEEKLY(주간 재설문)에서 묻는 문항 (survey-mapping.md "재설문: 물음"): 2, 3, 10~21번 (키, 가족력만 안 물음)
+# 17번 궐련형 전자담배는 v3 모델(12/16)부터 흡연에 들어가서, 18번 액상형은 점수엔 안 넣지만 중간에 쓰기 시작한 사람을
+# 기록하고 금연 추천에 쓰려고 매주 다시 물음 (직전 답을 미리 채워 보여 줌)
 WEEKLY_FIELDS: Final = (
     "weight_kg",
     "waist_cm",
@@ -253,12 +255,14 @@ WEEKLY_FIELDS: Final = (
     "smoking_lifetime",
     "smoking_current",
     "cigarettes_per_day",
+    "heated_tobacco",
+    "liquid_ecig",
     "is_hypertension_diagnosed",
     "is_diabetes_diagnosed",
     "is_pregnant",
 )
 
-# WEEKLY에서 안 묻고 직전 행 값을 복사하는 문항 (키·가족력·전자담배). 값이 와도 무시
+# WEEKLY에서 안 묻고 직전 행 값을 복사하는 문항 (키, 가족력). 값이 와도 무시
 WEEKLY_COPIED_FIELDS: Final = tuple(q["field"] for q in QUESTIONS if q["field"] not in WEEKLY_FIELDS)
 
 # WEEKLY에서 직전에 비해당(8·888)이었다가 이번에 해당될 때만 다시 묻는 문항 (13·16번)

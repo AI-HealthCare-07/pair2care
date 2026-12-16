@@ -52,7 +52,7 @@ def test_skip_rules_point_to_later_questions() -> None:
 def test_weekly_and_copied_fields_split_all_questions() -> None:
     # 재설문 문항 2·3·10~16·19·20·21 / 나머지는 직전 값 복사 (survey-mapping.md 재설문 규칙)
     weekly_nos = [q["no"] for q in QUESTIONS if q["field"] in WEEKLY_FIELDS]
-    assert weekly_nos == [2, 3, 10, 11, 12, 13, 14, 15, 16, 19, 20, 21]
+    assert weekly_nos == [2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
     assert set(WEEKLY_FIELDS) | set(WEEKLY_COPIED_FIELDS) == set(HEALTH_PROFILE_ANSWER_FIELDS)
     assert not set(WEEKLY_FIELDS) & set(WEEKLY_COPIED_FIELDS)
     assert set(ASK_WHEN_APPLICABLE_FIELDS) <= set(WEEKLY_FIELDS)
@@ -74,7 +74,7 @@ def test_weekly_asks_again_only_when_previously_not_applicable() -> None:
     body = build_questions(SurveyKind.WEEKLY, previous)
 
     flags = {q["field"]: q.get("ask_when_applicable") for q in body["questions"]}
-    assert [q["no"] for q in body["questions"]] == [2, 3, 10, 11, 12, 13, 14, 15, 16, 19, 20, 21]
+    assert [q["no"] for q in body["questions"]] == [2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
     assert flags["binge_frequency"] is True
     assert flags["cigarettes_per_day"] is False
     assert flags["weight_kg"] is None  # 13·16번, 그리고 안 물을 때의 10·14번에만 붙음

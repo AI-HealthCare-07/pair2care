@@ -209,7 +209,7 @@ def test_female_pregnancy_saved() -> None:
 
 
 def make_weekly_answers(**overrides: Any) -> dict[str, Any]:
-    """WEEKLY 요청: 안 묻는 문항(키·가족력·전자담배)은 보내지 않음. 이번에도 안 마시고 계속 흡연."""
+    """WEEKLY 요청: 안 묻는 문항(키, 가족력)은 보내지 않음. 이번에도 안 마시고 계속 흡연."""
     answers: dict[str, Any] = {
         "weight_kg": 76.0,
         "waist_cm": None,
@@ -220,6 +220,8 @@ def make_weekly_answers(**overrides: Any) -> dict[str, Any]:
         "smoking_lifetime": 2,
         "smoking_current": 1,
         "cigarettes_per_day": None,
+        "heated_tobacco": 8,  # 17, 18번은 12/16부터 매주 물음
+        "liquid_ecig": 8,
         "is_hypertension_diagnosed": False,
         "is_diabetes_diagnosed": False,
         "is_pregnant": None,
@@ -229,15 +231,26 @@ def make_weekly_answers(**overrides: Any) -> dict[str, Any]:
 
 
 def test_weekly_copies_not_asked_fields_and_ignores_sent_values() -> None:
-    # 키·가족력·전자담배는 안 묻는 문항 → 값이 와도 422가 아니라 무시하고 직전 값 복사
-    answers = make_weekly_answers(height_cm=180.0, heated_tobacco=1)
+    # 키, 가족력은 안 묻는 문항 → 값이 와도 422가 아니라 무시하고 직전 값 복사
+    answers = make_weekly_answers(height_cm=180.0, father_diabetes_history=0)
 
     resolved = resolve_answers(SurveyKind.WEEKLY, Gender.MALE, answers, make_previous())
 
     assert resolved["height_cm"] == 172.5
-    assert resolved["heated_tobacco"] == 8
     assert resolved["father_diabetes_history"] == 1
     assert resolved["weight_kg"] == 76.0
+
+
+@pytest.mark.parametrize(("field", "value"), [("heated_tobacco", 2), ("liquid_ecig", 1)])
+def test_weekly_asks_e_cigarettes_again(field: str, value: int) -> None:
+    # 12/16: 궐련형(흡연 계산), 액상형(기록, 금연 추천)은 매주 받은 값을 저장 (직전 8 → 이번 값)
+    resolved = resolve_answers(SurveyKind.WEEKLY, Gender.MALE, make_weekly_answers(**{field: value}), make_previous())
+    assert resolved[field] == value
+
+    missing = make_weekly_answers()
+    del missing[field]
+    with pytest.raises(SurveyFieldError):
+        resolve_answers(SurveyKind.WEEKLY, Gender.MALE, missing, make_previous())
 
 
 def test_weekly_still_applicable_copies_previous() -> None:

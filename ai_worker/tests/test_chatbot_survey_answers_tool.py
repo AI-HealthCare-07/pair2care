@@ -149,7 +149,7 @@ class SurveyAnswersToolTests(IsolatedAsyncioTestCase):
 
         assert source_of(result, "몸무게") == "12월 10일 주간 설문"
         assert surveys(result)["12월 10일 주간 설문"]["몸무게"] == "78.2kg"
-        for name in ("키", "아버지 당뇨", "궐련형 전자담배"):  # 주간 설문이 안 묻고 복사함
+        for name in ("키", "아버지 당뇨"):  # 주간 설문이 안 묻고 복사함
             assert source_of(result, name) == "12월 1일 가입 설문"
 
     async def test_settled_answers_keep_the_date_until_edit_asks_again(self) -> None:
