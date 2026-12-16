@@ -149,14 +149,22 @@ export default function ChatPage() {
         {pending && (
           <>
             <p className="chat-bubble chat-bubble--me">{pending}</p>
-            <p className="chat-bubble chat-bubble--bot chat-wait" role="status">
-              {CHAT_WAIT_STEPS[waitStep].text}
+            <div className="chat-bubble chat-bubble--bot chat-wait">
               <span className="chat-dots" aria-hidden="true">
                 <span />
                 <span />
                 <span />
               </span>
-            </p>
+              {/* 모든 문구를 한 칸에 겹쳐 가장 긴 문구 너비를 잡아 둠 (안 보이고 안 읽힘). 읽히는 건 role="status" 하나 */}
+              <span className="chat-wait__text">
+                {CHAT_WAIT_STEPS.map((step) => (
+                  <span key={step.text} className="chat-wait__ghost" aria-hidden="true">
+                    {step.text}
+                  </span>
+                ))}
+                <span role="status">{CHAT_WAIT_STEPS[waitStep].text}</span>
+              </span>
+            </div>
           </>
         )}
         {error && (
