@@ -63,7 +63,24 @@ class TestSeedDemo(TestCase):
 
         steps = await HealthLog.filter(user_id=second.user_id, log_type=HealthLogType.STEPS).count()
         assert steps == 29  # 28일 전 ~ 오늘, 하루 1행
+        glucose = await HealthLog.filter(user_id=second.user_id, log_type=HealthLogType.BLOOD_GLUCOSE).order_by(
+            "measured_at"
+        )
+        assert len(glucose) == 15  # 혈압 안 재는 날(이틀에 한 번) 14개 + 오늘
+        assert all(70 <= log.value < 126 for log in glucose)  # 평소 범위 안 공복 혈당 (그래프 빨간 점 없음)
+        assert glucose[0].value > glucose[-1].value
         assert all(log.measured_at <= NOW for log in await HealthLog.filter(user_id=second.user_id))
+
+    async def test_monday_seed_still_has_glucose_this_week(self) -> None:
+        # 월요일에 시드하면 어제(일요일)는 지난주라, 오늘 혈당이 없으면 이번 주 혈당이 0개 (#428 현영, CodeRabbit)
+        monday = datetime(2026, 11, 23, 10, 0, tzinfo=KST)
+        summary = await seed(monday, "Demo1234!")
+        this_week = await HealthLog.filter(
+            user_id=summary.user_id,
+            log_type=HealthLogType.BLOOD_GLUCOSE,
+            measured_at__gte=datetime(2026, 11, 23, tzinfo=KST),
+        ).count()
+        assert this_week == 1
 
 
 def test_read_demo_password_stops_without_env() -> None:

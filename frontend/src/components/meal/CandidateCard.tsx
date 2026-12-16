@@ -1,6 +1,8 @@
 // frontend/src/components/meal/CandidateCard.tsx
 // 후보 한 줄 (라디오처럼 하나만 선택). 오른쪽에 '1인분 515mL · 499kcal'
 
+import { CheckIcon } from '../common/UiIcons'
+
 interface Props {
   label: string
   detail: string
@@ -20,6 +22,7 @@ export default function CandidateCard({ label, detail, selected, onSelect, tag }
       onClick={onSelect}
     >
       <span className="meal-candidate__name">
+        {selected && <CheckIcon size={18} />}
         {label}
         {tag && <span className="meal-candidate__tag">{tag}</span>}
       </span>

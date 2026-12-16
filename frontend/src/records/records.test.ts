@@ -14,7 +14,17 @@ import {
   RECORD_TYPES,
   recordTypeOf,
 } from './recordTypes'
-import { chartLines, chartTicks, dayPosition, logTimeLabel, nowInSeoulInput, unusualLogsByDay } from './recordView'
+import {
+  chartLines,
+  chartTicks,
+  dayPosition,
+  logTimeLabel,
+  nowInSeoulInput,
+  RECORD_CARD_ID,
+  tabScrollStep,
+  toRecordCard,
+  unusualLogsByDay,
+} from './recordView'
 
 describe('recordTypes', () => {
   it('탭 순서는 Figma M07 (혈압·혈당·체중·걸음·운동·음주), 기본은 혈압', () => {
@@ -179,10 +189,31 @@ describe('impossibleValueText (서버가 422로 막는 값은 확인 창 없이 
     expect(impossibleValueText('BLOOD_GLUCOSE', 700)).toBe('혈당은 40~600 사이로 입력해 주세요.')
   })
 
+  it('소수는 서버처럼 정수로 입력하라고 막음 (#425 현지 리뷰 : 185.5가 확인 창부터 뜸)', () => {
+    expect(impossibleValueText('BLOOD_PRESSURE', 185.5, 90)).toBe('수축기 혈압은 정수로 입력해 주세요.')
+    expect(impossibleValueText('BLOOD_PRESSURE', 130, 85.5)).toBe('이완기 혈압은 정수로 입력해 주세요.')
+    expect(impossibleValueText('BLOOD_GLUCOSE', 105.2)).toBe('혈당은 정수로 입력해 주세요.')
+    expect(impossibleValueText('BLOOD_PRESSURE', 999.5, 85.5)).toBe('수축기 혈압은 60~260 사이로 입력해 주세요.') // 범위가 먼저
+    expect(impossibleValueText('BLOOD_PRESSURE', 132.0, 85)).toBeNull()
+  })
+
   it('경계값과 평소 범위를 벗어난 값(확인 창 대상)은 막지 않음', () => {
     expect(impossibleValueText('BLOOD_PRESSURE', 260, 160)).toBeNull()
     expect(impossibleValueText('BLOOD_PRESSURE', 190, 125)).toBeNull()
     expect(impossibleValueText('BLOOD_GLUCOSE', 40)).toBeNull()
     expect(impossibleValueText('WEIGHT', 70)).toBeNull()
+  })
+})
+
+describe('tabScrollStep (기록 항목 탭 ‹ › 버튼, 12/15 팀 의견)', () => {
+  it('보이는 폭의 60%만큼, 왼쪽은 음수', () => {
+    expect(tabScrollStep('right', 300)).toBe(180)
+    expect(tabScrollStep('left', 300)).toBe(-180)
+  })
+})
+
+describe('toRecordCard (맨 위 카드 "○○ 기록 보기" → 아래 기록 카드로, 12/15 성은 배포 점검)', () => {
+  it('같은 주소에 기록 카드 id를 hash로 붙임 (ScrollRestoration이 그 카드로 내려감)', () => {
+    expect(toRecordCard('/records/blood-glucose')).toEqual({ pathname: '/records/blood-glucose', hash: `#${RECORD_CARD_ID}` })
   })
 })

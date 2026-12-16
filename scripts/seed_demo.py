@@ -173,8 +173,9 @@ async def seed_surveys(user: User, now: datetime) -> None:
 
 
 def daily_logs(user: User, now: datetime, rng: random.Random) -> list[HealthLog]:
-    """4주치 일일 기록: 걸음 수·혈압·체중이 조금씩 좋아짐 (가상 값, 약간의 흔들림)."""
+    """4주치 일일 기록: 걸음 수·혈압·혈당·체중이 조금씩 좋아짐 (가상 값, 약간의 흔들림)."""
     logs: list[HealthLog] = []
+    glucose_rng = random.Random(RANDOM_SEED + 2)  # 혈당만 따로 : 기존 기록 값이 안 바뀌게
     days = WEEKS * 7
     for days_ago in range(days, -1, -1):
         progress = (days - days_ago) / days  # 0 → 1
@@ -194,6 +195,11 @@ def daily_logs(user: User, now: datetime, rng: random.Random) -> list[HealthLog]
             systolic = round(142 - 12 * progress + rng.randint(-3, 3))
             diastolic = round(92 - 8 * progress + rng.randint(-2, 2))
             logs.append(make_log(user, HealthLogType.BLOOD_PRESSURE, systolic, at(7, 30), value2=diastolic))
+        # 공복 혈당은 혈압 안 재는 날 + 오늘 (12/15 운영 데모에 혈당이 없어 혈당 탭이 비었음)
+        # 오늘도 넣어야 월요일에 시드해도 이번 주 기록이 있음 (#428 현영, CodeRabbit)
+        if days_ago % 2 == 1 or days_ago == 0:
+            glucose = round(118 - 14 * progress + glucose_rng.randint(-4, 4))
+            logs.append(make_log(user, HealthLogType.BLOOD_GLUCOSE, glucose, at(7, 35)))
         if days_ago % 7 == 0:
             weight = round(84.0 - 4.5 * progress + rng.uniform(-0.2, 0.2), 1)
             logs.append(make_log(user, HealthLogType.WEIGHT, weight, at(7, 40)))

@@ -1,0 +1,339 @@
+"""설문 답 보기 Tool (ai_worker/chatbot/tools/survey_answers.py). DB 없이 저장소를 바꿔치기해서 확인함 (가상 값).
+
+설문 행은 validation.py resolve_answers가 저장하는 모양 그대로 만듦 (주간 설문은 복사 문항을 직전 값으로, 건너뛴 문항은 8, 888).
+"""
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from pydantic import ValidationError
+
+from ai_worker.chatbot.answer_check import COMMON_FORBIDDEN, RISK_ONLY_PHRASES, allowed_numbers, forbidden_hits
+from ai_worker.chatbot.intent import classify_intent
+from ai_worker.chatbot.llm import ToolCall, Usage
+from ai_worker.chatbot.pipeline import answer_question
+from ai_worker.chatbot.tool_base import TOOLS, ToolContext, ToolResult
+from ai_worker.chatbot.tools.survey_answers import (
+    NEXT_ACTION,
+    NO_SURVEY_TEXT,
+    ROW_LIMIT,
+    SurveyAnswersArgs,
+    SurveyAnswersTool,
+)
+from ai_worker.tasks.guardrails import format_guardrail_log
+from app.models.health_profiles import HealthProfile, SurveyKind
+from app.services.health_log_rules import KST
+from app.services.prediction.display_text import survey_answer_text
+
+MODULE = "ai_worker.chatbot.tools.survey_answers"
+CTX = ToolContext(user_id=7, today=date(2026, 12, 16), now=datetime(2026, 12, 16, 13, 0, tzinfo=KST))
+
+# 가입 설문 한 번 (남성, 술은 월 2~4회, 담배는 지금은 안 피움 → 16번 888)
+BASE: dict[str, Any] = {
+    "height_cm": Decimal("172.5"),
+    "weight_kg": Decimal("80.0"),
+    "waist_cm": None,
+    "father_diabetes_history": 1,
+    "mother_diabetes_history": 0,
+    "sibling_diabetes_history": 8,
+    "father_hypertension_history": 9,
+    "mother_hypertension_history": 0,
+    "sibling_hypertension_history": 8,
+    "alcohol_ever": 2,
+    "alcohol_frequency": 4,
+    "alcohol_amount": 2,
+    "binge_frequency": 1,
+    "smoking_lifetime": 2,
+    "smoking_current": 3,
+    "cigarettes_per_day": 888,
+    "heated_tobacco": 8,
+    "liquid_ecig": 8,
+    "is_hypertension_diagnosed": False,
+    "is_diabetes_diagnosed": False,
+    "is_pregnant": None,
+}
+
+
+def row(row_id: int, kind: SurveyKind, when: datetime, **changes: Any) -> HealthProfile:
+    return HealthProfile(
+        id=row_id,
+        user_id=CTX.user_id,
+        kind=kind,
+        survey_version="v1.2",
+        created_at=when,
+        **{**BASE, **changes},
+    )
+
+
+ONBOARDING = row(1, SurveyKind.ONBOARDING, datetime(2026, 12, 1, 9, tzinfo=KST))
+
+
+def surveys(result: ToolResult) -> dict[str, dict[str, str]]:
+    """{source: {문항 이름: 답}}"""
+    return {
+        survey["source"]: {answer["name"]: answer["value"] for answer in survey["answers"]}
+        for survey in result.facts["surveys"]
+    }
+
+
+def source_of(result: ToolResult, name: str) -> str:
+    return next(source for source, answers in surveys(result).items() if name in answers)
+
+
+class SurveyAnswersToolTests(IsolatedAsyncioTestCase):
+    def repo(self, rows: list[HealthProfile]) -> AsyncMock:
+        """최신순 rows (list_page와 같은 순서)."""
+        list_page = AsyncMock(return_value=rows)
+        item = patch(f"{MODULE}.HealthProfileRepository.list_page", list_page)
+        item.start()
+        self.addCleanup(item.stop)
+        return list_page
+
+    async def run_tool(self, rows: list[HealthProfile], **args: Any) -> ToolResult:
+        self.repo(rows)
+        return await SurveyAnswersTool().run(CTX, SurveyAnswersArgs(**args))
+
+    async def test_no_survey_is_no_data_with_survey_guide(self) -> None:
+        result = await self.run_tool([])
+
+        assert (result.status, result.reason) == ("no_data", "NO_SURVEY")
+        assert SurveyAnswersTool().fallback_text(result) == NO_SURVEY_TEXT
+
+    async def test_reads_only_ctx_user_newest_first(self) -> None:
+        list_page = self.repo([ONBOARDING])
+
+        await SurveyAnswersTool().run(CTX, SurveyAnswersArgs())
+
+        list_page.assert_awaited_once_with(CTX.user_id, None, ROW_LIMIT, None)
+
+    def test_args_have_no_user_and_reject_unknown_keys(self) -> None:
+        with pytest.raises(ValidationError):
+            SurveyAnswersArgs.model_validate({"user_id": 8})
+        with pytest.raises(ValidationError):
+            SurveyAnswersArgs.model_validate({"topic": "PREDICTION"})
+
+    async def test_answers_are_screen_words_not_codes(self) -> None:
+        result = await self.run_tool([ONBOARDING])
+
+        answers = surveys(result)["12월 1일 가입 설문"]
+        assert answers["키"] == "172.5cm"
+        assert answers["몸무게"] == "80kg"
+        assert answers["아버지 당뇨"] == "예"
+        assert answers["아버지 고혈압"] == "모름"
+        assert answers["마시는 횟수"] == "월 2~4회"
+        assert answers["지금까지 피운 양"] == "5갑(100개비) 이상"
+
+    async def test_skipped_and_blank_answers_use_my_page_words(self) -> None:
+        result = await self.run_tool([ONBOARDING])
+
+        answers = surveys(result)["12월 1일 가입 설문"]
+        assert answers["형제자매 당뇨"] == "형제자매 없음"  # 보기에 있는 8
+        assert answers["궐련형 전자담배"] == "사용한 적 없음"  # 보기에 있는 8
+        assert answers["하루 개비"] == "해당 없음"  # 지금은 안 피워서 건너뛴 888
+        assert answers["허리둘레"] == "응답 없음"  # 선택 문항 비움
+
+    def test_survey_answer_text_matches_my_page_rules(self) -> None:
+        assert survey_answer_text("alcohol_frequency", 8) == "마셔 본 적 없음"
+        assert survey_answer_text("binge_frequency", 8) == "해당 없음"
+        assert survey_answer_text("cigarettes_per_day", 8) == "8개비"  # 숫자 문항의 8은 진짜 답
+        assert survey_answer_text("cigarettes_per_day", 888) == "해당 없음"
+
+    async def test_weekly_copied_answers_keep_the_date_they_were_asked(self) -> None:
+        weekly = row(2, SurveyKind.WEEKLY, datetime(2026, 12, 10, 20, tzinfo=KST), weight_kg=Decimal("78.2"))
+
+        result = await self.run_tool([weekly, ONBOARDING])
+
+        assert source_of(result, "몸무게") == "12월 10일 주간 설문"
+        assert surveys(result)["12월 10일 주간 설문"]["몸무게"] == "78.2kg"
+        for name in ("키", "아버지 당뇨", "궐련형 전자담배"):  # 주간 설문이 안 묻고 복사함
+            assert source_of(result, name) == "12월 1일 가입 설문"
+
+    async def test_settled_answers_keep_the_date_until_edit_asks_again(self) -> None:
+        weekly = row(2, SurveyKind.WEEKLY, datetime(2026, 12, 10, 9, tzinfo=KST))
+        result = await self.run_tool([weekly, ONBOARDING])
+        # 10번 "있다", 14번 "5갑 이상"은 다시 바뀔 수 없어서 주간 설문이 복사
+        assert source_of(result, "마셔 본 적") == "12월 1일 가입 설문"
+        assert source_of(result, "지금까지 피운 양") == "12월 1일 가입 설문"
+
+        edit = row(
+            3,
+            SurveyKind.EDIT,
+            datetime(2026, 12, 12, 9, tzinfo=KST),
+            alcohol_ever=1,
+            alcohol_frequency=8,
+            alcohol_amount=8,
+            binge_frequency=8,
+        )
+        result = await self.run_tool([edit, weekly, ONBOARDING])
+        answers = surveys(result)["12월 12일 설문 고치기"]
+        assert answers["마셔 본 적"] == "없다"
+        assert answers["마시는 횟수"] == "마셔 본 적 없음"
+
+    async def test_weekly_asks_again_only_when_previously_not_applicable(self) -> None:
+        # 16번: 직전이 888(안 피움)이었고 이번 주 다시 피움 → 이번 주에 물음
+        smoking = row(
+            2, SurveyKind.WEEKLY, datetime(2026, 12, 10, 9, tzinfo=KST), smoking_current=1, cigarettes_per_day=5
+        )
+        result = await self.run_tool([smoking, ONBOARDING])
+        assert source_of(result, "하루 개비") == "12월 10일 주간 설문"
+
+        # 그다음 주: 직전에도 피웠으니 안 묻고 복사 → 날짜는 그대로
+        again = row(
+            3, SurveyKind.WEEKLY, datetime(2026, 12, 14, 9, tzinfo=KST), smoking_current=1, cigarettes_per_day=5
+        )
+        result = await self.run_tool([again, smoking, ONBOARDING])
+        assert source_of(result, "하루 개비") == "12월 10일 주간 설문"
+        assert source_of(result, "지금 흡연") == "12월 14일 주간 설문"
+
+    async def test_answer_skipped_by_this_weeks_answer_is_dated_this_week(self) -> None:
+        quit_smoking = row(2, SurveyKind.WEEKLY, datetime(2026, 12, 10, 9, tzinfo=KST))
+        started = row(
+            3, SurveyKind.WEEKLY, datetime(2026, 12, 14, 9, tzinfo=KST), smoking_current=2, cigarettes_per_day=3
+        )
+
+        result = await self.run_tool([quit_smoking, started, ONBOARDING])
+
+        assert surveys(result)["12월 10일 주간 설문"]["하루 개비"] == "해당 없음"
+
+    async def test_waist_is_not_copied_from_older_survey(self) -> None:
+        first = row(1, SurveyKind.ONBOARDING, datetime(2026, 12, 1, 9, tzinfo=KST), waist_cm=Decimal("85.0"))
+        weekly = row(2, SurveyKind.WEEKLY, datetime(2026, 12, 10, 9, tzinfo=KST))
+
+        result = await self.run_tool([weekly, first])
+
+        assert surveys(result)["12월 10일 주간 설문"]["허리둘레"] == "응답 없음"
+
+    async def test_kst_date_and_other_year(self) -> None:
+        # DB는 UTC로 돌려줌: 12월 9일 15시 30분 UTC = KST 12월 10일 0시 30분
+        early = row(1, SurveyKind.ONBOARDING, datetime.fromisoformat("2026-12-09T15:30:00+00:00"))
+        result = await self.run_tool([early])
+        assert "12월 10일 가입 설문" in surveys(result)
+
+        old = row(1, SurveyKind.ONBOARDING, datetime(2025, 12, 30, 9, tzinfo=KST))
+        result = await self.run_tool([old])
+        assert "2025년 12월 30일 가입 설문" in surveys(result)
+
+    async def test_date_is_not_invented_when_asked_survey_is_beyond_rows(self) -> None:
+        # 읽은 행이 주간 설문뿐(가입 설문이 50행 밖)이면 복사 문항은 날짜 모름
+        weekly = row(2, SurveyKind.WEEKLY, datetime(2026, 12, 10, 9, tzinfo=KST))
+
+        result = await self.run_tool([weekly])
+
+        assert source_of(result, "키") == "이전 설문"
+        assert source_of(result, "몸무게") == "이전 설문"  # 바로 이전 행이 없어 물었는지 모름
+
+    async def test_topic_returns_only_that_group(self) -> None:
+        result = await self.run_tool([ONBOARDING], topic="SMOKING")
+
+        names = {name for answers in surveys(result).values() for name in answers}
+        assert names == {"지금까지 피운 양", "지금 흡연", "하루 개비", "궐련형 전자담배", "액상형 전자담배"}
+        assert result.facts["not_counted"] == [NEXT_ACTION]
+
+    async def test_condition_goes_to_footer_not_llm(self) -> None:
+        female = row(1, SurveyKind.ONBOARDING, datetime(2026, 12, 1, 9, tzinfo=KST), is_pregnant=False)
+
+        result = await self.run_tool([female])
+
+        assert result.status == "ok"
+        names = {name for answers in surveys(result).values() for name in answers}
+        assert not names & {"고혈압 진단", "당뇨 진단", "임신 중"}
+        assert result.facts["not_counted"] == [
+            "12월 1일 가입 설문에서 고혈압 진단 '아니요', 당뇨 진단 '아니요', 임신 중 '아니요'로 답했어요.",
+            NEXT_ACTION,
+        ]
+
+    async def test_condition_only_is_server_sentence_without_llm(self) -> None:
+        result = await self.run_tool([ONBOARDING], topic="CONDITION")
+
+        assert (result.status, result.reason) == ("no_data", "SERVER_ONLY")
+        assert SurveyAnswersTool().fallback_text(result) == (
+            f"12월 1일 가입 설문에서 고혈압 진단 '아니요', 당뇨 진단 '아니요'로 답했어요.\n{NEXT_ACTION}"
+        )
+
+    async def test_facts_pass_output_checks(self) -> None:
+        """LLM이 facts 글을 그대로 옮겨도 공통 금지어, 관리 지수 말, 숫자 대조에 안 걸림."""
+        weekly = row(2, SurveyKind.WEEKLY, datetime(2026, 12, 10, 9, tzinfo=KST), weight_kg=Decimal("78.2"))
+        result = await self.run_tool([weekly, ONBOARDING])
+        llm_facts = {key: value for key, value in result.facts.items() if key != "not_counted"}
+        text = str(llm_facts)
+
+        assert not [phrase for phrase in (*COMMON_FORBIDDEN, *RISK_ONLY_PHRASES) if phrase in text]
+        answer = (
+            "12월 10일 주간 설문에서 몸무게는 78.2kg, 12월 1일 가입 설문에서 키는 172.5cm, 술은 월 2~4회라고 답했어요."
+        )
+        assert forbidden_hits(answer, ["survey_answers"], SurveyAnswersTool.forbidden_phrases) == []
+        allowed = allowed_numbers([llm_facts])
+        assert {Decimal("78.2"), Decimal("172.5"), Decimal(2), Decimal(4)} <= allowed
+
+    async def test_fallback_lists_answers_by_survey(self) -> None:
+        weekly = row(2, SurveyKind.WEEKLY, datetime(2026, 12, 10, 9, tzinfo=KST), weight_kg=Decimal("78.2"))
+        result = await self.run_tool([weekly, ONBOARDING], topic="BODY")
+
+        assert SurveyAnswersTool().fallback_text(result) == (
+            "12월 10일 주간 설문: 몸무게 78.2kg, 허리둘레 응답 없음\n12월 1일 가입 설문: 키 172.5cm"
+        )
+
+    def test_registered(self) -> None:
+        assert isinstance(TOOLS["survey_answers"], SurveyAnswersTool)
+
+
+class StubLLM:
+    """툴 콜링은 survey_answers를 고르고, 답은 정해 둔 문장 (LLM 안 부름)."""
+
+    def __init__(self, answer: str, topic: str | None = None) -> None:
+        self.answer = answer
+        self.args = {"topic": topic} if topic else {}
+
+    async def classify(self, question: str) -> tuple[str, Usage]:
+        return "HEALTH_RECORD", Usage()
+
+    async def pick_tools(
+        self, question: str, history: list[dict[str, str]], tools: list[Any]
+    ) -> tuple[list[ToolCall], Usage]:
+        return [ToolCall("survey_answers", self.args)], Usage()
+
+    async def write_answer(
+        self, question: str, history: list[dict[str, str]], facts: dict[str, Any]
+    ) -> tuple[str, Usage]:
+        return self.answer, Usage()
+
+
+class SurveyAnswersLogTests(IsolatedAsyncioTestCase):
+    """설문 답은 로그에 안 남음 (AGENTS.md 9절 "개인 건강정보를 로그에 남기지 않음"). 가드레일 로그 한 줄까지 봄."""
+
+    # 답에 나오는 건강 값과 답 글 (가상 값)
+    HEALTH_WORDS = ("78.2", "172.5", "80", "월 2~4회", "5갑", "아니요", "가족력", "몸무게")
+
+    def setUp(self) -> None:
+        weekly = row(2, SurveyKind.WEEKLY, datetime(2026, 12, 10, 9, tzinfo=KST), weight_kg=Decimal("78.2"))
+        item = patch(f"{MODULE}.HealthProfileRepository.list_page", AsyncMock(return_value=[weekly, ONBOARDING]))
+        item.start()
+        self.addCleanup(item.stop)
+
+    async def test_tool_run_writes_no_log(self) -> None:
+        with self.assertNoLogs(level="DEBUG"):
+            await SurveyAnswersTool().run(CTX, SurveyAnswersArgs())
+            await SurveyAnswersTool().run(CTX, SurveyAnswersArgs(topic="CONDITION"))
+
+    async def test_guardrail_log_has_no_survey_values(self) -> None:
+        # 지어낸 숫자(81kg)로 숫자 대조에 걸린 경우와, 통과한 경우, 진단만 물은 경우
+        cases = [
+            StubLLM("12월 10일 주간 설문에서 몸무게는 81kg이라고 답했어요."),
+            StubLLM("12월 10일 주간 설문에서 몸무게는 78.2kg이라고 답했어요."),
+            StubLLM("", topic="CONDITION"),
+        ]
+        for llm in cases:
+            result = await answer_question(CTX, "내가 설문에 뭐라고 답했지?", [], llm)  # type: ignore[arg-type]
+            line = format_guardrail_log(tuple(result.guardrails))
+            assert not [word for word in self.HEALTH_WORDS if word in line], line
+
+
+@pytest.mark.parametrize(
+    "question", ["내가 설문에 뭐라고 답했지?", "나 담배 피운다고 했었나?", "우리 아빠 가족력 뭐라고 했지?"]
+)
+async def test_rule_fallback_keeps_survey_questions_in_scope(question: str) -> None:
+    assert await classify_intent(question) == "HEALTH_RECORD"

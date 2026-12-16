@@ -19,6 +19,9 @@
 | evaluate.py | AUROC·AUPRC·Brier·보정 기울기, 연령대별 AUROC, 위험 단계(30/60)별 비율·Recall·Precision, 계수 부호 확인 |
 | meal_data.py | 식단 분류: 사진 폴더 스캔, 노트북과 같은 분할, split.csv 비교, top-1/top-5·음식별 지표, MLflow 기록값 (torch 없음, CI 테스트) |
 | meal_train.py | 식단 분류: 서빙과 같은 특징 → 선형 헤드 학습 → 테스트 평가 → 체크포인트 + MLflow 기록 |
+| meal_metrics.py | 식단 분류 평가 지표: 상위 k개 정확도, 음식별 재현율과 정밀도, 확률 기준별 결과 (torch 없음, CI 테스트) |
+| meal_evaluate.py | 식단 분류: 배포한 모델 파일로 평가 문서의 표를 다시 계산 + MLflow 기록 |
+| meal_hub.py | 식단 분류: 모델 파일과 설명서(`model_cards/`)를 허깅페이스 비공개 저장소에 올리고 버전 태그를 붙임 (torch 없음, CI 테스트) |
 | meal_precheck_thresholds.py | 식단 사진 사전 점검: 음식 사진 폴더로 밝기·흐림·얼굴 값 분포, 지금 기준으로 잘못 막는 비율, 일부러 망가뜨린 사진을 잡는 비율 (`uv run python -m ml.meal_precheck_thresholds <폴더>`, 사진별 CSV는 레포 밖에) |
 | serving_json.py | 원래 단위 계수 → 서버 모델 JSON, 같은 성별 평균(건강 나이·요인 7문항, 서버 `ITEM_FIELDS_BY_DISEASE`와 같은 목록) (표준 라이브러리만, CI 테스트) |
 
@@ -201,6 +204,7 @@ flowchart TD
 ## 식단 분류 학습
 학습 노트북(`food18_dinov3_linear_probe` v0.7, Colab)의 학습 부분을 옮긴 것. 노트북은 레포에 올리지 않음 (위 규칙).
 
+- 평가 결과와 한계: [docs/meal-model-evaluation.md](../docs/meal-model-evaluation.md)
 - 모델: DINOv3 ViT-S/16(`facebook/dinov3-vits16-pretrain-lvd1689m`, 고정) + 선형 헤드, 18종. 서빙은 `ai_worker/tasks/meal_classify.py`
 - 특징은 서빙과 같은 `decode_image`, `extract_features`로 뽑음 (학습·서빙 어긋남 방지). 백본은 `MEAL_BACKBONE_REVISION`으로 고정
 - 노트북 값 그대로: 분할 8:1:1(stratify, 시드 42), 학습 사진 좌우 반전 특징 추가, AdamW lr 1e-3·wd 1e-2, Cosine, label smoothing 0.1, 100 epoch, 검증 정확도 최고 헤드
@@ -208,7 +212,7 @@ flowchart TD
 
 ### 데이터 (레포에 안 넣음)
 - Kaggle "Korean Food Categories" 중 18종 5,383장. **라이선스 Unknown → 사진은 레포·MLflow에 올리지 않음**
-- 사진, `split.csv`, 특징, `linear_head.pt`는 각자 PC에. MLflow·로그에는 개수, 해시, 지표, 음식 이름별 집계만 (경로·파일 이름 없음)
+- 사진, `split.csv`, 특징은 각자 PC에. `linear_head.pt`는 각자 PC와 허깅페이스 비공개 저장소에 ([식단 모델 보관](#식단-모델-보관)). MLflow·로그에는 개수, 해시, 지표, 음식 이름별 집계만 (경로·파일 이름 없음)
 - 데이터 버전 = (사진 상대경로, 분할, 파일 sha256) 전체를 묶은 해시 하나 (`data_version` 태그)
 
 ### 실행
@@ -223,3 +227,57 @@ HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --grou
 - MLflow 화면은 위 [실행](#실행) 절의 `mlflow ui` 명령 그대로, 실험 `pair2care-meal`에서 run 이름 `food-cls-v2-candidate`
 - 체크포인트는 `MEAL_TRAIN_OUT_DIR/linear_head.pt`와 MLflow artifacts. 12/8 팀 결정으로 서버 `ml_models/meal/`을 이 체크포인트(`food-cls-v2`)로 바꾸기로 함 (바꿀 때 `MEAL_BACKBONE_REVISION`도 체크포인트의 `backbone_revision`과 맞추기)
 - 테스트: `app/tests/ml_training/test_meal_data.py`(torch 없음, CI), `ai_worker/tests/test_meal_train.py`(torch, 맥에서 `--noconftest`)
+
+## 식단 분류 평가
+배포한 모델 파일로 [평가 문서](../docs/meal-model-evaluation.md)의 표를 다시 계산함. 학습은 하지 않음.
+
+- 나오는 값: 상위 1·2·3·5개 정확도(95% 신뢰구간), 음식별 재현율과 정밀도, 확률 기준별 결과, 18종 밖 음식 결과, AUROC
+- 필요한 env: `MEAL_IMAGE_DIR`, `MEAL_OUT_OF_CATALOG_DIR`(18종 밖 음식 사진, `<음식 이름>/` 폴더), `MEAL_DEPLOYED_MODEL_PATH`(평가할 `linear_head.pt`). `MEAL_SPLIT_PATH`를 주면 분할이 같은지도 확인
+```
+HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --group ml --group app python -m ml.meal_evaluate
+```
+- 분류는 서빙 함수(`load_classifier`, `classify`)를 그대로 씀. 풀지 못한 사진이 있거나 18종 음식이 18종 밖 폴더에 섞이면 멈춤
+- MLflow 실험 `pair2care-meal`, run 이름 `meal-evaluation`. 표는 artifact `meal_evaluation.json`, 어떤 모델인지는 `model_sha256` 태그로 구분
+- 사진별 결과, 경로, 파일 이름은 남기지 않음
+- 테스트: `app/tests/ml_training/test_meal_metrics.py`(torch 없음, CI), `ai_worker/tests/test_meal_evaluate.py`(torch, 맥에서 `--noconftest`)
+
+## 식단 모델 보관
+`linear_head.pt`를 [모델 설명서](model_cards/food-cls-v2.md)와 함께 허깅페이스 **비공개** 저장소에 올리고 버전 태그(`food-cls-v2`)를 붙임. 원본 보관과 버전 확인용이고, 서비스는 이 저장소를 읽지 않음 (서버 파일은 지금처럼 `ml_models/meal/`에 따로 둠).
+
+### 받는 법 (팀원)
+로컬에서 식단 분류를 돌릴 때 필요함. 명령은 레포 루트에서 실행.
+
+1. 준비
+   - 허깅페이스 `pair2care` 조직에 초대받기 (담당 여현지)
+   - [DINOv3 백본](https://huggingface.co/facebook/dinov3-vits16-pretrain-lvd1689m) 사용 승인받기. 승인 전에는 백본을 받지 못해 분류가 안 됨
+   - 읽기(Read) 토큰 만들기. 워커가 백본을 받을 때 쓰므로 `.env`의 `HF_TOKEN`에도 넣음
+2. 로그인 (토큰을 물어보면 붙여 넣기)
+   ```
+   uv run --group ml hf auth login
+   ```
+3. 받기
+   ```
+   uv run --group ml hf download pair2care/meal-food-cls linear_head.pt --revision food-cls-v2 --local-dir ml_models/meal
+   ```
+4. 해시 확인: 아래 값이 [평가 문서](../docs/meal-model-evaluation.md#기록-위치와-다시-재는-방법)의 모델 파일 SHA-256(`5e085d79…`)과 같아야 함
+   ```
+   shasum -a 256 ml_models/meal/linear_head.pt
+   ```
+   Windows PowerShell은 `Get-FileHash ml_models/meal/linear_head.pt` (대문자로 나오지만 같은 값)
+
+### 올리는 법 (담당자)
+- 필요한 env: `MEAL_DEPLOYED_MODEL_PATH`(올릴 `linear_head.pt`). 올릴 때는 `MEAL_HUB_REPO_ID`(`조직/저장소`)와 `HF_UPLOAD_TOKEN`도
+- `HF_UPLOAD_TOKEN`은 이 저장소 하나에만 쓰기 권한이 있는 토큰. 다 올리면 허깅페이스에서 지움. 읽기용 `HF_TOKEN`은 대신 쓰지 않음
+- 저장소는 웹에서 비공개로 먼저 만듦
+
+미리 보기 (아무것도 올리지 않음):
+```
+HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ml --group app python -m ml.meal_hub
+```
+올릴 파일, 해시, 저장소 이름이 맞으면 같은 명령 끝에 `--upload`를 붙임.
+`HF_HOME`을 앞에 붙이는 이유는 [식단 분류 학습](#식단-분류-학습)과 같음 (`.local.env` 값은 컨테이너 경로).
+
+- 멈추는 경우: 파일 SHA-256이 정해 둔 버전과 다름, 저장소가 비공개로 확인되지 않음, 같은 태그가 이미 있음
+- 올린 파일을 다시 받아 해시가 같을 때만 태그를 붙임. 태그 전에 실패하면 다시 실행하면 됨
+- 새 버전을 올릴 때: `meal_hub.py`의 `RELEASE`와 `model_cards/`의 설명서를 새로 씀. 태그를 붙인 뒤 설명서의 오타는 웹에서 고치고 태그는 그대로 둠
+- 테스트: `app/tests/ml_training/test_meal_hub.py` (가짜 허깅페이스, CI)

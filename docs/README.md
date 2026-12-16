@@ -12,6 +12,7 @@
 | [team.md](team.md) | 팀 구성, 담당 파트 |
 | [setup_로컬세팅.md](setup_로컬세팅.md) | 팀원용 로컬 개발 환경 세팅 |
 | [system-design.md](system-design.md) | 코드 스타일, 타입 힌트, 설계 규칙 (사람과 에이전트가 같은 모양으로 짜게, 영어) |
+| [infra-architecture.md](infra-architecture.md) | 인프라 아키텍처 그림 : 서버 한 대 컨테이너 6개, 무거운 작업 길, 바깥 서비스, 배포, 메모리 (12/16) |
 
 ## 📝 기획
 | 문서 | 내용 |
@@ -19,6 +20,7 @@
 | [topic_talos.md](topic_talos.md) | 참여기업(Talos) 주제 안내 원문 |
 | [requirements.md](requirements.md) | 요구사항 정의서 (`REQ-USER-001` 형식) |
 | [wireframe.md](wireframe.md) | 와이어프레임 화면 목록 (S-01~S-27) + [Figma](https://www.figma.com/design/MFg6KUvPm3vyVEW3Xkd88M) |
+| [diagrams/README.md](diagrams/README.md) | 플로우차트, 구조 그림 그리는 법 (Diagram Design 스킬, 팀 공통 색 프로필) |
 | [erd.md](erd.md), [erd.dbml](erd.dbml) | ERD, 테이블 명세서, 그림은 [images/erd.png](images/erd.png) |
 | [api.md](api.md) | API 명세서 (장마다 담당자, 각 API에 관련 화면, `REQ` 표기) |
 | [survey-mapping.md](survey-mapping.md) | 설문 ↔ 국건영 코드 대응표 (예측 입력값 저장 규칙) |
@@ -35,6 +37,11 @@
 | [prediction-pipeline.md](prediction-pipeline.md) | 서빙 흐름: 입력 → 전처리 → 모델 → 화면, 건강 나이 |
 | [feedback-loop.md](feedback-loop.md) | 사용자 데이터 재학습 설계 (REQ-NFR-018) |
 
+## 🍚 식단 분류
+| 문서 | 내용 |
+|---|---|
+| [meal-model-evaluation.md](meal-model-evaluation.md) | 식단 사진 분류 모델 평가: 전체와 음식별 정확도, 18종 밖 음식, 한계 (REQ-FOOD-001) |
+
 ## 💬 LLM 추천
 | 문서 | 내용 |
 |---|---|
@@ -42,6 +49,12 @@
 | [llm-pipeline.md](llm-pipeline.md) | 추천 흐름: 오늘의 한 가지, 다음 끼니, 식단 챗봇(초안), 평가, 개선 고리 (REQ-NFR-019) |
 | [chatbot-tool-contract.md](chatbot-tool-contract.md) | 챗봇 Tool 함수 모양(초안) : 서버가 채우는 인자와 LLM이 고르는 인자, ToolResult, facts 규칙, 기록 돌아보기 예시 |
 | [chatbot-common-frame.md](chatbot-common-frame.md) | 챗봇 공통 틀 명세(초안) : 질문이 지나가는 10단계, 의도 분류, LLM 답 모양, 숫자 대조 범위, 코드 위치, Tool 둘일 때, 고정 문장 |
+
+## ⚙️ 운영, 성능
+| 문서 | 내용 |
+|---|---|
+| [load-test.md](load-test.md) | 부하 테스트 결과 (쓰기·챗봇·식단, LLM 모킹, 워커 줄 병목, 컨테이너 메모리, 다시 재는 법) |
+| [operations.md](operations.md) | 운영 메모 (삭제 요청이 오면 DB와 R2에서 지우는 순서) |
 
 ## 🗓 진행 기록
 | 문서 | 내용 |

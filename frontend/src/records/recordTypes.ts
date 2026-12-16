@@ -132,7 +132,10 @@ const ALLOWED_RANGE: Partial<Record<DailyLogType, Partial<Record<RecordField['ke
 export function impossibleValueText(logType: DailyLogType, value: number, value2?: number | null): string | null {
   for (const [key, input] of [['value', value], ['value2', value2]] as const) {
     const range = ALLOWED_RANGE[logType]?.[key]
-    if (range && input != null && (input < range[0] || input > range[1])) return `${range[2]} ${range[0]}~${range[1]} 사이로 입력해 주세요.`
+    if (!range || input == null) continue
+    if (input < range[0] || input > range[1]) return `${range[2]} ${range[0]}~${range[1]} 사이로 입력해 주세요.`
+    // 혈압, 혈당은 서버가 정수만 받음 (decimal_places 0). 범위 다음, 다음 칸 전에 보는 순서도 서버와 같게 (#425 현지 리뷰)
+    if (!Number.isInteger(input)) return `${range[2]} 정수로 입력해 주세요.`
   }
   if (logType === 'BLOOD_PRESSURE' && value2 != null && value <= value2) return '수축기 혈압(높은 값)이 이완기 혈압(낮은 값)보다 커야 해요.'
   return null

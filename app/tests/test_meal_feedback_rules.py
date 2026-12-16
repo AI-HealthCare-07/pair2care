@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from app.services.health_log_rules import KST
-from app.services.meal_feedback_rules import feedback_items, judge_item, nutrient_snapshot, running_totals
+from app.services.meal_feedback_rules import day_totals, feedback_items, judge_item, nutrient_snapshot, running_totals
 
 D = Decimal
 
@@ -398,3 +398,30 @@ def test_feedback_item_with_null_value_is_all_null() -> None:
         "percent": None,
         "level": None,
     }
+
+
+# ---------- 10-3 daily_total ----------
+
+
+def test_day_totals_sums_six_nutrients_null_as_zero_and_rounds() -> None:
+    """음식을 고른 식단의 영양값 6개를 더함. null은 0, 소수 첫째 자리 (0.05 올림, 프론트 mock round1과 같음)."""
+    totals = day_totals(
+        [
+            {"kcal": 126.0, "carbs_g": None, "sugar_g": 3.2, "sodium_mg": 844.2, "protein_g": 15.5, "fat_g": 4.2},
+            {"kcal": 390.04, "carbs_g": 50.01, "sugar_g": None, "sodium_mg": 0.05, "protein_g": 1, "fat_g": None},
+        ]
+    )
+
+    assert totals == {
+        "kcal": D("516.0"),
+        "carbs_g": D("50.0"),
+        "sugar_g": D("3.2"),
+        "sodium_mg": D("844.3"),  # 844.25 → 844.3
+        "protein_g": D("16.5"),
+        "fat_g": D("4.2"),
+    }
+    assert list(totals) == ["kcal", "carbs_g", "sugar_g", "sodium_mg", "protein_g", "fat_g"]
+
+
+def test_day_totals_without_chosen_meals_is_all_zero() -> None:
+    assert day_totals([]) == dict.fromkeys(("kcal", "carbs_g", "sugar_g", "sodium_mg", "protein_g", "fat_g"), D("0.0"))

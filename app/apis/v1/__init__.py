@@ -7,6 +7,7 @@ from app.apis.v1.chat_routers import chat_router
 from app.apis.v1.checkup_record_routers import checkup_record_router
 from app.apis.v1.dashboard_routers import dashboard_router
 from app.apis.v1.event_routers import event_router
+from app.apis.v1.food_routers import food_router
 from app.apis.v1.health_log_routers import health_log_router
 from app.apis.v1.health_profile_routers import health_profile_router
 from app.apis.v1.meal_routers import meal_router
@@ -28,5 +29,6 @@ v1_routers.include_router(risk_prediction_router)
 v1_routers.include_router(checkup_record_router)
 v1_routers.include_router(event_router)
 v1_routers.include_router(meal_router)
+v1_routers.include_router(food_router)
 v1_routers.include_router(pair_router)
 v1_routers.include_router(chat_router)

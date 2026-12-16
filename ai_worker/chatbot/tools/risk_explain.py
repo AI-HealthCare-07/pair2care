@@ -3,7 +3,7 @@
 조회는 5-2, 5-3 API와 같은 함수(PredictionQueryService.get_latest, get_detail)를 그대로 부르고, 문장은 화면 문구
 서버 사본(app/services/prediction/display_text.py)만 씀 → 화면과 다른 말을 하지 않게.
 넘기는 것 = 질환 이름, 단계(코드와 글자), 단계 한 줄, 건강 나이(10살 단위 글), 영향을 준 요인 문장과 구간(최대 3개),
-            지난번보다 높아짐, 낮아짐과 달라진 응답(change가 UP, DOWN일 때만), 검진 줄, 병원 권유, 검진 날짜
+            지난번보다 높아짐, 낮아짐과 달라진 응답(change가 UP, DOWN일 때만), 검진 줄(앞에 검진 날짜), 병원 권유
 안 넘기는 것 = 점수 숫자(화면에 숫자가 안 보이고 통계 문구가 팀 결정 전, 12/12 성은), 검진 수치 원값, 실제 나이,
               건강 나이 계산값, 계수, 확률, user_id
 """
@@ -116,9 +116,13 @@ def disease_facts(
         title = change_title(change)
         facts["change_text"] = f"{title} 달라진 응답: {', '.join(inputs)}" if inputs else title
 
+    # 검진 날짜는 검진 줄 앞에만 붙임. facts 맨 위에 따로 두면 LLM이 "검진 기준으로 관리 지수는 높음"처럼
+    # 설문으로 계산한 관리 지수에 날짜를 붙여 말함 (12/15 운영 확인). 화면도 검진 줄 바로 위에 날짜 (labels.ts checkupHeading)
     lines = checkup_lines(disease, bands)
     if lines:
-        facts["checkup_lines"] = lines
+        checked_on = (bands or {}).get("checked_on")
+        prefix = f"{checkup_date_text(checked_on)} 검진 수치 기준으로 " if checked_on else ""
+        facts["checkup_lines"] = [f"{prefix}{line}" for line in lines]
     if shows_checkup_advice(disease, checkup_level, level, bands):
         facts["checkup_advice"] = CHECKUP_ADVICE
     return facts
@@ -183,11 +187,8 @@ def _no_result_lines(latest: dict[str, Any], missing: list[tuple[str, NoDataReas
     return [NO_DATA_TEXT[reason]]
 
 
-def _ok_facts(latest: dict[str, Any], items: list[dict[str, Any]], not_counted: list[str]) -> dict[str, Any]:
+def _ok_facts(items: list[dict[str, Any]], not_counted: list[str]) -> dict[str, Any]:
     facts: dict[str, Any] = {"diseases": items}
-    bands = latest.get("checkup_bands")
-    if any("checkup_lines" in item for item in items) and bands and bands.get("checked_on"):
-        facts["checkup_date"] = checkup_date_text(bands["checked_on"])
     # 공통 틀이 LLM 검사 뒤 답 끝에 그대로 붙이는 줄: 결과가 없는 질환 줄 + 출처 한 줄 (결과 화면과 같게, 12/14).
     # 출처는 LLM이 바꿔 쓰지 않게 facts가 아니라 여기에 둠
     facts["not_counted"] = [*not_counted, f"{KNHANES_SOURCE_NOTICE}."]
@@ -204,7 +205,8 @@ class RiskExplainTool:
         "단계, 건강 나이, 영향을 준 요인, 지난번보다 높아졌는지 낮아졌는지, 검진 줄이 들어 있어요. "
         f"예 : '나 당뇨일 가능성 있어?', '내 {INDEX_NAME} 왜 높게 나왔어?', '내 위험도 왜 높게 나왔어?' "
         "한 질환만 물으면 disease를 고르고, 둘 다 물으면 disease 없이 한 번만 불러요. "
-        "주간 기록(혈압, 걸음 수)은 record_review, 오늘 추천은 daily_action, 챌린지는 challenge_progress로 가요. "
+        "주간 기록(혈압, 걸음 수)은 record_review, 오늘 추천은 daily_action, 챌린지는 challenge_progress, "
+        "설문에 뭐라고 답했는지는 survey_answers로 가요. "
         "level : LOW 낮음, CAUTION 주의, HIGH 높음. "
         "change : UP 지난번보다 높아짐, DOWN 낮아짐. change가 없으면 오르내림을 말하지 않고, "
         "말할 땐 change_text 문장(오르내림과 달라진 응답)을 줄이지 말고 같이 말해요. "
@@ -232,7 +234,7 @@ class RiskExplainTool:
         items, missing = await _collect(service, user, latest, diseases)
         if not items:
             return ToolResult(self.name, "no_data", {"lines": _no_result_lines(latest, missing)}, reason=missing[0][1])
-        return ToolResult(self.name, "ok", _ok_facts(latest, items, _missing_lines(latest, missing)))
+        return ToolResult(self.name, "ok", _ok_facts(items, _missing_lines(latest, missing)))
 
     def fallback_text(self, result: ToolResult) -> str:
         if result.status == "no_data":

@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
-from typing import Final, Protocol, TypedDict
+from typing import Any, Final, Protocol, TypedDict
 
 from app.services.health_log_rules import KST
 
@@ -113,6 +113,20 @@ def judge_item(key: str, meal_value: Decimal | None, running_total: Decimal | No
     else:
         level = FeedbackLevel.OK
     return {"meal_percent": meal_percent, "percent": percent, "level": level}
+
+
+def day_totals(chosen_nutrients: Iterable[Mapping[str, Any]]) -> dict[str, Decimal]:
+    """10-3 daily_total : 음식을 고른 식단들의 영양값 6개 합. null은 0, 소수 첫째 자리 (프론트 meals.mock.ts와 같음).
+
+    고른 식단이 없으면 모두 0.0 (프론트 계약상 daily_total은 늘 객체). 고른 식단만 넘기는 건 부르는 쪽 몫
+    """
+    totals = dict.fromkeys(NUTRIENT_KEYS, ZERO)
+    for nutrients in chosen_nutrients:
+        for key in NUTRIENT_KEYS:
+            value = nutrients.get(key)
+            if value is not None:
+                totals[key] += to_decimal(value)
+    return {key: round_one_decimal(total) for key, total in totals.items()}
 
 
 def running_totals(meals: Iterable[MealNutrients], target_meal_id: int) -> dict[str, Decimal]:

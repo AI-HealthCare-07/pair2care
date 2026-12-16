@@ -1,4 +1,4 @@
-"""챗봇 LLM 호출 2번 (공통 틀 3절). 1회차 툴 콜링, 2회차 답 쓰기.
+"""챗봇 LLM 호출 (공통 틀 2, 3절). 의도 분류, 1회차 툴 콜링, 2회차 답 쓰기.
 
 테스트는 ChatLLM 모양의 스텁을 넣음 (실제 API 안 부름).
 네트워크, API 오류는 그대로 올려서 워커가 3번까지 재시도함. 형식 오류는 ChatFormatError → llm_error.
@@ -12,12 +12,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from ai_worker.chatbot.intent import Intent
 from ai_worker.chatbot.tool_base import Tool
 
 MODEL = os.getenv("CLAUDE_MODEL", "claude-haiku-5-5")
 PROMPT_DIR = Path(__file__).resolve().parent.parent / "prompts"
 TOOLS_PROMPT = PROMPT_DIR / "chatbot_tools.txt"
 ANSWER_PROMPT = PROMPT_DIR / "chatbot_answer.txt"
+INTENT_PROMPT = PROMPT_DIR / "chatbot_intent.txt"
+INTENTS: tuple[Intent, ...] = ("HEALTH_RECORD", "MEDICAL", "OUT_OF_SCOPE")
 MAX_TOOLS = 2  # 공통 틀 6절
 _SEMAPHORE = asyncio.Semaphore(3)  # 추천과 같은 방식으로 동시 호출 수 제한 (프로세스별)
 
@@ -43,6 +46,8 @@ class ToolCall:
 
 
 class ChatLLM(Protocol):
+    async def classify(self, question: str) -> tuple[Intent, Usage]: ...
+
     async def pick_tools(
         self, question: str, history: list[dict[str, str]], tools: list[Tool]
     ) -> tuple[list[ToolCall], Usage]: ...
@@ -102,6 +107,23 @@ class AnthropicChat:
 
         async with asyncio.timeout(60), _SEMAPHORE, AsyncAnthropic(timeout=40.0, max_retries=0) as client:
             return await client.messages.create(model=MODEL, **kwargs)
+
+    async def classify(self, question: str) -> tuple[Intent, Usage]:
+        # 생각 켬 + 1024 (12/15 실측 : 켬 93.3%, 끔은 한 단어 형식을 27번 어김)
+        message = await self._create(
+            max_tokens=1024,
+            thinking={"type": "adaptive"},
+            system=_system(INTENT_PROMPT),
+            messages=[{"role": "user", "content": question}],
+        )
+        usage = _usage_of(message)
+        text = "".join(block.text for block in message.content if block.type == "text").strip()
+        for intent in INTENTS:
+            if text == intent:
+                return intent, usage
+        error = ChatFormatError("의도 분류 답이 세 값 중 하나가 아님")
+        error.usage = usage
+        raise error
 
     async def pick_tools(
         self, question: str, history: list[dict[str, str]], tools: list[Tool]

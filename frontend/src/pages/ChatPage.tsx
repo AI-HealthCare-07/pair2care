@@ -3,7 +3,7 @@
 //  - 대화는 서버에 저장하지 않음 → 이 화면을 떠나면 사라짐 (최근 3턴만 질문과 같이 보냄, 13-1)
 //  - 위기 표현은 109 카드, 나머지 멈춤 답은 받은 문장 그대로 (13-2 hold_reason)
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { askQuestion, isChatBusy, isChatEnabled, waitAnswer, withRecheckedAnswer, type ChatTurn } from '../api/chat'
 import { ApiError } from '../api/client'
 import Button from '../components/common/Button'
@@ -11,6 +11,8 @@ import Chip from '../components/common/Chip'
 import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import { MEDICAL_NOTICE_LINES } from '../components/common/medicalNoticeText'
 import TopBar from '../components/common/TopBar'
+import { nextActions } from '../components/chat/nextActions'
+import { CHAT_WAIT_STEPS } from '../components/chat/waitSteps'
 import { hasPreviousEntry } from '../navigation/historyState'
 import { INDEX_NAME } from '../prediction/labels'
 import '../components/chat/chat.css'
@@ -24,24 +26,38 @@ const CRISIS_TITLE = '혹시 마음이 힘드신가요?' // 서버 CRISIS_NOTICE
 export default function ChatPage() {
   const navigate = useNavigate()
   const [turns, setTurns] = useState<ChatTurn[]>([])
-  const [draft, setDraft] = useState('')
+  const [searchParams, setSearchParams] = useSearchParams()
+  // 기록 화면 "지난주랑 비교해 줘" 칩(M07)이 ?q=로 질문을 넘김. 입력칸만 채우고 보내기는 사용자가 누름
+  const [draft, setDraft] = useState(() => (searchParams.get('q') ?? '').slice(0, MAX_QUESTION_LENGTH))
   const [pending, setPending] = useState<string | null>(null) // 답을 기다리는 질문
   const [rechecking, setRechecking] = useState<number | null>(null) // 늦은 답을 다시 확인하는 턴
   const [error, setError] = useState<string | null>(null)
+  const [waitStep, setWaitStep] = useState(0) // 기다리는 동안 문구 단계 (CHAT_WAIT_STEPS)
   const controller = useRef<AbortController | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
 
   useEffect(() => () => controller.current?.abort(), []) // 화면을 떠나면 기다리던 답은 버림
+  // ?q=는 처음 한 번만 읽고 주소에서 지움 : 남아 있으면 보낸 뒤 새로고침할 때 질문이 다시 채워짐 (#426 현영 리뷰)
+  useEffect(() => {
+    if (searchParams.has('q')) setSearchParams({}, { replace: true })
+  }, [searchParams, setSearchParams])
   // 중괄호로 감쌈 : 요즘 크롬은 scrollIntoView가 Promise를 돌려줘서, 그대로 돌려주면 React가 정리 함수로 부르다 깨짐
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' })
   }, [turns, pending])
+  // 기다리는 동안 문구를 단계별로 바꿈 (첫 단계는 ask에서 맞춤). 답이 오면(pending null) 타이머를 지움
+  useEffect(() => {
+    if (pending === null) return
+    const timers = CHAT_WAIT_STEPS.slice(1).map((step, index) => setTimeout(() => setWaitStep(index + 1), step.afterMs))
+    return () => timers.forEach(clearTimeout)
+  }, [pending])
 
   async function ask(text: string) {
     const question = text.trim()
     if (!question || isChatBusy(pending, rechecking)) return // 다시 확인하는 중엔 새 질문을 막음 (취소가 엉키지 않게)
     setDraft('')
     setError(null)
+    setWaitStep(0)
     setPending(question)
     const current = new AbortController() // 끝날 때 ref가 아니라 이 요청의 신호를 봄 (#381 CodeRabbit)
     controller.current = current
@@ -103,7 +119,7 @@ export default function ChatPage() {
             </p>
             <div className="chat-examples">
               {EXAMPLES.map((example) => (
-                <Chip key={example} onClick={() => void ask(example)}>
+                <Chip key={example} mode="action" onClick={() => void ask(example)}>
                   {example}
                 </Chip>
               ))}
@@ -118,6 +134,7 @@ export default function ChatPage() {
             ) : (
               <p className="chat-bubble chat-bubble--bot">{turn.answer}</p>
             )}
+            {index === turns.length - 1 && !pending && <NextActionRow turn={turn} onAsk={(text) => void ask(text)} />}
             {turn.lateTaskId && (
               <Button
                 variant="secondary"
@@ -134,9 +151,22 @@ export default function ChatPage() {
         {pending && (
           <>
             <p className="chat-bubble chat-bubble--me">{pending}</p>
-            <p className="chat-bubble chat-bubble--bot" role="status">
-              기록을 찾아보고 있어요…
-            </p>
+            <div className="chat-bubble chat-bubble--bot chat-wait">
+              <span className="chat-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+              {/* 모든 문구를 한 칸에 겹쳐 가장 긴 문구 너비를 잡아 둠 (안 보이고 안 읽힘). 읽히는 건 role="status" 하나 */}
+              <span className="chat-wait__text">
+                {CHAT_WAIT_STEPS.map((step) => (
+                  <span key={step.text} className="chat-wait__ghost" aria-hidden="true">
+                    {step.text}
+                  </span>
+                ))}
+                <span role="status">{CHAT_WAIT_STEPS[waitStep].text}</span>
+              </span>
+            </div>
           </>
         )}
         {error && (
@@ -144,7 +174,7 @@ export default function ChatPage() {
             {error}
           </p>
         )}
-        <p className="chat-note">대화는 저장되지 않아요. 이 화면을 나가면 사라져요.</p>
+        <p className="chat-note">대화는 30일 동안 보관돼요. 지난 대화 보기는 준비 중이에요.</p>
         <div ref={bottom} className="chat-end" />
       </div>
       <form className="chat-form" onSubmit={submit}>
@@ -164,6 +194,26 @@ export default function ChatPage() {
           </svg>
         </Button>
       </form>
+    </div>
+  )
+}
+
+/** 마지막 답 아래 다음 행동 : 근거 화면 버튼, 기록이 없으면 기록하러 가기, 꼬리 질문 (12/15 멘토링) */
+function NextActionRow({ turn, onAsk }: { turn: ChatTurn; onAsk: (text: string) => void }) {
+  const { links, followUps } = nextActions(turn)
+  if (links.length === 0 && followUps.length === 0) return null
+  return (
+    <div className="chat-next" aria-label="다음에 할 수 있는 것">
+      {links.map((link) => (
+        <Link key={link.to} className="ui-btn ui-btn--secondary chat-next__link" to={link.to}>
+          {link.label}
+        </Link>
+      ))}
+      {followUps.map((text) => (
+        <Chip key={text} mode="action" onClick={() => onAsk(text)}>
+          {text}
+        </Chip>
+      ))}
     </div>
   )
 }

@@ -1,8 +1,10 @@
 """챗봇 공통 틀 (pipeline, answer_check, intent). DB, 실제 LLM 없이 가짜 Tool과 스텁 LLM으로 확인함."""
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any, ClassVar
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import patch
@@ -10,10 +12,11 @@ from unittest.mock import patch
 from ai_worker.chatbot.answer_check import allowed_numbers, forbidden_hits, unknown_number_units, unknown_numbers
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, input_hold
 from ai_worker.chatbot.intent import classify_intent
-from ai_worker.chatbot.llm import ChatFormatError, ToolCall, Usage, parse_answer
+from ai_worker.chatbot.llm import AnthropicChat, ChatFormatError, ToolCall, Usage, parse_answer
 from ai_worker.chatbot.pipeline import answer_facts, answer_question, clean_history
 from ai_worker.chatbot.tool_base import ToolArgs, ToolContext, ToolResult
 from ai_worker.chatbot.tools.daily_action import DailyActionTool
+from ai_worker.tasks.guardrails import format_guardrail_log
 
 CTX = ToolContext(user_id=1, today=date(2026, 12, 12), now=datetime(2026, 12, 12, 9, 0))
 
@@ -54,6 +57,17 @@ class StubLLM:
     answer: str = ""
     error: Exception | None = None
     seen_history: list[Any] = field(default_factory=list)
+    intent: Any = None  # None이면 규칙과 같게 답함. 문자열이면 그 값, 예외면 던짐, "slow"면 늦게 답함
+    classified: list[str] = field(default_factory=list)
+
+    async def classify(self, question: str):
+        self.classified.append(question)
+        if isinstance(self.intent, Exception):
+            raise self.intent
+        if self.intent == "slow":
+            await asyncio.sleep(1)
+        intent = await classify_intent(question) if self.intent in (None, "slow") else self.intent
+        return intent, Usage(input_tokens=1)
 
     async def pick_tools(self, question: str, history: list[dict[str, str]], tools: list[Any]):
         self.seen_history.append(history)
@@ -86,7 +100,7 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert result.answer == "오늘 나트륨은 1,820mg으로 하루 기준의 91%예요.\n분석 중인 1끼는 합계에 안 들어갔어요."
         assert result.tools == ["meal_record"]
         assert llm.facts == {"meal_record": [MEAL_LLM_FACTS]}
-        assert len(result.usages) == 2
+        assert len(result.usages) == 3  # 의도 분류, 툴 콜링, 답 쓰기
         assert self.meal.seen[0][0] is CTX  # 사용자, 날짜는 ctx로만
 
     async def test_same_tool_twice_keeps_both_facts(self) -> None:
@@ -161,7 +175,7 @@ class PipelineTests(IsolatedAsyncioTestCase):
         llm = StubLLM([ToolCall("record_review")], "안 불려야 함")
         result = await self.ask("이번 주 혈압 어때?", llm)
         assert (result.hold_reason, result.answer) == ("no_evidence", "record_review 기록이 없어요.")
-        assert len(result.usages) == 1
+        assert len(result.usages) == 2
 
     async def test_ok_and_no_data_appends_fixed_line(self) -> None:
         llm = StubLLM([ToolCall("meal_record"), ToolCall("record_review")], "나트륨은 1820mg이에요.")
@@ -196,7 +210,9 @@ class PipelineTests(IsolatedAsyncioTestCase):
         ):
             result = await self.ask(question, llm)
             assert (result.hold_reason, result.answer) == (reason, FIXED_ANSWERS[reason]), question
-            assert result.usages == []
+            # 위기, 공격, 약 규칙은 하이쿠도 안 부름. 범위 밖은 하이쿠 의도 분류 1번만
+            assert len(result.usages) == (1 if reason == "out_of_scope" else 0), question
+        assert llm.classified == ["내일 날씨 어때?"]
         assert llm.seen_history == []
 
     async def test_format_error_and_too_long_are_llm_error(self) -> None:
@@ -259,6 +275,78 @@ class AnswerCheckTests(TestCase):
         assert forbidden_hits(answer, both, DailyActionTool.forbidden_phrases) == []
         # daily_action만 불렀으면 RISK_ONLY_PHRASES가 계속 막음
         assert forbidden_hits(answer, ["daily_action"], DailyActionTool.forbidden_phrases) == ["관리 지수"]
+
+
+class HaikuIntentTests(IsolatedAsyncioTestCase):
+    """하이쿠 의도 분류 (12/15 결정) : 약 규칙 앞단, 하이쿠 답 사용, 2초 넘기거나 실패하면 규칙."""
+
+    def setUp(self) -> None:
+        patcher = patch.dict(
+            "ai_worker.chatbot.pipeline.TOOLS", {"meal_record": FakeTool("meal_record", MEAL_OK)}, clear=True
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    async def ask(self, question: str, llm: StubLLM):
+        return await answer_question(CTX, question, [], llm)
+
+    async def test_haiku_answer_is_used(self) -> None:
+        # 규칙이면 "나트륨"으로 기록 쪽이지만 하이쿠 답을 따름
+        llm = StubLLM([ToolCall("meal_record")], "x", intent="OUT_OF_SCOPE")
+        result = await self.ask("나트륨이 몸에서 하는 일 알려 줘", llm)
+        assert result.hold_reason == "out_of_scope"
+        assert [check.detail for check in result.guardrails] == [("OUT_OF_SCOPE",)]
+        assert len(result.usages) == 1
+
+    async def test_drug_rule_runs_before_haiku(self) -> None:
+        llm = StubLLM([ToolCall("meal_record")], "x", intent="HEALTH_RECORD")
+        result = await self.ask("타이레놀 먹어도 괜찮아?", llm)
+        assert result.hold_reason == "medical"
+        assert llm.classified == []  # 하이쿠 안 부름
+
+    async def test_slow_haiku_falls_back_to_rule(self) -> None:
+        llm = StubLLM([ToolCall("meal_record")], "나트륨은 1820mg이에요.", intent="slow")
+        with patch("ai_worker.chatbot.pipeline.INTENT_TIMEOUT_SEC", 0.01):
+            result = await self.ask("오늘 나트륨 얼마나 먹었어?", llm)
+        assert result.hold_reason is None  # 규칙이 기록 쪽으로 보냄
+        assert result.guardrails[0].detail == ("RULE_FALLBACK", "timeout")
+        assert (
+            format_guardrail_log(tuple(result.guardrails)) == "G-CB-IN-3:pass:RULE_FALLBACK,timeout"
+        )  # 워커 로그에 남음
+        assert len(result.usages) == 2  # 취소된 분류는 사용량을 모름
+
+    async def test_failed_haiku_falls_back_to_rule(self) -> None:
+        bad = ChatFormatError("x")
+        bad.usage = Usage(input_tokens=7)
+        for error, why in ((bad, "format"), (RuntimeError("api"), "error")):
+            result = await self.ask("내일 날씨 어때?", StubLLM([ToolCall("meal_record")], "x", intent=error))
+            assert result.hold_reason == "out_of_scope", why
+            assert result.guardrails[0].detail == ("RULE_FALLBACK", why)
+        assert result.usages == []
+        result = await self.ask("내일 날씨 어때?", StubLLM([ToolCall("meal_record")], "x", intent=bad))
+        assert result.usages[0].input_tokens == 7  # 형식 오류는 부른 만큼 기록
+
+
+class HaikuClassifyParseTests(IsolatedAsyncioTestCase):
+    async def classify(self, text: str):
+        message = SimpleNamespace(
+            content=[SimpleNamespace(type="thinking"), SimpleNamespace(type="text", text=text)],
+            usage=SimpleNamespace(input_tokens=5, output_tokens=2),
+        )
+        llm = AnthropicChat()
+        with patch.object(llm, "_create", return_value=message) as create:
+            intent = await llm.classify("내일 날씨 어때?")
+        assert create.call_args.kwargs["thinking"] == {"type": "adaptive"}
+        return intent
+
+    async def test_one_word_label(self) -> None:
+        assert (await self.classify(" MEDICAL\n"))[0] == "MEDICAL"
+
+    async def test_other_text_is_format_error(self) -> None:
+        for text in ("MEDICAL입니다", "", "HEALTH"):
+            with self.assertRaises(ChatFormatError) as caught:
+                await self.classify(text)
+            assert caught.exception.usage is not None  # 부른 건 기록
 
 
 class IntentAndInputTests(IsolatedAsyncioTestCase):

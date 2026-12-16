@@ -16,6 +16,8 @@ export type HoldReason = 'crisis' | 'prompt_attack' | 'out_of_scope' | 'medical'
 export interface ChatAnswer {
   answer: string
   holdReason: HoldReason | null
+  /** 이번 답에 쓴 Tool 이름 (13-2 tools). 답 아래 다음 행동 버튼을 고르는 데 씀 */
+  tools?: string[]
   /** 기다리는 시간이 지나도 PENDING이면 실패로 확정하지 않고 작업 ID를 들고 있음 → "다시 확인하기"로 같은 답을 이어서 조회 (#375) */
   lateTaskId?: string
 }
@@ -58,6 +60,7 @@ interface AnswerBody {
   status: 'PENDING' | 'COMPLETED' | 'FAILED'
   answer: string | null
   hold_reason: HoldReason | null
+  tools?: string[]
 }
 
 const RECHECK_MS = 3000 // SSE 알림을 놓쳐도 이만큼마다 13-2를 직접 다시 봄 (waitForTask)
@@ -65,7 +68,7 @@ export const MAX_CHECKS = 20 // 3초 x 20 = 1분. 워커는 LLM 2번이라 보�
 export const MAX_WAIT_MS = 60_000 // 조회가 느려도 1분을 넘기지 않게 경과 시간으로도 끊음 (#381 CodeRabbit)
 
 function toAnswer(body: AnswerBody): ChatAnswer {
-  if (body.status === 'COMPLETED' && body.answer !== null) return { answer: body.answer, holdReason: body.hold_reason }
+  if (body.status === 'COMPLETED' && body.answer !== null) return { answer: body.answer, holdReason: body.hold_reason, tools: body.tools ?? [] }
   return { answer: FAILED_TEXT, holdReason: 'llm_error' } // 서버가 확정한 FAILED
 }
 

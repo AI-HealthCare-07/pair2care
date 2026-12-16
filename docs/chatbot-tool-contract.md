@@ -216,10 +216,10 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 | `health_age`, `health_age_compare` | 5-3 `health_age`가 있을 때. 범위 밖이면 "30세 미만 수준", "69세 초과 수준" | "50대 수준", "실제 나이보다 높게 나왔어요" | 건강 나이 카드 |
 | `factors[]` | 문장이 있는 요인이 하나라도 있을 때, 최대 3개 | `{"text": "체중(BMI)이 같은 성별 평균보다 높아요", "years": "+5~9살"}`. 5-3 `years`가 없으면 `text`만 | 요인 카드 |
 | `change`, `change_text` | 5-3 `previous.change`가 UP, DOWN일 때만. SAME, null이면 둘 다 없음. 오르내림과 달라진 응답을 한 문장으로 묶음(따로 넘기면 LLM이 오르내림만 말함, 12/14 운영 확인). 달라진 응답이 없으면 오르내림만 | `DOWN`, "지난번보다 관리 지수가 낮아졌어요. 달라진 응답: 체중 80 → 78.2kg" | 지난번 비교 (REQ-NFR-003, S-09) |
-| `checkup_lines` | 그 질환 검진 값이 있을 때 | 고혈압 = 혈압 한 줄, 당뇨 = 넣은 값마다 (공복혈당 → 당화혈색소) | `view.ts` checkupLines |
+| `checkup_lines` | 그 질환 검진 값이 있을 때 | 고혈압 = 혈압 한 줄, 당뇨 = 넣은 값마다 (공복혈당 → 당화혈색소). 검진 날짜가 있으면 줄마다 앞에 "2026년 5월 10일 검진 수치 기준으로 " | `view.ts` checkupLines, 날짜는 `labels.ts` checkupHeading |
 | `checkup_advice` | 그 질환 검진 기준(위와 같이 `checkup_bands`가 있을 때만)이 LOW, 없음이 아니고, 모델이 HIGH가 아니고, 고혈압 혈압 매우 높음이 아닐 때 | "보건소나 병원에서 한 번 확인해 보길 권해요" | `view.ts` shouldShowAdvice |
 
-- `checkup_date` (facts 맨 위) : `checkup_lines`가 있는 질환이 하나라도 있고 검진 날짜가 있을 때. "2026년 5월 10일"처럼 한국어 날짜로 (날짜 단위는 숫자 대조에서 빠짐)
+- 검진 날짜는 질환 칸 `checkup_lines` 앞에만 붙임 (한국어 날짜, 날짜 단위는 숫자 대조에서 빠짐). 12/15까지는 facts 맨 위 `checkup_date`로 따로 넘겼는데, LLM이 "검진 기준으로 관리 지수는 높음"처럼 설문으로 계산한 관리 지수에 날짜를 붙여 말해서 뺌 (12/15 운영 확인). 관리 중, 나이 범위 밖 일반 안내의 검진 줄은 날짜 없음
 - **넣지 않는 것** : 점수 숫자(퍼센트), 지난번 점수, 실제 나이, 검진 수치 원값, 계수, `user_id`
   - 12/9에 이 절에 "퍼센트도 facts에 넣음"으로 적었던 것을 12/12에 바꿈. 이유 : 지금 질환 카드는 게이지만 보이고 숫자는 화면 글로 안 나옴(`DiseaseCard.tsx`), 12/11 법률 검토에서 개인 판정 문구는 못 쓰고 통계 문구로 바꿀지 팀 결정 전. 문구가 정해지면 그 문장을 facts에 넣음
 
@@ -254,6 +254,30 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 - 정할 것 4 : 숫자 대조 범위 세부 (정수 반올림 허용, 문자열 속 숫자 모으는 방식)
 - 정할 것 5 : 코드 위치 최종 (지금은 워커로 가정), 요인 문장을 서버로 옮길 곳
 - 의도 분류 방식 : 규칙, 하이쿠, 가드레일 전용 모델 비교 (12/11)
-- `NoDataReason` 목록 : Tool 담당이 필요한 이유 추가 (식단 `FOOD_NOT_SELECTED`, `MEAL_ANALYZING` 12/9 추가, 챌린지 `NO_CHALLENGE`, `NO_CHALLENGE_IN_PERIOD` 12/10 지희 요청, 위험도 `PREDICTION_MISSING` 12/12 성은)
+- `NoDataReason` 목록 : Tool 담당이 필요한 이유 추가 (식단 `FOOD_NOT_SELECTED`, `MEAL_ANALYZING` 12/9 추가, 챌린지 `NO_CHALLENGE`, `NO_CHALLENGE_IN_PERIOD` 12/10 지희 요청, 위험도 `PREDICTION_MISSING` 12/12 성은, 설문 답 `SERVER_ONLY` 12/16 성은)
 - 정할 것 10 : 한 질문에 Tool 둘이 걸릴 때 (성은님 의견)
 - Tool 하나가 한 번에 돌려줄 facts 크기 상한 (2KB 정도 생각 중)
+
+## 9. 설문 답 Tool은 이렇게 (성은님)
+
+> 12/16 추가. 실제 코드는 `ai_worker/chatbot/tools/survey_answers.py`. 12/15 멘토링 "Tool을 최대한 많이 만들어 붙여 보기, '내 키가 몇이더라?'가 범위 밖으로 감"
+
+- 무엇 : "내가 설문에 뭐라고 답했지?", "나 담배 피운다고 했었나?"에 최근 설문 답을 답한 날짜와 같이 돌려줌. 읽기만 함
+- 인자 : `topic: Literal["BODY", "FAMILY", "ALCOHOL", "SMOKING", "CONDITION"] | None`. 없으면 진단 여부, 임신 여부를 뺀 전부
+- 조회 : 내 설문 행을 최신순으로 최대 50행 (3-3과 같은 `HealthProfileRepository.list_page`). 사용자는 `ToolContext`에서만
+- 글 : 문항 이름과 답은 마이 "내 건강 정보"(`frontend/src/survey/profileSummary.ts`)와 같은 글 (`display_text.py` `survey_answer_text`). 저장 코드(1, 2, 8, 9, 888)는 안 넘김. 건너뛴 값은 화면처럼 "마셔 본 적 없음", "해당 없음", 빈칸은 "응답 없음"
+- 날짜 : 문항마다 그 값을 실제로 물은 설문 날짜(KST). 주간 설문은 키, 가족력, 전자담배를 안 묻고 직전 값을 복사해서(`validation.py` resolve_answers), 최신 설문 날짜만 붙이면 그날 묻지 않은 답을 그날 답한 것처럼 말하게 됨. 50행 안에서 물은 설문을 못 찾으면 날짜를 지어내지 않고 "이전 설문"
+
+**결과가 나뉘는 경우**
+
+| 경우 | status, reason | facts | 답 |
+| --- | --- | --- | --- |
+| 설문 없음 | `no_data`, `NO_SURVEY` | 없음 | `fallback_text` : "아직 설문 기록이 없어요. 설문을 하면 답한 내용을 같이 볼 수 있어요." |
+| `topic`이 `CONDITION` | `no_data`, `SERVER_ONLY` | `lines` : 진단, 임신 서버 문장 + 다음 행동 | `fallback_text` : `lines` 그대로 (LLM 안 부름) |
+| 그 밖 | `ok` | `date_info.today`, `surveys[]`, `not_counted` | LLM 답. 검사에 걸리면 `fallback_text` |
+
+- `surveys[]` 한 칸 : `{"source": "12월 10일 주간 설문", "answers": [{"name": "몸무게", "value": "78.2kg"}]}`. 날짜를 다른 답에 잘못 붙이지 않게 물은 설문마다 묶음 (날짜 숫자는 숫자 대조에서 빠짐)
+- `not_counted` : `topic`이 없으면 진단, 임신 서버 문장("12월 10일 주간 설문에서 고혈압 진단 '아니요', 당뇨 진단 '아니요'로 답했어요."), 끝에 늘 다음 행동("바뀐 내용은 마이의 '건강 설문 수정'에서 고칠 수 있어요.")
+- 진단 여부, 임신 여부를 LLM에 안 넘기는 이유 : 공통 금지어(7절)에 "진단"이 있어 LLM이 옮겨 쓰면 늘 막힘. 위험도 Tool도 진단, 임신 이유는 LLM 없이 서버 문장. 대신 `CONDITION`만 물은 턴은 가드레일 로그에 "근거 없음"(`G-CB-IN-6`)으로 집계됨
+- **넣지 않는 것** : 저장 코드, 국건영 변수 이름, 설문 행 id, `user_id`, 관리 지수, 건강 나이(위험도 Tool 몫)
+- `forbidden_phrases` : 없음 (공통 금지어로 충분)

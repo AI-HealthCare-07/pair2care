@@ -1,9 +1,9 @@
-"""10장 식단 API (10-1 사진 올리기, 10-4 상세, 10-5 음식·인분 고르기)."""
+"""10장 식단 API (10-1 사진 올리기, 10-3 하루 목록, 10-4 상세, 10-5 음식·인분 고르기)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 
 from app.dependencies.security import get_request_user
 from app.dtos.meals import MealUpdateRequest
@@ -25,6 +25,16 @@ async def upload_meal(
 ) -> dict[str, Any]:
     """10-1 사진 올리기. 202 {meal_id, task_id, status}, 큐 등록 실패 503 (api.md 10-1)."""
     return await service.upload(user.id, image, eaten_at)
+
+
+@meal_router.get("")
+async def list_meals(
+    day: Annotated[date, Query(alias="date")],
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[MealService, Depends(MealService)],
+) -> dict[str, Any]:
+    """10-3 하루 식단 목록 (KST 그날, eaten_at 순, 커서 없음). date는 필수, 없거나 날짜가 아니면 422."""
+    return await service.list_day(user.id, day)
 
 
 async def get_owned_meal(meal_id: int, user: Annotated[User, Depends(get_request_user)]) -> Meal:
