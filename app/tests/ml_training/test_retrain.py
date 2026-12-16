@@ -725,6 +725,7 @@ def test_brier_samples_skip_candidates_that_failed_any_round() -> None:
 
     candidates = {
         "good": lambda train_x, train_y, test_x: np.where(labels[test_x.index] == 1, 0.8, 0.2),
+        "good_copy": lambda train_x, train_y, test_x: np.where(labels[test_x.index] == 1, 0.8, 0.2),
         "flat": lambda train_x, train_y, test_x: np.full(len(test_x), 0.5),
         "flat_copy": lambda train_x, train_y, test_x: np.full(len(test_x), 0.5),
         "sometimes": sometimes,
@@ -735,8 +736,11 @@ def test_brier_samples_skip_candidates_that_failed_any_round() -> None:
     second = brier_samples(oob, data.y, data.person, n_rounds=200, seed=17)
 
     assert oob.failed_rounds["sometimes"] == 1
-    assert set(first) == {"good", "flat", "flat_copy"}
-    # 짝지은 비교: 회차마다 모든 후보를 같은 줄로 재야 예측이 같은 두 후보의 Brier가 회차마다 똑같음
+    assert set(first) == {"good", "good_copy", "flat", "flat_copy"}
+    # 짝지은 비교: 회차마다 모든 후보를 같은 줄로 재야 예측이 같은 두 후보의 Brier가 회차마다 똑같음.
+    # 0.5 고정 후보는 어떤 줄을 뽑아도 Brier가 0.25라 짝을 못 지어도 같게 나옴 → 예측이 사람마다 다른 후보로 봄 (12/16)
+    assert np.std(first["good"]) > 0  # 뽑힌 줄에 따라 값이 달라지는 후보여야 이 확인이 의미 있음
+    assert np.array_equal(first["good"], first["good_copy"])
     assert np.array_equal(first["flat"], first["flat_copy"])
     assert all(len(values) == 200 and np.all(np.isfinite(values)) for values in first.values())
     assert np.median(first["good"]) < np.median(first["flat"])
@@ -889,6 +893,21 @@ def test_check_pair_calibration_is_undecided_when_slope_cannot_be_computed() -> 
     label = pd.Series([1, 0] * 300)
 
     result = check_pair_calibration(single_round_oob(np.full(600, 0.5)), CHOSEN, label, person, n_rounds=50)
+
+    assert result.uncomputable_rounds > 0
+    assert result.judgement == Judgement.UNDECIDED
+
+
+def test_check_pair_calibration_is_undecided_when_labels_are_one_sided_in_some_round() -> None:
+    # 위험 쌍이 1명뿐 → 그 사람이 안 뽑힌 회차는 정답이 정상만 있어 기울기를 잴 수 없음.
+    # 그 회차를 빼고 판정하지 않고 계산 불가로 셈 → 한 번이라도 나오면 판단 불가 (12/10 결정, 12/16 독립 리뷰 2번)
+    rng = np.random.default_rng(21)
+    person = pd.Series(np.arange(200))
+    probability = 1 / (1 + np.exp(-rng.normal(-5.3, 0.5, 200)))  # 평균 예측이 실제 위험 비율(1/200)과 비슷
+    label = pd.Series(np.zeros(200, dtype=int))
+    label.iloc[0] = 1
+
+    result = check_pair_calibration(single_round_oob(probability), CHOSEN, label, person, n_rounds=50)
 
     assert result.uncomputable_rounds > 0
     assert result.judgement == Judgement.UNDECIDED
@@ -1135,6 +1154,31 @@ def test_check_health_age_fails_when_age_coefficient_is_not_positive() -> None:
     assert result.judgement == Judgement.FAIL
 
 
+def test_check_health_age_is_undecided_when_only_a_fold_cannot_compute(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 배포될 모델은 나이 계수가 양수인데 5조각 중 한 조각만 0 이하 → 정확도만 잴 수 없음 → 탈락이 아니라 판단 불가
+    # (지금 방식 조각이 그럴 때와 같은 처리, 12/16 독립 리뷰 1번). 단조 검사는 배포될 모델로 그대로 셈
+    knhanes_x, knhanes_y = make_strong_signal_inputs(3000, seed=40)
+    pairs = make_strong_signal_pairs(400, seed=41)
+    means_by_sex = read_model_file(Disease.DIABETES)["means_by_sex"]
+    original = retrain_module.out_of_fold_health_ages
+    calls: list[int] = []
+
+    def first_fold_fails(*args: Any) -> np.ndarray | None:
+        calls.append(1)
+        return None if len(calls) == 1 else original(*args)  # 첫 호출 = 새 모델 5조각
+
+    monkeypatch.setattr(retrain_module, "out_of_fold_health_ages", first_fold_fails)
+
+    result = check_health_age(
+        "refit_with_knhanes", knhanes_x, knhanes_y, pairs, DISEASES["diabetes"], means_by_sex, n_bootstrap=10
+    )
+
+    assert result.is_computable
+    assert result.monotonic_violations == 0
+    assert np.isnan(result.gap)
+    assert result.judgement == Judgement.UNDECIDED
+
+
 def test_health_age_gap_matches_hand_calculation() -> None:
     # 가상 남자 5명. 기준 위험 = 같은 성별 ±2살 실제 위험 (40, 41세: 40–42세 3명 중 2명 = 2/3, 52세: 52세 1명 = 0)
     # 5번째(건강 나이 75)는 69세 초과라 비교에서 빠짐
@@ -1156,6 +1200,39 @@ def test_count_monotonic_violations_counts_people_whose_health_age_drops() -> No
     v2_spec = read_model_file(Disease.DIABETES)
     broken_spec = v2_spec | {"coefficients": v2_spec["coefficients"] | {"bmi": -0.05}}
     x, _ = make_fake_inputs(300, seed=44)
+    means_by_sex = v2_spec["means_by_sex"]
+
+    v2_count = count_monotonic_violations(LogisticModel.from_dict(v2_spec), x, means_by_sex, DIABETES_FAMILY_FIELDS)
+    broken_count = count_monotonic_violations(
+        LogisticModel.from_dict(broken_spec), x, means_by_sex, DIABETES_FAMILY_FIELDS
+    )
+
+    assert v2_count == 0
+    assert broken_count > 0
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        "smoking_current",
+        "alcohol_frequency",
+        "alcohol_amount",
+        "father_diabetes_history",
+        "mother_diabetes_history",
+        "sibling_diabetes_history",
+    ],
+)
+def test_count_monotonic_violations_checks_every_risk_input(column: str) -> None:
+    # 단조 검사가 BMI뿐 아니라 흡연, 음주 2개, 당뇨 가족력 3개 모두 보는지: 하나씩 계수를 음수로 바꾸면 위반이 생겨야 함.
+    # make_fake_inputs는 음주, 어머니, 형제 가족력이 0 고정이라 여기서 값을 골고루 채움 (12/16 독립 리뷰 3번)
+    v2_spec = read_model_file(Disease.DIABETES)
+    broken_spec = v2_spec | {"coefficients": v2_spec["coefficients"] | {column: -0.5}}
+    x, _ = make_fake_inputs(300, seed=44)
+    rng = np.random.default_rng(45)
+    x["alcohol_frequency"] = rng.integers(0, 7, len(x))
+    x["alcohol_amount"] = rng.integers(0, 6, len(x))
+    for field in DIABETES_FAMILY_FIELDS:
+        x[field] = rng.integers(0, 2, len(x))
     means_by_sex = v2_spec["means_by_sex"]
 
     v2_count = count_monotonic_violations(LogisticModel.from_dict(v2_spec), x, means_by_sex, DIABETES_FAMILY_FIELDS)
