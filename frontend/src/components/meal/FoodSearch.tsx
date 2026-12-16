@@ -4,16 +4,18 @@
 
 import { useEffect, useState } from 'react'
 import { mealsApi } from '../../api/mealsApi'
-import { MealApiError, type Food } from '../../api/meals'
+import { isMealFeatureMissing, MealApiError, type Food } from '../../api/meals'
 import Input from '../common/Input'
 import { servingText } from './mealFormat'
 
 interface Props {
   onSelect: (food: Food) => void
   onClose: () => void
+  /** 검색 API가 서버에 아직 없음(404). 다시 그려도 바뀌지 않는 함수로 넘겨야 검색이 되풀이되지 않음 */
+  onUnavailable: () => void
 }
 
-export default function FoodSearch({ onSelect, onClose }: Props) {
+export default function FoodSearch({ onSelect, onClose, onUnavailable }: Props) {
   const [query, setQuery] = useState('')
   const [foods, setFoods] = useState<Food[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -29,14 +31,16 @@ export default function FoodSearch({ onSelect, onClose }: Props) {
           setError(null)
         }
       } catch (err) {
-        if (!cancelled) setError(err instanceof MealApiError ? err.message : '음식 목록을 불러오지 못했어요.')
+        if (cancelled) return
+        if (isMealFeatureMissing(err)) onUnavailable()
+        else setError(err instanceof MealApiError ? err.message : '음식 목록을 불러오지 못했어요.')
       }
     }, query ? 250 : 0)
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [query])
+  }, [query, onUnavailable])
 
   return (
     <div className="meal-search">
