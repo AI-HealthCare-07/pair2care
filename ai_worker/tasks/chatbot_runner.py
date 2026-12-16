@@ -77,15 +77,21 @@ async def run_chatbot(task: TaskMessage, llm: ChatLLM | None = None) -> None:
         await redis.delete(question_key(task.task_id))  # 못 지워도 TTL 10분이 안전장치
 
 
-# 질문 자체가 민감정보(위기 표현)이거나 보관할 이유가 없는(공격 문장) 턴은 DB에 안 남김 (api.md 13-3 3번)
-NOT_SAVED_HOLDS = frozenset({"crisis", "prompt_attack"})
+# DB에 안 남기는 턴 (api.md 13-3 3번) : 질문 자체가 민감정보(위기 표현), 보관할 이유가 없는 공격 문장,
+# 답을 못 만든 턴(llm_error, #444 현지 리뷰)
+NOT_SAVED_HOLDS = frozenset({"crisis", "prompt_attack", "llm_error"})
 
 
 async def _save_message(task: TaskMessage, question: str, result: ChatAnswer) -> None:
-    """chat:a를 쓰기 전에 저장 : 실패하면 재시도가 다시 처리함. 같은 task_id면 한 행만 (XAUTOCLAIM으로 두 번 와도)."""
+    """chat:a를 쓰기 전에 저장 : 실패하면 재시도가 다시 처리함. 같은 task_id면 한 행.
+
+    다시 처리할 때 답이 달라질 수 있어서 새 답으로 덮어씀 → DB와 13-2가 같은 답 (CodeRabbit #447).
+    이번에 저장 안 하는 턴이면 앞 시도에서 남긴 행을 지움.
+    """
     if result.hold_reason in NOT_SAVED_HOLDS:
+        await ChatMessage.filter(task_id=task.task_id).delete()
         return
-    await ChatMessage.get_or_create(
+    await ChatMessage.update_or_create(
         task_id=task.task_id,
         defaults={
             "user_id": task.user_id,
@@ -133,4 +139,7 @@ async def chatbot_status(task: TaskMessage, *, mark_failed: bool = False) -> str
             await redis.set(answer_key(task.task_id), json.dumps(stored), xx=True, keepttl=True)
             await redis.decr(daily_count_key(task.user_id, task.created_at))
             await redis.delete(question_key(task.task_id))
+            # 앞 시도에서 저장만 되고 chat:a 쓰기에서 실패한 행이 남지 않게 (FAILED 턴은 저장 안 함, CodeRabbit #447)
+            await _init_db()
+            await ChatMessage.filter(task_id=task.task_id).delete()
         return str(stored.get("status"))

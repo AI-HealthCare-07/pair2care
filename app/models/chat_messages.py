@@ -8,13 +8,12 @@ if TYPE_CHECKING:
 
 
 class ChatHoldReason(StrEnum):
-    """저장하는 멈춤 이유 (api.md 13-2). crisis, prompt_attack 턴은 저장하지 않아서 없음 (13-3 3번)."""
+    """저장하는 멈춤 이유 (api.md 13-2). crisis, prompt_attack, llm_error 턴은 저장하지 않아서 없음 (13-3 3번)."""
 
     OUT_OF_SCOPE = "out_of_scope"
     MEDICAL = "medical"
     NO_EVIDENCE = "no_evidence"
     ANSWER_CHECK_FAILED = "answer_check_failed"
-    LLM_ERROR = "llm_error"
 
 
 class ChatMessage(models.Model):
