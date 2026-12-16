@@ -49,6 +49,7 @@
 - [chatbot-flow.html](chatbot-flow.html) : 챗봇 답이 나오는 흐름 (검사 네 곳과 멈출 때 정해진 답, `ai_worker/chatbot/pipeline.py` 기준)
 - [meal-flow.html](meal-flow.html) : 식단 사진 기록 흐름 (사진 점검, 저장과 작업 넣기, 분류, 후보 고르기, 직접 고르기(예정), api.md 10장 기준)
 - [ocr-flow.html](ocr-flow.html) : 건강검진 결과지 인식 흐름 (10분만 맡기기, PDF와 CLOVA 갈래, 개인정보 가리기, 숫자 대조, api.md 4-6 기준)
+- [prediction-flow.html](prediction-flow.html) : 관리 지수 예측 흐름 (임신, 모델 대상 판단, 로지스틱 계산, 검진 기준표 판정, 한 번에 저장과 다시 계산, api.md 5-0·5-1·5-5 기준)
 
 ## 프로필을 바꿀 때
 `docs/diagrams/pair2care-profile.md`를 고치는 PR을 올리고, 머지되면 각자 3번 복사를 다시 함.
