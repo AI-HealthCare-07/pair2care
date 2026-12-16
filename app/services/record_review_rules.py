@@ -28,7 +28,8 @@ SEVERE_BP_TEXT: Final = "180/120 이상"
 GLUCOSE_HIGH_TEXT: Final = f"{GLUCOSE_HIGH} 이상"
 GLUCOSE_LOW_TEXT: Final = f"{GLUCOSE_LOW} 미만"
 # LLM에 넘기는 기준값에 붙이는 뜻. 값만 넘기면 "당뇨 기준"처럼 읽힘 (12/15 성은 배포 점검, 당뇨 진단 기준은 공복 126)
-ALERT_MEANING: Final = " (다시 재 보기를 권하는 값, 진단 기준 아님)"
+# "진단"은 답 검사 금지어라 쓰지 않음 (#437 리뷰)
+ALERT_MEANING: Final = " (다시 재 보기를 권하는 값이에요. 병을 가리는 기준은 아니에요)"
 
 # 기록 화면 안내 카드와 같은 문구 (frontend GlucoseAlertCard.tsx, #349). 고칠 때 두 곳을 같은 PR에서
 GLUCOSE_HIGH_GUIDE: Final = "공복이나 식후 2시간에 한 번 더 재 보시고, 다시 재도 높으면 진료를 받아 보세요."

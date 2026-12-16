@@ -226,7 +226,7 @@ def test_alert_rules_put_thresholds_into_facts_for_number_check() -> None:
     glucose = review_facts(glucose_rows, [], THIS_MONDAY, TODAY, "this_week", None).facts
 
     # 기준값만 말하면 "당뇨 기준"처럼 읽혀서 뜻을 같이 넘김 (12/15 성은 배포 점검: 당뇨 기준은 공복 126)
-    meaning = " (다시 재 보기를 권하는 값, 진단 기준 아님)"
+    meaning = " (다시 재 보기를 권하는 값이에요. 병을 가리는 기준은 아니에요)"
     assert bp["alert_rules"] == {"severe_bp": "180/120 이상" + meaning}
     assert "alert_rules" not in steps
     assert glucose["alert_rules"] == {"glucose_high": "300 이상" + meaning, "glucose_low": "70 미만" + meaning}
