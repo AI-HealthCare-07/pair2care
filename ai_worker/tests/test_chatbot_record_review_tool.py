@@ -97,7 +97,16 @@ class RecordReviewToolTests(IsolatedAsyncioTestCase):
         assert result == ToolResult(
             "record_review",
             "no_data",
-            {"period": "this_week", "week": "12월 7일 ~ 12월 13일", "log_type": "WEIGHT"},
+            {
+                "period": "this_week",
+                "week": "12월 7일 ~ 12월 13일",
+                "date_info": {
+                    "today": "12월 9일 수요일",
+                    "days_passed": "이번 주 3일째 (12월 7일 ~ 12월 9일)",
+                    "not_yet": "12월 10일 ~ 12월 13일",
+                },
+                "log_type": "WEIGHT",
+            },
             "NO_RECORD",
         )
         assert tool.fallback_text(result) == (
@@ -183,3 +192,11 @@ def test_answer_prompt_keeps_alert_meaning() -> None:
 def test_alert_meaning_passes_answer_check() -> None:
     # 뜻 문장을 LLM이 그대로 쓰면 금지어 검사("진단" 등)에 걸려 기본 문장으로 바뀌던 것 (#437 지연, CodeRabbit)
     assert forbidden_hits(ALERT_MEANING, ["record_review"], RecordReviewTool.forbidden_phrases) == []
+
+
+def test_answer_prompt_reads_date_info() -> None:
+    # LLM은 오늘을 모름 → facts의 date_info로 오늘과 아직 안 온 날을 알려 줌 (12/15 멘토링)
+    prompt = (Path(__file__).parents[1] / "prompts" / "chatbot_answer.txt").read_text(encoding="utf-8")
+
+    assert "date_info.today" in prompt
+    assert "date_info.not_yet" in prompt
