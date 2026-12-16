@@ -35,6 +35,7 @@ Every token is referred to by **semantic role**, not by its hex value. Type refe
 | `accent` | Focal / 1–2 max per diagram | `#5b5be8` (app accent violet) | `#a5a5ff` |
 | `accent-tint` | Fill for accent-bordered boxes | `#eef0ff` (app select bg) | `rgba(165,165,255,0.14)` |
 | `link` | HTTP/API calls, external arrows | `#1e3bd6` (app primary blue) | `#8fa2ff` |
+| `danger` | Stopped / error / hold nodes: border only, keep the fill | `#b3261e` (app error red) | `#f2a49b` |
 
 > **Brand palette source:** this skin maps to a five-color brand palette: `jet-black #2d3142`, `silver #bfc0c0`, `white-smoke #f5f5f5`, `atomic-tangerine`, `blue-slate #4f5d75`. The light `accent` is not the raw brand tangerine. Raw atomic-tangerine reads 2.86:1 on `paper`, too faint for an arrow or a label, so the skin uses `#bf4520`, the same hue darkened until it clears 4.5:1 as text. The `soft`, `rule`, and `link` tokens are derived (a darker slate, ink at opacity, and a saturated variant in the blue-slate hue family) to cover roles the brand palette doesn't name directly. Every derived value is held to the contrast contract below.
 
