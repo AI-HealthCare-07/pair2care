@@ -1,0 +1,176 @@
+"""Locust 쓰기·AI 부하 테스트 (로컬 전용, 12/15 멘토링 : 쓰기와 AI 경로까지, 레이트 리밋 끈 것/켠 것, 처리량과 메모리 한계).
+
+읽기 전용 scripts/locustfile.py와 따로 둠. 이 파일은 계정을 만들고 기록을 저장해서 **로컬 주소에서만** 돌아감 (운영 주소면 시작 전에 멈춤).
+
+준비 (로컬)
+    envs/.local.env에 LLM_MOCK_DELAY_MS=400 → docker compose up -d (ai-worker 포함, #450 LLM 모킹)
+    다른 터미널에서 메모리 기록 : scripts/loadtest_docker_stats.sh > /tmp/docker-stats.csv
+
+실행 (의존성은 uvx로 그때만 받음, uv.lock 안 바뀜)
+    # 레이트 리밋 켠 것 (nginx 거침)
+    uvx --from locust locust -f scripts/locustfile_write.py --headless --host http://localhost \
+        --html /tmp/locust-write-on.html --csv /tmp/locust-write-on
+    # 레이트 리밋 끈 것 (FastAPI로 바로)
+    uvx --from locust locust -f scripts/locustfile_write.py --headless --host http://localhost:8000 \
+        --html /tmp/locust-write-off.html --csv /tmp/locust-write-off
+
+- 시작할 때 테스트 계정 LOCUST_ACCOUNTS개(기본 20)를 가입시킴 : loadtest-<실행 id>-<번호>@example.com, 비밀번호는 실행마다
+  새로 만들고 어디에도 찍지 않음. 가입 응답이 토큰을 줘서 로그인 제한(IP당 1분 30번)을 안 거침
+- 챗봇 하루 50번 제한이 사용자당이라 계정을 나눠 씀 (가상 사용자 i는 계정 i % LOCUST_ACCOUNTS)
+- 챗봇은 질문(13-1) → 답(13-2)을 0.5초마다 확인해서 "13 챗봇 왕복"으로 따로 셈 (워커 처리 시간까지)
+- 결과지 인식(4-6)은 CLOVA OCR(외부 API)도 불러서 이번엔 뺌 (LLM 모킹은 LLM만 대신함)
+- 단계 : 5명 → 10명 → 20명, 단계마다 60초 (LOCUST_STEPS, LOCUST_STEP_SECONDS)
+"""
+
+import itertools
+import os
+import secrets
+import time
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, Final
+from urllib.parse import urlparse
+
+import requests
+from locust import HttpUser, LoadTestShape, between, events, task  # type: ignore[import-not-found]
+from locust.exception import StopUser  # type: ignore[import-not-found]
+
+LOCAL_HOSTS: Final = {"localhost", "127.0.0.1", "host.docker.internal"}
+ACCOUNTS = int(os.environ.get("LOCUST_ACCOUNTS", "20"))
+STEPS = [int(users) for users in os.environ.get("LOCUST_STEPS", "5,10,20").split(",")]
+STEP_SECONDS = int(os.environ.get("LOCUST_STEP_SECONDS", "60"))
+if STEP_SECONDS <= 0 or not STEPS or min(STEPS) <= 0 or ACCOUNTS <= 0:
+    raise SystemExit("LOCUST_STEP_SECONDS, LOCUST_STEPS, LOCUST_ACCOUNTS는 0보다 큰 수여야 해요.")
+
+TERMS_VERSION: Final = "v1.0"  # app/core/config.py TERMS_VERSION과 같아야 함 (다르면 가입 409)
+CHAT_QUESTIONS: Final = ("이번 주 혈압 어땠어?", "지난주 걸음 수 어땠어?", "이번 주에 기록 안 한 날 있어?")
+CHAT_POLL_SECONDS: Final = 0.5
+CHAT_TIMEOUT_SECONDS: Final = 30.0
+
+SHARED: dict[str, Any] = {"tokens": []}
+NEXT_USER = itertools.count()
+
+
+def is_local(host: str) -> bool:
+    return (urlparse(host).hostname or "") in LOCAL_HOSTS
+
+
+def test_password() -> str:
+    # 2-1 규칙 : 8자 이상, 영문·숫자·특수문자 각 1개 이상
+    return f"Lt{secrets.token_hex(8)}9!"
+
+
+def signup_body(email: str, password: str) -> dict[str, Any]:
+    return {
+        "email": email,
+        "password": password,
+        "nickname": "부하테스트",
+        "gender": "MALE",
+        "birthday": "1980-01-01",
+        "consents": [
+            {"agreement": kind, "version": TERMS_VERSION, "is_agreed": True}
+            for kind in ("TERMS", "PRIVACY", "SENSITIVE_HEALTH")
+        ],
+    }
+
+
+@events.test_start.add_listener
+def create_accounts(environment: Any, **_: Any) -> None:
+    if not is_local(environment.host or ""):
+        raise SystemExit(
+            "쓰기 부하 테스트는 로컬 주소(localhost)에서만 돌려요. 운영은 scripts/locustfile.py(읽기 전용)를 써 주세요."
+        )
+    run_id = secrets.token_hex(3)
+    tokens = []
+    try:
+        for number in range(ACCOUNTS):
+            email = f"loadtest-{run_id}-{number}@example.com"
+            response = requests.post(
+                environment.host + "/api/v1/auth/signup", json=signup_body(email, test_password()), timeout=10
+            )
+            if response.status_code != 201:
+                raise SystemExit(f"테스트 계정 가입 실패 ({response.status_code})")
+            tokens.append(response.json()["access_token"])
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        raise SystemExit(f"준비 실패: {type(exc).__name__}") from exc
+    SHARED["tokens"] = tokens
+
+
+class AppUser(HttpUser):  # type: ignore[misc]
+    """기록하고, 챗봇에 묻고, 화면을 여는 사용자."""
+
+    wait_time = between(1, 3)
+
+    def on_start(self) -> None:
+        if not SHARED["tokens"]:
+            raise StopUser()
+        token = SHARED["tokens"][next(NEXT_USER) % len(SHARED["tokens"])]
+        self.client.headers["Authorization"] = f"Bearer {token}"
+
+    def check(self, response: Any, ok: tuple[int, ...]) -> None:
+        if response.status_code == 429:
+            response.failure("429 레이트 리밋")
+        elif response.status_code >= 500:
+            response.failure(f"{response.status_code} 서버 오류")
+        elif response.status_code not in ok:
+            response.failure(f"{response.status_code}")
+
+    @task(3)
+    def save_blood_pressure(self) -> None:
+        """6-1 기록 저장 (쓰기). 값은 정상 범위 안에서."""
+        body = {
+            "log_type": "BLOOD_PRESSURE",
+            "value": 118 + secrets.randbelow(20),
+            "value2": 76 + secrets.randbelow(10),
+        }
+        with self.client.post("/api/v1/health-logs", json=body, name="6-1 혈압 저장", catch_response=True) as response:
+            self.check(response, (200, 201))
+
+    @task(3)
+    def open_records(self) -> None:
+        """방금 쓴 기록을 읽는 화면 (7-3 요약, 6-2 혈압 2주)."""
+        today = date.today()
+        with self.client.get("/api/v1/dashboard/summary", name="7-3 요약 카드", catch_response=True) as response:
+            self.check(response, (200,))
+        path = f"/api/v1/health-logs?log_type=BLOOD_PRESSURE&from={today - timedelta(days=13)}&to={today}"
+        with self.client.get(path, name="6-2 혈압 기록(2주)", catch_response=True) as response:
+            self.check(response, (200,))
+
+    @task(2)
+    def ask_chatbot(self) -> None:
+        """13-1 질문 → 13-2 답이 COMPLETED/FAILED가 될 때까지 확인. 왕복 시간을 따로 셈."""
+        started = time.perf_counter()
+        body = {"question": secrets.choice(CHAT_QUESTIONS), "history": []}
+        with self.client.post("/api/v1/chat/questions", json=body, name="13-1 질문", catch_response=True) as response:
+            self.check(response, (200, 202))
+            if response.status_code != 202:
+                return
+            task_id = response.json()["task_id"]
+        status = "PENDING"
+        while status == "PENDING" and time.perf_counter() - started < CHAT_TIMEOUT_SECONDS:
+            time.sleep(CHAT_POLL_SECONDS)
+            with self.client.get(
+                f"/api/v1/chat/answers/{task_id}", name="13-2 답 확인", catch_response=True
+            ) as response:
+                self.check(response, (200,))
+                if response.status_code != 200:
+                    return
+                status = response.json()["status"]
+        events.request.fire(
+            request_type="CHAT",
+            name="13 챗봇 왕복(질문~답)",
+            response_time=(time.perf_counter() - started) * 1000,
+            response_length=0,
+            exception=None if status == "COMPLETED" else RuntimeError(f"답 상태 {status}"),
+            context={},
+            started_at=datetime.now(UTC).timestamp(),
+        )
+
+
+class StepShape(LoadTestShape):  # type: ignore[misc]
+    """5명 → 10명 → 20명처럼 단계별로 늘리고, 단계마다 STEP_SECONDS초 유지."""
+
+    def tick(self) -> tuple[int, float] | None:
+        step = int(self.get_run_time() // STEP_SECONDS)
+        if step >= len(STEPS):
+            return None
+        return STEPS[step], 5.0
