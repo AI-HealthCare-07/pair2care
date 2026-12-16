@@ -150,7 +150,7 @@ export default function ChatPage() {
             {error}
           </p>
         )}
-        <p className="chat-note">대화는 저장되지 않아요. 이 화면을 나가면 사라져요.</p>
+        <p className="chat-note">대화는 30일 동안 보관돼요. 지난 대화 보기는 준비 중이에요.</p>
         <div ref={bottom} className="chat-end" />
       </div>
       <form className="chat-form" onSubmit={submit}>
