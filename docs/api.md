@@ -1220,7 +1220,7 @@ S-21 · REQ-FOOD-001
 | 필드 | 규칙 |
 |---|---|
 | image | 필수. jpg / png / webp (정할 것 16번, 11/23 확정). 실제 형식은 Pillow가 읽은 값으로 보고 파일 이름·Content-Type은 보지 않음, 아니면 422 `"jpg, png, webp 사진만 올릴 수 있어요."`. 최대 10MB(10 × 1024 × 1024바이트), 넘으면 **413** `"사진은 10MB까지 올릴 수 있어요."`. 아이폰 HEIC는 프론트에서 jpg로 바꿔 올림 |
-| eaten_at | 선택. 없으면 지금(KST). 시간대가 없으면 KST로 봄. 지금보다 미래면 422 `"먹은 시간은 지금 이후로 할 수 없어요."`, 날짜 형식이 아니면 422 (FastAPI 기본) |
+| eaten_at | 선택. 없으면 지금(KST). 시간대가 없으면 KST로 봄. 지금보다 미래면 422 `"먹은 시간은 지금 이후로 할 수 없어요."`, 날짜 형식이 아니면 422 (FastAPI 기본). 화면(S-21)의 빈 끼니 "+ 기록" 칸은 지난 끼니면 대표 시각(아침 08:00, 점심 12:30, 저녁 18:30)을 보내고, 지금 끼니와 "식단 사진 올리기" 버튼은 안 보냄. 아직 안 온 끼니(점심 11시, 저녁 16시 전)는 올리지 않고 안내만 함 |
 
 **크기 제한 두 겹** (12/10 협의)
 - nginx : `location = /api/v1/meals`만 요청 본문 11MB (`client_max_body_size 11m`, `infra/nginx` conf 3개 모두. 10MB 사진 + multipart 머리말 여유). 넘으면 앱까지 보내지 않고 **413** `{"detail": "사진은 10MB까지 올릴 수 있어요."}` (429 `@rate_limited`처럼 JSON, FastAPI 413과 같은 문구). 다른 API는 nginx 기본 1MB 그대로. 이 location에도 `/api/`와 같은 횟수 제한(429 JSON)을 둠
@@ -1464,7 +1464,7 @@ S-22, S-23 · REQ-FOOD-001~003
 ```
 - `candidates`: `COMPLETED`일 때 확률 높은 순 5개, 그 전·`FAILED`면 null. `score`는 0~1 (소수 셋째 자리)
 - `food`: 고르기 전엔 null. 고른 뒤엔 `foods` 행 요약 `{ id, name, model_label, serving_size, serving_unit }`
-- 화면은 S-22에서 후보 첫 번째를 미리 선택해 보여 줌 (저장은 10-5에서)
+- 화면은 S-22에서 후보를 미리 선택하지 않음. 사용자가 직접 누른 음식만 10-5로 저장하고, 이미 저장한 식단은 저장한 `food`가 선택된 채 열림 (12/16, 5주차 멘토링)
 - 후보마다 `foods`의 1인분 값을 붙여 응답함 (`serving_size`, `serving_unit`, `kcal`). DB의 `candidates`에는 `food_id`·`score`만 저장하고 응답할 때 붙임 → S-22에서 고르기 전에도 "1인분 797mL · 390kcal"을 보여 주고, 저장 기본값은 `portion` 1.0
 - `feedback`: 음식을 고른 뒤에만 채움 (10-9)
 

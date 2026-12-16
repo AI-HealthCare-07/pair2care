@@ -12,6 +12,7 @@ import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import { MEDICAL_NOTICE_LINES } from '../components/common/medicalNoticeText'
 import TopBar from '../components/common/TopBar'
 import { nextActions } from '../components/chat/nextActions'
+import { CHAT_WAIT_STEPS } from '../components/chat/waitSteps'
 import { hasPreviousEntry } from '../navigation/historyState'
 import { INDEX_NAME } from '../prediction/labels'
 import '../components/chat/chat.css'
@@ -31,6 +32,7 @@ export default function ChatPage() {
   const [pending, setPending] = useState<string | null>(null) // 답을 기다리는 질문
   const [rechecking, setRechecking] = useState<number | null>(null) // 늦은 답을 다시 확인하는 턴
   const [error, setError] = useState<string | null>(null)
+  const [waitStep, setWaitStep] = useState(0) // 기다리는 동안 문구 단계 (CHAT_WAIT_STEPS)
   const controller = useRef<AbortController | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
 
@@ -43,12 +45,19 @@ export default function ChatPage() {
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' })
   }, [turns, pending])
+  // 기다리는 동안 문구를 단계별로 바꿈 (첫 단계는 ask에서 맞춤). 답이 오면(pending null) 타이머를 지움
+  useEffect(() => {
+    if (pending === null) return
+    const timers = CHAT_WAIT_STEPS.slice(1).map((step, index) => setTimeout(() => setWaitStep(index + 1), step.afterMs))
+    return () => timers.forEach(clearTimeout)
+  }, [pending])
 
   async function ask(text: string) {
     const question = text.trim()
     if (!question || isChatBusy(pending, rechecking)) return // 다시 확인하는 중엔 새 질문을 막음 (취소가 엉키지 않게)
     setDraft('')
     setError(null)
+    setWaitStep(0)
     setPending(question)
     const current = new AbortController() // 끝날 때 ref가 아니라 이 요청의 신호를 봄 (#381 CodeRabbit)
     controller.current = current
@@ -142,9 +151,22 @@ export default function ChatPage() {
         {pending && (
           <>
             <p className="chat-bubble chat-bubble--me">{pending}</p>
-            <p className="chat-bubble chat-bubble--bot" role="status">
-              기록을 찾아보고 있어요…
-            </p>
+            <div className="chat-bubble chat-bubble--bot chat-wait">
+              <span className="chat-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+              {/* 모든 문구를 한 칸에 겹쳐 가장 긴 문구 너비를 잡아 둠 (안 보이고 안 읽힘). 읽히는 건 role="status" 하나 */}
+              <span className="chat-wait__text">
+                {CHAT_WAIT_STEPS.map((step) => (
+                  <span key={step.text} className="chat-wait__ghost" aria-hidden="true">
+                    {step.text}
+                  </span>
+                ))}
+                <span role="status">{CHAT_WAIT_STEPS[waitStep].text}</span>
+              </span>
+            </div>
           </>
         )}
         {error && (
