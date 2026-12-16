@@ -88,7 +88,7 @@ _INPUT_NAME: Final = {
     "sibling_hypertension_history": "형제자매 고혈압",
     "alcohol_frequency": "술 마시는 횟수",
     "alcohol_amount": "한 번에 마시는 양",
-    "smoking_current": "현재 흡연",
+    "smoking_current": "일반담배",
     "heated_tobacco": "궐련형 전자담배",
 }
 _UNIT: Final = {"height_cm": "cm", "weight_kg": "kg"}

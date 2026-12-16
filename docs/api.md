@@ -220,7 +220,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
 ```json
 {
   "kind": "ONBOARDING",
-  "survey_version": "v1.2",
+  "survey_version": "v1.3",
   "height_cm": 172.5,
   "weight_kg": 78.2,
   "waist_cm": null,
@@ -314,7 +314,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
   "health_profile": {
     "id": 31,
     "kind": "ONBOARDING",
-    "survey_version": "v1.2",
+    "survey_version": "v1.3",
     "height_cm": 172.5,
     "weight_kg": 78.2,
     "waist_cm": null,
@@ -365,7 +365,7 @@ S-06, S-11, `/survey/edit` · 로그인 필요 · **11/23 7번 결정으로 확�
 - 문항 문구·보기·저장값·건너뛰기 조건의 **기준은 서버 상수 한 곳**, 이 API가 그대로 내려줌 → 학습 코드(survey-mapping.md)와 어긋나지 않게
 - 프론트는 같은 JSON 모양 상수로 먼저 시작하고, **S-11(주간 재설문) 구현 전에 이 API fetch로 바꿈** (그전까지 규칙이 두 곳이라 오래 두지 않음)
 - 대응표 코드가 바뀌면 `survey-mapping.md` + 서버 상수를 **같은 PR**에서 고치고 `survey_version`을 올림 (형식은 ERD와 같은 `v1.0` → `v1.1`, 409 비교는 문자열 그대로)
-- 질문 문장·보기·건너뛰기 조건이 바뀌어 답의 뜻이 달라질 때도 `survey_version`을 올림 (v1.1 형제자매 없음 → 9번 건너뜀, v1.2 제9기 조사표 문구). `help` 문구만 바뀌면 그대로 (아래 `help` 설명)
+- 질문 문장, 보기, 건너뛰기 조건이 바뀌어 답의 뜻이 달라질 때도 `survey_version`을 올림 (v1.1 형제자매 없음 → 9번 건너뜀, v1.2 제9기 조사표 문구, v1.3 14, 15번 "일반담배"와 17번 제품 예시로 둘을 구분). `help` 문구만 바뀌면 그대로 (아래 `help` 설명)
 - 담당: 문항 정의 내용 장성은(대응표 담당) / 서버 상수 위치·3-1 검사·건너뛰기 로직은 3-1 구현 담당과 함께
 
 **문항 타입**
@@ -391,7 +391,7 @@ S-06, S-11, `/survey/edit` · 로그인 필요 · **11/23 7번 결정으로 확�
 
 ```json
 {
-  "survey_version": "v1.2",
+  "survey_version": "v1.3",
   "kind": "WEEKLY",
   "questions": [
     { "no": 2, "field": "weight_kg", "text": "몸무게를 알려 주세요.",

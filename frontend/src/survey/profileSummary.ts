@@ -101,8 +101,8 @@ const GROUPS: { title: string; fields: [string, string][] }[] = [
   {
     title: '흡연',
     fields: [
-      ['smoking_lifetime', '지금까지 피운 양'],
-      ['smoking_current', '지금 흡연'],
+      ['smoking_lifetime', '일반담배 피운 양'],
+      ['smoking_current', '지금 일반담배'],
       ['cigarettes_per_day', '하루 개비'],
       ['heated_tobacco', '궐련형 전자담배'],
       ['liquid_ecig', '액상형 전자담배'],

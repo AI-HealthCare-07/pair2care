@@ -125,7 +125,7 @@ class SurveyAnswersToolTests(IsolatedAsyncioTestCase):
         assert answers["아버지 당뇨"] == "예"
         assert answers["아버지 고혈압"] == "모름"
         assert answers["마시는 횟수"] == "월 2~4회"
-        assert answers["지금까지 피운 양"] == "5갑(100개비) 이상"
+        assert answers["일반담배 피운 양"] == "5갑(100개비) 이상"
 
     async def test_skipped_and_blank_answers_use_my_page_words(self) -> None:
         result = await self.run_tool([ONBOARDING])
@@ -157,7 +157,7 @@ class SurveyAnswersToolTests(IsolatedAsyncioTestCase):
         result = await self.run_tool([weekly, ONBOARDING])
         # 10번 "있다", 14번 "5갑 이상"은 다시 바뀔 수 없어서 주간 설문이 복사
         assert source_of(result, "마셔 본 적") == "12월 1일 가입 설문"
-        assert source_of(result, "지금까지 피운 양") == "12월 1일 가입 설문"
+        assert source_of(result, "일반담배 피운 양") == "12월 1일 가입 설문"
 
         edit = row(
             3,
@@ -187,7 +187,7 @@ class SurveyAnswersToolTests(IsolatedAsyncioTestCase):
         )
         result = await self.run_tool([again, smoking, ONBOARDING])
         assert source_of(result, "하루 개비") == "12월 10일 주간 설문"
-        assert source_of(result, "지금 흡연") == "12월 14일 주간 설문"
+        assert source_of(result, "지금 일반담배") == "12월 14일 주간 설문"
 
     async def test_answer_skipped_by_this_weeks_answer_is_dated_this_week(self) -> None:
         quit_smoking = row(2, SurveyKind.WEEKLY, datetime(2026, 12, 10, 9, tzinfo=KST))
@@ -230,7 +230,7 @@ class SurveyAnswersToolTests(IsolatedAsyncioTestCase):
         result = await self.run_tool([ONBOARDING], topic="SMOKING")
 
         names = {name for answers in surveys(result).values() for name in answers}
-        assert names == {"지금까지 피운 양", "지금 흡연", "하루 개비", "궐련형 전자담배", "액상형 전자담배"}
+        assert names == {"일반담배 피운 양", "지금 일반담배", "하루 개비", "궐련형 전자담배", "액상형 전자담배"}
         assert result.facts["not_counted"] == [NEXT_ACTION]
 
     async def test_condition_goes_to_footer_not_llm(self) -> None:

@@ -47,8 +47,8 @@ MISSING_DETAIL_BY_FIELD: Final[dict[str, str]] = {
     "alcohol_frequency": "최근 1년간 술을 마신 횟수를 골라 주세요.",
     "alcohol_amount": "한 번에 마시는 양을 골라 주세요.",
     "binge_frequency": "한 번에 많이 마시는 날이 얼마나 되는지 골라 주세요.",
-    "smoking_lifetime": "지금까지 담배를 피운 양을 골라 주세요.",
-    "smoking_current": "지금 담배를 피우는지 골라 주세요.",
+    "smoking_lifetime": "지금까지 일반담배를 피운 양을 골라 주세요.",
+    "smoking_current": "지금 일반담배를 피우는지 골라 주세요.",
     "cigarettes_per_day": "하루에 피우는 개비 수를 입력해 주세요.",
     "heated_tobacco": "궐련형 전자담배 사용 여부를 골라 주세요.",
     "liquid_ecig": "액상형 전자담배 사용 여부를 골라 주세요.",
@@ -63,9 +63,9 @@ SKIP_VIOLATION_DETAIL: Final[dict[tuple[str, str], str]] = {
     ("alcohol_ever", "binge_frequency"): "술을 1잔 이상 마셔 본 적이 없으면 폭음 횟수는 보낼 수 없어요.",
     ("alcohol_frequency", "alcohol_amount"): "최근 1년간 술을 마시지 않았다면 한 번 음주량은 보낼 수 없어요.",
     ("alcohol_frequency", "binge_frequency"): "최근 1년간 술을 마시지 않았다면 폭음 횟수는 보낼 수 없어요.",
-    ("smoking_lifetime", "smoking_current"): "담배를 피운 적이 없으면 현재 흡연 여부는 보낼 수 없어요.",
-    ("smoking_lifetime", "cigarettes_per_day"): "담배를 피운 적이 없으면 하루 흡연량은 보낼 수 없어요.",
-    ("smoking_current", "cigarettes_per_day"): "지금 담배를 피우지 않으면 하루 흡연량은 보낼 수 없어요.",
+    ("smoking_lifetime", "smoking_current"): "일반담배를 피운 적이 없으면 지금 피우는지는 보낼 수 없어요.",
+    ("smoking_lifetime", "cigarettes_per_day"): "일반담배를 피운 적이 없으면 하루 흡연량은 보낼 수 없어요.",
+    ("smoking_current", "cigarettes_per_day"): "지금 일반담배를 피우지 않으면 하루 흡연량은 보낼 수 없어요.",
     ("sibling_diabetes_history", "sibling_hypertension_history"): "형제자매가 없으면 형제자매 고혈압은 보낼 수 없어요.",
 }
 

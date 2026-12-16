@@ -50,8 +50,8 @@ TOPIC_FIELDS: Final[dict[str, tuple[tuple[str, str], ...]]] = {
         ("binge_frequency", "많이 마시는 날"),
     ),
     "SMOKING": (
-        ("smoking_lifetime", "지금까지 피운 양"),
-        ("smoking_current", "지금 흡연"),
+        ("smoking_lifetime", "일반담배 피운 양"),
+        ("smoking_current", "지금 일반담배"),
         ("cigarettes_per_day", "하루 개비"),
         ("heated_tobacco", "궐련형 전자담배"),
         ("liquid_ecig", "액상형 전자담배"),

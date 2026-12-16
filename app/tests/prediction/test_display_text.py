@@ -121,7 +121,7 @@ def test_change_title() -> None:
         ("weight_kg", 80.0, 78.2, "체중 80 → 78.2kg"),
         ("alcohol_frequency", 3, 5, "술 마시는 횟수 월 1회 정도 → 주 2~3회"),
         ("alcohol_amount", 8, 1, "한 번에 마시는 양 최근 1년 안 마심 → 1~2잔"),
-        ("smoking_current", 3, 1, "현재 흡연 과거엔 피웠으나 지금은 안 피움 → 매일"),
+        ("smoking_current", 3, 1, "일반담배 과거엔 피웠으나 지금은 안 피움 → 매일"),
         ("sibling_diabetes_history", 9, 8, "형제자매 당뇨 모름 → 형제자매 없음"),
         ("father_hypertension_history", None, 1, "아버지 고혈압 응답 없음 → 예"),
         ("waist_cm", 80.0, 82.0, None),  # 예측 입력이 아닌 값

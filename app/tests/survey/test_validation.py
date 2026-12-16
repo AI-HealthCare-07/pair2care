@@ -150,7 +150,7 @@ def test_skip_violation_by_current_smoking() -> None:
     with pytest.raises(SurveyFieldError) as exc:
         resolve_answers(SurveyKind.ONBOARDING, Gender.MALE, answers)
 
-    assert_field_error(exc, "cigarettes_per_day", "지금 담배를 피우지 않으면 하루 흡연량은 보낼 수 없어요.")
+    assert_field_error(exc, "cigarettes_per_day", "지금 일반담배를 피우지 않으면 하루 흡연량은 보낼 수 없어요.")
 
 
 def test_missing_applicable_answer_is_422() -> None:
