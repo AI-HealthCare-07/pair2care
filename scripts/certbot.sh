@@ -24,6 +24,15 @@ echo ""
 echo "${COLOR_BLUE}EC2 인스턴스의 IP를 입력하세요.${COLOR_NC}"
 read -p "EC2-IP: " ec2_ip
 echo ""
+# Let's Encrypt는 kro.kr처럼 여럿이 나눠 쓰는 도메인에서 주 50장 한도에 걸림 (12/16) → ZeroSSL로 받을 수 있게
+echo "${COLOR_BLUE}ZeroSSL로 받으려면 EAB KID를 입력하세요. Let's Encrypt면 비워 두세요.${COLOR_NC}"
+read -p "ZeroSSL EAB KID: " eab_kid
+eab_hmac=""
+if [[ -n "$eab_kid" ]]; then
+  read -s -p "ZeroSSL EAB HMAC 키(화면에 안 보임): " eab_hmac
+  echo ""
+fi
+echo ""
 
 # ---------- default.conf 파일의 server_name 자동 수정 ----------
 sed -i '' "s/server_name .*/server_name ${domain};/g" infra/nginx/prod_http.conf
@@ -37,9 +46,16 @@ chmod 400 ~/.ssh/${ssh_key_file}
 ssh -i ~/.ssh/${ssh_key_file} ubuntu@${ec2_ip} \
   "CERT_EMAIL=${email} \
    CERT_DOMAIN=${domain} \
+   CERT_EAB_KID=${eab_kid} \
+   CERT_EAB_HMAC=${eab_hmac} \
    bash -s" << 'EOF'
   set -e
   cd project
+  # EAB가 있으면 ZeroSSL. 계정은 certbot-conf에 남아서 갱신(auto-certbot)은 EAB 없이 같은 곳에서 함
+  server_args=()
+  if [ -n "${CERT_EAB_KID}" ]; then
+    server_args=(--server https://acme.zerossl.com/v2/DV90 --eab-kid "${CERT_EAB_KID}" --eab-hmac-key "${CERT_EAB_HMAC}")
+  fi
 
   docker compose up -d nginx
 
@@ -48,6 +64,7 @@ ssh -i ~/.ssh/${ssh_key_file} ubuntu@${ec2_ip} \
     -v certbot-conf:/etc/letsencrypt \
     -v certbot-www:/var/www/certbot \
     certbot/certbot certonly \
+    "${server_args[@]}" \
     --webroot \
     --webroot-path=/var/www/certbot \
     -d ${CERT_DOMAIN} \
