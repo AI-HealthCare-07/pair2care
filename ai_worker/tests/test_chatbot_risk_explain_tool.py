@@ -237,7 +237,7 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
                 self.assertNotIn(key, item)
 
     async def test_checkup_lines_and_level_message_follow_screen(self) -> None:
-        # 모델 HIGH + 그 질환 검진 정상(LOW)이면 단계 한 줄이 바뀜 (view.ts levelMessage). 검진 줄은 그 질환 것만, 날짜는 한국어로
+        # 모델 HIGH + 그 질환 검진 정상(LOW)이면 단계 한 줄이 바뀜 (view.ts levelMessage). 검진 줄은 그 질환 것만, 날짜는 검진 줄 앞에 한국어로
         bands = {
             "checked_on": "2026-05-10",
             "blood_pressure": {"band": "NORMAL", "systolic_bp": "NORMAL", "diastolic_bp": "NORMAL"},
@@ -255,12 +255,24 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         )
         result = await self.run_tool(body, {51: detail(51, "CAUTION"), 52: detail(52, "HIGH")})
         hypertension, diabetes = result.facts["diseases"]  # 화면 카드 순서 (labels.ts DISEASE_ORDER)
-        self.assertEqual(diabetes["checkup_lines"], ["공복혈당은 당뇨 전단계 범위예요"])
+        self.assertEqual(
+            diabetes["checkup_lines"], ["2026년 5월 10일 검진 수치 기준으로 공복혈당은 당뇨 전단계 범위예요"]
+        )
         self.assertEqual(diabetes["checkup_advice"], "보건소나 병원에서 한 번 확인해 보길 권해요")
         self.assertEqual(hypertension["level_message"], HIGH_MESSAGE_WITH_NORMAL_CHECKUP)
-        self.assertEqual(hypertension["checkup_lines"], ["혈압은 정상 범위예요"])
+        self.assertEqual(hypertension["checkup_lines"], ["2026년 5월 10일 검진 수치 기준으로 혈압은 정상 범위예요"])
         self.assertNotIn("checkup_advice", hypertension)
-        self.assertEqual(result.facts["checkup_date"], "2026년 5월 10일")
+        # 날짜를 facts 맨 위에 따로 두면 LLM이 "검진 기준으로 관리 지수는 높음"처럼 관리 지수에 붙여 말함 (12/15 운영 확인)
+        self.assertNotIn("checkup_date", result.facts)
+
+    async def test_checkup_lines_without_date_have_no_prefix(self) -> None:
+        # checked_on은 DB에서 필수라 실제로는 늘 있음. 없으면 화면(checkupHeading)처럼 날짜 없이 줄만 (방어용)
+        bands = {"blood_pressure": {"band": "NORMAL", "systolic_bp": "NORMAL", "diastolic_bp": "NORMAL"}}
+        body = latest(predictions=[model_row("HYPERTENSION", 52), criteria_row("HYPERTENSION", "LOW")], bands=bands)
+        result = await self.run_tool(body, disease="HYPERTENSION")
+        (item,) = result.facts["diseases"]
+        self.assertEqual(item["checkup_lines"], ["혈압은 정상 범위예요"])
+        self.assertNotIn("checkup_date", result.facts)
 
     async def test_fallback_text_for_ok(self) -> None:
         bands = {

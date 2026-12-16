@@ -35,6 +35,11 @@
 | [prediction-pipeline.md](prediction-pipeline.md) | 서빙 흐름: 입력 → 전처리 → 모델 → 화면, 건강 나이 |
 | [feedback-loop.md](feedback-loop.md) | 사용자 데이터 재학습 설계 (REQ-NFR-018) |
 
+## 🍚 식단 분류
+| 문서 | 내용 |
+|---|---|
+| [meal-model-evaluation.md](meal-model-evaluation.md) | 식단 사진 분류 모델 평가: 전체와 음식별 정확도, 18종 밖 음식, 한계 (REQ-FOOD-001) |
+
 ## 💬 LLM 추천
 | 문서 | 내용 |
 |---|---|
