@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pair n Care 결과지 인식 흐름</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Noto+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper: #ffffff;
+      --color-ink: #141a40;
+      --color-muted: #575d7c;
+      --font-sans: 'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', system-ui, sans-serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--color-paper); color: var(--color-ink); padding: 3rem 2rem; display: flex; justify-content: center; }
+    .frame { max-width: 1000px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.5rem; }
+    h1 { font-size: clamp(1.5rem, 2.4vw + 0.75rem, 1.75rem); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin-bottom: 0.5rem; word-break: keep-all; }
+    .lead { color: var(--color-muted); font-size: 0.95rem; line-height: 1.6; margin-bottom: 1.5rem; word-break: keep-all; }
+    svg { width: 100%; min-width: 1000px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Flowchart</p>
+    <h1>건강검진 결과지 인식 흐름</h1>
+    <p class="lead">결과지에는 이름과 주민번호가 있어서 파일은 Redis에 10분만 두고 저장소에 남기지 않음. 읽은 값도 저장하지 않고, 사용자가 원본과 비교해 확인한 값만 저장함 (api.md 4-6, 12/16 기준).</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1000 820" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ocr-flow-title ocr-flow-desc">
+        <title id="ocr-flow-title">건강검진 결과지 인식 흐름</title>
+        <desc id="ocr-flow-desc">결과지 사진이나 PDF를 올리면 10분만 맡긴 뒤, 텍스트 PDF는 글자를 꺼내고 사진은 CLOVA OCR로 읽어 개인정보를 가리고, 정규식과 하이쿠로 값을 찾아 숫자를 대조한 뒤 화면 칸을 채우는 흐름.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#575d7c"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5b5be8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#ffffff"/>
+
+        <g font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif">
+
+        <line x1="500" y1="88" x2="500" y2="116" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="500" y1="176" x2="500" y2="196" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M400 248 H288 Q280 248 280 256 V320" fill="none" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M600 248 H712 Q720 248 720 256 V320" fill="none" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M280 380 V440 Q280 448 288 448 H408" fill="none" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M720 380 V440 Q720 448 712 448 H592" fill="none" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="500" y1="476" x2="500" y2="496" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="500" y1="556" x2="500" y2="576" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="500" y1="636" x2="500" y2="656" stroke="#5b5be8" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+
+        <rect x="324" y="222" width="20" height="16" rx="2" fill="#ffffff"/>
+        <text x="334" y="234" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">예</text>
+        <rect x="638" y="222" width="44" height="16" rx="2" fill="#ffffff"/>
+        <text x="660" y="234" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">아니오</text>
+
+        <text x="596" y="62" fill="#575d7c" font-size="12">하루 10번까지</text>
+        <text x="596" y="80" fill="#575d7c" font-size="12">jpg, png, webp, pdf</text>
+        <text x="612" y="524" fill="#575d7c" font-size="12">하이쿠가 실패하면</text>
+        <text x="612" y="542" fill="#575d7c" font-size="12">정규식 값만 씀</text>
+        <text x="612" y="604" fill="#575d7c" font-size="12">원문에 없는 숫자는 버리고</text>
+        <text x="612" y="622" fill="#575d7c" font-size="12">두 값이 다르면 확인 필요 칸</text>
+
+        <rect x="420" y="40" width="160" height="48" rx="20" fill="#f4f5fc" stroke="rgba(20,26,64,0.30)" stroke-width="1"/>
+        <text x="500" y="69" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">사진, PDF 올림</text>
+
+        <rect x="404" y="120" width="192" height="56" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="500" y="144" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">10분만 맡기고 작업 넣기</text>
+        <text x="500" y="163" fill="#575d7c" font-size="12" text-anchor="middle">Redis만, 바로 202</text>
+
+        <polygon points="500,200 600,248 500,296 400,248" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="500" y="253" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">텍스트 PDF?</text>
+
+        <rect x="192" y="324" width="176" height="56" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="280" y="348" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">PDF 글자 꺼냄</text>
+        <text x="280" y="367" fill="#575d7c" font-size="12" text-anchor="middle">OCR 비용 없음</text>
+
+        <rect x="632" y="324" width="176" height="56" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="720" y="348" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">CLOVA OCR</text>
+        <text x="720" y="367" fill="#575d7c" font-size="12" text-anchor="middle">사진, 스캔한 쪽</text>
+
+        <rect x="412" y="420" width="176" height="56" rx="6" fill="#eef0ff" stroke="#5b5be8" stroke-width="1.4"/>
+        <text x="500" y="444" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">줄 묶고 가리기</text>
+        <text x="500" y="463" fill="#3f3fc4" font-size="12" font-weight="500" text-anchor="middle">이름, 주민번호, 연락처</text>
+
+        <rect x="412" y="500" width="176" height="56" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="500" y="524" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">값 찾기</text>
+        <text x="500" y="543" fill="#575d7c" font-size="12" text-anchor="middle">정규식과 하이쿠</text>
+
+        <rect x="412" y="580" width="176" height="56" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="500" y="604" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">숫자 대조, 합치기</text>
+        <text x="500" y="623" fill="#575d7c" font-size="12" text-anchor="middle">범위 밖이면 빈칸</text>
+
+        <rect x="400" y="660" width="200" height="56" rx="20" fill="#eef0ff" stroke="#5b5be8" stroke-width="1.4"/>
+        <text x="500" y="684" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">칸 채워 보여 줌</text>
+        <text x="500" y="703" fill="#3f3fc4" font-size="12" font-weight="500" text-anchor="middle">확인한 값만 저장</text>
+
+        <line x1="40" y1="760" x2="960" y2="760" stroke="rgba(20,26,64,0.12)" stroke-width="0.8"/>
+        <text x="40" y="784" fill="#575d7c" font-size="12" font-weight="500">범례</text>
+        <rect x="88" y="774" width="28" height="14" rx="7" fill="#f4f5fc" stroke="rgba(20,26,64,0.30)" stroke-width="1"/>
+        <text x="124" y="786" fill="#575d7c" font-size="12">시작</text>
+        <rect x="172" y="774" width="28" height="14" rx="2" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="208" y="786" fill="#575d7c" font-size="12">처리</text>
+        <polygon points="260,774 272,781 260,788 248,781" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="280" y="786" fill="#575d7c" font-size="12">판단</text>
+        <rect x="328" y="774" width="28" height="14" rx="2" fill="#eef0ff" stroke="#5b5be8" stroke-width="1.4"/>
+        <text x="364" y="786" fill="#575d7c" font-size="12">핵심 (개인정보 가리기, 확인한 값만 저장)</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
