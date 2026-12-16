@@ -15,6 +15,7 @@ export interface ProfileRow {
 const NOT_APPLICABLE = 8 // 건너뛴 보기 문항 (보기에 없으면)
 const NOT_APPLICABLE_NUMBER = 888 // 건너뛴 숫자 문항
 const YES = 1
+const CURRENT_USE = [1, 2] // 매일, 가끔 (서버 features.py CURRENT_USE_CODES)
 
 const question = (field: string) => SURVEY_DEFINITION_ONBOARDING.questions.find((q) => q.field === field)
 
@@ -31,6 +32,14 @@ export function answerText(q: Question, value: HealthProfile[string] | undefined
 function text(profile: HealthProfile, field: string): string {
   const q = question(field)
   return q ? answerText(q, profile[field]) : '응답 없음'
+}
+
+/** 흡연 한 줄 : 일반담배 답. 궐련형 전자담배를 지금 쓰면 같이 (v3부터 둘 다 흡연으로 계산, 12/16) */
+function smokingText(profile: HealthProfile): string {
+  const cigarette = text(profile, 'smoking_current')
+  const heated = profile.heated_tobacco
+  if (typeof heated !== 'number' || !CURRENT_USE.includes(heated)) return cigarette
+  return `일반담배 ${cigarette}, 궐련형 전자담배 ${text(profile, 'heated_tobacco')}`
 }
 
 export interface ProfileSummary {
@@ -65,7 +74,7 @@ export function profileSummary(profile: HealthProfile): ProfileSummary {
       (name): name is string => Boolean(name),
     ),
     family,
-    smoking: text(profile, 'smoking_current'),
+    smoking: smokingText(profile),
     drinking: text(profile, 'alcohol_frequency'),
   }
 }

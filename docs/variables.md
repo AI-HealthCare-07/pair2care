@@ -41,7 +41,7 @@
 | 12 | 한 번 음주량 | alcohol_amount | BD2_1 | 예측, 시뮬레이션 | O |
 | 13 | 폭음 빈도 | binge_frequency | BD2_31 | 기록 | 상위 답이 바뀌어 해당되면 물음 |
 | 14 | 평생 흡연량 | smoking_lifetime | BS1_1 | 건너뛰기용 | O |
-| 15 | 현재 흡연 | smoking_current | BS3_1 | 예측, 시뮬레이션 | O |
+| 15 | 현재 일반담배 흡연 | smoking_current | BS3_1 | 예측(17번과 합쳐 흡연, v3 12/16), 시뮬레이션 | O |
 | 16 | 하루 흡연량 | cigarettes_per_day | BS3_2 | 기록 | 상위 답이 바뀌어 해당되면 물음 |
 | 17 | 궐련형 전자담배 | heated_tobacco | BS12_47 | 예측(흡연에 합침, v3 12/16), 시뮬레이션 | O |
 | 18 | 액상형 전자담배 | liquid_ecig | BS12_2 | 기록, 금연 추천 (v3 검토 뒤에도 예측에 안 넣음, prediction-story.md 6절) | O |
