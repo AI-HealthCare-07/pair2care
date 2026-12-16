@@ -19,7 +19,9 @@ export const DAILY_ACTION_QUESTION = '오늘의 한 가지랑 그 이유 알려 
 // 기록이 없을 때 : 그 자리에서 기록하러 가게 (12/15 멘토링)
 const EMPTY_LINKS: Record<string, NextLink> = {
   record_review: { label: '기록하러 가기', to: '/records' },
-  meal_record: { label: '식단 기록하러 가기', to: '/records/meals' },
+  // 식단은 둘 다 "식단 화면 가기" : 분석 중, 음식 안 고름도 no_evidence라 "기록하러"면 같은 사진을 또 올릴 수 있고,
+  // 식단 화면은 오늘만 보여서 어제 답의 근거로 "보기"라 하면 안 맞음 (#448 현지 리뷰, CodeRabbit)
+  meal_record: { label: '식단 화면 가기', to: '/records/meals' },
   challenge_progress: { label: '챌린지 만들러 가기', to: '/challenges/new' },
   risk_explain: { label: '결과 화면 가기', to: '/prediction' },
 }
@@ -27,7 +29,7 @@ const EMPTY_LINKS: Record<string, NextLink> = {
 // 답이 있을 때 : 숫자의 근거 화면으로
 const SOURCE_LINKS: Record<string, NextLink> = {
   record_review: { label: '기록 탭에서 보기', to: '/records' },
-  meal_record: { label: '식단 기록 보기', to: '/records/meals' },
+  meal_record: { label: '식단 화면 가기', to: '/records/meals' },
   challenge_progress: { label: '챌린지 보기', to: '/challenges' },
   risk_explain: { label: '결과 화면에서 보기', to: '/prediction' },
   daily_action: { label: '홈 카드에서 보기', to: '/home' },

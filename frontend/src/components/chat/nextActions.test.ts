@@ -11,7 +11,7 @@ describe('nextActions', () => {
 
   it('기록 답 뒤엔 근거 화면과 오늘의 한 가지 꼬리 질문', () => {
     expect(nextActions({ holdReason: null, tools: ['meal_record'] })).toEqual({
-      links: [{ label: '식단 기록 보기', to: '/records/meals' }],
+      links: [{ label: '식단 화면 가기', to: '/records/meals' }],
       followUps: [DAILY_ACTION_QUESTION],
     })
   })
@@ -28,5 +28,11 @@ describe('nextActions', () => {
 
   it('tools가 없는 예전 답(늦은 답 다시 확인 등)도 깨지지 않음', () => {
     expect(nextActions({ holdReason: null })).toEqual({ links: [], followUps: [] })
+  })
+
+  it('식단은 기록이 없거나 분석 중이어도 같은 "식단 화면 가기"', () => {
+    expect(nextActions({ holdReason: 'no_evidence', tools: ['meal_record'] }).links).toEqual([
+      { label: '식단 화면 가기', to: '/records/meals' },
+    ])
   })
 })

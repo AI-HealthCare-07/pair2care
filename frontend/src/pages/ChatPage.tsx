@@ -110,7 +110,7 @@ export default function ChatPage() {
             </p>
             <div className="chat-examples">
               {EXAMPLES.map((example) => (
-                <Chip key={example} onClick={() => void ask(example)}>
+                <Chip key={example} mode="action" onClick={() => void ask(example)}>
                   {example}
                 </Chip>
               ))}
@@ -188,7 +188,7 @@ function NextActionRow({ turn, onAsk }: { turn: ChatTurn; onAsk: (text: string) 
         </Link>
       ))}
       {followUps.map((text) => (
-        <Chip key={text} onClick={() => onAsk(text)}>
+        <Chip key={text} mode="action" onClick={() => onAsk(text)}>
           {text}
         </Chip>
       ))}
