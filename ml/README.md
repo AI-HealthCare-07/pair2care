@@ -19,6 +19,9 @@
 | evaluate.py | AUROC·AUPRC·Brier·보정 기울기, 연령대별 AUROC, 위험 단계(30/60)별 비율·Recall·Precision, 계수 부호 확인 |
 | meal_data.py | 식단 분류: 사진 폴더 스캔, 노트북과 같은 분할, split.csv 비교, top-1/top-5·음식별 지표, MLflow 기록값 (torch 없음, CI 테스트) |
 | meal_train.py | 식단 분류: 서빙과 같은 특징 → 선형 헤드 학습 → 테스트 평가 → 체크포인트 + MLflow 기록 |
+| meal_metrics.py | 식단 분류 평가 지표: 상위 k개 정확도, 음식별 재현율과 정밀도, 확률 기준별 결과 (torch 없음, CI 테스트) |
+| meal_evaluate.py | 식단 분류: 배포한 모델 파일로 평가 문서의 표를 다시 계산 + MLflow 기록 |
+| meal_hub.py | 식단 분류: 모델 파일과 설명서(`model_cards/`)를 허깅페이스 비공개 저장소에 올리고 버전 태그를 붙임 (torch 없음, CI 테스트) |
 | meal_precheck_thresholds.py | 식단 사진 사전 점검: 음식 사진 폴더로 밝기·흐림·얼굴 값 분포, 지금 기준으로 잘못 막는 비율, 일부러 망가뜨린 사진을 잡는 비율 (`uv run python -m ml.meal_precheck_thresholds <폴더>`, 사진별 CSV는 레포 밖에) |
 | serving_json.py | 원래 단위 계수 → 서버 모델 JSON, 같은 성별 평균(건강 나이·요인 7문항, 서버 `ITEM_FIELDS_BY_DISEASE`와 같은 목록) (표준 라이브러리만, CI 테스트) |
 
@@ -237,3 +240,22 @@ HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --grou
 - MLflow 실험 `pair2care-meal`, run 이름 `meal-evaluation`. 표는 artifact `meal_evaluation.json`, 어떤 모델인지는 `model_sha256` 태그로 구분
 - 사진별 결과, 경로, 파일 이름은 남기지 않음
 - 테스트: `app/tests/ml_training/test_meal_metrics.py`(torch 없음, CI), `ai_worker/tests/test_meal_evaluate.py`(torch, 맥에서 `--noconftest`)
+
+## 식단 모델 보관
+`linear_head.pt`를 [모델 설명서](model_cards/food-cls-v2.md)와 함께 허깅페이스 **비공개** 저장소에 올리고 버전 태그(`food-cls-v2`)를 붙임. 원본 보관과 버전 확인용이고, 서비스는 이 저장소를 읽지 않음 (서버 파일은 지금처럼 `ml_models/meal/`에 따로 둠).
+
+- 필요한 env: `MEAL_DEPLOYED_MODEL_PATH`(올릴 `linear_head.pt`). 올릴 때는 `MEAL_HUB_REPO_ID`(`조직/저장소`)와 `HF_UPLOAD_TOKEN`도
+- `HF_UPLOAD_TOKEN`은 이 저장소 하나에만 쓰기 권한이 있는 토큰. 다 올리면 허깅페이스에서 지움. 읽기용 `HF_TOKEN`은 대신 쓰지 않음
+- 저장소는 웹에서 비공개로 먼저 만듦
+
+미리 보기 (아무것도 올리지 않음):
+```
+HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ml --group app python -m ml.meal_hub
+```
+올릴 파일, 해시, 저장소 이름이 맞으면 같은 명령 끝에 `--upload`를 붙임.
+`HF_HOME`을 앞에 붙이는 이유는 [식단 분류 학습](#식단-분류-학습)과 같음 (`.local.env` 값은 컨테이너 경로).
+
+- 멈추는 경우: 파일 SHA-256이 정해 둔 버전과 다름, 저장소가 비공개로 확인되지 않음, 같은 태그가 이미 있음
+- 올린 파일을 다시 받아 해시가 같을 때만 태그를 붙임. 태그 전에 실패하면 다시 실행하면 됨
+- 새 버전을 올릴 때: `meal_hub.py`의 `RELEASE`와 `model_cards/`의 설명서를 새로 씀. 태그를 붙인 뒤 설명서의 오타는 웹에서 고치고 태그는 그대로 둠
+- 테스트: `app/tests/ml_training/test_meal_hub.py` (가짜 허깅페이스, CI)
