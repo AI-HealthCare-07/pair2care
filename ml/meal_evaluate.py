@@ -103,6 +103,19 @@ def load_model(path: Path, revision: str) -> MealClassifier:
         raise RuntimeError(f"모델 파일을 읽지 못했어요 ({ENV_DEPLOYED_MODEL_PATH} 확인)") from None
 
 
+def model_sha256_of(path: Path) -> str:
+    try:
+        return file_sha256(path)
+    except OSError:  # 글에 경로가 들어 있어 env 이름만 말함
+        raise RuntimeError(f"모델 파일을 읽지 못했어요 ({ENV_DEPLOYED_MODEL_PATH} 확인)") from None
+
+
+def check_model_unchanged(path: Path, sha256: str) -> None:
+    """불러오기 전 해시와 지금 해시를 비교. 평가 중에 다시 학습해 덮어쓰면 점수와 모델이 어긋나므로 기록하지 않고 멈춤"""
+    if model_sha256_of(path) != sha256:
+        raise RuntimeError("평가하는 동안 모델 파일이 바뀌었어요. 다시 실행해 주세요")
+
+
 def check_scan(scan: ImageScan) -> None:
     """깨진 사진이 하나라도 빠지면 분할이 달라져 학습에 쓴 사진이 테스트에 섞임 → 개수만 말하고 멈춤"""
     if scan.n_unreadable:
@@ -180,6 +193,7 @@ def main() -> None:
         ]
     )
 
+    model_sha256 = model_sha256_of(settings.model_path)
     classifier = load_model(settings.model_path, revision)
     if classifier.labels != scan.labels:
         raise RuntimeError("라벨 이름이나 순서가 모델 파일과 달라요")
@@ -194,12 +208,13 @@ def main() -> None:
         classifier, [photo.path for photo in other_photos], [photo.food_name for photo in other_photos]
     )
     milliseconds_per_image = (time.perf_counter() - started) * 1000 / (len(test) + len(out_of_catalog))
+    check_model_unchanged(settings.model_path, model_sha256)
 
     record = evaluation_record(
         test=test,
         out_of_catalog=out_of_catalog,
         labels=scan.labels,
-        model_sha256=file_sha256(settings.model_path),
+        model_sha256=model_sha256,
         backbone_revision=revision,
         data_version=data_version,
         out_of_catalog_version=out_of_catalog_version,

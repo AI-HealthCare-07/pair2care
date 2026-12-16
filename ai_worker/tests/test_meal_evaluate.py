@@ -4,6 +4,7 @@
 - 맥: uv run --group ai --group app --group ml python -m pytest ai_worker/tests/test_meal_evaluate.py -rs --noconftest
 """
 
+import hashlib
 import unicodedata
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from ai_worker.tasks.meal_candidates import Candidate, MealImageError  # noqa: E
 from ml.meal_data import ImageScan, RunRecord  # noqa: E402
 from ml.meal_evaluate import (  # noqa: E402
     EvaluateSettings,
+    check_model_unchanged,
     check_paths,
     check_scan,
     fingerprint_photos,
@@ -148,6 +150,25 @@ def test_missing_or_broken_files_are_reported_by_env_name_without_path(tmp_path:
         load_model(broken, "a" * 40)
     assert "secret" not in str(unreadable.value)
     assert unreadable.value.__suppress_context__  # 원래 오류(경로 포함)를 이어서 보여 주지 않음
+
+
+def test_check_model_unchanged_stops_when_file_is_replaced_or_gone(tmp_path: Path) -> None:
+    """평가 중에 다시 학습하면 같은 파일을 덮어씀 → 이전 모델 점수에 새 모델 해시가 붙지 않게"""
+    model = tmp_path / "secret-model.pt"
+    model.write_bytes(b"old")
+    sha256 = hashlib.sha256(b"old").hexdigest()
+    check_model_unchanged(model, sha256)
+
+    model.write_bytes(b"new")
+    with pytest.raises(RuntimeError, match="평가하는 동안 모델 파일이 바뀌었어요") as replaced:
+        check_model_unchanged(model, sha256)
+    model.unlink()
+    with pytest.raises(RuntimeError, match="MEAL_DEPLOYED_MODEL_PATH") as gone:
+        check_model_unchanged(model, sha256)
+
+    for error in (replaced, gone):
+        assert "secret" not in str(error.value)
+    assert gone.value.__suppress_context__
 
 
 def test_save_record_stores_no_local_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
