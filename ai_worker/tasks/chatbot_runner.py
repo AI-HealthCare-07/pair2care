@@ -1,6 +1,6 @@
 """챗봇 답 작업 (api.md 13-3). 질문 읽기 → 공통 틀 → chat:a에 답 쓰기 → 사용량 기록.
 
-대화는 DB에 저장하지 않음. 로그에는 규칙 ID, 개수, 걸린 시간만 (질문, 답, 건강 값, user_id 없음).
+대화는 chat_messages에 1턴 1행 저장 (13-3 3번, 12/16 결정, 위기 표현과 공격 문장 턴은 빼고). 로그에는 규칙 ID, 개수, 걸린 시간만 (질문, 답, 건강 값, user_id 없음).
 결과 발행(ai:results)과 ACK는 main.finish_message가 chatbot_status로 상태를 읽어 함.
 """
 
@@ -16,6 +16,7 @@ from ai_worker.chatbot.tool_base import ToolContext
 from ai_worker.core import config, default_logger
 from ai_worker.tasks.guardrails import format_guardrail_log
 from app.core.db.databases import TORTOISE_ORM
+from app.models.chat_messages import ChatMessage
 from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
 from app.services.chat import CHAT_TTL_SEC, answer_key, daily_count_key, question_key
 from shared.tasks import KST, TaskMessage
@@ -61,6 +62,7 @@ async def run_chatbot(task: TaskMessage, llm: ChatLLM | None = None) -> None:
         raise
     _log(task, result)
     await _save_usage(task, result.usages, is_success=result.hold_reason != "llm_error")
+    await _save_message(task, stored["question"], result)
 
     async with _redis() as redis:
         body = {
@@ -73,6 +75,25 @@ async def run_chatbot(task: TaskMessage, llm: ChatLLM | None = None) -> None:
         # 답이 이미 지워졌으면(10분 지남) 새로 만들지 않음 → 13-2 404, 발행 FAILED
         await redis.set(answer_key(task.task_id), json.dumps(body, ensure_ascii=False), ex=CHAT_TTL_SEC, xx=True)
         await redis.delete(question_key(task.task_id))  # 못 지워도 TTL 10분이 안전장치
+
+
+# 질문 자체가 민감정보(위기 표현)이거나 보관할 이유가 없는(공격 문장) 턴은 DB에 안 남김 (api.md 13-3 3번)
+NOT_SAVED_HOLDS = frozenset({"crisis", "prompt_attack"})
+
+
+async def _save_message(task: TaskMessage, question: str, result: ChatAnswer) -> None:
+    """chat:a를 쓰기 전에 저장 : 실패하면 재시도가 다시 처리함. 같은 task_id면 한 행만 (XAUTOCLAIM으로 두 번 와도)."""
+    if result.hold_reason in NOT_SAVED_HOLDS:
+        return
+    await ChatMessage.get_or_create(
+        task_id=task.task_id,
+        defaults={
+            "user_id": task.user_id,
+            "question": question,
+            "answer": result.answer,
+            "hold_reason": result.hold_reason,
+        },
+    )
 
 
 def _log(task: TaskMessage, result: ChatAnswer) -> None:
