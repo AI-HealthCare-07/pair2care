@@ -29,15 +29,17 @@ import itertools
 import os
 import secrets
 import time
-from datetime import UTC, date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any, Final
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 import requests
 from locust import HttpUser, LoadTestShape, between, events, task  # type: ignore[import-not-found]
 from locust.exception import StopUser  # type: ignore[import-not-found]
 
 LOCAL_HOSTS: Final = {"localhost", "127.0.0.1", "host.docker.internal"}
+KST: Final = ZoneInfo("Asia/Seoul")  # 서버가 조회 날짜를 KST로 봄 (app/services/health_logs.py)
 ACCOUNTS = int(os.environ.get("LOCUST_ACCOUNTS", "20"))
 STEPS = [int(users) for users in os.environ.get("LOCUST_STEPS", "5,10,20").split(",")]
 STEP_SECONDS = int(os.environ.get("LOCUST_STEP_SECONDS", "60"))
@@ -46,10 +48,13 @@ if STEP_SECONDS <= 0 or not STEPS or min(STEPS) <= 0 or ACCOUNTS <= 0:
 
 TERMS_VERSION: Final = "v1.0"  # app/core/config.py TERMS_VERSION과 같아야 함 (다르면 가입 409)
 CHAT_QUESTIONS: Final = ("이번 주 혈압 어땠어?", "지난주 걸음 수 어땠어?", "이번 주에 기록 안 한 날 있어?")
+# 실제 화면은 SSE 신호를 기다리고 3초마다 다시 봄. 여기선 왕복 시간을 0.5초 단위로 재려고 더 자주 봄
+# → 13-2 요청이 실제보다 약 6배 많음 (읽기 부하를 넉넉히 잡는 쪽, docs/load-test.md)
 CHAT_POLL_SECONDS: Final = 0.5
 CHAT_TIMEOUT_SECONDS: Final = 30.0
 MEAL_POLL_SECONDS: Final = 1.0
 MEAL_TIMEOUT_SECONDS: Final = 60.0  # 첫 식단 작업은 모델 로드(몇 초)까지 들어감
+REQUEST_TIMEOUT_SECONDS: Final = 10.0  # 요청 하나가 응답 없이 멈춰도 가상 사용자가 갇히지 않게
 MEAL_IMAGE_PATH = os.environ.get("LOCUST_MEAL_IMAGE", "")
 
 SHARED: dict[str, Any] = {"tokens": [], "meal_image": None}
@@ -57,6 +62,9 @@ NEXT_USER = itertools.count()
 
 
 def is_local(host: str) -> bool:
+    """로컬 주소만. 역슬래시나 user@가 섞이면 요청 라이브러리가 다른 호스트로 볼 수 있어서 막음 (CodeRabbit)."""
+    if "\\" in host or "@" in host:
+        return False
     return (urlparse(host).hostname or "") in LOCAL_HOSTS
 
 
@@ -118,8 +126,11 @@ class AppUser(HttpUser):  # type: ignore[misc]
         token = SHARED["tokens"][next(NEXT_USER) % len(SHARED["tokens"])]
         self.client.headers["Authorization"] = f"Bearer {token}"
 
-    def round_trip(self, name: str, started: float, status: str) -> None:
-        """올리기부터 결과까지 걸린 시간을 따로 셈 (워커 대기와 처리 포함)."""
+    def round_trip(self, name: str, started: float, started_wall: float, status: str) -> None:
+        """올리기부터 결과까지 걸린 시간을 따로 셈 (워커 대기와 처리 포함). 시도마다 정확히 한 번 부름.
+
+        started_at은 시작한 벽시계 시각 (끝난 시각이면 시간 순 그래프가 밀림, 지연 리뷰)
+        """
         events.request.fire(
             request_type="ROUND",
             name=name,
@@ -127,7 +138,7 @@ class AppUser(HttpUser):  # type: ignore[misc]
             response_length=0,
             exception=None if status == "COMPLETED" else RuntimeError(f"상태 {status}"),
             context={},
-            started_at=datetime.now(UTC).timestamp(),
+            started_at=started_wall,
         )
 
     def check(self, response: Any, ok: tuple[int, ...]) -> None:
@@ -146,63 +157,86 @@ class AppUser(HttpUser):  # type: ignore[misc]
             "value": 118 + secrets.randbelow(20),
             "value2": 76 + secrets.randbelow(10),
         }
-        with self.client.post("/api/v1/health-logs", json=body, name="6-1 혈압 저장", catch_response=True) as response:
+        with self.client.post(
+            "/api/v1/health-logs", json=body, name="6-1 혈압 저장", catch_response=True, timeout=REQUEST_TIMEOUT_SECONDS
+        ) as response:
             self.check(response, (200, 201))
 
     @task(3)
     def open_records(self) -> None:
         """방금 쓴 기록을 읽는 화면 (7-3 요약, 6-2 혈압 2주)."""
-        today = date.today()
-        with self.client.get("/api/v1/dashboard/summary", name="7-3 요약 카드", catch_response=True) as response:
+        today = datetime.now(KST).date()
+        with self.client.get(
+            "/api/v1/dashboard/summary", name="7-3 요약 카드", catch_response=True, timeout=REQUEST_TIMEOUT_SECONDS
+        ) as response:
             self.check(response, (200,))
         path = f"/api/v1/health-logs?log_type=BLOOD_PRESSURE&from={today - timedelta(days=13)}&to={today}"
-        with self.client.get(path, name="6-2 혈압 기록(2주)", catch_response=True) as response:
+        with self.client.get(
+            path, name="6-2 혈압 기록(2주)", catch_response=True, timeout=REQUEST_TIMEOUT_SECONDS
+        ) as response:
             self.check(response, (200,))
 
     @task(2)
     def ask_chatbot(self) -> None:
         """13-1 질문 → 13-2 답이 COMPLETED/FAILED가 될 때까지 확인. 왕복 시간을 따로 셈."""
-        started = time.perf_counter()
+        started, started_wall = time.perf_counter(), time.time()
+        self.round_trip("13 챗봇 왕복(질문~답)", started, started_wall, self.chat_status(started))
+
+    def chat_status(self, started: float) -> str:
+        """질문부터 답까지 돌고 마지막 상태를 돌려줌. 요청이 실패하면 "HTTP <코드>"로 왕복 실패에 셈 (CodeRabbit)."""
         body = {"question": secrets.choice(CHAT_QUESTIONS), "history": []}
-        with self.client.post("/api/v1/chat/questions", json=body, name="13-1 질문", catch_response=True) as response:
+        with self.client.post(
+            "/api/v1/chat/questions", json=body, name="13-1 질문", catch_response=True, timeout=REQUEST_TIMEOUT_SECONDS
+        ) as response:
             self.check(response, (200, 202))
             if response.status_code != 202:
-                return
+                return f"HTTP {response.status_code}"
             task_id = response.json()["task_id"]
         status = "PENDING"
         while status == "PENDING" and time.perf_counter() - started < CHAT_TIMEOUT_SECONDS:
             time.sleep(CHAT_POLL_SECONDS)
             with self.client.get(
-                f"/api/v1/chat/answers/{task_id}", name="13-2 답 확인", catch_response=True
+                f"/api/v1/chat/answers/{task_id}",
+                name="13-2 답 확인",
+                catch_response=True,
+                timeout=REQUEST_TIMEOUT_SECONDS,
             ) as response:
                 self.check(response, (200,))
                 if response.status_code != 200:
-                    return
+                    return f"HTTP {response.status_code}"
                 status = response.json()["status"]
-        self.round_trip("13 챗봇 왕복(질문~답)", started, status)
+        return status if status != "PENDING" else "시간 초과"
 
     @task(1)
     def upload_meal(self) -> None:
         """10-1 사진 올리기 → 워커가 실제 모델로 분류 → 10-4가 COMPLETED/FAILED가 될 때까지 확인."""
         if SHARED["meal_image"] is None:
             return
+        started, started_wall = time.perf_counter(), time.time()
+        self.round_trip("10 식단 왕복(사진~분류)", started, started_wall, self.meal_status(started))
+
+    def meal_status(self, started: float) -> str:
+        """사진 올리기부터 분류 끝까지 돌고 마지막 상태를 돌려줌. 요청 실패도 왕복 실패로 셈."""
         name, image = SHARED["meal_image"]
-        started = time.perf_counter()
         files = {"image": (name, image, "image/jpeg")}
-        with self.client.post("/api/v1/meals", files=files, name="10-1 식단 사진", catch_response=True) as response:
+        with self.client.post(
+            "/api/v1/meals", files=files, name="10-1 식단 사진", catch_response=True, timeout=REQUEST_TIMEOUT_SECONDS
+        ) as response:
             self.check(response, (202,))
             if response.status_code != 202:
-                return
+                return f"HTTP {response.status_code}"
             meal_id = response.json()["meal_id"]
         status = "PENDING"
         while status in ("PENDING", "PROCESSING") and time.perf_counter() - started < MEAL_TIMEOUT_SECONDS:
             time.sleep(MEAL_POLL_SECONDS)
-            with self.client.get(f"/api/v1/meals/{meal_id}", name="10-4 식단 확인", catch_response=True) as response:
+            with self.client.get(
+                f"/api/v1/meals/{meal_id}", name="10-4 식단 확인", catch_response=True, timeout=REQUEST_TIMEOUT_SECONDS
+            ) as response:
                 self.check(response, (200,))
                 if response.status_code != 200:
-                    return
+                    return f"HTTP {response.status_code}"
                 status = response.json()["status"]
-        self.round_trip("10 식단 왕복(사진~분류)", started, status)
+        return status if status not in ("PENDING", "PROCESSING") else "시간 초과"
 
 
 class StepShape(LoadTestShape):  # type: ignore[misc]

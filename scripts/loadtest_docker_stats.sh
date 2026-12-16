@@ -7,7 +7,10 @@ set -euo pipefail
 INTERVAL="${STATS_INTERVAL:-2}"
 echo "time,container,mem_usage,mem_percent,cpu_percent"
 while true; do
+  started="$(date +%s)"
   now="$(date +%H:%M:%S)"
   docker stats --no-stream --format '{{.Name}},{{.MemUsage}},{{.MemPerc}},{{.CPUPerc}}' | sed "s|^|${now},|"
-  sleep "$INTERVAL"
+  # docker stats 자체가 1~2초 걸려서, 걸린 시간만큼 빼고 기다림 (CodeRabbit). 이미 넘었으면 바로 다음 수집
+  left=$(( INTERVAL - ($(date +%s) - started) ))
+  if (( left > 0 )); then sleep "$left"; fi
 done
