@@ -10,7 +10,7 @@ import io
 import random
 import tempfile
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -107,6 +107,18 @@ class MealUploadCase(UploadFixtures, TestCase):
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
         await self.set_up_upload()
+
+    @contextlib.contextmanager
+    def deactivated_during_upload(self, user_id: int) -> Iterator[None]:
+        """로그인 확인을 지난 뒤(사전 점검 때) 계정이 막힌 상황. 미리 막으면 get_request_user에서 401이라 사진 코드까지 안 감."""
+        run_precheck = meal_upload.run_precheck
+
+        async def deactivate_then_precheck(image_bytes: bytes) -> PrecheckedImage | str:
+            await User.filter(id=user_id).update(is_active=False)
+            return await run_precheck(image_bytes)
+
+        with patch.object(meal_upload, "run_precheck", deactivate_then_precheck):
+            yield
 
 
 class TestMealTaskIdColumn(TestCase):
@@ -266,17 +278,21 @@ class TestMealUploadStorageAndUser(MealUploadCase):
         await self.assert_nothing_saved()
 
     async def test_withdrawn_user_gets_401_and_photo_is_removed(self) -> None:
-        # 잠근 뒤 is_active를 봄 (토큰 검사는 is_active를 안 봐서 여기까지 옴)
+        # 로그인 확인 뒤에 막혀도 잠근 뒤 is_active를 다시 봐서 401, 저장한 사진은 지움
         user = await self.login()
-        await User.filter(id=user.id).update(is_active=False)
-        response = await self.upload()
+        with (
+            self.deactivated_during_upload(user.id),
+            patch.object(meal_storage, "put", wraps=meal_storage.put) as put,
+        ):
+            response = await self.upload()
         assert response.status_code == 401
+        put.assert_called_once()  # 인증 단계 401이 아니라 사진을 저장했다가 지운 것
         await self.assert_nothing_saved()
 
     async def test_photo_delete_failure_keeps_401(self) -> None:
         user = await self.login()
-        await User.filter(id=user.id).update(is_active=False)
         with (
+            self.deactivated_during_upload(user.id),
             patch.object(meal_storage, "delete", side_effect=OSError("busy")),
             self.assertLogs(default_logger, level="WARNING") as logs,
         ):
@@ -654,11 +670,13 @@ class TestMealUploadReviewCases(MealUploadCase):
         await self.assert_nothing_saved()
 
     async def test_photo_cleanup_swallows_any_error(self) -> None:
-        # 토큰 인증은 통과(get_request_user는 is_active를 안 봄) → 사진 점검·저장 → 잠금에서 탈퇴 발견 → 정리 delete
+        # 토큰 인증 통과 → 사진 점검 중 계정이 막힘 → 저장 → 잠금에서 탈퇴 발견 → 정리 delete
         # 정리가 설정 오류로 실패해도 응답은 401 그대로 (500으로 바뀌지 않음)
         user = await self.login()
-        await User.filter(id=user.id).update(is_active=False)
-        with patch.object(meal_storage, "delete", side_effect=MealStorageConfigError("bad config")) as delete:
+        with (
+            self.deactivated_during_upload(user.id),
+            patch.object(meal_storage, "delete", side_effect=MealStorageConfigError("bad config")) as delete,
+        ):
             response = await self.upload()
 
         assert response.status_code == 401
