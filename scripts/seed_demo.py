@@ -5,7 +5,7 @@
 실행 (레포 루트, MySQL이 떠 있고 aerich upgrade를 마친 상태):
     DEMO_PASSWORD='원하는 비밀번호' DB_HOST=localhost uv run --env-file envs/.local.env python -m scripts.seed_demo
 
-- 같은 이메일의 데모 사용자가 있으면 지우고 다시 만듦 (몇 번 돌려도 결과가 같음)
+- 같은 이메일의 데모 사용자가 있으면 지우고 다시 만듦 (몇 번 돌려도 결과가 같음). 지우기 전에 그 사람 식단 사진(R2)도 비움
 - 비밀번호는 DEMO_PASSWORD 환경 변수로만 받음 (레포가 공개라 코드에 두지 않음, 없으면 멈춤)
 - 설문·검진은 서비스(3-1·4-1)로 저장해서 실제 모델로 예측한 뒤, 저장 시각만 과거로 옮김
 - 건강 기록은 4주치를 바로 넣음 (6-4 주간 기록은 API로는 이번 주·지난주만 저장돼서)
@@ -45,6 +45,7 @@ from app.models.pairs import Pair, PairStatus
 from app.models.risk_predictions import RiskPrediction
 from app.models.user_consents import Agreement
 from app.models.users import Gender, User
+from app.services import meal_storage
 from app.services.auth import AuthService
 from app.services.checkup_records import CheckupRecordService
 from app.services.health_log_rules import KST, RULES
@@ -258,8 +259,21 @@ def make_log(
     )
 
 
-async def seed(now: datetime, password: str) -> SeedSummary:
+async def delete_old_accounts() -> None:
+    """옛 데모 계정을 지움. 행은 CASCADE로 같이 지워지지만 R2 식단 사진은 남아서, 먼저 그 사람 사진 폴더를 비움 (#508 지연 리뷰).
+
+    사진 정리가 실패해도 시드는 계속 (경고만, 오류 문구는 저장소 주소가 섞일 수 있어 종류만 남김)
+    """
+    for user in await User.filter(email__in=[DEMO_EMAIL, BUDDY_EMAIL]).only("id"):
+        try:
+            await asyncio.to_thread(meal_storage.delete_user, user.id)
+        except Exception as error:  # noqa: BLE001 - 사진 정리 때문에 데모 시드 전체가 멈추지 않게
+            logger.warning("데모 계정 %s 식단 사진을 지우지 못했어요 (%s)", user.id, type(error).__name__)
     await User.filter(email__in=[DEMO_EMAIL, BUDDY_EMAIL]).delete()  # 관련 행은 CASCADE로 같이 지워짐
+
+
+async def seed(now: datetime, password: str) -> SeedSummary:
+    await delete_old_accounts()
     user = await create_user(password, birthday=date(now.year - 52, 3, 15))
     await seed_surveys(user, now)
     rng = random.Random(RANDOM_SEED)

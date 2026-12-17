@@ -2,11 +2,12 @@
 
 import os
 from datetime import datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from tortoise.contrib.test import TestCase
 
+from app.core import default_logger
 from app.core.config import Env
 from app.models.challenge_checks import ChallengeCheck
 from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
@@ -122,6 +123,26 @@ class TestSeedDemo(TestCase):
         assert all(m.status == MealStatus.COMPLETED and m.food_id is not None for m in meals)  # type: ignore[attr-defined]
         assert meals[0].nutrients is not None and meals[0].nutrients["sodium_mg"] == 1800
         assert all(m.eaten_at <= NOW for m in meals) and meals[-1].eaten_at.astimezone(KST).date() == NOW.date()
+
+    async def test_reseed_deletes_old_meal_photos_before_accounts(self) -> None:
+        # 계정은 CASCADE로 지워져도 R2 사진은 남아서, 지우기 전에 그 사람 사진 폴더를 비움 (#508 지연 리뷰, 12/17)
+        with patch("scripts.seed_demo.meal_storage.delete_user") as delete_user:
+            first = await seed(NOW, "Demo1234!")
+            delete_user.assert_not_called()  # 처음엔 지울 계정이 없음
+            buddy_id = (await User.get(email=BUDDY_EMAIL)).id
+            await seed(NOW, "Demo1234!")
+        assert sorted(call.args[0] for call in delete_user.call_args_list) == sorted([first.user_id, buddy_id])
+
+    async def test_reseed_goes_on_when_photo_delete_fails(self) -> None:
+        await seed(NOW, "Demo1234!")
+        failing = MagicMock(side_effect=RuntimeError("r2 down"))
+        with (
+            patch("scripts.seed_demo.meal_storage.delete_user", failing),
+            self.assertLogs(default_logger, level="WARNING") as logs,
+        ):
+            summary = await seed(NOW, "Demo1234!")
+        assert summary.health_profiles == 5  # 사진 정리가 실패해도 시드는 끝까지
+        assert any("사진" in line for line in logs.output) and "r2 down" not in "\n".join(logs.output)
 
     async def test_monday_seed_still_has_glucose_this_week(self) -> None:
         # 월요일에 시드하면 어제(일요일)는 지난주라, 오늘 혈당이 없으면 이번 주 혈당이 0개 (#428 현영, CodeRabbit)
