@@ -237,6 +237,24 @@ class PipelineTests(IsolatedAsyncioTestCase):
         result = await self.ask("오늘 나트륨?", StubLLM([ToolCall("meal_record")], "가" * 301))
         assert result.hold_reason == "llm_error"
 
+    async def test_max_tokens_is_logged_apart_from_format(self) -> None:
+        # 잘린 것은 형식 오류와 따로 로그 (12/17 현영)
+        cut = ChatFormatError("max_tokens로 잘림")
+        cut.reason = "max_tokens"
+        result = await self.ask("오늘 나트륨?", StubLLM([ToolCall("meal_record")], error=cut))
+        assert result.hold_reason == "llm_error"
+        assert [g.detail for g in result.guardrails if g.outcome == "blocked"] == [("max_tokens",)]
+
+    async def test_pick_tools_cut_is_llm_error_not_out_of_scope(self) -> None:
+        cut = ChatFormatError("도구 고르기가 max_tokens로 잘림")
+        cut.reason, cut.usage = "max_tokens", Usage(output_tokens=512)
+        llm = StubLLM([ToolCall("meal_record")], "x")
+        with patch.object(llm, "pick_tools", side_effect=cut):
+            result = await self.ask("오늘 나트륨?", llm)
+        assert result.hold_reason == "llm_error"
+        assert [g.detail for g in result.guardrails if g.outcome == "blocked"] == [("NO_TOOL", "max_tokens")]
+        assert result.usages[-1].output_tokens == 512
+
     async def test_history_drops_crisis_turn_only(self) -> None:
         llm = StubLLM([ToolCall("meal_record")], "나트륨은 1820mg이에요.")
         history = [
