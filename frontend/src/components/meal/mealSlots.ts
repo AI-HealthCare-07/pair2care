@@ -2,6 +2,7 @@
 // S-21(기록 > 식단 탭)에서 쓰는 끼니 구분·날짜·행 요약 유틸
 
 import type { MealListItem } from '../../api/meals'
+import { foodName } from './mealFormat'
 
 /** 하루 기준 열량 (api.md 10-9: 2,000kcal 기준, 모두 같은 값) */
 export const DAILY_KCAL = 2000
@@ -97,7 +98,7 @@ export interface RowSummary {
 export function rowSummary(item: MealListItem): RowSummary {
   if (item.food) {
     return {
-      title: `${item.food.model_label ?? item.food.name} ${item.portion}인분`, // model_label이 아직 없는 응답이면 name
+      title: `${foodName(item.food)} ${item.portion}인분`,
       picked: true,
       kcal: item.nutrients?.kcal ?? null,
     }

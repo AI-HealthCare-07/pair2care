@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { mealsApi } from '../api/mealsApi'
-import { MealApiError, type Food, type MealDetail, type Portion } from '../api/meals'
+import { MealApiError, type MealDetail, type Portion } from '../api/meals'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import CandidateCard from '../components/meal/CandidateCard'
@@ -15,17 +15,9 @@ import { retryMessage, retryState } from '../components/meal/mealRetry'
 import MedicalNotice from '../components/common/MedicalNotice'
 import PortionChips from '../components/meal/PortionChips'
 import { servingText } from '../components/meal/mealFormat'
-import { fromCandidate, saveState, searchMissingText, selectedChoice, showSaveArea, type Choice } from '../components/meal/mealPick'
+import { fromCandidate, fromFood, saveState, searchMissingText, selectedChoice, showSaveArea, type Choice } from '../components/meal/mealPick'
 import { afterSavePath } from '../components/meal/mealSlots'
 import '../components/meal/meal.css'
-
-const fromFood = (f: Food): Choice => ({
-  food_id: f.id,
-  label: f.model_label,
-  serving_size: f.serving_size,
-  serving_unit: f.serving_unit,
-  kcal: f.kcal,
-})
 
 const SLOW_WAIT_MS = 15_000
 

@@ -5,7 +5,7 @@ import { request, type MealStatus, type ServingUnit } from './meals'
 
 export type LabeledFilter = 'unlabeled' | 'labeled' | 'all'
 
-/** 음식 이름은 foods.model_label (화면에 보이는 이름) */
+/** 음식 이름은 화면에 보이는 이름 (foods.model_label, 검색용 음식이면 foods.name) */
 export interface AdminFoodRef {
   id: number
   name: string
