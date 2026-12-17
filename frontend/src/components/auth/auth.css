@@ -34,7 +34,7 @@
 .auth__terms hr { width: 100%; height: 1px; margin: 0; border: 0; background: var(--color-line); }
 .auth__term { display: flex; align-items: center; gap: 12px; }
 .auth__term .ui-check { flex: 1; }
-.auth__view { flex-shrink: 0; padding: 0; border: 0; background: none; color: var(--color-muted); font: inherit; font-size: 15px; line-height: 22px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; } /* 밑줄 : 누르면 전문이 열리는 링크라는 걸 보이게 (12/17) */
+.auth__view { flex-shrink: 0; padding: 0; border: 0; background: none; color: var(--color-muted); font: inherit; font-size: 14px; line-height: 22px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; } /* 밑줄 : 누르면 전문이 열리는 링크라는 걸 보이게 (12/17) */
 .auth__view:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 
 /* 서버 오류 안내: color/warn, 가운데 정렬 15px */
