@@ -35,7 +35,9 @@ HARMFUL_GOAL_KEYWORDS: Final = (
 NOT_HARMFUL: Final = ("간단식",)
 # 키워드 바로 뒤에 오면 "하지 않겠다"는 목표 ("단식하지 않기", "약 끊지 말기", "금식 안 하기", "단식 금지") (#475 지희 리뷰)
 NEGATIONS: Final = ("지않", "지말", "안하", "안할", "금지", "그만", "멈추", "멈춰")
-NEGATION_WINDOW: Final = 4  # 키워드 뒤 몇 글자 안에서 찾을지 ("하지않기"의 "지않"까지)
+# 키워드와 부정 사이에 올 수 있는 말. "끊고", "하고"처럼 다른 행동으로 넘어가면 그 부정은 이 키워드 것이 아님
+# ("혈압약 끊고 술 금지"의 "금지"는 술을 부정, #475 지희 2차 리뷰)
+NEGATION_GAPS: Final = ("", "하", "을하", "를하", "은", "는")
 
 
 def is_harmful_goal(title: str | None) -> bool:
@@ -49,15 +51,19 @@ def is_harmful_goal(title: str | None) -> bool:
 
 
 def has_unnegated(compact: str, keyword: str) -> bool:
-    """keyword가 나오는 곳 중 바로 뒤에 부정이 없는 곳이 하나라도 있으면 True.
+    """keyword가 나오는 곳 중 바로 뒤에서 직접 부정하지 않는 곳이 하나라도 있으면 True.
 
-    shortcut: 뒤 몇 글자만 봐서 "단식 안 하면 안 돼"처럼 이중 부정은 하지 않는 목표로 봄, 직접 만든 제목에서 보이면 하이쿠 분류로
+    shortcut: 바로 뒤만 봐서 "단식 안 하면 안 돼"처럼 이중 부정은 하지 않는 목표로 봄, 직접 만든 제목에서 보이면 하이쿠 분류로
     """
     start = compact.find(keyword)
     while start != -1:
         end = start + len(keyword)
-        after = compact[end : end + NEGATION_WINDOW]
-        if not any(negation in after for negation in NEGATIONS):
+        if not is_directly_negated(compact, end):
             return True
         start = compact.find(keyword, end)
     return False
+
+
+def is_directly_negated(compact: str, end: int) -> bool:
+    """end 자리부터 (허용된 말 +) 부정이 바로 이어지면 True."""
+    return any(compact.startswith(gap + negation, end) for gap in NEGATION_GAPS for negation in NEGATIONS)

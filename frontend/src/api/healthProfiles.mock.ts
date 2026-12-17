@@ -20,7 +20,7 @@ export function setMockSurveyError(err: ApiError | null) {
 }
 
 // 재설문에서 묻는 문항(survey-mapping.md "재설문: 물음")과 13·16번 ask_when_applicable 예시
-const WEEKLY_ASKED = new Set([2, 3, 10, 11, 12, 13, 14, 15, 16, 19, 20, 21])
+const WEEKLY_ASKED = new Set([2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21])
 
 export async function getSurveyDefinition(kind: SurveyKind): Promise<SurveyDefinition> {
   await wait()
@@ -48,7 +48,7 @@ export async function postHealthProfile(body: HealthProfileRequest): Promise<Cre
   }
 
   // 서버가 채우는 값(건너뛰기 코드)을 흉내: alcohol → 8, smoking → 8 / 888
-  // WEEKLY는 안 묻는 문항(키·가족력·전자담배, ask_when_applicable false)을 직전 행에서 복사 (허리둘레는 복사 안 함)
+  // WEEKLY는 안 묻는 문항(키, 가족력, ask_when_applicable false)을 직전 행에서 복사 (허리둘레는 복사 안 함)
   const previous: Record<string, unknown> = body.kind === 'WEEKLY' ? { ...(await getLatestHealthProfile()) } : {}
   const sent = Object.fromEntries(Object.entries(body).filter(([field, value]) => value !== null || field === 'waist_cm'))
   const profile = body.kind === 'WEEKLY' ? ({ ...previous, ...sent } as HealthProfileRequest) : { ...body }
