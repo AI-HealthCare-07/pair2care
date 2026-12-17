@@ -25,6 +25,7 @@ import '../components/record/record.css'
 import { DEFAULT_RECORD_KIND, formatLogValue, isUnusualValue, recordTypeOf, type RecordType } from '../records/recordTypes'
 import { compareQuestion, weekCells } from '../records/weekSummary'
 import { dayPosition, logTimeLabel, RECORD_CARD_ID, recentRange, unusualLogsByDay } from '../records/recordView'
+import Skeleton from '../components/common/Skeleton'
 
 const LIST_LIMIT = 7 // 목록엔 최근 7개만 (그래프는 2주 전부)
 
@@ -98,7 +99,7 @@ function RecordCard({ type, week }: { type: RecordType; week?: SummaryLog }) {
         <span className="record-muted">최근 2주</span>
       </div>
 
-      {load === null && <p role="status">기록을 불러오고 있어요.</p>}
+      {load === null && <Skeleton label="기록을 불러오고 있어요." lines={[100, 70, 85, 60]} />}
       {load && 'error' in load && (
         <div role="alert">
           <p>{load.error}</p>

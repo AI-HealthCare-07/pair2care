@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom'
 import { predictionsApi } from '../../api/predictionsApi'
 import { homeSevereBloodPressure, pickHomeHealthAge, type HomeHealthAge, type HomeSevereBloodPressure } from '../../home/homeView'
 import { DISEASE_LABEL, INDEX_NAME, KNHANES_SOURCE_NOTICE } from '../../prediction/labels'
+import Skeleton from '../common/Skeleton'
 
 export default function HealthAgeCard() {
   const [picked, setPicked] = useState<HomeHealthAge | null | 'loading'>('loading')
@@ -35,15 +36,7 @@ export default function HealthAgeCard() {
     return (
       <section className="home-card home-card--age" aria-busy="true" aria-label="건강 나이">
         <p className="home-card__eyebrow">건강 나이</p>
-        <p className="home-age__level home-placeholder" aria-hidden="true">
-          &nbsp;
-        </p>
-        <p className="home-muted" role="status">
-          불러오고 있어요.
-        </p>
-        <span className="home-link home-placeholder" aria-hidden="true">
-          &nbsp;
-        </span>
+        <Skeleton label="불러오고 있어요." lines={[40, 75, 30]} />
       </section>
     )
   if (!picked && !severe) return null

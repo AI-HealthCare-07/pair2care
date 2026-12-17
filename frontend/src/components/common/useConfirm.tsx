@@ -1,0 +1,58 @@
+// frontend/src/components/common/useConfirm.tsx
+// 브라우저 확인 창(window.confirm) 대신 쓰는 앱 모양 확인 모달 (12/17 멘토 피드백 : 얼럿 창 없게)
+//  - <dialog>.showModal() : 맨 위 층(top layer)에 떠서 z-index가 필요 없고, 포커스가 모달 안에 갇히고 Esc로 닫힘
+//  - 쓰는 법 : const [ask, confirmDialog] = useConfirm()
+//             if (!(await ask({ message: '...', confirmLabel: '지우기' }))) return
+//             ... 화면 JSX 안에 {confirmDialog}
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import Button from './Button'
+import './common.css'
+
+interface Ask {
+  message: string
+  confirmLabel?: string // 기본 '확인'. 무엇을 하는 버튼인지 동사로 ("끝내기", "저장하기")
+  cancelLabel?: string // 기본 '취소'
+}
+
+export function useConfirm() {
+  const [ask, setAsk] = useState<(Ask & { resolve: (ok: boolean) => void }) | null>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (ask && dialog && !dialog.open) dialog.showModal()
+  }, [ask])
+
+  const open = useCallback((next: Ask) => new Promise<boolean>((resolve) => setAsk({ ...next, resolve })), [])
+
+  const close = (ok: boolean) => {
+    ask?.resolve(ok)
+    setAsk(null)
+  }
+
+  const dialog = ask && (
+    // Esc는 cancel 이벤트 : 브라우저가 닫기 전에 "아니오"로 처리
+    <dialog
+      ref={dialogRef}
+      className="ui-confirm"
+      aria-labelledby="ui-confirm-message"
+      onCancel={(event) => {
+        event.preventDefault()
+        close(false)
+      }}
+    >
+      <p id="ui-confirm-message" className="ui-confirm__message">
+        {ask.message}
+      </p>
+      <div className="ui-confirm__actions">
+        <Button variant="secondary" onClick={() => close(false)} autoFocus>
+          {ask.cancelLabel ?? '취소'}
+        </Button>
+        <Button onClick={() => close(true)}>{ask.confirmLabel ?? '확인'}</Button>
+      </div>
+    </dialog>
+  )
+
+  return [open, dialog] as const
+}

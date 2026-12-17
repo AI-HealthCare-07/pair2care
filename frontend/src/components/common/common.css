@@ -321,6 +321,22 @@ button.ui-row__body:focus-visible {
   line-height: 1.5;
 }
 
+/* ───── 확인 모달 (useConfirm, 12/17) ───── */
+.ui-confirm { box-sizing: border-box; width: min(327px, calc(100% - 48px)); margin: auto; padding: 24px 20px 20px; border: 0; border-radius: 20px; background: var(--color-surface); color: var(--color-text); box-shadow: 0 16px 40px -12px rgba(20, 26, 64, 0.35); }
+.ui-confirm::backdrop { background: rgba(20, 26, 64, 0.45); }
+.ui-confirm__message { margin: 0 0 20px; font-size: 17px; line-height: 1.5; text-wrap: balance; }
+.ui-confirm__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ui-confirm__actions .ui-btn { height: 48px; padding: 0 12px; }
+
+/* ───── 불러오는 동안 자리 (Skeleton, 12/17) ───── */
+.ui-skeleton { display: grid; gap: 10px; }
+.ui-skeleton--card { padding: 18px 16px; border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-surface); }
+.ui-skeleton__bar { position: relative; display: block; overflow: hidden; height: 14px; border-radius: 7px; background: var(--color-line); opacity: 0.6; }
+.ui-skeleton__bar::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent); transform: translateX(-100%); animation: ui-skeleton-shine 1.6s ease-in-out infinite; }
+@keyframes ui-skeleton-shine { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .ui-skeleton__bar::after { animation: none; } }
+
+
 /* ───── 화면에서만 숨김 ───── (스크린리더는 읽음. 예: Input hideLabel)
    .ui-field__label 등 다른 ui- 클래스와 같이 붙어도 이기도록 파일 맨 끝에 둠 */
 .ui-visually-hidden {
