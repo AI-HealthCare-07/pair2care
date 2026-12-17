@@ -9,9 +9,9 @@ torch가 필요한 특징 추출과 헤드 학습은 ml/meal_train.py. 이 파�
 import csv
 import hashlib
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -31,6 +31,9 @@ N_CONFUSED_PAIRS: Final = 5  # 헷갈린 쌍은 많은 순 5개만 기록
 DEVICE: Final = "cpu"  # 워커와 같은 조건 (노트북은 Colab GPU float16)
 # 노트북 체크포인트 food-cls-v1과 구분하는 MLflow 이름. 12/8 결정으로 이 결과를 food-cls-v2로 배포함
 CANDIDATE_VERSION: Final = "food-cls-v2-candidate"
+# 저장된 분할(MEAL_FIXED_SPLIT_PATH)로 음식을 늘려 학습한 결과의 MLflow 이름
+FIXED_SPLIT_VERSION: Final = "food-cls-v3-candidate"
+MIN_DROPPED_HITS: Final = 4  # 기존 음식이 배포 모델보다 이만큼 이상 덜 맞히면 "떨어진 음식"으로 기록
 SOURCE_NOTEBOOK: Final = "food18_dinov3_linear_probe v0.7 (2·5·6·7·8·9·10·12장)"
 # 노트북과 같은 확장자 (bmp 포함: train에 2장 있음, 빼면 5,383장이 안 맞음)
 IMAGE_EXTENSIONS: Final = frozenset({".jpg", ".jpeg", ".png", ".webp", ".bmp"})
@@ -46,7 +49,7 @@ class ImageScan:
     n_unreadable: int  # is_readable이 거른 사진 수 (파일 이름은 남기지 않음)
 
 
-def scan_images(image_dir: Path, is_readable: Callable[[Path], bool]) -> ImageScan:
+def scan_images(image_dir: Path, is_readable: Callable[[Path], bool], *, n_labels: int = N_LABELS) -> ImageScan:
     """<음식 이름>/ 폴더들 → 사진 목록. 순서는 노트북과 같게 (같아야 분할이 같음)
 
     라벨 = 하위 폴더 이름 정렬, 폴더마다 rglob 결과를 Path로 정렬.
@@ -54,8 +57,8 @@ def scan_images(image_dir: Path, is_readable: Callable[[Path], bool]) -> ImageSc
     """
     folders = sorted((path for path in image_dir.iterdir() if path.is_dir()), key=lambda path: _nfc(path.name))
     labels = [_nfc(folder.name) for folder in folders]
-    if len(labels) != N_LABELS:
-        raise ValueError(f"음식 폴더가 {len(labels)}개예요 ({N_LABELS}개여야 해요)")
+    if len(labels) != n_labels:
+        raise ValueError(f"음식 폴더가 {len(labels)}개예요 ({n_labels}개여야 해요)")
 
     paths: list[Path] = []
     label_ids: list[int] = []
@@ -93,15 +96,38 @@ def split_key(path: Path, image_dir: Path) -> str:
 
 
 def read_split_csv(path: Path) -> dict[str, str]:
-    """노트북이 저장한 split.csv(path,label,split, BOM) → {비교 키: split}
+    """노트북이 저장한 split.csv(path,label,split, BOM) → {비교 키: split}"""
+    return dict(_read_split_rows(path))
 
-    path 열은 Colab 절대경로라서 라벨 폴더(/<label>/)부터 잘라 split_key와 같은 모양으로 맞춤
-    """
+
+def read_fixed_split(path: Path) -> dict[str, str]:
+    """다시 섞지 않고 그대로 쓸 split.csv → {비교 키: split}. 잘못된 줄이 있으면 개수만 말하고 멈춤"""
+    rows = _read_split_rows(path)
+    saved = dict(rows)
+    if n_repeated := len(rows) - len(saved):
+        raise ValueError(f"split.csv에 두 번 적힌 사진 {n_repeated}장이 있어요")
+    if n_unknown := sum(split not in SPLIT_NAMES for split in saved.values()):
+        raise ValueError(f"split.csv에 분할 이름이 잘못된 사진 {n_unknown}장이 있어요")
+    splits_by_label: defaultdict[str, set[str]] = defaultdict(set)
+    for key, split in saved.items():
+        splits_by_label[label_of_key(key)].add(split)
+    n_incomplete = sum(splits != set(SPLIT_NAMES) for splits in splits_by_label.values())
+    if n_incomplete or not saved:
+        raise ValueError(f"split.csv에 사진이 없거나 train, val, test 중 빈 분할이 있는 음식 {n_incomplete}종이 있어요")
+    return saved
+
+
+def label_of_key(key: str) -> str:
+    return key.split("/", 1)[0]
+
+
+def _read_split_rows(path: Path) -> list[tuple[str, str]]:
+    """path 열은 Colab 절대경로라서 라벨 폴더(/<label>/)부터 잘라 split_key와 같은 모양으로 맞춤"""
     with path.open(encoding="utf-8-sig", newline="") as file:
         reader = csv.DictReader(file)
         if not set(SPLIT_CSV_COLUMNS) <= set(reader.fieldnames or []):
             raise ValueError(f"split.csv에 {', '.join(SPLIT_CSV_COLUMNS)} 열이 있어야 해요")
-        return {_saved_key(row["path"], row["label"]): row["split"].strip() for row in reader}
+        return [(_saved_key(row["path"], row["label"]), row["split"].strip()) for row in reader]
 
 
 def _saved_key(saved_path: str, label: str) -> str:
@@ -255,6 +281,57 @@ def run_record(
         "confused_pairs": [list(pair) for pair in test.confused_pairs],
     }
     return RunRecord(params=params, tags=tags, metrics=metrics, summary=summary)
+
+
+@dataclass(frozen=True)
+class FixedSplitResult:
+    """음식을 늘린 모델의 테스트 결과를 기존 음식과 새 음식으로 나눈 것. deployed는 같은 기존 음식 사진으로 잰 배포 모델"""
+
+    existing: MealMetrics
+    new: MealMetrics
+    deployed: MealMetrics
+    deployed_sha256: str
+
+
+def dropped_foods(candidate: MealMetrics, deployed: MealMetrics) -> dict[str, int]:
+    """배포 모델보다 MIN_DROPPED_HITS장 이상 덜 맞힌 음식 → 줄어든 장수"""
+    drops = {label: _hits(deployed, label) - _hits(candidate, label) for label in deployed.per_label}
+    return {label: drop for label, drop in drops.items() if drop >= MIN_DROPPED_HITS}
+
+
+def _hits(metrics: MealMetrics, label: str) -> int:
+    food = metrics.per_label[label]
+    return round(food["top1"] * food["n"])
+
+
+def fixed_split_record(record: RunRecord, result: FixedSplitResult) -> RunRecord:
+    """run_record 결과에 기존 음식과 새 음식 점수를 나눠 넣음.
+
+    전체 점수는 all_test_*로 이름을 바꿈: 18종 실행의 test_top1(539장)과 사진이 달라 같은 이름이면 잘못 비교함
+    """
+    metrics = {f"all_{name}" if name in ("test_top1", "test_top5") else name: v for name, v in record.metrics.items()}
+    for prefix, part in (
+        ("existing", result.existing),
+        ("new", result.new),
+        ("deployed_existing", result.deployed),
+    ):
+        metrics |= {f"{prefix}_test_top1": part.top1, f"{prefix}_test_top5": part.top5}
+    metrics["existing_test_top1_minus_deployed"] = result.existing.top1 - result.deployed.top1
+    return replace(
+        record,
+        params={**record.params, "n_existing_test": result.existing.n_images, "n_new_test": result.new.n_images},
+        tags={
+            **record.tags,
+            "model_version": FIXED_SPLIT_VERSION,
+            "deployed_model_sha256": result.deployed_sha256,
+        },
+        metrics=metrics,
+        summary={
+            **record.summary,
+            "deployed_per_label": result.deployed.per_label,
+            "dropped_foods": dropped_foods(result.existing, result.deployed),
+        },
+    )
 
 
 def is_image_file(path: Path) -> bool:
