@@ -53,7 +53,8 @@ class Meal(models.Model):
     model_version = fields.CharField(max_length=50, null=True)  # food-cls-v2 (v1·v2 차이는 docs/erd.md)
     # [{"food_id": 3, "score": 0.82}, ...] 확률 높은 순 5개
     candidates: fields.JSONField[list[dict[str, Any]] | None] = fields.JSONField(null=True)
-    portion = fields.DecimalField(max_digits=2, decimal_places=1, default=Decimal("1.0"))  # 0.5 / 1.0 / 1.5
+    # 0.5 / 1.0 / 1.5 / 2.0 / 3.0 (app/dtos/meals.py PORTIONS)
+    portion = fields.DecimalField(max_digits=2, decimal_places=1, default=Decimal("1.0"))
     # foods 1인분 값 × portion 스냅샷, 키는 foods 컬럼명 (값이 없으면 null)
     nutrients: fields.JSONField[dict[str, Any] | None] = fields.JSONField(null=True)
     created_at = fields.DatetimeField(auto_now_add=True)

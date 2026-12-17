@@ -12,7 +12,7 @@ from typing import Annotated, ClassVar, Final, Literal, Self
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from ai_worker.chatbot.tool_base import TOOLS, ToolArgs, ToolContext, ToolResult
-from app.dtos.meals import PORTIONS
+from app.dtos.meals import PORTION_ERROR, PORTIONS
 from app.repositories.meal_chat_repository import MealChatRepository
 from app.services.meal_chat_rules import (
     MEAL_FORBIDDEN_PHRASES,
@@ -30,7 +30,7 @@ FoodName = Annotated[str, StringConstraints(min_length=1, max_length=20)]
 class FoodFactsArgs(ToolArgs):
     ask: Literal["values", "rank", "reference"]
     foods: list[FoodName] = Field(default_factory=list, max_length=FOOD_VALUES_LIMIT)
-    # 식단 기록과 같은 세 값 (10-5 PORTIONS). float는 Literal에 못 넣어서 검사기로 막고, LLM에는 enum으로 보임
+    # 식단 기록과 같은 값 (10-5 PORTIONS). float는 Literal에 못 넣어서 검사기로 막고, LLM에는 enum으로 보임
     portion: Decimal = Field(
         default=Decimal("1.0"),
         json_schema_extra={"enum": [float(value) for value in PORTIONS], "default": 1.0},
@@ -42,7 +42,7 @@ class FoodFactsArgs(ToolArgs):
     @classmethod
     def check_portion(cls, value: Decimal) -> Decimal:
         if value not in PORTIONS:
-            raise ValueError("portion은 0.5, 1.0, 1.5 중 하나여야 해요")
+            raise ValueError(PORTION_ERROR)
         return value
 
     @model_validator(mode="after")
