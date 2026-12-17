@@ -173,14 +173,15 @@ class ChallengeService:
         }
 
     async def team_progress(self, user: User, challenge_id: int, week_start: date) -> dict:
-        """8-11 함께 채운 칸. 권한은 상세(8-9)와 같음 : 내가 INVITED·JOINED가 아니면 404 (있는지도 모르게).
+        """8-11 함께 채운 칸. **내가 JOINED일 때만** (12/16 팀장 확정). 수락 전 INVITED·LEFT·남의 챌린지는 같은 404.
 
+        상세(8-9)는 INVITED도 볼 수 있어서 공통 get_for_user는 그대로 두고 여기서만 JOINED를 다시 봄.
         칸에는 JOINED만 (INVITED·LEFT는 빼고, 나간 사람의 체크 행은 지우지 않음). 쿼리 수는 참여자 수와 상관없이 고정
         """
         week_end = week_range_end(week_start)
         repo = ChallengeRepository()
         result = await repo.get_for_user(challenge_id, user.id)
-        if result is None:
+        if result is None or result[1].status != ParticipantStatus.JOINED:
             raise HTTPException(status_code=404, detail="챌린지를 찾을 수 없어요.")
         challenge, _ = result
         joined = await repo.list_joined_members(challenge_id)

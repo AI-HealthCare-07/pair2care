@@ -107,11 +107,16 @@ class TestTeamProgressAPI(TestCase):
         assert (body["filled"], body["total"], len(body["members"])) == (0, 3, 1)
         assert body["members"][0]["is_me"] is True
 
-    async def test_only_visible_participants_can_read(self) -> None:
-        """상세(8-9)와 같은 권한 : INVITED·JOINED만. 남의 챌린지·나간 챌린지·없는 챌린지는 404 (있는지도 모르게)."""
+    async def test_only_joined_participants_can_read(self) -> None:
+        """JOINED만 (12/16 팀장 확정). 수락 전 INVITED·나간 챌린지·남의 챌린지·없는 챌린지는 같은 404 (있는지도 모르게).
+
+        INVITED의 8-9 상세 조회는 그대로 200 (상세 권한은 바꾸지 않음)."""
         async with new_client() as client:
             me = await login(client, "tp-perm@example.com")
             host = await make_user("tp-perm-host@example.com", "호스트")
+            joined_to = await make_challenge(host)
+            await join(joined_to, host, 8)
+            await join(joined_to, me, 9)
             invited_to = await make_challenge(host)
             await join(invited_to, host, 8)
             await join(invited_to, me, 9, status=ParticipantStatus.INVITED)
@@ -120,17 +125,33 @@ class TestTeamProgressAPI(TestCase):
             others = await make_challenge(host)
             await join(others, host, 8)
 
-            ok = await client.get(f"{URL}/{invited_to.id}/progress", params={"week_start": MONDAY})
+            ok = await client.get(f"{URL}/{joined_to.id}/progress", params={"week_start": MONDAY})
             denied = [
                 await client.get(f"{URL}/{challenge_id}/progress", params={"week_start": MONDAY})
-                for challenge_id in (left_from.id, others.id, 999999)
+                for challenge_id in (invited_to.id, left_from.id, others.id, 999999)
             ]
+            invited_detail = await client.get(f"{URL}/{invited_to.id}")
 
         assert ok.status_code == status.HTTP_200_OK
-        assert [m["is_me"] for m in ok.json()["members"]] == [False]  # 수락 전인 나는 칸에 안 들어감
+        assert [m["is_me"] for m in ok.json()["members"]] == [True, False]
         for response in denied:
             assert response.status_code == status.HTTP_404_NOT_FOUND
             assert response.json() == {"detail": "챌린지를 찾을 수 없어요."}
+        assert invited_detail.status_code == status.HTTP_200_OK
+        assert next(p for p in invited_detail.json()["participants"] if p["is_me"])["status"] == "INVITED"
+
+    async def test_week_outside_challenge_period_is_200(self) -> None:
+        """챌린지 기간 밖의 주도 200 (12/16 확정). 시작 전 주는 그 주 체크만 세서 0."""
+        async with new_client() as client:
+            me = await login(client, "tp-outside@example.com")
+            challenge = await make_challenge(me)  # 11/16 시작
+            await join(challenge, me, 9)
+            await check(challenge, me, 17)
+            before_start = await client.get(f"{URL}/{challenge.id}/progress", params={"week_start": "2026-11-09"})
+
+        assert before_start.status_code == status.HTTP_200_OK
+        assert (before_start.json()["filled"], before_start.json()["total"]) == (0, 3)
+        assert before_start.json()["members"][0]["checked_days"] == []
 
     async def test_week_start_is_required_monday(self) -> None:
         async with new_client() as client:
