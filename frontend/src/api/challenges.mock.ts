@@ -126,6 +126,7 @@ export function readChallenge(id: number) {
     templateId: challenge.challenge_template_id ?? null,
     timesPerWeek: challenge.this_week.target,
     canCheck: !challenge.decision_required && !isOver && challenge.my_status === 'JOINED',
+    canUndo: !isOver && challenge.my_status === 'JOINED',
     myStatus: challenge.my_status,
     decisionRequired: challenge.decision_required,
     checkedToday: challenge.checked_today,

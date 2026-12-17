@@ -90,5 +90,11 @@ describe('8-9 상세 : 초대받은 챌린지와 고르는 중인 챌린지', ()
     const deciding = await readChallenge(7, new AbortController().signal)
     expect(deciding.decisionRequired).toBe(true)
     expect(deciding.canCheck).toBe(false)
+    expect(deciding.canUndo).toBe(true) // 이미 한 체크 취소는 서버가 받음 (8-8, #514 CodeRabbit)
+  })
+
+  it('초대받은(INVITED) 챌린지는 취소할 체크도 없음', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(json(200, detail('INVITED')))
+    expect((await readChallenge(7, new AbortController().signal)).canUndo).toBe(false)
   })
 })

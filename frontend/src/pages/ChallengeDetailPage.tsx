@@ -91,7 +91,8 @@ export default function ChallengeDetailPage() {
   const detail = result && result.id === challengeId ? withToday(result, today) : undefined
 
   async function toggleCheck() {
-    if (!detail?.canCheck || saving) return
+    // 새 체크는 canCheck, 오늘 체크 취소는 canUndo (고르는 중에도 취소는 됨, #514 CodeRabbit)
+    if (!detail || saving || !(detail.myChecks.includes(dateInSeoul()) ? canUndo : detail.canCheck)) return
     // 요청에 쓴 날짜로 달력도 고침 (자정 넘어 응답이 와도 같은 날, CodeRabbit #353)
     const day = dateInSeoul()
     // 화면을 그린 뒤 자정이 지났으면 쓰지 않고 오늘 기준으로 다시 그림 (어제 버튼으로 오늘 체크가 생기지 않게, CodeRabbit #353)
@@ -172,6 +173,9 @@ export default function ChallengeDetailPage() {
     }
   }
 
+  // 취소는 withToday가 다시 계산한 종료 여부까지 봄 (끝난 챌린지는 고칠 수 없음)
+  const canUndo = Boolean(detail?.canUndo && !detail.isOver)
+
   const validId = Number.isSafeInteger(challengeId) && challengeId > 0
   // 버튼과 완료 안내는 기록과 지금 한국 날짜로 판단 (달력과 같은 기준, 지희 #353)
   const checkedToday = detail ? detail.myChecks.includes(today) : false
@@ -221,7 +225,7 @@ export default function ChallengeDetailPage() {
                   {manageError}
                 </p>
               )}
-              {detail?.canCheck && (
+              {(detail?.canCheck || (checkedToday && canUndo)) && (
                 <Button
                   variant={checkedToday ? 'secondary' : 'primary'}
                   fullWidth

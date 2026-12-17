@@ -142,8 +142,10 @@ function toChallengeDetail(challenge: {
     templateId: challenge.challenge_template_id ?? null,
     timesPerWeek: me?.times_per_week ?? challenge.times_per_week, // 내 개인 목표 (8-8 PATCH /me), 없으면 챌린지 기본값
     // 종료일이 지나도 서버 상태는 ACTIVE로 남아 있어서(12/10 기준) 날짜로도 막음, 서버도 기간 밖 체크는 409
-    // 고르기 전엔 서버가 새 체크를 409로 막아서 버튼도 숨김 (8-8)
+    // 새 체크 : 고르기 전엔 서버가 409로 막아서 버튼도 숨김 (8-8)
     canCheck: !isOver && me?.status === 'JOINED' && !decisionRequired,
+    // 이미 한 체크 취소 : 고르는 중에도 서버가 받음 (8-8 "체크 취소는 허용", #514 CodeRabbit)
+    canUndo: !isOver && me?.status === 'JOINED',
     myStatus: (me?.status ?? 'JOINED') as 'JOINED' | 'INVITED' | 'LEFT',
     decisionRequired,
     checkedToday: challenge.my_checks.includes(today),

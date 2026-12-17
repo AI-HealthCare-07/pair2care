@@ -36,6 +36,7 @@ export default function ChallengesPage() {
   const [templates, setTemplates] = useState<Templates>({ kind: 'loading' })
   const [past, setPast] = useState<PastChallenge[]>([])
   const [invites, setInvites] = useState<Challenge[]>([])
+  const [invitesFailed, setInvitesFailed] = useState(false)
   const [invitesKey, setInvitesKey] = useState(0) // 거절하면 늘려서 초대 목록만 다시 부름
   const [checkError, setCheckError] = useState<string>()
   const checkInFlight = useRef(false)
@@ -118,16 +119,18 @@ export default function ChallengesPage() {
     return () => controller.abort()
   }, [])
 
-  // 초대받은 챌린지 : 보조 목록이라 못 불러오면 칸만 숨김
+  // 초대받은 챌린지 : 못 불러오면 안내와 다시 불러오기 (초대를 볼 수 있는 곳이 여기뿐이라 숨기지 않음)
   useEffect(() => {
     if (!isPairChallengeEnabled) return
     const controller = new AbortController()
     listChallengeInvites(controller.signal)
       .then((items) => {
-        if (!controller.signal.aborted) setInvites(items)
+        if (controller.signal.aborted) return
+        setInvites(items)
+        setInvitesFailed(false)
       })
       .catch(() => {
-        if (!controller.signal.aborted) setInvites([])
+        if (!controller.signal.aborted) setInvitesFailed(true) // 빈 목록과 구분 (#514 CodeRabbit)
       })
     return () => controller.abort()
   }, [invitesKey])
@@ -143,7 +146,7 @@ export default function ChallengesPage() {
   return (
     <section className="challenge-page" aria-labelledby="challenge-title">
       <h1 id="challenge-title">챌린지</h1>
-      <ChallengeInvites items={invites} onChanged={() => setInvitesKey((key) => key + 1)} />
+      <ChallengeInvites items={invites} loadFailed={invitesFailed} onChanged={() => setInvitesKey((key) => key + 1)} />
       {view.kind === 'loading' && <Skeleton card label="챌린지를 불러오고 있어요." lines={[55, 35]} />}
       {view.kind === 'error' && (
         <p className="challenge-alert" role="alert">
