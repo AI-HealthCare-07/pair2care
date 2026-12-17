@@ -295,3 +295,16 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 - 의도 분류 : `chatbot_intent.txt` HEALTH_RECORD에 "왜 조심해야 하는지, 어떻게 줄이는지 묻는 건강 정보 질문" 한 줄과 예시 3개, 규칙 폴백 `HEALTH_WORDS`에 "소금", "설탕", "염분"
 - `forbidden_phrases` : 식단 Tool과 같은 `MEAL_FORBIDDEN_PHRASES` (음식 판정 말 막기)와 "오늘의 한 가지". 가이드 action을 홈 추천 이름으로 부르면 내 맞춤 추천처럼 들려서 (12/17 실제 하이쿠 답에서 나옴). 가이드에 없는 병 이름 "뇌졸중", "심장병", "심혈관", "비만"도 막음 (하이쿠가 "왜 안 좋아?"를 아는 내용으로 채우지 않게, #485 현지 리뷰. "당뇨"는 출처 이름에 있어서 못 넣음)
 - description : 이유가 guides에 없으면 공식 자료가 권하는 내용만, 탄수화물은 어떻게 먹으면 좋은지(식이섬유)만 (#485 현지 리뷰)
+
+## 11. 혈압, 혈당 기준 Tool은 이렇게 (지연)
+
+> 12/17 추가. 실제 코드는 `ai_worker/chatbot/tools/health_criteria.py`. 12/17 현영 운영 버그 : "고혈압 기준이 뭐야?"가 약 상담 답으로 나감 (규칙 분류는 정상, 하이쿠가 MEDICAL로 보냄). 분류만 고치면 답할 Tool이 없어서 같이 만듦
+
+- 무엇 : "고혈압 기준이 뭐야?", "공복혈당 정상 범위가 얼마야?"처럼 기록이 아닌 기준 질문에 공식 기준표를 돌려줌. 내 기록은 안 읽음
+- 인자 : `measure: Literal["blood_pressure", "fasting_glucose", "hba1c"]`
+- 근거 : 새 기준을 만들지 않음. 검진 화면 구간 `app/services/prediction/checkup_bands.py`와 같은 값 (질병관리청 국가건강정보포털, 고혈압 진료지침 분류, 12/1 성은 원문 확인). 테스트가 경계값을 `checkup_bands` 함수와 대조해서 한쪽만 바뀌면 깨짐
+- facts : `measure`(한국어 이름), `unit`, `bands[]` = `{band, range}`(구간 이름은 검진 화면 문구와 같게), `basis`, `note`("한 번 잰 값으로 정하지 않고 여러 번 잰 값과 의료진 확인이 필요해요")
+- 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "혈압 기준(mmHg)은 (구간 범위, ...)예요. (note). 출처 : (basis)"
+- 내 값이 어느 구간인지는 `record_review`(현영), `risk_explain`(성은)으로 감. description에 적어 둠
+- 의도 분류 : `chatbot_intent.txt` HEALTH_RECORD에 "기준, 정상 범위 질문은 병 이름이 있어도 약 질문이 아님" 한 줄과 예시 4개, 규칙 폴백 `HEALTH_WORDS`에 "당화혈색소"
+- `forbidden_phrases` : 없음 (공통 금지어 진단, 치료 등으로 충분)

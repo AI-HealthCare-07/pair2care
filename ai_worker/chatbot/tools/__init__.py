@@ -3,6 +3,7 @@ from ai_worker.chatbot.tools import (  # noqa: F401
     challenge_progress,
     daily_action,
     food_facts,
+    health_criteria,
     meal_record,
     nutrient_guide,
     record_review,
