@@ -54,7 +54,7 @@ describe('nextActions', () => {
       { label: '기록하러 가기', to: '/records/blood-pressure/new' },
     ])
     expect(nextActions({ holdReason: null, tools: ['record_review'], logType: 'STEPS' }).links).toEqual([
-      { label: '기록 탭에서 보기', to: '/records/steps' },
+      { label: '기록 탭에서 보기', to: '/records/steps#record-card' }, // 맨 위 카드 말고 그 기록 카드로 바로 (12/17 운영 확인)
     ])
   })
 
@@ -68,7 +68,7 @@ describe('nextActions', () => {
 
   it('log_type은 기록 Tool 버튼에만 씀 (같은 답의 식단 버튼은 그대로)', () => {
     expect(nextActions({ holdReason: null, tools: ['record_review', 'meal_record'], logType: 'WEIGHT' }).links).toEqual([
-      { label: '기록 탭에서 보기', to: '/records/weight' },
+      { label: '기록 탭에서 보기', to: '/records/weight#record-card' },
       { label: '식단 화면 가기', to: '/records/meals' },
     ])
   })
