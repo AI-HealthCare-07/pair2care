@@ -26,7 +26,9 @@ export function useConfirm() {
 
   const open = useCallback((next: Ask) => new Promise<boolean>((resolve) => setAsk({ ...next, resolve })), [])
 
+  // close()를 불러야 브라우저가 모달을 연 버튼으로 포커스를 돌려줌. 바로 지우면 포커스가 body로 감 (#504 현지 리뷰)
   const close = (ok: boolean) => {
+    dialogRef.current?.close()
     ask?.resolve(ok)
     setAsk(null)
   }
