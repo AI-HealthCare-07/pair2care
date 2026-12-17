@@ -31,6 +31,11 @@ export function useConfirm() {
     setAsk(null)
   }
 
+  // 묻는 문장(첫 '?'까지)과 덧붙이는 설명을 줄을 나눠 보여 줌 (12/17 지연 님 의견)
+  const split = ask ? ask.message.indexOf('? ') : -1
+  const question = ask && split >= 0 ? ask.message.slice(0, split + 1) : ask?.message
+  const detail = ask && split >= 0 ? ask.message.slice(split + 2) : null
+
   const dialog = ask && (
     // Esc는 cancel 이벤트 : 브라우저가 닫기 전에 "아니오"로 처리
     <dialog
@@ -43,7 +48,8 @@ export function useConfirm() {
       }}
     >
       <p id="ui-confirm-message" className="ui-confirm__message">
-        {ask.message}
+        <strong>{question}</strong>
+        {detail && <span className="ui-confirm__detail">{detail}</span>}
       </p>
       <div className="ui-confirm__actions">
         <Button variant="secondary" onClick={() => close(false)} autoFocus>
