@@ -45,8 +45,10 @@ def build_message(to: str, subject: str, body: str, html: str | None = None) -> 
 
 
 def is_retryable(error: Exception) -> bool:
-    """연결 문제와 4xx(잠시 뒤 다시)는 다시 시도. 인증 실패(535), 주소 거절(5xx), 인증서 문제는 다시 해도 같음."""
-    if isinstance(error, smtplib.SMTPRecipientsRefused | smtplib.SMTPAuthenticationError | ssl.SSLError):
+    """연결 문제와 4xx(잠시 뒤 다시)는 다시 시도. 인증 실패(535), 주소 거절(5xx), 인증서 검증 실패는 다시 해도 같음 (SSL 연결 끊김은 다시)."""
+    if isinstance(
+        error, smtplib.SMTPRecipientsRefused | smtplib.SMTPAuthenticationError | ssl.SSLCertVerificationError
+    ):
         return False
     if isinstance(error, smtplib.SMTPResponseException):
         return 400 <= error.smtp_code < 500

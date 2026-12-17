@@ -49,6 +49,7 @@ def test_build_message_has_text_and_html() -> None:
         (smtplib.SMTPRecipientsRefused({TO: (550, b"no user")}), False),
         (smtplib.SMTPResponseException(550, b"rejected"), False),
         (ssl.SSLCertVerificationError("certificate verify failed"), False),  # OSError 하위지만 다시 해도 같음
+        (ssl.SSLEOFError("EOF occurred"), True),  # 연결이 잠깐 끊긴 것은 다시 (#491 현영 리뷰)
         (ValueError(), False),
     ],
 )
