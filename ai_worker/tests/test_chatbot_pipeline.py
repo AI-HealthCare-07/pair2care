@@ -402,3 +402,18 @@ class IntentAndInputTests(IsolatedAsyncioTestCase):
         assert parse_answer('```json\n{"answer": " 안녕 "}\n```') == "안녕"
         with self.assertRaises(ChatFormatError):
             parse_answer("그냥 문장")
+
+
+class HaikuWriteAnswerTests(IsolatedAsyncioTestCase):
+    async def test_answer_turns_thinking_off(self) -> None:
+        # 하이쿠 5.5는 생각이 기본으로 켜져 1024토큰에 잘렸음 (12/17 운영 FAILED). 답 단계는 생각을 끔
+        message = SimpleNamespace(
+            stop_reason="end_turn",
+            content=[SimpleNamespace(type="text", text='{"answer": "이번 주 혈압은 6번 기록했어요."}')],
+            usage=SimpleNamespace(input_tokens=5, output_tokens=40),
+        )
+        llm = AnthropicChat()
+        with patch.object(llm, "_create", return_value=message) as create:
+            answer, _ = await llm.write_answer("이번 주 혈압 어땠어?", [], {"record_review": []})
+        assert create.call_args.kwargs["thinking"] == {"type": "disabled"}
+        assert answer == "이번 주 혈압은 6번 기록했어요."

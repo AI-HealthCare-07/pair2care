@@ -143,6 +143,9 @@ class AnthropicChat:
         prompt = json.dumps({"question": question, "facts": facts}, ensure_ascii=False, default=str)
         message = await self._create(
             max_tokens=1024,  # 한국어는 토큰이 많아 300자 + JSON이 600을 넘기도 함 (12/12 실제 혈압 질문에서 잘림)
+            # 하이쿠 5.5는 생각이 기본으로 켜져 답 글자 전에 800~1000토큰을 써서 1024에 잘림 (12/17 운영 혈압 질문 FAILED).
+            # facts를 문장으로 옮기는 단계라 생각 없이 씀 (끄면 140토큰쯤)
+            thinking={"type": "disabled"},
             system=_system(ANSWER_PROMPT),
             messages=[*history_messages(history), {"role": "user", "content": prompt}],
         )
