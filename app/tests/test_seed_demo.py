@@ -9,13 +9,27 @@ from tortoise.contrib.test import TestCase
 
 from app.core.config import Env
 from app.models.challenge_checks import ChallengeCheck
+from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
 from app.models.challenge_templates import ChallengeTemplate
+from app.models.challenges import Challenge
+from app.models.foods import Food
 from app.models.health_logs import HealthLog, HealthLogType
+from app.models.meals import Meal, MealStatus
+from app.models.pairs import Pair, PairStatus
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
 from app.models.users import User
+from app.services.challenges import ChallengeService
+from app.services.dashboard_rules import monday_of
 from app.services.health_log_rules import KST
 from app.services.prediction.service import explain_of
-from scripts.seed_demo import DEMO_EMAIL, check_seed_allowed, read_demo_password, seed
+from scripts.seed_demo import (
+    BUDDY_EMAIL,
+    DEMO_EMAIL,
+    DEMO_MEAL_FOODS,
+    check_seed_allowed,
+    read_demo_password,
+    seed,
+)
 
 NOW = datetime(2026, 11, 26, 10, 0, tzinfo=KST)
 
@@ -41,8 +55,8 @@ class TestSeedDemo(TestCase):
             assert scores[0] > scores[-1], f"{disease} 위험도가 4주 동안 내려가야 데모 시나리오가 됨"
             assert rows[0].created_at.astimezone(KST).date() < rows[-1].created_at.astimezone(KST).date()
 
-        # 챌린지 2개, 다시 돌려도 같은 체크 수, 마지막 주가 첫 주보다 더 채움 (4주 동안 좋아짐)
-        assert (second.challenges, second.challenge_checks) == (2, first.challenge_checks)
+        # 챌린지 4개(혼자 2, 짝꿍과 1, 직접 만든 것 1), 다시 돌려도 같은 체크 수, 마지막 주가 첫 주보다 더 채움
+        assert (second.challenges, second.challenge_checks) == (4, first.challenge_checks)
         assert await ChallengeTemplate.all().count() == 7  # 기본 템플릿도 같이, 두 번 돌려도 7개
         # values_list(flat=True)는 mypy가 tuple 목록으로 봐서 모델에서 날짜를 꺼냄 (타입만 맞춤, 값은 같음)
         checks = [check.checked_on for check in await ChallengeCheck.filter(user_id=second.user_id).only("checked_on")]
@@ -70,6 +84,44 @@ class TestSeedDemo(TestCase):
         assert all(70 <= log.value < 126 for log in glucose)  # 평소 범위 안 공복 혈당 (그래프 빨간 점 없음)
         assert glucose[0].value > glucose[-1].value
         assert all(log.measured_at <= NOW for log in await HealthLog.filter(user_id=second.user_id))
+
+    async def test_seed_has_buddy_pair_challenge_and_custom_challenge(self) -> None:
+        # 데모데이 핵심 "짝꿍과 함께" : 로그인하자마자 짝꿍, 1:1 챌린지, 함께 채운 칸(8-11)이 보이게 (12/17)
+        await seed(NOW, "Demo1234!")
+        summary = await seed(NOW, "Demo1234!")  # 다시 돌려도 짝꿍 계정, 짝꿍 관계가 하나씩
+
+        demo = await User.get(email=DEMO_EMAIL)
+        buddy = await User.get(email=BUDDY_EMAIL)
+        assert await User.filter(email=BUDDY_EMAIL).count() == 1
+        pair = await Pair.get(requester_id=demo.id)
+        assert (pair.status, pair.partner_id) == (PairStatus.ACCEPTED, buddy.id)  # type: ignore[attr-defined]
+        assert await Pair.filter(requester_id=demo.id).count() == 1
+
+        together = await Challenge.get(pair_id=pair.id)
+        members = await ChallengeParticipant.filter(challenge_id=together.id).order_by("user_id")
+        assert {m.user_id for m in members} == {demo.id, buddy.id}  # type: ignore[attr-defined]
+        assert all(m.status == ParticipantStatus.JOINED for m in members)
+        progress = await ChallengeService().team_progress(demo, together.id, monday_of(NOW.date()))
+        assert len(progress["members"]) == 2 and progress["filled"] > 0  # 둘 다 이번 주에 채운 칸이 있음
+
+        custom = await Challenge.get(created_by_id=summary.user_id, challenge_template_id=None, pair_id=None)
+        assert custom.title and await ChallengeParticipant.filter(challenge_id=custom.id).count() == 1
+
+    async def test_meals_need_foods_and_stay_in_the_past(self) -> None:
+        # 음식(foods)은 seed_foods로 따로 넣음. 없으면 식단만 건너뜀 (시드 전체는 그대로)
+        summary = await seed(NOW, "Demo1234!")
+        assert summary.meals == 0
+
+        for name in DEMO_MEAL_FOODS:
+            await Food.create(
+                name=name, mfds_code=f"TEST-{name}", model_label=name, kcal=500, carbs_g=60, sugar_g=4, sodium_mg=1800
+            )
+        summary = await seed(NOW, "Demo1234!")
+        meals = await Meal.filter(user_id=summary.user_id).order_by("eaten_at")
+        assert summary.meals == len(meals) == len(DEMO_MEAL_FOODS)
+        assert all(m.status == MealStatus.COMPLETED and m.food_id is not None for m in meals)  # type: ignore[attr-defined]
+        assert meals[0].nutrients is not None and meals[0].nutrients["sodium_mg"] == 1800
+        assert all(m.eaten_at <= NOW for m in meals) and meals[-1].eaten_at.astimezone(KST).date() == NOW.date()
 
     async def test_monday_seed_still_has_glucose_this_week(self) -> None:
         # 월요일에 시드하면 어제(일요일)는 지난주라, 오늘 혈당이 없으면 이번 주 혈당이 0개 (#428 현영, CodeRabbit)

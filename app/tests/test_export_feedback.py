@@ -372,12 +372,12 @@ class TestExportFeedback(TestCase):
         assert await pairs_for_user(summary.user_id, since=checkup.created_at + timedelta(seconds=1)) == []
 
     async def test_demo_account_is_never_exported(self) -> None:
-        # 데모 시드는 동의 항목 전부(선택 동의 포함)에 동의하지만 @example.com이라 뽑기에서 빠짐 → 헤더만
+        # 데모 시드(데모 사용자 + 짝꿍, 12/17)는 동의 항목 전부(선택 동의 포함)에 동의하지만 @example.com이라 둘 다 뽑기에서 빠짐 → 헤더만
         await seed(datetime(2026, 11, 26, 10, 0, tzinfo=KST), "Demo1234!")
         path = Path(self._testMethodName + ".csv")
         try:
             summary = await export(path)
-            assert (summary["consented_users"], summary["skipped_test_accounts"]) == (1, 1)
+            assert (summary["consented_users"], summary["skipped_test_accounts"]) == (2, 2)
             assert summary["pairs_diabetes"] == summary["pairs_hypertension"] == 0
             assert path.read_text(encoding="utf-8").splitlines() == [",".join(CSV_COLUMNS)]
         finally:
