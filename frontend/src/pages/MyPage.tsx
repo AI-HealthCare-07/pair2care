@@ -10,6 +10,7 @@ import { getConsents, saveConsent } from '../api/consents'
 import type { HealthProfile } from '../api/healthProfiles'
 import { healthProfilesApi } from '../api/healthProfilesApi'
 import { useAuth } from '../auth/useAuth'
+import { ShieldIcon } from '../components/common/Icons'
 import Button from '../components/common/Button'
 import Checkbox from '../components/common/Checkbox'
 import HomeScreenGuide from '../components/common/HomeScreenGuide'
@@ -105,9 +106,17 @@ export default function MyPage() {
 
   return (
     <section className="home-page" aria-labelledby="my-title">
-      <h1 id="my-title" className="home-header__title">
-        마이
-      </h1>
+      <div className="my-header">
+        <h1 id="my-title" className="home-header__title">
+          마이
+        </h1>
+        {me?.admin_role && (
+          // 관리자만 보임 (api.md 2-5 admin_role). 막는 건 서버(14장 403)라 입구만 숨김
+          <Link className="my-header__admin" to="/admin" aria-label="백오피스" title="백오피스">
+            <ShieldIcon size={24} />
+          </Link>
+        )}
+      </div>
       <section className="home-card" aria-labelledby="my-profile-title">
         <div className="my-profile__head">
           <h2 id="my-profile-title" className="home-section-title">
@@ -263,18 +272,6 @@ export default function MyPage() {
           </>
         )}
       </section>
-      {me?.admin_role && (
-        // 관리자만 보임 (api.md 2-5 admin_role). 막는 건 서버(14장 403)라 링크만 숨김
-        <section className="home-card" aria-labelledby="my-admin-title">
-          <h2 id="my-admin-title" className="home-section-title">
-            백오피스
-          </h2>
-          <p className="home-muted">식단 사진 정답 라벨과 새 음식 후보를 관리해요.</p>
-          <Link className="ui-btn ui-btn--secondary" to="/admin">
-            백오피스 열기
-          </Link>
-        </section>
-      )}
       <section className="home-card" aria-labelledby="my-account-title">
         <h2 id="my-account-title" className="home-section-title">
           계정
