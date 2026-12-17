@@ -20,6 +20,7 @@ import WeekMeter from '../components/challenge/WeekMeter'
 import '../components/challenge/challenge.css'
 import { applyTodayCheck, availableTemplates, challengeSubText } from '../challenges/challengeForm'
 import { useSeoulToday } from '../challenges/seoulToday'
+import Skeleton from '../components/common/Skeleton'
 
 type View = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; items: Challenge[] }
 type Templates = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; items: ChallengeTemplate[] }
@@ -123,7 +124,7 @@ export default function ChallengesPage() {
   return (
     <section className="challenge-page" aria-labelledby="challenge-title">
       <h1 id="challenge-title">챌린지</h1>
-      {view.kind === 'loading' && <p role="status">챌린지를 불러오고 있어요.</p>}
+      {view.kind === 'loading' && <Skeleton card label="챌린지를 불러오고 있어요." lines={[55, 35]} />}
       {view.kind === 'error' && (
         <p className="challenge-alert" role="alert">
           {view.message}
@@ -187,7 +188,7 @@ export default function ChallengesPage() {
       <div className="challenge-section">
         <h2 className="challenge-section__title">해 볼 수 있는 챌린지</h2>
         {(templates.kind === 'loading' || (templates.kind === 'ready' && waitingMine)) && (
-          <p role="status">습관 목록을 불러오고 있어요.</p>
+          <Skeleton card label="습관 목록을 불러오고 있어요." lines={[40, 60, 40]} />
         )}
         {templates.kind === 'error' && (
           <>

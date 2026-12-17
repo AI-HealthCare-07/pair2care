@@ -5,6 +5,7 @@ import { hasPreviousEntry, withoutRouteState } from '../navigation/historyState'
 import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
+import { useConfirm } from '../components/common/useConfirm'
 import { checkChallenge, dateInSeoul, deleteChallenge, endChallenge, readChallenge, readChallengeProgress, undoChallengeCheck, type ChallengeProgress } from '../api/challenges'
 import { isPairChallengeEnabled } from '../api/pairs'
 import { WEEKDAYS, WEEKDAY_LABEL, memberSummary, slots, weekStartOf, withToday } from '../challenges/progress'
@@ -16,6 +17,7 @@ import '../components/challenge/challenge.css'
 import '../components/pair/pair.css'
 
 export default function ChallengeDetailPage() {
+  const [ask, confirmDialog] = useConfirm()
   const { id } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
@@ -123,7 +125,9 @@ export default function ChallengeDetailPage() {
   // 끝내기 : 기록은 지난 챌린지로 남고, 이 화면은 끝난 챌린지로 다시 그림 (다시 도전하기가 보임)
   // 삭제 : 되돌릴 수 없어서 확인을 받고, 지운 뒤엔 목록으로 (뒤로 가기로 지운 화면에 오지 않게 replace)
   async function manage(action: 'end' | 'delete') {
-    if (managing || !window.confirm(action === 'end' ? END_CONFIRM : DELETE_CONFIRM)) return
+    if (managing) return
+    const ok = await ask(action === 'end' ? { message: END_CONFIRM, confirmLabel: '끝내기' } : { message: DELETE_CONFIRM, confirmLabel: '지우기' })
+    if (!ok) return
     const startedFor = challengeId
     setManaging(action)
     setManageError('')
@@ -232,6 +236,7 @@ export default function ChallengeDetailPage() {
           />
         )}
       </div>
+      {confirmDialog}
     </div>
   )
 }

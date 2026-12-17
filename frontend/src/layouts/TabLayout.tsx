@@ -9,7 +9,8 @@ const BOTTOM_SPACE = isChatEnabled ? 76 + 16 + 56 + 16 : 76
 export default function TabLayout() {
   return (
     <div>
-      <main style={{ maxWidth: 375, margin: '0 auto', minHeight: '100vh', paddingBottom: `calc(${BOTTOM_SPACE}px + env(safe-area-inset-bottom))` }}>
+      {/* border-box: 아래 여백을 100vh 안에 넣음. content-box면 내용이 짧아도 여백만큼 빈 스크롤이 생김 (12/17 멘토 피드백) */}
+      <main style={{ boxSizing: 'border-box', maxWidth: 375, margin: '0 auto', minHeight: '100dvh', paddingBottom: `calc(${BOTTOM_SPACE}px + env(safe-area-inset-bottom))` }}>
         <Outlet />   {/* 지금 주소에 맞는 자식 페이지가 여기에 그려짐 */}
       </main>
       <ChatButton />

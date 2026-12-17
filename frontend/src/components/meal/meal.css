@@ -646,3 +646,6 @@
   display: block;
   height: 100%;
 }
+
+/* kcal 막대 바로 밑 스켈레톤 줄이 막대 하나 더처럼 붙어 보여서 띄움 (12/17) */
+.meal-bar + .ui-skeleton { margin-top: 12px; }

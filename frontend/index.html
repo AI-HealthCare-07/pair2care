@@ -8,9 +8,23 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Pair n Care</title>
+    <!-- 시작 화면: JS를 받는 사이 빈 화면 대신 로고를 보여 줌. 내 정보를 불러오는 동안은 RequireAuth가 같은 모양을 이어서 그림 (12/17 멘토 피드백) -->
+    <style>
+      body { margin: 0; background: #f4f5fc; }
+      .splash { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 100dvh; margin: 0; background: #f4f5fc; color: #141a40; font-family: 'Noto Sans KR', system-ui, sans-serif; }
+      .splash img { width: 96px; height: 96px; border-radius: 24px; }
+      .splash p { margin: 0; font-size: 24px; font-weight: 700; }
+      .splash b { color: #1e3bd6; }
+      /* 0.2초 안에 열리면 안 보이게 늦게 나타남. React가 이어 그리는 같은 화면(RequireAuth)엔 안 붙여서 다시 깜빡이지 않음 */
+      .splash--boot { animation: splash-in 0.4s ease-out 0.2s backwards; }
+      @keyframes splash-in { from { opacity: 0; transform: scale(0.96); } }
+      @media (prefers-reduced-motion: reduce) { .splash--boot { animation: none; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="splash splash--boot" role="status"><img src="/icon-192.png" alt="" /><p>Pair <b>n</b> Care</p></div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
