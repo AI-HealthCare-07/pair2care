@@ -1,14 +1,18 @@
-"""음식 18종 영양 초기 데이터 등록·갱신 (REQ-FOOD-002, docs/erd.md 식단 메모).
+"""음식 영양 초기 데이터 등록·갱신 : 분류 모델 18종 + 검색용 음식 (REQ-FOOD-002, docs/erd.md 식단 메모).
 
 식약처 통합식품영양성분정보(음식)에서 뽑아 1인분으로 환산해 둔 CSV(여현지 검증)를 `foods`에 넣음.
 CSV 값은 이미 1인분 값이라 여기서 다시 환산하지 않음. CSV 원본은 레포에 커밋하지 않음.
 
 - 전체 행을 먼저 검증하고, 하나라도 틀리면 DB에 손대지 않고 멈춤
+- `model_label`이 빈 행은 검색용 음식 (DB에 null). 라벨이 있는 행은 18종이 빠짐없이 한 번씩 있어야 하고,
+  라벨이 하나도 없는 검색용 파일은 18종 검증을 하지 않음. `model_label` 열 자체는 항상 있어야 함.
+  이름이 18종과 같은데 라벨이 비어 있으면 라벨이 빠진 것으로 보고 오류
 - 데이터 행의 열 개수가 헤더와 다르면 오류 (모자란 열을 빈 영양값 null로 받지 않음)
 - `mfds_code`(식약처 식품코드) 기준으로 있으면 갱신, 없으면 등록 → 기존 Food ID 유지 (meals.food_id가 가리킴)
 - DELETE 후 INSERT 안 함. CSV에 없는 기존 행도 지우지 않고 경고만 남김
 - 다른 식품코드 행이 이미 같은 `model_label`을 쓰고 있으면 고치지 않고 오류로 멈춤
-- 같은 식품코드 행이 DB에서 다른 `model_label`을 쓰고 있어도 오류로 멈춤 (기존 Food ID가 다른 음식이 되는 것 방지)
+- 같은 식품코드 행이 DB에서 다른 `model_label`을 쓰고 있어도 오류로 멈춤 (기존 Food ID가 다른 음식이 되는 것 방지).
+  라벨이 있던 행에 빈 라벨이 들어와도 멈춤. 반대로 라벨이 없던 검색용 음식에 라벨을 붙이는 것은 됨 (Food ID 유지)
 - 등록·갱신은 한 트랜잭션 → 중간에 실패하면 전부 되돌림
 - `data_date`(실제 데이터 기준일, YYYY-MM-DD)는 검증·로그만 하고 DB에 저장하지 않음 (Food 모델·ERD에 컬럼 없음).
   파일명 날짜(파일 버전)와 다를 수 있으니 대신 쓰지 않음. 행마다 다르면 경고와 날짜별 행 수를 남김
@@ -64,7 +68,8 @@ EXPECTED_MODEL_LABELS: Final[frozenset[str]] = frozenset(
 )
 
 NUTRIENT_FIELDS: Final[tuple[str, ...]] = ("kcal", "carbs_g", "sugar_g", "sodium_mg", "protein_g", "fat_g")
-REQUIRED_TEXT_FIELDS: Final[tuple[str, ...]] = ("name", "mfds_code", "model_label")
+REQUIRED_TEXT_FIELDS: Final[tuple[str, ...]] = ("name", "mfds_code")
+MODEL_LABEL_COLUMN: Final[str] = "model_label"  # 열은 필수, 값은 검색용 음식이면 빈 칸
 DATA_DATE_COLUMN: Final[str] = "data_date"
 # fromisoformat은 3.11+에서 "20260929" 같은 형식도 받으므로 YYYY-MM-DD 모양을 먼저 확인 (\d는 전각 숫자도 받아 [0-9] 사용)
 DATA_DATE_PATTERN: Final[re.Pattern[str]] = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -83,13 +88,14 @@ SEED_ABORTED_LOG: Final[str] = "foods 시드 중단 (저장 안 함)"
 # CSV에 꼭 있어야 하는 열 (variant_name·category·serving_source 등 나머지 열은 Food 모델에 없어 읽지 않음)
 REQUIRED_COLUMNS: Final[tuple[str, ...]] = (
     *REQUIRED_TEXT_FIELDS,
+    MODEL_LABEL_COLUMN,
     DATA_DATE_COLUMN,
     "is_default",
     "serving_size",
     "serving_unit",
     *NUTRIENT_FIELDS,
 )
-TEXT_MAX_LENGTHS: Final[dict[str, int]] = {"name": 150, "mfds_code": 100, "model_label": 100}
+TEXT_MAX_LENGTHS: Final[dict[str, int]] = {"name": 150, "mfds_code": 100}
 # Food의 DecimalField(max_digits=10, decimal_places=2)
 DECIMAL_PLACES: Final[int] = 2
 MAX_INTEGER_DIGITS: Final[int] = 8
@@ -113,7 +119,7 @@ class FoodSeedRow:
     line_no: int
     name: str
     mfds_code: str
-    model_label: str
+    model_label: str | None  # 검색용 음식은 None
     data_date: date  # 실제 데이터 기준일 (로그용, DB 저장 안 함 → to_food_values에 없음)
     serving_size: Decimal
     serving_unit: ServingUnit
@@ -123,6 +129,11 @@ class FoodSeedRow:
     sodium_mg: Decimal | None
     protein_g: Decimal | None
     fat_g: Decimal | None
+
+    @property
+    def display_name(self) -> str:
+        """로그에 쓰는 이름 (Food.display_name과 같은 규칙)."""
+        return self.model_label or self.name
 
     def to_food_values(self) -> dict[str, Any]:
         return {
@@ -184,6 +195,11 @@ def parse_data_date(raw: str, line_no: int, errors: list[str]) -> date | None:
         return None
 
 
+def read_model_label(raw_row: dict[str, Any]) -> str | None:
+    """빈 칸은 None (검색용 음식). 빈 문자열로 저장하면 UNIQUE에 걸리고 라벨이 있는 것처럼 보임."""
+    return (raw_row.get(MODEL_LABEL_COLUMN) or "").strip() or None
+
+
 def parse_row(raw_row: dict[str, str], line_no: int, errors: list[str]) -> FoodSeedRow | None:
     row_errors: list[str] = []
     texts: dict[str, str] = {}
@@ -200,8 +216,9 @@ def parse_row(raw_row: dict[str, str], line_no: int, errors: list[str]) -> FoodS
     if is_default.lower() != "true":
         row_errors.append(f"{line_no}행 is_default: True만 받음 ({is_default!r})")
 
-    if texts["model_label"] and texts["model_label"] not in EXPECTED_MODEL_LABELS:
-        row_errors.append(f"{line_no}행 model_label: 분류 모델 18종에 없는 라벨 ({texts['model_label']!r})")
+    model_label = read_model_label(raw_row)
+    if model_label is not None and model_label not in EXPECTED_MODEL_LABELS:
+        row_errors.append(f"{line_no}행 model_label: 분류 모델 18종에 없는 라벨 ({model_label!r})")
 
     unit_text = (raw_row.get("serving_unit") or "").strip()
     serving_unit: ServingUnit | None = None
@@ -233,7 +250,7 @@ def parse_row(raw_row: dict[str, str], line_no: int, errors: list[str]) -> FoodS
         line_no=line_no,
         name=texts["name"],
         mfds_code=texts["mfds_code"],
-        model_label=texts["model_label"],
+        model_label=model_label,
         data_date=data_date,
         serving_size=serving_size,
         serving_unit=serving_unit,
@@ -259,14 +276,38 @@ def check_duplicates(rows: list[FoodSeedRow], errors: list[str]) -> None:
         seen: dict[str, int] = {}
         for row in rows:
             value = getattr(row, key)
+            if value is None:
+                continue  # 검색용 음식의 빈 라벨은 여러 행이어도 됨
             if value in seen:
                 errors.append(f"{row.line_no}행 {key}: {seen[value]}행과 중복 ({value!r})")
             else:
                 seen[value] = row.line_no
 
 
+def check_row_count(raw_rows: list[dict[str, Any]], errors: list[str]) -> None:
+    """라벨이 있는 행은 18개여야 함. 하나도 없으면 검색용 파일로 보고 행 수를 따지지 않음."""
+    if not raw_rows:
+        errors.append("데이터 행이 없음")
+        return
+    labeled_count = sum(read_model_label(raw_row) is not None for raw_row in raw_rows)
+    if labeled_count not in (0, len(EXPECTED_MODEL_LABELS)):
+        errors.append(f"model_label이 있는 행이 {len(EXPECTED_MODEL_LABELS)}개가 아님 ({labeled_count}개)")
+
+
+def check_blank_labels(rows: list[FoodSeedRow], errors: list[str]) -> None:
+    """18종 음식인데 라벨이 빈 행을 막음 (라벨 열만 통째로 빈 18종 파일이 검색용으로 들어가는 것 방지).
+
+    이름이 18종과 정확히 같은 행만 봄. 이름이 라벨과 다른 음식(게장_간장 등 4종)은 못 잡지만 나머지 14종에서 멈춤.
+    """
+    for row in rows:
+        if row.model_label is None and row.name in EXPECTED_MODEL_LABELS:
+            errors.append(f"{row.line_no}행 model_label: 18종 음식({row.name!r})인데 라벨이 비어 있음")
+
+
 def check_label_coverage(rows: list[FoodSeedRow], errors: list[str]) -> None:
-    labels = {row.model_label for row in rows}
+    labels = {row.model_label for row in rows if row.model_label is not None}
+    if not labels:
+        return  # 검색용 음식만 있는 파일
     missing = sorted(EXPECTED_MODEL_LABELS - labels)
     if missing:
         errors.append(f"model_label 누락: {', '.join(missing)}")
@@ -283,8 +324,7 @@ def load_food_rows(csv_path: Path) -> list[FoodSeedRow]:
         raw_rows: list[dict[str, Any]] = list(reader)
 
     errors: list[str] = []
-    if len(raw_rows) != len(EXPECTED_MODEL_LABELS):
-        errors.append(f"행 수가 {len(EXPECTED_MODEL_LABELS)}개가 아님 ({len(raw_rows)}개)")
+    check_row_count(raw_rows, errors)
 
     rows: list[FoodSeedRow] = []
     for line_no, raw_row in enumerate(raw_rows, start=2):  # 1행은 헤더
@@ -295,6 +335,7 @@ def load_food_rows(csv_path: Path) -> list[FoodSeedRow]:
             rows.append(parsed)
 
     check_duplicates(rows, errors)
+    check_blank_labels(rows, errors)
     if not errors:
         check_label_coverage(rows, errors)
     if errors:
@@ -326,11 +367,13 @@ async def check_db_conflicts(rows: list[FoodSeedRow]) -> None:
 
     - 다른 식품코드 행이 같은 model_label을 이미 씀
     - 같은 식품코드 행이 다른 model_label을 씀 → 갱신하면 기존 Food ID가 다른 음식이 됨
+      (CSV 라벨이 빈 칸이어도 멈춤. 지워지면 사진 분류가 그 음식을 못 찾음. DB 라벨이 null이면 새로 붙이는 것이라 통과)
     """
-    existing_by_label = await Food.filter(model_label__in=[row.model_label for row in rows])
+    labels = [row.model_label for row in rows if row.model_label is not None]
+    existing_by_label = await Food.filter(model_label__in=labels)
     code_by_label = {food.model_label: food.mfds_code for food in existing_by_label}
     existing_by_code = await Food.filter(mfds_code__in=[row.mfds_code for row in rows])
-    label_by_code = {food.mfds_code: food.model_label for food in existing_by_code}
+    label_by_code = {food.mfds_code: food.model_label for food in existing_by_code if food.model_label is not None}
     errors: list[str] = []
     for row in rows:
         if row.model_label in code_by_label and code_by_label[row.model_label] != row.mfds_code:
@@ -358,22 +401,22 @@ async def upsert_foods(rows: list[FoodSeedRow]) -> SeedSummary:
             food = foods_by_code.get(row.mfds_code)
             if food is None:
                 await Food.create(**values)
-                summary.created.append(row.model_label)
+                summary.created.append(row.display_name)
                 continue
             changed = [name for name, value in values.items() if getattr(food, name) != value]
             if not changed:
-                summary.unchanged.append(row.model_label)
+                summary.unchanged.append(row.display_name)
                 continue
             for name in changed:
                 setattr(food, name, values[name])
             await food.save(update_fields=changed)
-            summary.updated.append(f"{row.model_label}({', '.join(changed)})")
+            summary.updated.append(f"{row.display_name}({', '.join(changed)})")
     return summary
 
 
 async def warn_foods_not_in_csv(rows: list[FoodSeedRow]) -> None:
     codes = [row.mfds_code for row in rows]
-    extra = await Food.exclude(mfds_code__in=codes).values_list("model_label", "mfds_code")
+    extra = [(food.display_name, food.mfds_code) for food in await Food.exclude(mfds_code__in=codes)]
     if extra:
         logger.warning("CSV에 없는 기존 foods 행 %d개 (지우지 않음): %s", len(extra), extra)
 
@@ -388,7 +431,7 @@ def describe_target_db() -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="음식 18종 영양 시드(foods) 등록·갱신")
+    parser = argparse.ArgumentParser(description="음식 영양 시드(foods, 분류 모델 18종·검색용) 등록·갱신")
     parser.add_argument("csv_path", type=Path, help="식약처 기반 1인분 환산 CSV 경로 (레포 밖 파일)")
     parser.add_argument("--dry-run", action="store_true", help="CSV와 DB 충돌만 확인하고 저장하지 않음")
     parser.add_argument("--allow-prod", action="store_true", help="ENV=prod에서 실행할 때 필요")
@@ -398,6 +441,8 @@ def build_parser() -> argparse.ArgumentParser:
 async def run(csv_path: Path, is_dry_run: bool) -> None:
     rows = load_food_rows(csv_path)
     logger.info("CSV 검증 통과: %d행 (%s)", len(rows), csv_path.name)
+    labeled_count = sum(row.model_label is not None for row in rows)
+    logger.info("분류 모델 음식 %d행, 검색용 음식(model_label 없음) %d행", labeled_count, len(rows) - labeled_count)
     log_data_dates(rows)
     await Tortoise.init(config=TORTOISE_ORM)
     try:

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 운영 서버(EC2)에서 음식 18종 시드(foods)를 넣는 서버 쪽 스크립트 (scripts/seed_foods.py, REQ-FOOD-002)
+# 운영 서버(EC2)에서 음식 시드(foods, 분류 모델 18종·검색용 음식)를 넣는 서버 쪽 스크립트 (scripts/seed_foods.py, REQ-FOOD-002)
 #
 # 보통은 맥에서 seed_foods_remote.sh가 실행 폴더를 올린 뒤 `ssh -t`로 이 파일을 부름.
 # EC2에서 직접 실행해도 아래 검증·승인 절차를 똑같이 거침 (건너뛰는 옵션 없음).
@@ -9,7 +9,7 @@
 #     <seed_foods.py 기대 SHA-256> <커밋 해시> <브랜치> <develop 포함 여부>
 #   - 실행 폴더: <PROJECT_DIR>/seed_foods_run_YYYYMMDD_HHMMSS_<영문소문자·숫자 6자>
 #     안에 scripts/__init__.py, scripts/seed_foods.py, <CSV 파일명>이 있어야 함
-#   - CSV 파일명: foods_seed_YYYYMMDD.csv (파일명 날짜 = 파일 버전. 실제 데이터 기준일은 CSV 안 data_date)
+#   - CSV 파일명: foods_seed_YYYYMMDD.csv 또는 foods_search_YYYYMMDD.csv, 뒤에 _v2 같은 버전 가능 (파일명 날짜 = 파일 버전. 실제 데이터 기준일은 CSV 안 data_date)
 #   - 기대 SHA-256: 맥에서 계산한 CSV 해시 (64자리 소문자 16진수)
 #   - seed_foods.py 기대 SHA-256: 맥에서 계산한 보낸 seed_foods.py 해시. EC2 사본과 다르면 코드 1 (docker 호출 전)
 #   - 커밋 해시(40자리)·브랜치·develop 포함 여부(yes|no|unknown, 맥의 마지막 fetch 기준): 요약에 표시만 함.
@@ -73,7 +73,9 @@ readonly EXIT_SAVED_FOLLOWUP_ERROR=7
 readonly SERVICE_NAME="fastapi"
 readonly RUN_DIR_PREFIX="seed_foods_run_"
 readonly RUN_ID_REGEX='^[0-9]{8}_[0-9]{6}_[a-z0-9]{6}$'
-readonly CSV_NAME_REGEX='^foods_seed_([0-9]{8})\.csv$'
+# 분류 모델 18종(foods_seed)·검색용 음식(foods_search). 날짜는 2번째 괄호, 뒤에 _v2 같은 버전 가능. seed_foods_remote.sh와 같게 유지
+readonly CSV_NAME_REGEX='^foods_(seed|search)_([0-9]{8})(_v[0-9]+)?\.csv$'
+readonly CSV_NAME_FORMAT_TEXT="foods_seed_YYYYMMDD.csv 또는 foods_search_YYYYMMDD.csv (뒤에 _v2처럼 버전 가능)"
 readonly SHA256_REGEX='^[0-9a-f]{64}$'
 readonly COMMIT_REGEX='^[0-9a-f]{40}$'
 # 브랜치: 영문·숫자로 시작, 영문·숫자·._/- 만, 100자 이하 (공백·따옴표·$·`·;·제어 문자 불가, '..'은 따로 거부)
@@ -349,9 +351,9 @@ validate_inputs() {
 
   # CSV 파일명: 형식 + 실제 날짜 (파일 버전)
   if [[ ! "$csv_name" =~ $CSV_NAME_REGEX ]]; then
-    fail "$EXIT_PRECHECK_FAILED" "CSV 파일명은 foods_seed_YYYYMMDD.csv 형식이어야 해요: $csv_name"
+    fail "$EXIT_PRECHECK_FAILED" "CSV 파일명은 $CSV_NAME_FORMAT_TEXT 형식이어야 해요: $csv_name"
   fi
-  if ! is_real_yyyymmdd "${BASH_REMATCH[1]}"; then
+  if ! is_real_yyyymmdd "${BASH_REMATCH[2]}"; then
     fail "$EXIT_PRECHECK_FAILED" "CSV 파일명의 날짜가 달력에 없어요: $csv_name"
   fi
   CSV_NAME="$csv_name"
@@ -662,7 +664,12 @@ print_code_info() {
 }
 
 show_summary() {
-  local file_version="${CSV_NAME:11:4}-${CSV_NAME:15:2}-${CSV_NAME:17:2}"
+  local file_date=""
+  local file_version=""
+  if [[ "$CSV_NAME" =~ $CSV_NAME_REGEX ]]; then
+    file_date="${BASH_REMATCH[2]}"
+    file_version="${file_date:0:4}-${file_date:4:2}-${file_date:6:2}"
+  fi
   print_info ""
   print_step "========== 저장 전 확인 =========="
   print_info "EC2 호스트      : $(hostname)"
@@ -906,7 +913,7 @@ unknown_result_guide_text() {
    - apply.log에 "foods 트랜잭션 커밋 완료" 줄이 있으면 저장됐을 가능성이 높아요 (확정은 3)에서)
 2) 컨테이너 안 시드 프로세스가 끝났는지 확인: cd "$PROJECT_DIR_REAL" && docker compose top $SERVICE_NAME
    - scripts.seed_foods 프로세스가 남아 있으면 끝날 때까지 기다리고, 그동안 잠금·폴더를 지우지 마세요
-3) 실제 DB 저장 결과 확인: 팀 DB 담당자와 foods 테이블을 읽기 전용으로 조회해 CSV의 음식 18종(mfds_code)·영양성분 값과 비교
+3) 실제 DB 저장 결과 확인: 팀 DB 담당자와 foods 테이블을 읽기 전용으로 조회해 CSV의 음식(mfds_code)·영양성분 값과 비교
 * dry-run은 CSV 검증과 DB 충돌 확인만 해요. dry-run이 통과해도 이전 실행이 저장됐는지는 알 수 없어요 (저장 여부 판단에 쓰지 마세요).
 4) 1)~3)을 확인해 저장되지 않은 것으로 판단될 때만, 팀과 일정을 맞춰 맥에서 seed_foods_remote.sh로 새로 실행 (새 실행 폴더가 만들어짐)
    - 보존된 이 폴더로 서버 스크립트를 다시 부르지 마세요 (새 폴더가 아니면 시작하지 않음)
