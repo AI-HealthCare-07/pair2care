@@ -42,4 +42,28 @@ describe('nextActions', () => {
       { label: '식단 화면 가기', to: '/records/meals' },
     ])
   })
+
+  it('기록을 한 종류만 봤으면(log_type) 그 기록 화면으로, 기록이 없으면 바로 입력 화면으로', () => {
+    expect(nextActions({ holdReason: 'no_evidence', tools: ['record_review'], logType: 'BLOOD_PRESSURE' }).links).toEqual([
+      { label: '기록하러 가기', to: '/records/blood-pressure/new' },
+    ])
+    expect(nextActions({ holdReason: null, tools: ['record_review'], logType: 'STEPS' }).links).toEqual([
+      { label: '기록 탭에서 보기', to: '/records/steps' },
+    ])
+  })
+
+  it('기록 화면이 없는 CONDITION, 여러 종류(null)는 기록 탭 첫 화면 그대로', () => {
+    for (const logType of ['CONDITION', null, undefined]) {
+      expect(nextActions({ holdReason: 'no_evidence', tools: ['record_review'], logType }).links).toEqual([
+        { label: '기록하러 가기', to: '/records' },
+      ])
+    }
+  })
+
+  it('log_type은 기록 Tool 버튼에만 씀 (같은 답의 식단 버튼은 그대로)', () => {
+    expect(nextActions({ holdReason: null, tools: ['record_review', 'meal_record'], logType: 'WEIGHT' }).links).toEqual([
+      { label: '기록 탭에서 보기', to: '/records/weight' },
+      { label: '식단 화면 가기', to: '/records/meals' },
+    ])
+  })
 })
