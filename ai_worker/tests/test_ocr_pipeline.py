@@ -1,8 +1,10 @@
 """결과지 인식 파이프라인 (ai_worker/ocr). 실제 CLOVA, LLM 없이 가상 결과지 글자와 스텁으로 확인함 (가상 데이터만)."""
 
 import os
+import sys
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock, patch
@@ -136,6 +138,7 @@ class ClovaUrlTests(IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {"ANTHROPIC_API_KEY": ""}):
             result = await read_checkup(b"jpg", TODAY, FakeReader(ROWS), AnthropicExtractor())
         assert result.values == EXPECTED
+        assert result.llm_error == "no_key"
 
     async def test_http_url_is_refused_before_sending(self) -> None:
         with patch.dict(os.environ, {"CLOVA_OCR_INVOKE_URL": "http://ocr.example", "CLOVA_OCR_SECRET": "test-secret"}):
@@ -393,6 +396,7 @@ class ReviewFixTests(IsolatedAsyncioTestCase):
             b"img", TODAY, FakeReader(ROWS), FakeExtractor(ExtractError("요청 실패 TimeoutError"))
         )
         assert not result.is_llm_ok and result.values["fasting_glucose"] == 108
+        assert result.llm_error == "format"  # 까닭을 정하지 않은 ExtractError는 형식 오류로 셈
 
     async def test_dotted_date_is_grounded_and_label_lines_reach_llm(self) -> None:
         rows = [
@@ -407,3 +411,64 @@ class ReviewFixTests(IsolatedAsyncioTestCase):
         assert result.values["checked_on"] == date(2026, 11, 20) and "checked_on" not in result.needs_check
         assert "검사 항목 현재결과" in extractor.seen and "공복혈당" in extractor.seen  # 이름만 있는 줄도 보냄
         assert "이 검사는 공복에 합니다" not in extractor.seen  # 설명 문장은 뺌
+
+
+class FakeAnthropic:
+    """AsyncAnthropic 대신. messages.create에 넘긴 인자를 기억하고 정해 둔 답을 돌려줌 (실제 호출 없음).
+
+    CI엔 anthropic 패키지가 없어서 sys.modules에 끼워 넣음 (test_llm_recommendation.py와 같은 방식, #497 지연 리뷰)
+    """
+
+    def __init__(self, message: Any) -> None:
+        self.message = message
+        self.kwargs: dict[str, Any] = {}
+        self.messages = self
+
+    def __call__(self, **_: Any) -> "FakeAnthropic":
+        return self
+
+    async def __aenter__(self) -> "FakeAnthropic":
+        return self
+
+    async def __aexit__(self, *_: Any) -> None:
+        return None
+
+    async def create(self, **kwargs: Any) -> Any:
+        self.kwargs = kwargs
+        return self.message
+
+
+def claude_message(text: str, stop_reason: str = "end_turn") -> Any:
+    return SimpleNamespace(
+        stop_reason=stop_reason,
+        content=[SimpleNamespace(type="text", text=text)],
+        usage=SimpleNamespace(input_tokens=300, output_tokens=70),
+    )
+
+
+class HaikuExtractTests(IsolatedAsyncioTestCase):
+    """하이쿠 5.5는 생각이 기본으로 켜져 512토큰에 잘림 (12/17 챗봇 답 쓰기와 같은 원인, #493 리뷰). 칸 옮기기는 생각을 끔."""
+
+    async def extract_with(self, message: Any) -> tuple[FakeAnthropic, Any]:
+        from ai_worker.ocr.llm_extract import AnthropicExtractor
+
+        fake = FakeAnthropic(message)
+        with (
+            patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"}),
+            patch.dict(sys.modules, {"anthropic": SimpleNamespace(AsyncAnthropic=fake)}),
+        ):
+            try:
+                return fake, await AnthropicExtractor().extract(["공복혈당 108 mg/dL"])
+            except ExtractError as exc:
+                return fake, exc
+
+    async def test_extract_turns_thinking_off(self) -> None:
+        fake, result = await self.extract_with(claude_message('{"fasting_glucose": 108}'))
+        assert fake.kwargs["thinking"] == {"type": "disabled"}
+        values, tokens = result
+        assert values["fasting_glucose"] == 108 and tokens["output_tokens"] == 70
+
+    async def test_cut_by_max_tokens_is_named(self) -> None:
+        _, error = await self.extract_with(claude_message('{"fasting_glu', stop_reason="max_tokens"))
+        assert isinstance(error, ExtractError) and error.reason == "max_tokens"
+        assert error.usage is not None and error.usage["output_tokens"] == 70
