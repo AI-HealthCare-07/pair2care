@@ -57,7 +57,7 @@ def test_reloading_model_file_gives_same_score(disease: Disease) -> None:
     scores = {to_score(LogisticModel.from_dict(read_model_file(disease)).probability(inputs)) for _ in range(10)}
 
     assert len(scores) == 1
-    assert data["model_version"].endswith(":v2")
+    assert data["model_version"].endswith(":v3")  # 12/16 v3: 흡연에 궐련형 전자담배 포함
 
 
 @pytest.mark.parametrize("disease", list(Disease))

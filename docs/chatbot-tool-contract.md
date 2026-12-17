@@ -266,7 +266,7 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 - 인자 : `topic: Literal["BODY", "FAMILY", "ALCOHOL", "SMOKING", "CONDITION"] | None`. 없으면 진단 여부, 임신 여부를 뺀 전부
 - 조회 : 내 설문 행을 최신순으로 최대 50행 (3-3과 같은 `HealthProfileRepository.list_page`). 사용자는 `ToolContext`에서만
 - 글 : 문항 이름과 답은 마이 "내 건강 정보"(`frontend/src/survey/profileSummary.ts`)와 같은 글 (`display_text.py` `survey_answer_text`). 저장 코드(1, 2, 8, 9, 888)는 안 넘김. 건너뛴 값은 화면처럼 "마셔 본 적 없음", "해당 없음", 빈칸은 "응답 없음"
-- 날짜 : 문항마다 그 값을 실제로 물은 설문 날짜(KST). 주간 설문은 키, 가족력, 전자담배를 안 묻고 직전 값을 복사해서(`validation.py` resolve_answers), 최신 설문 날짜만 붙이면 그날 묻지 않은 답을 그날 답한 것처럼 말하게 됨. 50행 안에서 물은 설문을 못 찾으면 날짜를 지어내지 않고 "이전 설문"
+- 날짜 : 문항마다 그 값을 실제로 물은 설문 날짜(KST). 주간 설문은 키, 가족력을 안 묻고 직전 값을 복사해서(`validation.py` resolve_answers), 최신 설문 날짜만 붙이면 그날 묻지 않은 답을 그날 답한 것처럼 말하게 됨. 50행 안에서 물은 설문을 못 찾으면 날짜를 지어내지 않고 "이전 설문"
 
 **결과가 나뉘는 경우**
 

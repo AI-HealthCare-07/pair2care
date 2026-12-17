@@ -74,6 +74,7 @@ async def run_chatbot(task: TaskMessage, llm: ChatLLM | None = None) -> None:
             "answer": result.answer,
             "hold_reason": result.hold_reason,
             "tools": result.tools,
+            "log_type": result.log_type,
         }
         # 답이 이미 지워졌으면(10분 지남) 새로 만들지 않음 → 13-2 404, 발행 FAILED
         await redis.set(answer_key(task.task_id), json.dumps(body, ensure_ascii=False), ex=CHAT_TTL_SEC, xx=True)
@@ -156,7 +157,7 @@ async def chatbot_status(task: TaskMessage, *, mark_failed: bool = False) -> str
             return "FAILED"
         stored = json.loads(raw)
         if mark_failed and stored.get("status") == "PENDING":
-            stored |= {"status": "FAILED", "answer": None, "hold_reason": None, "tools": []}
+            stored |= {"status": "FAILED", "answer": None, "hold_reason": None, "tools": [], "log_type": None}
             await redis.set(answer_key(task.task_id), json.dumps(stored), xx=True, keepttl=True)
             await redis.decr(daily_count_key(task.user_id, task.created_at))
             await redis.delete(question_key(task.task_id))

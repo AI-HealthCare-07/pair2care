@@ -30,7 +30,8 @@ FAMILY_HISTORY_FIELDS: Final = (
 DIABETES_FAMILY_FIELDS: Final = FAMILY_HISTORY_FIELDS[:3]
 HYPERTENSION_FAMILY_FIELDS: Final = FAMILY_HISTORY_FIELDS[3:]
 
-# 변환 전 설문 값 11개 (input_snapshot.inputs, changed_inputs 비교 대상)
+# 변환 전 설문 값 12개 (input_snapshot.inputs, changed_inputs 비교 대상)
+# heated_tobacco(17번)는 v3(12/16)부터: smoking_current와 합쳐 모델 입력 smoking_current 하나가 됨
 SURVEY_INPUT_FIELDS: Final = (
     "height_cm",
     "weight_kg",
@@ -38,6 +39,7 @@ SURVEY_INPUT_FIELDS: Final = (
     "alcohol_frequency",
     "alcohol_amount",
     "smoking_current",
+    "heated_tobacco",
 )
 
 # 모델 입력 12개. 순서 고정 = 모델 JSON features 순서 (계수와 같은 순서)
@@ -56,6 +58,8 @@ FAMILY_HISTORY_CODES: Final = frozenset({0, 1, 8, 9})  # 아니요 0 / 예 1 / �
 ALCOHOL_FREQUENCY_CODES: Final = frozenset({1, 2, 3, 4, 5, 6, 8})
 ALCOHOL_AMOUNT_CODES: Final = frozenset({1, 2, 3, 4, 5, 8})
 SMOKING_CURRENT_CODES: Final = frozenset({1, 2, 3, 8})
+HEATED_TOBACCO_CODES: Final = frozenset({1, 2, 3, 8})  # 매일 1 / 가끔 2 / 과거 3 / 사용한 적 없음 8
+CURRENT_USE_CODES: Final = frozenset({1, 2})  # 일반담배 BS3_1, 궐련형 전자담배 BS12_47 둘 다 매일 1, 가끔 2
 NOT_APPLICABLE: Final = 8
 
 
@@ -106,10 +110,15 @@ def to_alcohol_amount(code: int) -> int:
     return 0 if code == NOT_APPLICABLE else code
 
 
-def to_smoking_flag(code: int) -> int:
-    """매일·가끔(1·2) → 1, 지금은 안 피움·피운 적 없음(3·8) → 0."""
-    check_code("smoking_current", code, SMOKING_CURRENT_CODES)
-    return 1 if code in (1, 2) else 0
+def to_smoking_flag(smoking_code: int, heated_code: int) -> int:
+    """일반담배(15번)나 궐련형 전자담배(17번)를 지금 매일, 가끔(1, 2) 하면 1, 둘 다 아니면 0 (v3, 12/16).
+
+    액상형 전자담배(18번)는 넣지 않음 (기록만): 액상만 쓰는 사람의 당뇨, 고혈압 근거가 부족하고 국건영 검사에서도
+    오즈비 구간이 1을 걸침 (prediction-story.md 6절).
+    """
+    check_code("smoking_current", smoking_code, SMOKING_CURRENT_CODES)
+    check_code("heated_tobacco", heated_code, HEATED_TOBACCO_CODES)
+    return 1 if smoking_code in CURRENT_USE_CODES or heated_code in CURRENT_USE_CODES else 0
 
 
 def check_code(name: str, code: int, allowed: frozenset[int]) -> None:
@@ -118,7 +127,7 @@ def check_code(name: str, code: int, allowed: frozenset[int]) -> None:
 
 
 def to_model_inputs(sex: str | int, age: int, survey: Mapping[str, Any]) -> dict[str, int | float]:
-    """설문 값 11개 + 성별·나이 → 모델 입력 12개 (FEATURE_NAMES 순서)."""
+    """설문 값 12개 + 성별, 나이 → 모델 입력 12개 (FEATURE_NAMES 순서)."""
     model_inputs: dict[str, int | float] = {
         "sex": to_sex_code(sex),
         "age": age,
@@ -128,7 +137,7 @@ def to_model_inputs(sex: str | int, age: int, survey: Mapping[str, Any]) -> dict
         model_inputs[field] = to_family_history_flag(int(survey[field]))
     model_inputs["alcohol_frequency"] = to_alcohol_frequency(int(survey["alcohol_frequency"]))
     model_inputs["alcohol_amount"] = to_alcohol_amount(int(survey["alcohol_amount"]))
-    model_inputs["smoking_current"] = to_smoking_flag(int(survey["smoking_current"]))
+    model_inputs["smoking_current"] = to_smoking_flag(int(survey["smoking_current"]), int(survey["heated_tobacco"]))
     return model_inputs
 
 

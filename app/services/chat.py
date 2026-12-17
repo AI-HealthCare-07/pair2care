@@ -65,6 +65,7 @@ class ChatService:
                 "answer": CRISIS_NOTICE["message"],
                 "hold_reason": "crisis",
                 "tools": [],
+                "log_type": None,
             }
 
         task_id = str(uuid4())
@@ -137,4 +138,5 @@ class ChatService:
             "answer": stored.get("answer"),
             "hold_reason": stored.get("hold_reason"),
             "tools": stored.get("tools", []),
+            "log_type": stored.get("log_type"),  # 배포 전에 저장된 답엔 없음 → null
         }

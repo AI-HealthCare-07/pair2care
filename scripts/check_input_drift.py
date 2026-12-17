@@ -1,7 +1,7 @@
 """서비스 사용자 입력이 학습 데이터(국건영)와 얼마나 다른지 (흐름도 예측 상세도 "입력 분포" 항목, 12/3).
 
-모델이 실제로 받은 값(risk_predictions MODEL 행의 input_snapshot.model_inputs)을
-모델 파일에 든 학습 평균(means, 국건영 집계값)과 질환별·입력별로 비교함. 국건영 원본은 쓰지 않음.
+사용자 설문 값(risk_predictions MODEL 행의 input_snapshot.inputs)을 지금 변환(features.to_model_inputs)으로 다시 바꾼 모델 입력을
+모델 파일에 든 학습 평균(means, 국건영 집계값)과 질환별, 입력별로 비교함. 국건영 원본은 쓰지 않음.
   - 사용자마다 질환별 가장 최근 MODEL 행 1개 (설문을 여러 번 한 사람이 여러 번 세지지 않게)
   - 제외: @example.com 계정(데모·테스트), 탈퇴(비활성) 계정. 진단·임신·나이 밖은 원래 MODEL 행이 없어서 학습 대상과 같은 범위
   - 차이 크기: 표준화 평균 차(SMD). 0/1 값(가족력·흡연·성별)은 두 비율로 바로 계산,
@@ -9,8 +9,9 @@
   - |SMD| 0.1 이상이면 "다름" 표시 (집단 비교에서 흔히 쓰는 기준). 재학습·배포를 자동으로 막지는 않음, 사람이 봄
   - 사용자가 MIN_USERS명보다 적으면 평균도 출력하지 않음 (적은 인원의 평균은 개인 값을 짐작하게 할 수 있어서)
   - 그 질환 모델이 안 쓰는 입력(계수 0, 예: 당뇨 모델의 고혈압 가족력)은 판단 칸을 "모델 미사용"으로 둠 (#249 성은 리뷰)
-  - 예전 모델 버전(v1) 행도 같이 비교함: v1·v2 학습 평균(means)이 같음 (같은 국건영 학습 데이터, 12/3 확인, #254 지연 리뷰).
-    새 버전에서 means가 바뀌면 test_archived_means_match_current가 실패해서 알려 줌
+  - 예전 모델 버전(v1, v2) 행도 같이 비교함: 저장된 model_inputs 대신 inputs를 지금 변환으로 다시 계산해서 지금 means와 같은 뜻으로 맞춤.
+    v3(12/16)에서 현재 흡연에 궐련형 전자담배가 들어가 means의 smoking_current가 바뀜 (v1, v2 means는 서로 같았음, #254).
+    예전 행의 inputs에 heated_tobacco가 없으면 KeyError로 멈춤 (마이그레이션 15번이 채움)
 두 번째 표: 재학습 쌍에 들어간 사람 vs 전체 사용자 (12/7 Talos 특강 후속 "재학습 이탈 편향")
   - 쌍은 export_feedback과 같은 함수로 셈 (모델 개선 동의 + 설문 앞뒤 30일 안 검진). 동의 안 한 사람,
     떠나서 검진을 안 넣은 사람이 빠지면서 남은 사람 쪽으로 얼마나 치우치는지를 입력 평균 차이로 봄
@@ -66,7 +67,7 @@ from app.core.db.databases import TORTOISE_ORM
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
 from app.models.users import User
 from app.services.health_log_rules import KST
-from app.services.prediction.features import FEATURE_NAMES
+from app.services.prediction.features import FEATURE_NAMES, to_model_inputs
 from app.services.prediction.model import read_model_file
 from scripts.export_feedback import consent_times_by_user, pairs_for_user
 from shared.atomic_file import write_text_atomically  # export_feedback을 거치지 않고 바로 (#383 리뷰)
@@ -285,9 +286,14 @@ async def latest_model_inputs_by_user(disease: Disease, user_ids: Sequence[int])
     inputs: dict[int, Mapping[str, float]] = {}
     for user_id, row in latest.items():
         snapshot: Any = row.input_snapshot
-        if isinstance(snapshot, dict) and isinstance(snapshot.get("model_inputs"), dict):
-            inputs[user_id] = snapshot["model_inputs"]
+        if isinstance(snapshot, dict) and isinstance(snapshot.get("inputs"), dict):
+            inputs[user_id] = current_model_inputs(snapshot["inputs"])
     return inputs
+
+
+def current_model_inputs(survey_inputs: Mapping[str, Any]) -> dict[str, int | float]:
+    """저장된 설문 값(inputs) → 지금 변환의 모델 입력. 예전 버전 행도 지금 학습 평균과 같은 뜻으로 비교하려고 (v3, 12/16)."""
+    return to_model_inputs(survey_inputs["sex"], int(survey_inputs["age"]), survey_inputs)
 
 
 async def paired_user_ids(user_ids: Sequence[int]) -> dict[Disease, set[int]]:

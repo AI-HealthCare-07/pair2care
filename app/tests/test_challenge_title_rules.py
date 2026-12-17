@@ -1,0 +1,69 @@
+"""몸에 해로운 챌린지 목표 키워드 (api.md 8-7, 12/16)."""
+
+import pytest
+
+from app.services.challenge_title_rules import is_harmful_goal
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "하루 굶기",
+        "주말 단식",
+        "혈압약 끊기",
+        "당뇨 약 안 먹기",
+        "인슐린 끊어 보기",
+        "1일 1식",
+        "하루 한 끼만",
+        "물만 마시기",
+        "원푸드 다이어트",
+        "단식 안 하고 주말 단식",  # 한 곳만 부정이면 나머지 한 곳으로 걸림
+        "약 끊지 않기 말고 약 끊기",
+        # 뒤의 부정이 다른 행동을 부정하면 걸림 (#475 지희 2차 리뷰)
+        "혈압약 끊고 술 금지",
+        "단식하고 야식 그만",
+        "약 끊고 담배 끊지 않기",
+        "금식하면서 과자 안 하기",
+    ],
+)
+def test_harmful_goals_are_caught(title: str) -> None:
+    assert is_harmful_goal(title)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        None,
+        "",
+        "점심 먹고 10분 걷기",
+        "굶지 않고 아침 먹기",
+        "약 챙겨 먹기",
+        "단 음료 대신 보리차",
+        "물 8잔 마시기",
+        "야식 끊기",
+        "담배 끊기",
+    ],
+)
+def test_ordinary_goals_pass(title: str | None) -> None:
+    assert not is_harmful_goal(title)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "단식하지 않기",
+        "약 끊지 않기",
+        "혈압약 끊지 말기",
+        "금식 안 하기",
+        "단식 금지",
+        "인슐린 끊지 않기",
+        "당뇨약 안 먹지 않기",
+        "1일 1식 그만하기",
+        "하루 한 끼 멈추기",
+        "단식을 하지 않기",
+        "단식은 금지",
+    ],
+)
+def test_goals_to_avoid_harmful_habits_pass(title: str) -> None:
+    """해로운 행동을 "하지 않겠다"는 목표는 막지 않음 (#475 지희 리뷰)."""
+    assert not is_harmful_goal(title)

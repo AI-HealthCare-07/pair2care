@@ -61,6 +61,7 @@ INPUTS = {
     "alcohol_frequency": 3,
     "alcohol_amount": 2,
     "smoking_current": 1,
+    "heated_tobacco": 8,
 }
 
 
