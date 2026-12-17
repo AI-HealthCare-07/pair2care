@@ -157,6 +157,15 @@ class TestHarmfulGoalTitle(TestCase):
         assert response.status_code == status.HTTP_201_CREATED
         assert response.json()["title"] == "단 음료 대신 보리차"
 
+    async def test_avoiding_harmful_habit_is_created(self) -> None:
+        """해로운 행동을 하지 않겠다는 목표는 만들어짐 (#475 지희 리뷰)."""
+        async with new_client() as client:
+            await login(client, "chal-not-harmful@example.com")
+            response = await client.post(URL, json={"title": "단식하지 않기", "times_per_week": 7, "mode": "SOLO"})
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.json()["title"] == "단식하지 않기"
+
     async def test_crisis_comes_before_harmful_check(self) -> None:
         """위기 표현이 같이 있으면 109 안내가 우선 (SOLO는 만들고 안내)."""
         async with new_client() as client:

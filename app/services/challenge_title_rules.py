@@ -33,6 +33,9 @@ HARMFUL_GOAL_KEYWORDS: Final = (
 )
 # "간단식사"의 "단식"처럼 다른 말 안에 들어간 것은 먼저 지움
 NOT_HARMFUL: Final = ("간단식",)
+# 키워드 바로 뒤에 오면 "하지 않겠다"는 목표 ("단식하지 않기", "약 끊지 말기", "금식 안 하기", "단식 금지") (#475 지희 리뷰)
+NEGATIONS: Final = ("지않", "지말", "안하", "안할", "금지", "그만", "멈추", "멈춰")
+NEGATION_WINDOW: Final = 4  # 키워드 뒤 몇 글자 안에서 찾을지 ("하지않기"의 "지않"까지)
 
 
 def is_harmful_goal(title: str | None) -> bool:
@@ -42,4 +45,19 @@ def is_harmful_goal(title: str | None) -> bool:
     compact = "".join(title.split())
     for word in NOT_HARMFUL:
         compact = compact.replace(word, "")
-    return any(keyword in compact for keyword in HARMFUL_GOAL_KEYWORDS)
+    return any(has_unnegated(compact, keyword) for keyword in HARMFUL_GOAL_KEYWORDS)
+
+
+def has_unnegated(compact: str, keyword: str) -> bool:
+    """keyword가 나오는 곳 중 바로 뒤에 부정이 없는 곳이 하나라도 있으면 True.
+
+    shortcut: 뒤 몇 글자만 봐서 "단식 안 하면 안 돼"처럼 이중 부정은 하지 않는 목표로 봄, 직접 만든 제목에서 보이면 하이쿠 분류로
+    """
+    start = compact.find(keyword)
+    while start != -1:
+        end = start + len(keyword)
+        after = compact[end : end + NEGATION_WINDOW]
+        if not any(negation in after for negation in NEGATIONS):
+            return True
+        start = compact.find(keyword, end)
+    return False

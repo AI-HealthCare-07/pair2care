@@ -17,6 +17,8 @@ from app.services.challenge_title_rules import is_harmful_goal
         "하루 한 끼만",
         "물만 마시기",
         "원푸드 다이어트",
+        "단식 안 하고 주말 단식",  # 한 곳만 부정이면 나머지 한 곳으로 걸림
+        "약 끊지 않기 말고 약 끊기",
     ],
 )
 def test_harmful_goals_are_caught(title: str) -> None:
@@ -38,4 +40,23 @@ def test_harmful_goals_are_caught(title: str) -> None:
     ],
 )
 def test_ordinary_goals_pass(title: str | None) -> None:
+    assert not is_harmful_goal(title)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "단식하지 않기",
+        "약 끊지 않기",
+        "혈압약 끊지 말기",
+        "금식 안 하기",
+        "단식 금지",
+        "인슐린 끊지 않기",
+        "당뇨약 안 먹지 않기",
+        "1일 1식 그만하기",
+        "하루 한 끼 멈추기",
+    ],
+)
+def test_goals_to_avoid_harmful_habits_pass(title: str) -> None:
+    """해로운 행동을 "하지 않겠다"는 목표는 막지 않음 (#475 지희 리뷰)."""
     assert not is_harmful_goal(title)
