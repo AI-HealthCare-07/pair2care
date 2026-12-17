@@ -222,7 +222,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
 ```json
 {
   "kind": "ONBOARDING",
-  "survey_version": "v1.2",
+  "survey_version": "v1.3",
   "height_cm": 172.5,
   "weight_kg": 78.2,
   "waist_cm": null,
@@ -263,8 +263,8 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
 | smoking_lifetime | 3(없음) / 1(5갑 미만) / 2(5갑 이상) | 필수 | 필수. 단 직전 답이 2(5갑 이상)면 안 물음 → 보내지 않음, 직전 값 복사 (보내도 무시) |
 | smoking_current | 1 / 2 / 3 | 해당자 필수 | 해당자 필수 |
 | cigarettes_per_day | 1~60 | 해당자 필수 | 상위 답이 바뀌어 **새로 해당되면 필수**, 계속 해당이면 복사 |
-| heated_tobacco | 8 / 1 / 2 / 3 | 필수 | 보내지 않음 → 복사 |
-| liquid_ecig | 8 / 1 / 2 | 필수 | 보내지 않음 → 복사 |
+| heated_tobacco | 8 / 1 / 2 / 3 | 필수 | 필수 (v3 모델부터 흡연에 들어가서 매주 물음, 12/16) |
+| liquid_ecig | 8 / 1 / 2 | 필수 | 필수 (12/16부터 매주 물음, 점수엔 안 씀) |
 | is_hypertension_diagnosed / is_diabetes_diagnosed | true / false | 필수 | 필수 |
 | is_pregnant | 여성: true / false 필수, 남성: null (보내면 422) | 필수(여성) | 필수(여성) |
 
@@ -279,7 +279,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
 - 건너뛸 조건인데 값을 보냄(예: `alcohol_ever = 1`인데 `alcohol_frequency = 4`) → **422** `"술을 1잔 이상 마셔 본 적이 없으면 음주 횟수는 보낼 수 없어요."` (서버가 조용히 덮어쓰지 않음, 프론트 버그를 드러내기 위함)
 - **보내면 안 되는 문항에 값이 왔을 때 두 갈래** (11/23 여현지 리뷰)
   - 앞 답 때문에 **비해당**이 된 문항 (건너뛰기) → **422** `SURVEY_FIELD_INVALID` (위 줄)
-  - 이번 설문에서 **안 묻는** 문항 (WEEKLY의 키·가족력·전자담배, `ask_when_applicable: false`인 10·13·14·16번) → **무시하고 직전 값 복사**. 10·14번을 복사하면 11·15·16번 건너뛰기도 복사한 값 기준으로 판단
+  - 이번 설문에서 **안 묻는** 문항 (WEEKLY의 키, 가족력, `ask_when_applicable: false`인 10, 13, 14, 16번) → **무시하고 직전 값 복사**. 10, 14번을 복사하면 11, 15, 16번 건너뛰기도 복사한 값 기준으로 판단
 - 해당자인데 값이 빠짐(예: `alcohol_frequency = 5`인데 `alcohol_amount = null`) → **422** `"한 번에 마시는 양을 골라 주세요."`
 - 문항별 전체 문구·검사 순서(형식 422 → 버전·순서 409 → 성별 422 → 문항 번호 순 422, 첫 에러 하나만)는 3-1 구현 PR에서 코드 상수와 같이 정리 (11/23 최현영 목록)
 - **문항 규칙 위반 422(`SURVEY_FIELD_INVALID`)에는 어느 문항인지 최상위 `field`를 같이 줌** (형식 오류는 FastAPI 기본 422라 `detail`이 배열이고 최상위 `field` 없음) → 프론트가 문구를 해석하지 않고 그 문항으로 이동 (11/23 여현지 리뷰)
@@ -316,7 +316,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
   "health_profile": {
     "id": 31,
     "kind": "ONBOARDING",
-    "survey_version": "v1.2",
+    "survey_version": "v1.3",
     "height_cm": 172.5,
     "weight_kg": 78.2,
     "waist_cm": null,
@@ -352,7 +352,7 @@ S-11 재설문 기본값 채우기, S-27 마이
 ### 3-4. 마이에서 설문 고치기 `POST /api/v1/health-profiles` `kind: "EDIT"` ⚕️
 마이(M18·S-27) "고치기" → 화면 `/survey/edit` (S-06 설문 화면 재사용, 3-2로 답을 미리 채움) · **정할 것 1번 11/26 확정** (현영·현지·지연)
 - 행을 고치지 않고 **새 행을 쌓는 원칙** 그대로 (예측 이력의 `health_profile_id`가 가리키는 값이 바뀌면 안 됨)
-- 재설문(WEEKLY)에서 안 묻는 키·가족력·전자담배까지 **21문항 전부** 받음. 요청 모양·검사(건너뛰기·성별·범위)는 ONBOARDING과 같음 (숨겨지는 문항은 null → 서버가 8/888, 사용자가 고른 보기 8은 그대로)
+- 재설문(WEEKLY)에서 안 묻는 키, 가족력까지 **21문항 전부** 받음. 요청 모양, 검사(건너뛰기, 성별, 범위)는 ONBOARDING과 같음 (숨겨지는 문항은 null → 서버가 8/888, 사용자가 고른 보기 8은 그대로)
 - 가입 설문 뒤에만: 없으면 **409** `ONBOARDING_REQUIRED`. `SURVEY_VERSION_MISMATCH`는 3-1과 같음. EDIT를 여러 번 해도 됨
 - 저장하면 예측도 다시 함 (키가 바뀌면 BMI·위험도가 바뀜) → 응답은 3-1과 같고, 화면은 가입 설문처럼 S-09로. 예측 실패면 S-09 다시 계산(5-5)
 - 다음 WEEKLY는 이 행 값을 복사함 (고친 키·가족력이 이어짐)
@@ -367,7 +367,7 @@ S-06, S-11, `/survey/edit` · 로그인 필요 · **11/23 7번 결정으로 확�
 - 문항 문구·보기·저장값·건너뛰기 조건의 **기준은 서버 상수 한 곳**, 이 API가 그대로 내려줌 → 학습 코드(survey-mapping.md)와 어긋나지 않게
 - 프론트는 같은 JSON 모양 상수로 먼저 시작하고, **S-11(주간 재설문) 구현 전에 이 API fetch로 바꿈** (그전까지 규칙이 두 곳이라 오래 두지 않음)
 - 대응표 코드가 바뀌면 `survey-mapping.md` + 서버 상수를 **같은 PR**에서 고치고 `survey_version`을 올림 (형식은 ERD와 같은 `v1.0` → `v1.1`, 409 비교는 문자열 그대로)
-- 질문 문장·보기·건너뛰기 조건이 바뀌어 답의 뜻이 달라질 때도 `survey_version`을 올림 (v1.1 형제자매 없음 → 9번 건너뜀, v1.2 제9기 조사표 문구). `help` 문구만 바뀌면 그대로 (아래 `help` 설명)
+- 질문 문장, 보기, 건너뛰기 조건이 바뀌어 답의 뜻이 달라질 때도 `survey_version`을 올림 (v1.1 형제자매 없음 → 9번 건너뜀, v1.2 제9기 조사표 문구, v1.3 14, 15번 "일반담배"와 17번 제품 예시로 둘을 구분). `help` 문구만 바뀌면 그대로 (아래 `help` 설명)
 - 담당: 문항 정의 내용 장성은(대응표 담당) / 서버 상수 위치·3-1 검사·건너뛰기 로직은 3-1 구현 담당과 함께
 
 **문항 타입**
@@ -393,7 +393,7 @@ S-06, S-11, `/survey/edit` · 로그인 필요 · **11/23 7번 결정으로 확�
 
 ```json
 {
-  "survey_version": "v1.2",
+  "survey_version": "v1.3",
   "kind": "WEEKLY",
   "questions": [
     { "no": 2, "field": "weight_kg", "text": "몸무게를 알려 주세요.",
@@ -556,9 +556,9 @@ S-09(예측 결과), S-10(습관 시뮬레이션) · REQ-PRED-001~004 · 근거:
 | score | 모델 확률 × 100, 0.5 올림 정수 0~100 (model.py `to_score`: floor(확률 × 100 + 0.5), 파이썬 round 아님) |
 | level | `LOW` / `CAUTION` / `HIGH`. 두 질환 같은 기준: score 30 미만 `LOW` / 30–59 `CAUTION` / 60 이상 `HIGH` (11/24 확정, 학습 세트 out-of-fold 점수로 정함). 판정은 반올림한 score로 함 (확률 0.296 → score 30 → `CAUTION`, 화면 숫자와 단계가 어긋나지 않게). 30/60을 고른 이유: 점수와 실제 위험 비율이 비슷해서 "같은 점수 = 같은 단계"로 두 질환을 같이 설명할 수 있음. 평가 세트로 확인해도 단계마다 평균 점수와 실제 위험 비율(%)의 차이가 5 안 (단계별 표는 [ml/README](../ml/README.md) 평가). 질환별 같은 비율(하위 50% / 중간 30% / 상위 20%)로 자르면 같은 점수가 질환마다 다른 단계가 되고, 고혈압은 실제 위험 40%대도 `HIGH`가 돼서 쓰지 않음 |
 | factors | 저장값은 예측 때 기록용(옛 기준). **응답의 factors는 5-3 조회 때 `input_snapshot.model_inputs`로 다시 계산** (#114, 기준을 바꿔도 예전 행까지 한 번에 맞춤). 후보는 건강 나이와 같은 7문항(`bmi`, `smoking_current`, `alcohol_frequency`, `alcohol_amount`, 그 질환 가족력 3개). 성별·나이는 바꿀 수 없는 값이고 나이 비교는 건강 나이가 따로 보여 줌, 다른 질환 가족력은 v2부터 모델에서 빠져 계수 0 (11/26, 그 전 v1에서는 계수가 작은 음수라 "위험을 낮춤"처럼 보여서 후보에서만 뺐음). 항목마다 가감 나이 = 계수 × (내 값 − 같은 성별 평균) ÷ 나이 계수 (BMI는 17–35로 자른 값, 11/30) → **반올림 전 값의 절댓값 큰 순으로 정렬 → `years` = 절댓값 기준 0.5 올림 정수(부호 대칭: +2.5 → +3, −2.5 → −3, to_score의 floor(x + 0.5)와 다름) → 0살은 빼고 앞에서 3개** (반올림 후 정렬하면 같은 살 수가 많아 순서가 흔들림), 양수 `UP` / 음수 `DOWN`. `[{"feature": "bmi", "direction": "UP", "years": 5}]`. 같은 성별 평균은 모델 JSON `means_by_sex` (5-2 `health_age`와 같은 기준이라 요인과 건강 나이가 항상 같은 말을 함). 최종 모델은 로지스틱으로 확정 (11/24, XGBoost와 유의한 차이 없음) |
-| model_version | MLflow 등록 이름:버전 (`diabetes_risk:v2`, `hypertension_risk:v2`). v2(11/26): 질환마다 다른 질환 가족력 3개를 빼고 입력 9개로 학습, JSON은 12개 틀을 유지하고 그 3개만 계수 0 (v1과 성능 같음, 노트북 셀 22–29·MLflow). 버전이 바뀌면 옛 행은 그 버전 모델 파일(`model_files/archive/`, 이름은 `diabetes_risk_v1.json`처럼 `:` → `_`)로 건강 나이·`years`를 설명하고, 파일이 없으면 null (점수와 설명이 같은 모델, 11/27 지연·성은·현영). 배포 모델을 바꿀 때 예전 JSON을 git 기록 그대로 보관 폴더로 옮김(다시 만들면 run id·평균이 달라짐). 모델 JSON(`app/services/prediction/model_files/`)에 절편·계수(`coefficients`)·평균(`means`)을 입력 이름 키로, 같은 성별 평균(`means_by_sex`: `MALE`·`FEMALE`마다 건강 나이·요인 7문항, #118)과 `mlflow_run_id`를 같이 저장. 위험 단계 기준값 30 / 60은 서버 코드 상수 |
+| model_version | MLflow 등록 이름:버전 (`diabetes_risk:v3`, `hypertension_risk:v3`). v3(12/16): 현재 흡연에 궐련형 전자담배(17번)를 합침, 액상형(18번)은 기록만 (prediction-story.md 6절). v2(11/26): 질환마다 다른 질환 가족력 3개를 빼고 입력 9개로 학습, JSON은 12개 틀을 유지하고 그 3개만 계수 0 (v1과 성능 같음, 노트북 셀 22–29, MLflow). 버전이 바뀌면 옛 행은 그 버전 모델 파일(`model_files/archive/`, 이름은 `diabetes_risk_v1.json`처럼 `:` → `_`)로 건강 나이, `years`를 설명하고, 파일이 없으면 null (점수와 설명이 같은 모델, 11/27 지연, 성은, 현영). 배포 모델을 바꿀 때 예전 JSON을 git 기록 그대로 보관 폴더로 옮김(다시 만들면 run id, 평균이 달라짐). 모델 JSON(`app/services/prediction/model_files/`)에 절편, 계수(`coefficients`), 평균(`means`)을 입력 이름 키로, 같은 성별 평균(`means_by_sex`: `MALE`, `FEMALE`마다 건강 나이, 요인 7문항, #118)과 `mlflow_run_id`를 같이 저장. 위험 단계 기준값 30 / 60은 서버 코드 상수 |
 | checkup_record_id | null |
-| input_snapshot | `inputs`(변환 전: 설문 값 11개 — height_cm, weight_kg, 가족력 6개, alcohol_frequency, alcohol_amount, smoking_current — + sex(users.gender 그대로)·age) + `model_inputs`(모델에 넣은 값, 변환 후 12개). 예: `{"inputs": {"height_cm": 172.5, "weight_kg": 78.2, "father_diabetes_history": 1, ..., "smoking_current": 8, "sex": "MALE", "age": 45}, "model_inputs": {"sex": 1, "age": 45, "bmi": 26.3, ...}}` |
+| input_snapshot | `inputs`(변환 전: 설문 값 12개 — height_cm, weight_kg, 가족력 6개, alcohol_frequency, alcohol_amount, smoking_current, heated_tobacco(v3부터, v1, v2 행은 마이그레이션 15번이 그 설문 행 값으로 채움) — + sex(users.gender 그대로), age) + `model_inputs`(모델에 넣은 값, 변환 후 12개). 예: `{"inputs": {"height_cm": 172.5, "weight_kg": 78.2, "father_diabetes_history": 1, ..., "smoking_current": 8, "heated_tobacco": 8, "sex": "MALE", "age": 45}, "model_inputs": {"sex": 1, "age": 45, "bmi": 26.3, ...}}` |
 
 **입력 변환**
 - 모델 입력 12개: sex, age, bmi(키·몸무게로 계산), 가족력 6개, alcohol_frequency, alcohol_amount, smoking_current
@@ -574,7 +574,7 @@ S-09(예측 결과), S-10(습관 시뮬레이션) · REQ-PRED-001~004 · 근거:
 | 가족력 6개 | 0 / 1 / 9 / 8 | 1만 1, 0·9·8은 0. 두 모델 모두 6개 |
 | alcohol_frequency | 1~6 / 8 | 8 → 1, 숫자 그대로 |
 | alcohol_amount | 1~5 / 8 | 8 → 0, 숫자 그대로 |
-| smoking_current | 1·2·3 / 8 | 1·2 → 1, 3·8 → 0 |
+| smoking_current + heated_tobacco | 둘 다 1, 2, 3 / 8 | 둘 중 하나라도 1, 2(지금 매일, 가끔)면 1, 아니면 0 (v3, 12/16. v1, v2는 smoking_current만) |
 
 - 원칙: 계수 방향이 진료지침과 반대로 나오면 원인을 확인하고, 데이터 특성(한 시점 조사의 상관관계 등)으로 설명되면 그 변환은 쓰지 않음 (예: 음주 빈도를 범주로 넣으면 금주 시 고혈압 점수가 올라가서 제외)
 - 체중 요인은 factors에 `bmi`로 나옴 (화면 문구 "체중")
@@ -706,7 +706,7 @@ S-09 상세
     { "feature": "father_diabetes_history", "direction": "UP", "years": 5 },
     { "feature": "alcohol_frequency", "direction": "DOWN", "years": -1 }
   ],
-  "model_version": "diabetes_risk:v2",
+  "model_version": "diabetes_risk:v3",
   "changed_inputs": [ { "feature": "weight_kg", "before": 80.0, "after": 78.2, "direction": "DOWN" } ],
   "previous": {
     "id": 40, "score": 37, "level": "CAUTION",
@@ -717,8 +717,8 @@ S-09 상세
   "created_at": "2026-11-19T10:40:00+09:00"
 }
 ```
-- `changed_inputs`: 같은 질환, **이전 설문**의 가장 최근 `MODEL` 행 `input_snapshot.inputs`와 비교한 값 (검진 저장으로 같은 설문에 생긴 행은 건너뜀, 4-1) (설문 값 11개만 비교, sex·age는 제외 — 생일이 지나도 나이가 변화로 안 보이게. 변환 전 값이라 몸무게 등 사용자 단위). "지난번보다 관리 지수가 낮아졌어요" / "높아졌어요"는 아래 `previous.change`로 정하고, 이 값과 같이 보여줌 (REQ-NFR-003, #271)
-  - **그 질환 점수에 들어가는 값만** (모델 계수가 0이 아닌 값, 키·몸무게는 BMI로 셈). v2 고혈압은 당뇨 가족력 3개, v2 당뇨는 고혈압 가족력 3개를 안 쓰므로 빠짐 → 고혈압 카드에 "아버지 당뇨"가 나와 그 값 때문에 낮아진 것처럼 읽히지 않게 (12/1 성은 리뷰). 옛 버전 행은 보관한 그 버전 모델 기준, 모델을 못 찾으면 11개 전부. 화면은 따로 거르지 않음
+- `changed_inputs`: 같은 질환, **이전 설문**의 가장 최근 `MODEL` 행 `input_snapshot.inputs`와 비교한 값 (검진 저장으로 같은 설문에 생긴 행은 건너뜀, 4-1) (설문 값 12개만 비교, sex, age는 제외 — 생일이 지나도 나이가 변화로 안 보이게. 변환 전 값이라 몸무게 등 사용자 단위). "지난번보다 관리 지수가 낮아졌어요" / "높아졌어요"는 아래 `previous.change`로 정하고, 이 값과 같이 보여줌 (REQ-NFR-003, #271)
+  - **그 질환 점수에 들어가는 값만** (모델 계수가 0이 아닌 값, 키, 몸무게는 BMI로 셈). v2 고혈압은 당뇨 가족력 3개, v2 당뇨는 고혈압 가족력 3개를 안 쓰므로 빠짐 → 고혈압 카드에 "아버지 당뇨"가 나와 그 값 때문에 낮아진 것처럼 읽히지 않게 (12/1 성은 리뷰). `heated_tobacco`는 흡연 계수로 셈(v3). 옛 버전 행은 보관한 그 버전 모델 기준, 모델을 못 찾으면 12개 전부. 화면은 따로 거르지 않음
   - `direction` (#271): 그 응답이 위험을 올렸는지. 직전 응답(지금 나이)에서 **그 항목 하나만** 이번 값으로 바꿔 이 행의 모델로 다시 계산한 확률이 오르면 `UP`, 내리면 `DOWN`, 그대로면 `NONE`(가족력 아니요 → 모름처럼 모델 입력이 같거나 계수가 0). 설문 코드는 크기 순서가 아니라서(흡연 3 지금은 안 피움 → 1 매일은 코드가 줄어도 위험은 오름) 코드 차이로 정하지 않음. 모델을 못 찾으면 null. 화면은 `UP` 빨강, `DOWN` 파랑, `NONE`·null은 기본 색
 - `previous.comparable_score`·`previous.change` (#271): 직전 응답을 **지금 나이 + 이 행의 모델**로 다시 계산한 점수와 지금 `score`를 비교. `UP`(높아짐) / `DOWN`(낮아짐) / `SAME`. 나이만 올랐거나(생일) 모델 버전만 바뀐 경우는 응답이 같아서 `SAME` → 화면은 높아짐·낮아짐 문구를 안 띄움. 모델을 못 찾으면 둘 다 null(문구 없음). `previous.score`는 저장된 그때 점수 그대로이고 화면엔 안 씀 (S-09, 추이 카드 모두 숫자 없이 문구 + 달라진 응답만, 12/4 지연)
   - 화면은 `change`가 `UP`·`DOWN`일 때만 문구와 항목 색을 씀. `SAME`·null이면 문구도 색도 안 씀 (`change`는 정수 점수, `direction`은 확률로 정해서 `SAME`인데 항목이 `UP`일 수 있음)
@@ -743,14 +743,14 @@ S-10 · **저장하지 않음** (`risk_predictions`에 행 안 생김)
 
 **요청**
 ```json
-{ "changes": { "weight_kg": 75.0, "alcohol_frequency": 3, "alcohol_amount": 2, "smoking_current": 3 } }
+{ "changes": { "weight_kg": 75.0, "alcohol_frequency": 3, "alcohol_amount": 2, "smoking_current": 3, "heated_tobacco": 3 } }
 ```
-- 바꿀 수 있는 값: `weight_kg`, `alcohol_frequency`, `alcohol_amount`, `smoking_current` (위험도를 바꾸는 생활 요인 = 체중·음주·흡연)
+- 바꿀 수 있는 값: `weight_kg`, `alcohol_frequency`, `alcohol_amount`, `smoking_current`, `heated_tobacco` (위험도를 바꾸는 생활 요인 = 체중, 음주, 흡연). v3(12/16)부터 흡연은 일반담배와 궐련형 전자담배 둘 다라, 하나만 끊고 다른 하나를 계속하면 점수는 그대로
 - 검사 순서: ① 필드 422 → ② 형식 422 → ③ 설문 없음 404 → ④ 해당 여부·음주 규칙 409 (최근 설문과 비교해야 알아서)
   - ① `changes`가 비었거나 그 외 필드가 있으면 **422** `"체중, 음주, 흡연만 바꿔 볼 수 있어요."`
-  - ② 값 범위는 3-1과 같음 (체중 25.0~300.0 소수 한 자리, 음주 빈도 1~6, 음주량 1~5, 현재 흡연 1~3). 비해당 8은 보낼 수 없음. 틀리면 **422**
+  - ② 값 범위는 3-1과 같음 (체중 25.0~300.0 소수 한 자리, 음주 빈도 1~6, 음주량 1~5, 현재 흡연 1~3, 궐련형 전자담배 1~3). 비해당, 사용한 적 없음 8은 보낼 수 없음. 틀리면 **422**
   - ③ 설문이 없으면 **404**
-  - ④ 최근 설문에서 비해당인 문항은 바꿀 수 없음 → **409** `"지금 해당하지 않는 습관은 바꿔 볼 수 없어요."` (예: 음주 경험 "없다"인 사람이 `alcohol_frequency`를 보냄, 흡연한 적 없는 사람이 `smoking_current`를 보냄). S-10 화면은 해당하는 습관만 보여줌
+  - ④ 최근 설문에서 비해당인 문항은 바꿀 수 없음 → **409** `"지금 해당하지 않는 습관은 바꿔 볼 수 없어요."` (예: 음주 경험 "없다"인 사람이 `alcohol_frequency`를 보냄, 흡연한 적 없는 사람이 `smoking_current`를 보냄, 궐련형 전자담배를 사용한 적 없는(8) 사람이 `heated_tobacco`를 보냄). S-10 화면은 해당하는 습관만 보여줌
 - 보낸 값만 최근 설문 값 위에 덮어서 계산. 음주는 3-1 건너뛰기 규칙과 같음
   - 덮은 뒤 음주 빈도가 1이면 양은 서버가 8로 채움. 양을 같이 보내면 **409** `"최근 1년간 술을 마시지 않았다면 한 번 음주량은 보낼 수 없어요."`
   - 최근 설문의 음주 빈도 1을 2 이상으로 바꾸면 `alcohol_amount`도 같이 보내야 함. 없으면 **409** `"한 번에 마시는 양을 골라 주세요."`

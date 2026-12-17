@@ -95,7 +95,7 @@ const questions: Question[] = [
   },
 
   {
-    no: 14, field: 'smoking_lifetime', text: '지금까지 담배(궐련)를 얼마나 피웠나요?', type: 'SINGLE',
+    no: 14, field: 'smoking_lifetime', text: '지금까지 일반담배를 얼마나 피웠나요?', type: 'SINGLE',
     // 화면 순서와 저장값이 다름: 피운 적 없음 3 / 5갑 미만 1 / 5갑 이상 2
     options: [
       { label: '피운 적 없음', value: 3 },
@@ -105,7 +105,7 @@ const questions: Question[] = [
     skip: [{ when: 3, fields: ['smoking_current', 'cigarettes_per_day'] }],
   },
   {
-    no: 15, field: 'smoking_current', text: '지금 담배(궐련)를 피우나요?', type: 'SINGLE',
+    no: 15, field: 'smoking_current', text: '지금 일반담배를 피우나요?', type: 'SINGLE',
     options: [
       { label: '매일', value: 1 },
       { label: '가끔', value: 2 },
@@ -116,7 +116,7 @@ const questions: Question[] = [
   { no: 16, field: 'cigarettes_per_day', text: '피우는 날 하루 평균 몇 개비 피우나요?', type: 'NUMBER', min: 1, max: 60, step: 1, unit: '개비', required: true },
 
   {
-    no: 17, field: 'heated_tobacco', text: '궐련형 전자담배를 사용하나요?', type: 'SINGLE',
+    no: 17, field: 'heated_tobacco', text: '궐련형 전자담배(아이코스, 릴, 글로 등)를 사용하나요?', type: 'SINGLE',
     options: [
       { label: '사용한 적 없음', value: 8 },
       { label: '매일', value: 1 },
@@ -139,7 +139,7 @@ const questions: Question[] = [
 ]
 
 export const SURVEY_DEFINITION_ONBOARDING: SurveyDefinition = {
-  survey_version: 'v1.2',
+  survey_version: 'v1.3',
   kind: 'ONBOARDING',
   questions,
 }

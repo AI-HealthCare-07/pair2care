@@ -46,6 +46,8 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
             "is_hypertension_diagnosed": False,
             "is_diabetes_diagnosed": False,
             "smoking_current": 8,
+            "heated_tobacco": 8,
+            "liquid_ecig": 8,
             "alcohol_ever": 1,
             "alcohol_frequency": 8,
         }
@@ -118,6 +120,20 @@ class DailyActionFactsTests(IsolatedAsyncioTestCase):
             facts = await gather_daily_action_facts(7, self.target)
             self.assertEqual(facts.get("is_current_smoker", False), code in (1, 2))
             self.assertTrue(facts["is_diabetes_diagnosed"])
+
+    async def test_heated_tobacco_counts_as_smoking(self) -> None:
+        # 예측 v3과 같은 기준: 일반담배를 끊었어도(3) 궐련형 전자담배를 매일, 가끔(1, 2) 하면 금연 추천 대상
+        for code in (1, 2, 3, 8):
+            self.profile_repo.get_latest_as_of.return_value = self._profile(smoking_current=3, heated_tobacco=code)
+            facts = await gather_daily_action_facts(7, self.target)
+            self.assertEqual(facts.get("is_current_smoker", False), code in (1, 2))
+
+    async def test_liquid_ecig_gets_quit_advice(self) -> None:
+        # 액상형은 점수엔 안 들어가지만 금연 추천 대상: 최근 1달 사용 1만 (안 씀 2, 사용한 적 없음 8은 아님)
+        for code in (1, 2, 8):
+            self.profile_repo.get_latest_as_of.return_value = self._profile(smoking_current=3, liquid_ecig=code)
+            facts = await gather_daily_action_facts(7, self.target)
+            self.assertEqual(facts.get("is_current_smoker", False), code == 1)
 
     async def test_alcohol_codes(self) -> None:
         for code in (1, 2, 3, 4, 5, 6, 8, 888, None):
