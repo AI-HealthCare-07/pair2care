@@ -15,11 +15,14 @@ const demoChallenges: Challenge[] = [
   // 6번은 기간이 다 됨(6주 전), 7번은 종료일 없이 직접 끝냄 → 지난 챌린지가 3개 넘어 "모두 보기"가 보임
   { id: 6, title: '30분 운동하기', challenge_template_id: 3, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 0, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 0, streak_weeks: 0 },
   { id: 7, title: '술 없는 날', challenge_template_id: 5, status: 'ENDED', my_status: 'JOINED', this_week: { checked: 0, target: 4 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 0, streak_weeks: 0 },
+  // 8번은 짝꿍이 함께하자고 보낸 초대 (8-8 join, decline 체험, 12/17)
+  { id: 8, title: '저녁 스트레칭 같이 해요', challenge_template_id: 4, status: 'ACTIVE', my_status: 'INVITED', this_week: { checked: 0, target: 3 }, checked_today: false, decision_required: false, mode: 'PAIR', total_checked: 0, streak_weeks: 0 },
 ]
 
 // 짝꿍 챌린지의 상대 (8-9 participants 중 내가 아닌 사람). 짝꿍에게는 닉네임과 체크한 요일만 보임 (REQ-PAIR-003)
 const partners: Record<number, { nickname: string; target: number; checkedDays: Weekday[] }> = {
   4: { nickname: '현영', target: 2, checkedDays: ['MON'] },
+  8: { nickname: '현영', target: 3, checkedDays: [] },
 }
 
 /** 8-9 view=ACTIVE : 끝내지 않았고 종료일이 오늘 이후인 것 (#354) */
@@ -27,6 +30,7 @@ export function listChallenges(): Challenge[] {
   const monday = weekStartOf(dateInSeoul())
   return demoChallenges
     .filter((challenge) => !isPast(challenge))
+    .filter((challenge) => challenge.my_status !== 'LEFT')
     .map((challenge) => {
       // 상세 기록과 같은 계산, 이번 주는 빼고 (#354)
       const detail = readChallenge(challenge.id)
@@ -121,7 +125,9 @@ export function readChallenge(id: number) {
     title: challenge.title,
     templateId: challenge.challenge_template_id ?? null,
     timesPerWeek: challenge.this_week.target,
-    canCheck: !challenge.decision_required && !isOver,
+    canCheck: !challenge.decision_required && !isOver && challenge.my_status === 'JOINED',
+    myStatus: challenge.my_status,
+    decisionRequired: challenge.decision_required,
     checkedToday: challenge.checked_today,
     startsOn,
     endsOn,
@@ -144,6 +150,30 @@ export function endChallenge(id: number) {
   if (partners[id]) throw new ApiError(409, '함께하는 분이 있어서 끝낼 수 없어요.')
   challenge.status = 'ENDED'
   endedOn[id] = dateInSeoul()
+  return readChallenge(id)
+}
+
+/** 8-8 join, decline : 체험 모드는 초대 상태만 바꿈 */
+export function joinChallenge(id: number) {
+  const challenge = findChallenge(id)
+  if (challenge.my_status !== 'INVITED') throw new ApiError(409, '이미 참여 중인 챌린지예요.')
+  challenge.my_status = 'JOINED'
+  return readChallenge(id)
+}
+
+export function declineChallenge(id: number) {
+  const challenge = findChallenge(id)
+  if (challenge.my_status !== 'INVITED') throw new ApiError(404, '챌린지를 찾을 수 없어요.')
+  challenge.my_status = 'LEFT'
+}
+
+/** 8-8 continue-solo : 짝꿍 없이 혼자 계속 */
+export function continueSolo(id: number) {
+  const challenge = findChallenge(id)
+  if (!challenge.decision_required) throw new ApiError(409, '혼자 계속할 수 있는 상태가 아니에요.')
+  challenge.decision_required = false
+  challenge.mode = 'SOLO'
+  delete partners[id]
   return readChallenge(id)
 }
 
