@@ -9,7 +9,12 @@ from ai_worker.tasks.llm_recommendation import (
     load_guides,
     retrieve_guides,
 )
-from ai_worker.tasks.meal_recommendation_facts import is_broth_model_label, is_non_broth_model_label
+from ai_worker.tasks.meal_recommendation_facts import (
+    BROTH_MODEL_LABELS,
+    NON_BROTH_MODEL_LABELS,
+    is_broth_model_label,
+    is_non_broth_model_label,
+)
 
 
 class MealRecommendationFactsTests(unittest.IsolatedAsyncioTestCase):
@@ -100,3 +105,33 @@ class MealRecommendationFactsTests(unittest.IsolatedAsyncioTestCase):
         daily_ids = {guide.id for guide in retrieve_guides("DAILY_ACTION", {"is_hypertension_diagnosed": True}, guides)}
         self.assertIn("htn_less_salt", daily_ids)
         self.assertNotIn("meal_less_salty_seasoning", daily_ids)
+
+    def _sodium_guide_ids(self, label: str, sodium: float) -> set[str]:
+        facts = {
+            "is_broth_dish": is_broth_model_label(label),
+            "is_non_broth_dish": is_non_broth_model_label(label),
+            "sodium_mg": sodium,
+        }
+        return {guide.id for guide in retrieve_guides("MEAL_ALTERNATIVE", facts, load_guides())}
+
+    def test_new_broth_food_gets_leave_broth_guide(self) -> None:
+        """27종 모델에서 더한 라면은 국물 남기기만, 경계 아래면 후보 없음 (REQ-LLM-002)."""
+        self.assertEqual(self._sodium_guide_ids("라면", 665), {"htn_less_salt"})
+        self.assertEqual(self._sodium_guide_ids("라면", 664.9), set())
+
+    def test_new_non_broth_foods_get_less_salty_guide(self) -> None:
+        """27종 모델에서 더한 나머지 8종은 간을 연하게만, 경계 아래면 후보 없음 (REQ-LLM-002)."""
+        for label in ("김밥", "돈가스", "떡볶이", "비빔밥", "제육볶음", "짜장면", "쫄면", "피자"):
+            with self.subTest(label=label):
+                self.assertEqual(self._sodium_guide_ids(label, 665), {"meal_less_salty_seasoning"})
+                self.assertEqual(self._sodium_guide_ids(label, 664.9), set())
+
+    def test_27_labels_are_in_exactly_one_group(self) -> None:
+        self.assertEqual((len(BROTH_MODEL_LABELS), len(NON_BROTH_MODEL_LABELS)), (17, 10))
+        self.assertEqual(BROTH_MODEL_LABELS & NON_BROTH_MODEL_LABELS, frozenset())
+
+    def test_names_outside_27_labels_get_no_sodium_guide(self) -> None:
+        """검색으로만 고르는 음식과 식약처 이름은 아직 추정하지 않음."""
+        for label in ("비빔냉면", "콤비네이션피자", "뼈다귀해장국", ""):
+            with self.subTest(label=label):
+                self.assertEqual(self._sodium_guide_ids(label, 900), set())
