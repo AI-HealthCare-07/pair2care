@@ -281,3 +281,16 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 - 진단 여부, 임신 여부를 LLM에 안 넘기는 이유 : 공통 금지어(7절)에 "진단"이 있어 LLM이 옮겨 쓰면 늘 막힘. 위험도 Tool도 진단, 임신 이유는 LLM 없이 서버 문장. 대신 `CONDITION`만 물은 턴은 가드레일 로그에 "근거 없음"(`G-CB-IN-6`)으로 집계됨
 - **넣지 않는 것** : 저장 코드, 국건영 변수 이름, 설문 행 id, `user_id`, 관리 지수, 건강 나이(위험도 Tool 몫)
 - `forbidden_phrases` : 없음 (공통 금지어로 충분)
+
+## 10. 영양소 건강 정보 Tool은 이렇게 (지연)
+
+> 12/17 추가. 실제 코드는 `ai_worker/chatbot/tools/nutrient_guide.py`. 12/17 현지 논의 4번 "챗봇 건강 정보 기능, 데모 전에 작게 : 나트륨, 당류, 탄수화물 세 주제, 공식 자료만, 안전 규칙 그대로"
+
+- 무엇 : "나트륨 많이 먹으면 왜 안 좋아?", "설탕 줄이려면 어떻게 해?"처럼 기록이 아닌 일반 질문에 공식 건강 정보를 돌려줌. 내 기록은 안 읽음
+- 인자 : `nutrient: Literal["sodium_mg", "sugar_g", "carbs_g"]` (식단 Tool과 같은 키)
+- 근거 : 새 문장을 만들지 않음. 오늘의 한 가지와 같은 `ai_worker/resources/health_guides.json`에서 `signals`에 그 영양소 키가 있는 가이드만 (나트륨 2개, 당류 1개, 탄수화물 1개, 모두 질병관리청 국가건강정보포털). 가이드를 늘리면 이 Tool도 같이 늘어남
+- facts : `nutrient`(한국어 이름), `daily_reference`와 `unit`(식약처 1일 영양성분 기준치, 식단 화면과 같은 값), `basis`, `guides[]` = `{summary, action, source}`. url, id, signals는 안 넘김
+- 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "나트륨 하루 기준치는 2,000mg예요 (식약처 1일 영양성분 기준치). (첫 가이드 action) 출처 : (첫 가이드 이름)"
+- 음식별 값, 순위는 `food_facts`(현지), 내가 먹은 양은 `meal_record`(현지)로 감. description에 적어 둠
+- 의도 분류 : `chatbot_intent.txt` HEALTH_RECORD에 "왜 조심해야 하는지, 어떻게 줄이는지 묻는 건강 정보 질문" 한 줄과 예시 3개, 규칙 폴백 `HEALTH_WORDS`에 "소금", "설탕", "염분"
+- `forbidden_phrases` : 식단 Tool과 같은 `MEAL_FORBIDDEN_PHRASES` (음식 판정 말 막기)와 "오늘의 한 가지". 가이드 action을 홈 추천 이름으로 부르면 내 맞춤 추천처럼 들려서 (12/17 실제 하이쿠 답에서 나옴)
