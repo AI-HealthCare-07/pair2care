@@ -1,4 +1,4 @@
-"""식단 챗봇 Tool이 읽는 조회 (그날 식단, 18종 음식). meal_record, food_facts의 2층."""
+"""식단 챗봇 Tool이 읽는 조회 (그날 식단, 음식 목록). meal_record, food_facts의 2층."""
 
 from collections.abc import Sequence
 from datetime import date, datetime

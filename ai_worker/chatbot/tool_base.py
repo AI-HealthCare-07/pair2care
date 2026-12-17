@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict
 
 NoDataReason = Literal[
     "NO_RECORD",  # 그 기간에 기록이 없음
-    "NOT_IN_CATALOG",  # 식단 : 18종 밖 음식
+    "NOT_IN_CATALOG",  # 식단 : foods에 없는 음식
     "RECOMMENDATION_HELD",  # 오늘의 한 가지 : 가드레일로 추천 보류
     "NO_SURVEY",  # 위험도, 설문 답 : 설문 없음 (5-2 404)
     "MANAGED_DISEASE",  # 위험도 : 이미 진단받은 질환

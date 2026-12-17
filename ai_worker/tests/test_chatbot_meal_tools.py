@@ -15,9 +15,12 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from pydantic import ValidationError
 
+from ai_worker.chatbot.llm import INTENT_PROMPT, ToolCall
+from ai_worker.chatbot.pipeline import answer_question, not_counted_lines
 from ai_worker.chatbot.tool_base import ToolContext, ToolResult
 from ai_worker.chatbot.tools.food_facts import FoodFactsArgs, FoodFactsTool
 from ai_worker.chatbot.tools.meal_record import MealRecordArgs, MealRecordTool
+from ai_worker.tests.test_chatbot_pipeline import StubLLM
 from app.models.meals import MealStatus
 from app.services.health_log_rules import KST
 from app.services.meal_chat_rules import JUDGMENT_DAILY_OVER, MEAL_FORBIDDEN_PHRASES
@@ -28,11 +31,12 @@ CTX = ToolContext(user_id=7, today=date(2026, 12, 10), now=datetime(2026, 12, 10
 NUTRIENTS = {"sodium_mg": "1400.0", "sugar_g": "6.0", "carbs_g": "70.0"}
 
 
-def food(food_id: int, name: str) -> SimpleNamespace:
+def food(food_id: int, name: str, is_photo_food: bool = True) -> SimpleNamespace:
+    """is_photo_food가 False면 검색으로만 고르는 음식 (model_label이 빔)."""
     return SimpleNamespace(
         id=food_id,
         name=name,
-        model_label=name,
+        model_label=name if is_photo_food else None,
         sodium_mg=Decimal("1400.0"),
         sugar_g=Decimal("6.0"),
         carbs_g=Decimal("70.0"),
@@ -42,7 +46,7 @@ def food(food_id: int, name: str) -> SimpleNamespace:
     )
 
 
-FOODS = [food(1, "육개장"), food(2, "짬뽕")]
+FOODS = [food(1, "육개장"), food(2, "짬뽕"), food(3, "뼈다귀해장국", is_photo_food=False)]
 
 
 def meal(meal_id: int, hour: int, food_id: int | None, status: MealStatus = MealStatus.COMPLETED) -> SimpleNamespace:
@@ -97,6 +101,13 @@ class MealRecordToolTests(IsolatedAsyncioTestCase):
 
         assert result.status == "ok"
         assert [entry["food"] for entry in result.facts["meals"]] == ["짬뽕"]
+
+    async def test_meal_picked_by_search_has_name(self) -> None:
+        """검색으로 고른 끼니는 model_label이 비어 있어도 이름이 나온다."""
+        result, _ = await self.run_tool([meal(1, 12, 3)], MealRecordArgs(scope="last_meal"))
+
+        assert [entry["food"] for entry in result.facts["meals"]] == ["뼈다귀해장국"]
+        assert MealRecordTool().fallback_text(result).startswith("12월 10일 12:00 뼈다귀해장국 한 끼는")
 
     async def test_last_meal_waits_for_latest_meal_being_analyzed(self) -> None:
         meals = [meal(1, 8, 1), meal(2, 12, None, MealStatus.PROCESSING)]
@@ -210,17 +221,55 @@ class FoodFactsToolTests(IsolatedAsyncioTestCase):
         assert result.facts["foods"][0]["items"][0]["value"] == 2100.0
 
     async def test_unknown_food_is_not_in_catalog_without_echoing_name(self) -> None:
-        result, _ = await self.run_tool(FoodFactsArgs(ask="values", foods=["짬뽕밥"]))
+        result, _ = await self.run_tool(FoodFactsArgs(ask="values", foods=["짬뽕", "마라탕"]))
 
         assert (result.status, result.reason) == ("no_data", "NOT_IN_CATALOG")
-        assert result.facts == {"catalog": ["육개장", "짬뽕"]}
-        assert "짬뽕밥" not in FoodFactsTool().fallback_text(result)
+        assert result.facts == {}
+        assert "마라탕" not in FoodFactsTool().fallback_text(result)
 
     async def test_rank_defaults_to_sodium_low(self) -> None:
         result, _ = await self.run_tool(FoodFactsArgs(ask="rank"))
 
         assert (result.facts["nutrient"], result.facts["order"]) == ("sodium_mg", "적은 순")
         assert [entry["food"] for entry in result.facts["foods"]] == ["육개장", "짬뽕"]
+
+    async def test_rank_scope_line_is_added_once(self) -> None:
+        """LLM이 빠뜨려도, 기본 문장으로 답해도 범위 문장은 답 끝에 한 번만 붙는다."""
+        result, _ = await self.run_tool(FoodFactsArgs(ask="rank"))
+        scope_line = "순위는 사진으로 알아보는 음식 중에서 골랐어요."
+
+        assert not_counted_lines("육개장이 가장 적어요.", [result, result]) == [scope_line]
+        assert not_counted_lines(FoodFactsTool().fallback_text(result), [result]) == [scope_line]
+        assert not_counted_lines(f"육개장이 가장 적어요. {scope_line}", [result]) == []
+
+    async def test_rank_with_meal_record_keeps_each_line_clear(self) -> None:
+        """순위와 내 끼니를 같이 물어도, LLM 답이 막혀 기본 문장이 나가도 범위 문장은 순위 얘기로 읽힌다."""
+        meals = [meal(1, 8, 1), meal(2, 12, None, MealStatus.PROCESSING)]
+        calls = [ToolCall("meal_record", {}), ToolCall("food_facts", {"ask": "rank"})]
+        lines = ["분석 중인 1끼는 합계에 안 들어갔어요.", "순위는 사진으로 알아보는 음식 중에서 골랐어요."]
+        for answer, hold_reason in (
+            ("육개장이 1400mg이에요.", None),
+            ("육개장이 9999mg이에요.", "answer_check_failed"),
+        ):
+            with (
+                self.subTest(hold_reason=hold_reason),
+                patch(f"{FACTS_MODULE}.MealChatRepository.list_meals_on_day", AsyncMock(return_value=meals)),
+                patch(f"{FACTS_MODULE}.MealChatRepository.list_foods", AsyncMock(return_value=FOODS)),
+            ):
+                result = await answer_question(
+                    CTX, "오늘 나트륨이랑 나트륨 적은 음식 알려 줘", [], StubLLM(calls, answer)
+                )
+
+            assert result.hold_reason == hold_reason
+            assert result.answer is not None
+            assert result.answer.split("\n")[-2:] == lines
+            assert result.answer.count("사진으로 알아보는") == 1
+
+    async def test_values_finds_food_without_model_label(self) -> None:
+        result, _ = await self.run_tool(FoodFactsArgs(ask="values", foods=["뼈다귀해장국"], nutrient="sodium_mg"))
+
+        assert result.status == "ok"
+        assert FoodFactsTool().fallback_text(result).startswith("뼈다귀해장국 1인분은 나트륨 1400mg")
 
     async def test_reference(self) -> None:
         result, _ = await self.run_tool(FoodFactsArgs(ask="reference"))
@@ -265,6 +314,12 @@ def test_food_facts_tool_shape() -> None:
     assert tool.forbidden_phrases == MEAL_FORBIDDEN_PHRASES
     assert "meal_record" in tool.description
     assert "1인분 기준" in tool.description
+
+
+def test_prompts_do_not_say_food_count() -> None:
+    """음식 수는 foods 행 수에 따라 바뀌어서 LLM에 개수를 말하지 않는다."""
+    assert "18" not in FoodFactsTool.description
+    assert "18" not in INTENT_PROMPT.read_text(encoding="utf-8")
 
 
 def test_tools_package_import_registers_meal_tools() -> None:
