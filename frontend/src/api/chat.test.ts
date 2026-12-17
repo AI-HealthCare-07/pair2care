@@ -42,14 +42,21 @@ describe('askQuestion, waitAnswer (13-1, 13-2, #375)', () => {
       .mockResolvedValueOnce(json(202, { task_id: 't1', status: 'PENDING' }))
       .mockResolvedValueOnce(answer('PENDING'))
       .mockResolvedValueOnce(answer('COMPLETED', '오늘 나트륨은 1820mg이에요.'))
-    expect(await askQuestion('오늘 나트륨?', [])).toEqual({ answer: '오늘 나트륨은 1820mg이에요.', holdReason: null, tools: ['meal_record'] }) // 다음 행동 버튼용으로 tools를 그대로 받음
+    expect(await askQuestion('오늘 나트륨?', [])).toEqual({ answer: '오늘 나트륨은 1820mg이에요.', holdReason: null, tools: ['meal_record'], logType: null }) // 다음 행동 버튼용으로 tools를 그대로 받음
     expect(vi.mocked(apiFetch).mock.calls[2][0]).toBe('/chat/answers/t1')
     expect(vi.mocked(waitForTask).mock.calls[0][0]({ task_id: 't1', task_type: 'CHATBOT_ANSWER', target_id: 0, status: 'COMPLETED' })).toBe(true)
   })
 
   it('위기 표현 200은 기다리지 않고 바로 답', async () => {
     vi.mocked(apiFetch).mockResolvedValueOnce(json(200, { task_id: null, status: 'COMPLETED', answer: '109 안내', hold_reason: 'crisis', tools: [] }))
-    expect(await askQuestion('죽고 싶어', [])).toEqual({ answer: '109 안내', holdReason: 'crisis', tools: [] })
+    expect(await askQuestion('죽고 싶어', [])).toEqual({ answer: '109 안내', holdReason: 'crisis', tools: [], logType: null })
+  })
+
+  it('13-2 log_type을 logType으로 받음 (기록하러 가기를 그 기록 화면으로)', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(
+      json(200, { task_id: null, status: 'COMPLETED', answer: '혈압 기록이 없어요.', hold_reason: 'no_evidence', tools: ['record_review'], log_type: 'BLOOD_PRESSURE' }),
+    )
+    expect((await askQuestion('내 혈압 어때?', [])).logType).toBe('BLOOD_PRESSURE')
     expect(apiFetch).toHaveBeenCalledTimes(1)
   })
 
