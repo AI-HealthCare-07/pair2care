@@ -31,6 +31,7 @@ class OcrResult:
     is_llm_ok: bool = True
     timings_ms: dict[str, int] = field(default_factory=dict)
     reason: str | None = None  # 읽지 못한 까닭이 정해진 때만 (PDF_LOCKED, PDF_UNREADABLE)
+    llm_error: str | None = None  # LLM 칸 옮기기가 실패한 까닭 (ExtractError.reason). 정규식 값만 남음, 로그용
 
     @property
     def found_count(self) -> int:
@@ -105,7 +106,7 @@ async def read_checkup(image: bytes, today: date, reader: OcrReader, extractor: 
         return OcrResult(dict.fromkeys(FIELDS), [], reason="PDF_UNREADABLE")
     regex_values = extract(lines)
     usages: list[dict[str, int]] = []
-    is_llm_ok = True
+    llm_error: str | None = None
     try:
         # 숫자 없는 줄(설명 문장)은 빼고 보냄. 20쪽짜리 종합검진도 입력이 짧아짐
         raw, usage = await extractor.extract(llm_lines(lines))
@@ -116,7 +117,7 @@ async def read_checkup(image: bytes, today: date, reader: OcrReader, extractor: 
             value = to_value(name, raw.get(name))
             llm_values[name] = value if value is not None and grounded(name, value, numbers, lines) else None
     except ExtractError as exc:
-        is_llm_ok = False
+        llm_error = exc.reason
         usages.append(exc.usage or {})
         llm_values = dict.fromkeys(FIELDS)
     lap("llm")
@@ -124,7 +125,7 @@ async def read_checkup(image: bytes, today: date, reader: OcrReader, extractor: 
     values = in_range(merged, today)
     needs_check = [name for name in needs_check if values[name] is not None]  # 범위 검사로 비운 칸은 강조 안 함
     lap("total")
-    result = OcrResult(values, needs_check, usages, is_llm_ok, timings)
+    result = OcrResult(values, needs_check, usages, llm_error is None, timings, llm_error=llm_error)
     if read.has_garbled_pages and result.found_count == 0:  # 깨진 쪽에 수치가 있었을 것 → 캡처 부탁
         result.reason = "PDF_UNREADABLE"
     return result
