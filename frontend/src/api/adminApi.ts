@@ -2,6 +2,7 @@
 // 화면은 admin.ts, admin.mock.ts를 직접 부르지 않고 이 파일의 adminApi만 씀 (mealsApi.ts와 같은 방식).
 // VITE_USE_MOCK=true면 가짜 데이터. 가짜 쪽은 동적 import라 운영 빌드에 안 들어감.
 import * as real from './admin'
+import type { Food } from './meals'
 
 const useMock = import.meta.env.VITE_USE_MOCK === 'true'
 const loadMock = () => import('./admin.mock')
@@ -9,8 +10,8 @@ const loadMock = () => import('./admin.mock')
 export const adminApi = {
   listMeals: (...args: Parameters<typeof real.listAdminMeals>) =>
     useMock ? loadMock().then((m) => m.listAdminMeals(...args)) : real.listAdminMeals(...args),
-  putLabel: (mealId: number, body: real.MealLabelBody, foodName?: string) =>
-    useMock ? loadMock().then((m) => m.putMealLabel(mealId, body, foodName)) : real.putMealLabel(mealId, body),
+  putLabel: (mealId: number, body: real.MealLabelBody, food?: Food) =>
+    useMock ? loadMock().then((m) => m.putMealLabel(mealId, body, food)) : real.putMealLabel(mealId, body),
   listFoodCandidates: () => (useMock ? loadMock().then((m) => m.listFoodCandidates()) : real.listFoodCandidates()),
   putFoodCandidate: (...args: Parameters<typeof real.putFoodCandidate>) =>
     useMock ? loadMock().then((m) => m.putFoodCandidate(...args)) : real.putFoodCandidate(...args),

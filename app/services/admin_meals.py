@@ -18,7 +18,7 @@ from app.models.meal_labels import MealLabel
 from app.models.meals import Meal, MealStatus
 from app.models.users import User
 from app.repositories.food_repository import FoodRepository
-from app.services.meals import FOOD_NOT_FOUND_DETAIL, MEAL_NOT_FOUND_DETAIL, photo_urls
+from app.services.meals import MEAL_NOT_FOUND_DETAIL, photo_urls
 
 PAGE_SIZE: Final = 30
 TOP_CANDIDATES: Final = 3  # 카드에 보여 줄 모델 후보 수
@@ -62,14 +62,12 @@ class AdminMealService:
         meal = await labelable_meals().get_or_none(id=meal_id)
         if meal is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MEAL_NOT_FOUND_DETAIL)
-        food = None
-        if data.food_id is not None:
-            food = await self._foods.get(data.food_id)
-            if food is None:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=FOOD_NOT_FOUND_DETAIL)
+        # 이름이 18종과 같으면 그 음식 (서버가 정해서 이름과 음식이 어긋나게 저장되지 않음)
+        food = await self._foods.get_by_model_label(data.name)
         # 두 사람이 동시에 달아도 한 행 (update_or_create가 잠그고 고름)
         label, _ = await MealLabel.update_or_create(
-            defaults={"name": data.name, "food_id": data.food_id, "labeled_by_id": admin.id}, meal_id=meal_id
+            defaults={"name": data.name, "food_id": food.id if food else None, "labeled_by_id": admin.id},
+            meal_id=meal_id,
         )
         return label_body(label, food)
 

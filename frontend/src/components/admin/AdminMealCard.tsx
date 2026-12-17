@@ -32,13 +32,13 @@ export default function AdminMealCard({ item, foods, onSaved, onPhotoExpired }: 
 
   async function save() {
     if (problem) return
-    const body = labelBody(name, foods)
+    const body = labelBody(name)
     setBusy(true)
     setError(null)
     setSaved(false)
     try {
-      const foodName = foods.find((f) => f.id === body.food_id)?.model_label
-      onSaved(item.meal_id, await adminApi.putLabel(item.meal_id, body, foodName))
+      const food = foods.find((f) => f.model_label === body.name) // 가짜 API만 씀 (진짜는 서버가 정함)
+      onSaved(item.meal_id, await adminApi.putLabel(item.meal_id, body, food))
       setName(body.name)
       setSaved(true)
     } catch (err) {

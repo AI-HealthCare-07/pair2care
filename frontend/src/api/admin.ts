@@ -36,9 +36,9 @@ export interface AdminMealList {
   next_before_id: number | null
 }
 
+/** 14-2. 18종 음식(food_id)은 서버가 이름으로 정함 */
 export interface MealLabelBody {
   name: string
-  food_id: number | null
 }
 
 /** 14-1 라벨링할 사진 목록 (최신부터 30개) */
