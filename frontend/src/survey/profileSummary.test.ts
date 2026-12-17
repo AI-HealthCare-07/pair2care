@@ -42,6 +42,13 @@ describe('profileSummary (마이 내 건강 정보)', () => {
     const both = profileSummary({ ...base, mother_diabetes_history: 1, father_hypertension_history: 1 })
     expect(both.family).toEqual(['아버지, 어머니 당뇨', '아버지 고혈압'])
   })
+
+  it('흡연 : 궐련형 전자담배를 지금 쓰면 같이 보여 줌 (v3), 안 쓰거나 과거면 일반담배 답만', () => {
+    expect(profileSummary({ ...base, smoking_current: 8, heated_tobacco: 1 }).smoking).toBe('일반담배 피운 적 없음, 궐련형 전자담배 매일')
+    expect(profileSummary({ ...base, smoking_current: 3, heated_tobacco: 2 }).smoking).toBe('일반담배 과거엔 피웠으나 지금은 안 피움, 궐련형 전자담배 가끔')
+    expect(profileSummary({ ...base, heated_tobacco: 3 }).smoking).toBe('매일')
+    expect(profileSummary({ ...base, heated_tobacco: 8 }).smoking).toBe('매일')
+  })
 })
 
 describe('profileAnswers (전체 답)', () => {

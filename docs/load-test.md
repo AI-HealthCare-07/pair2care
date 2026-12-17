@@ -115,8 +115,7 @@
 2. `envs/.local.env`에 `LLM_MOCK_DELAY_MS=400` 추가 → `docker compose up -d --build` → `docker compose logs ai-worker | grep "모킹"`으로 **"LLM 모킹 모드 켜짐" 줄을 꼭 확인** (없으면 실제 API를 불러 돈이 나감)
 3. 로컬 DB를 최신으로 : `docker compose exec -T fastapi uv run --no-sync aerich upgrade </dev/null` (안 하면 식단 올리기가 `Unknown column 'task_id'`로 500)
 4. 식단을 넣으려면
-   - 모델 파일 `ml_models/meal/linear_head.pt` (레포 밖, 담당자에게 받음)
-   - `HF_TOKEN` (Hugging Face에서 DINOv3 사용 승인 후 Read 토큰, `.local.env`에만)
+   - 모델 파일 `ml_models/meal/linear_head.pt`와 `HF_TOKEN` : [ml/README.md 받는 법 (팀원)](../ml/README.md#받는-법-팀원) 그대로 (허깅페이스 조직 초대, DINOv3 사용 승인, 읽기 토큰은 `.local.env`에만, 받은 뒤 SHA-256 확인)
    - 음식 18종 시드 : fastapi 이미지엔 `scripts/`가 없어서 컨테이너 임시 폴더로 복사해 실행 (`scripts/seed_foods.py`, 안 하면 분류 뒤 `MealLabelError`)
    - 음식 사진 한 장 (`LOCUST_MEAL_IMAGE`)
    - 예열 : 1명 60초로 한 번 돌려 백본을 받고 올린 뒤 본 측정 (모델 로드 시간이 결과에 섞이지 않게)

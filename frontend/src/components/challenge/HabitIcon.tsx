@@ -5,6 +5,7 @@ import {
   BeerIcon,
   DropIcon,
   NoSmokeIcon,
+  NoteIcon,
   RunIcon,
   ScaleIcon,
   StretchIcon,
@@ -21,8 +22,9 @@ const ICON_BY_CATEGORY: Record<ChallengeCategory, typeof WalkIcon> = {
   NO_SMOKING: NoSmokeIcon,
 }
 
-export default function HabitIcon({ category, selected = false }: { category: ChallengeCategory; selected?: boolean }) {
-  const Icon = ICON_BY_CATEGORY[category] ?? WalkIcon
+/** category가 null이면 직접 만든 챌린지 (메모 아이콘, 12/16) */
+export default function HabitIcon({ category, selected = false }: { category: ChallengeCategory | null; selected?: boolean }) {
+  const Icon = category === null ? NoteIcon : (ICON_BY_CATEGORY[category] ?? WalkIcon)
   return (
     <span className={`habit-badge${selected ? ' is-selected' : ''}`} aria-hidden="true">
       <Icon size={26} />

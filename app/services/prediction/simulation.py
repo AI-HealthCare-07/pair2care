@@ -9,11 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.survey.validation import MISSING_DETAIL_BY_FIELD, SKIP_VIOLATION_DETAIL
 
-# 위험도를 바꾸는 생활 요인 = 체중·음주·흡연 (운동은 체중 변화로 보여줌)
-SIMULATABLE_FIELDS: Final = ("weight_kg", "alcohol_frequency", "alcohol_amount", "smoking_current")
+# 위험도를 바꾸는 생활 요인 = 체중, 음주, 흡연 (운동은 체중 변화로 보여줌)
+# 흡연은 v3(12/16)부터 일반담배(15번)와 궐련형 전자담배(17번) 둘 다. 하나만 끊어도 다른 하나를 하면 점수는 그대로
+SIMULATABLE_FIELDS: Final = ("weight_kg", "alcohol_frequency", "alcohol_amount", "smoking_current", "heated_tobacco")
 
 NOT_SIMULATABLE_DETAIL: Final = "체중, 음주, 흡연만 바꿔 볼 수 있어요."
 NOT_APPLICABLE_DETAIL: Final = "지금 해당하지 않는 습관은 바꿔 볼 수 없어요."
+HEATED_NEVER_USED: Final = 8  # 17번 "사용한 적 없음" (사용자가 고른 보기, 건너뛰기 8과 다름)
 
 
 class SimulationChanges(BaseModel):
@@ -27,6 +29,7 @@ class SimulationChanges(BaseModel):
     alcohol_frequency: Literal[1, 2, 3, 4, 5, 6] | None = None
     alcohol_amount: Literal[1, 2, 3, 4, 5] | None = None
     smoking_current: Literal[1, 2, 3] | None = None
+    heated_tobacco: Literal[1, 2, 3] | None = None  # 사용한 적 없음 8로는 못 바꿈 (지금은 안 씀 3이 끊은 것)
 
 
 class SimulationRequest(BaseModel):
@@ -42,7 +45,8 @@ def check_simulatable_keys(changes: Mapping[str, Any]) -> None:
 def apply_changes(survey: Mapping[str, Any], changes: SimulationChanges) -> dict[str, Any]:
     """최근 설문 값(21개) 위에 바꾼 값을 덮은 새 값. 건너뛰기 규칙은 3-1과 같음.
 
-    - 최근 설문에서 비해당인 습관(술을 마셔 본 적 없음·담배를 피운 적 없음)은 바꿀 수 없음 → 409
+    - 최근 설문에서 비해당인 습관(술을 마셔 본 적 없음, 담배를 피운 적 없음, 궐련형 전자담배를 사용한 적 없음)은
+      바꿀 수 없음 → 409
     - 음주 빈도를 1(최근 1년 안 마심)로 바꾸면 한 번 음주량은 서버가 8로 채움 (같이 보내면 409)
     - 음주 빈도를 1에서 2 이상으로 바꾸면 한 번 음주량도 같이 보내야 함 (없으면 409)
     """
@@ -52,6 +56,8 @@ def apply_changes(survey: Mapping[str, Any], changes: SimulationChanges) -> dict
     if survey["alcohol_ever"] == 1 and ("alcohol_frequency" in sent or "alcohol_amount" in sent):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_APPLICABLE_DETAIL)
     if survey["smoking_lifetime"] == 3 and "smoking_current" in sent:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_APPLICABLE_DETAIL)
+    if survey["heated_tobacco"] == HEATED_NEVER_USED and "heated_tobacco" in sent:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_APPLICABLE_DETAIL)
 
     merged.update(sent)

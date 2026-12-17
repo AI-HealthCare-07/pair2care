@@ -50,8 +50,9 @@ def profile_facts(profile: HealthProfile) -> dict[str, Any]:
         "is_hypertension_diagnosed": profile.is_hypertension_diagnosed,
         "is_diabetes_diagnosed": profile.is_diabetes_diagnosed,
     }
-    # BS3_1: 매일 1, 가끔 2. 과거 3, 비해당 8 및 미확인 값은 양성 신호가 아니다.
-    if profile.smoking_current in (1, 2):
+    # BS3_1 일반담배, BS12_47 궐련형 전자담배: 매일 1, 가끔 2. 과거 3, 비해당(사용한 적 없음) 8 및 미확인 값은 양성 신호가 아니다.
+    # BS12_2 액상형 전자담배: 최근 1달 사용 1만. 예측 점수엔 안 넣지만(v3, 12/16) 해로워서 금연 추천은 함
+    if profile.smoking_current in (1, 2) or profile.heated_tobacco in (1, 2) or profile.liquid_ecig == 1:
         facts["is_current_smoker"] = True
     # BD1_11: 월 1회 정도 이상(3~6)을 음주 대처 추천 후보로 사용한다.
     if profile.alcohol_ever == 2 and profile.alcohol_frequency in (3, 4, 5, 6):

@@ -36,6 +36,7 @@ from app.services.challenge_rules import (
     past_sort_key,
     past_week_counts,
 )
+from app.services.challenge_title_rules import is_harmful_goal
 from app.services.crisis_notice import crisis_notice_for
 from app.services.pairs import make_pair_key
 
@@ -44,6 +45,9 @@ KST = ZoneInfo("Asia/Seoul")
 CRISIS_TITLE_SHARED_DETAIL = (
     "함께하는 챌린지 이름은 짝꿍에게 보여서 이 표현은 쓸 수 없어요. 혼자 하기로 만들거나 이름을 바꿔 주세요."
 )
+
+
+HARMFUL_GOAL_DETAIL = "건강에 해로울 수 있는 목표라 만들 수 없어요. 식사량이나 약은 의사와 상의해 주세요."
 
 
 def challenge_mode(challenge: Challenge, participants: list[ChallengeParticipant]) -> str:
@@ -90,22 +94,34 @@ def streak_weeks(checked_dates: list[date], starts_on: date, week_start: date, t
     return streak
 
 
+def check_title(data: ChallengeCreateRequest) -> dict[str, str] | None:
+    """8-7 직접 쓴 제목 검사. 위기 표현이면 SOLO는 안내를 돌려주고(만들기는 계속) 함께하는 챌린지는 422, 해로운 목표는 400.
+
+    REQ-NFR-015: 함께하는 챌린지는 짝꿍에게 보여서 만들지 않음 (템플릿 제목은 우리가 쓴 글이라 검사하지 않음).
+    SOLO 제한보다 먼저 봐서 PAIR·GROUP에도 안내가 나가게. 위기 표현이 있으면 109 안내가 해로운 목표보다 우선.
+    """
+    crisis_notice = crisis_notice_for(data.title)
+    if crisis_notice is not None:
+        logger.info("위기 표현 안내 1건 (챌린지 제목)")  # 내용은 남기지 않음
+        if data.mode != "SOLO":
+            raise AppError(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,  # 보낸 제목만 봐도 아는 거절 (api.md 1장 12/10)
+                detail=CRISIS_TITLE_SHARED_DETAIL,
+                code=ErrorCode.CRISIS_TITLE_SHARED,
+                extra={"crisis_notice": crisis_notice},
+            )
+        return crisis_notice
+    # 12/16 직접 만들기 : 굶기, 약 끊기 같은 목표는 만들지 않음 (api.md 8-7)
+    if is_harmful_goal(data.title):
+        logger.info("해로운 목표 1건 (챌린지 제목)")  # 내용은 남기지 않음
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=HARMFUL_GOAL_DETAIL)
+    return None
+
+
 class ChallengeService:
     async def create(self, user: User, data: ChallengeCreateRequest) -> dict:
         """8-7. SOLO 챌린지 생성."""
-
-        # REQ-NFR-015: 직접 쓴 제목에 위기 표현이 있으면 109 안내. 함께하는 챌린지는 짝꿍에게 보여서 만들지 않음
-        # (템플릿 제목은 우리가 쓴 글이라 검사하지 않음). SOLO 제한보다 먼저 봐서 PAIR·GROUP에도 안내가 나가게
-        crisis_notice = crisis_notice_for(data.title)
-        if crisis_notice is not None:
-            logger.info("위기 표현 안내 1건 (챌린지 제목)")  # 내용은 남기지 않음
-            if data.mode != "SOLO":
-                raise AppError(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,  # 보낸 제목만 봐도 아는 거절 (api.md 1장 12/10)
-                    detail=CRISIS_TITLE_SHARED_DETAIL,
-                    code=ErrorCode.CRISIS_TITLE_SHARED,
-                    extra={"crisis_notice": crisis_notice},
-                )
+        crisis_notice = check_title(data)
 
         # 8-7 초대 인원(SOLO 0, PAIR 1, GROUP 1~3)·중복·본인은 보낸 값만 봐도 알아서 422.
         # 짝꿍인지는 DB를 봐야 해서 저장 트랜잭션에서 잠그고 확인 (409)

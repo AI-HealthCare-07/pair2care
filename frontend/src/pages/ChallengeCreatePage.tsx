@@ -1,6 +1,7 @@
 // frontend/src/pages/ChallengeCreatePage.tsx
 // S-14 챌린지 만들기 (Figma M06, api.md 8-1 기본 목록 + 8-7 만들기). 저장하면 상세(S-15)로 (12/3)
-//  - 1차는 기본 목록 7종에서 고르기만 (직접 만들기는 뒤로 미룸)
+//  - 기본 목록 7종에서 고르거나 직접 만들기 (12/16 멘토링 "너무 스태틱" → 직접 만들기 열기). 직접 만들기는 ?template=custom,
+//    이름은 꼭 써야 하고 굶기, 약 끊기 같은 목표는 서버가 400 (api.md 8-7)
 //  - "짝꿍과 함께"를 고르면 내 짝꿍(8-5) 중 한 명을 고름 (1:1 PAIR, 1:N은 아직). 짝꿍이 없으면 짝꿍 탭으로 안내 (12/4)
 //    짝꿍 챌린지 API가 서버에 생기기 전(PAIR_CHALLENGE_API_READY = false)엔 실서버에서 "준비 중"으로 막아 둠
 //  - 짝꿍 탭이나 초대 수락 화면에서 오면 ?partner=<user_id>로 그 짝꿍이 골라진 채로 시작
@@ -37,7 +38,8 @@ export default function ChallengeCreatePage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams] = useSearchParams()
-  const presetId = Number(searchParams.get('template')) || null
+  const isCustom = searchParams.get('template') === 'custom'
+  const presetId = isCustom ? null : Number(searchParams.get('template')) || null
   const presetTimes = Number(searchParams.get('times')) || null // 다시 도전하기 : 지난 챌린지의 주 목표 (#354)
   const presetPartner = (isPairChallengeEnabled && Number(searchParams.get('partner'))) || null
   const [partners, setPartners] = useState<Pair[] | null>(null)
@@ -70,7 +72,7 @@ export default function ChallengeCreatePage() {
     }
   }, [])
   /** ①, ② 주소. ?partner는 늘 그대로 넘김 */
-  function createPath(templateId: number | null): string {
+  function createPath(templateId: number | 'custom' | null): string {
     const params = new URLSearchParams()
     if (templateId !== null) params.set('template', String(templateId))
     const partner = searchParams.get('partner')
@@ -81,8 +83,10 @@ export default function ChallengeCreatePage() {
   const preset = templates?.find((template) => template.id === presetId) ?? null
   // ②로 오거나 다른 습관으로 바꾸면 그 습관과 기본 횟수로 (렌더 중에 맞춤, effect로 하면 한 번 더 그림)
   if (preset && form.templateId !== preset.id)
-    setForm((prev) => ({ ...prev, templateId: preset.id, templateTitle: preset.title, timesPerWeek: presetTimes ? clampTimesPerWeek(presetTimes) : preset.default_times_per_week }))
-  const isDetails = presetId !== null
+    setForm((prev) => ({ ...prev, isCustom: false, templateId: preset.id, templateTitle: preset.title, timesPerWeek: presetTimes ? clampTimesPerWeek(presetTimes) : preset.default_times_per_week }))
+  if (isCustom && !form.isCustom)
+    setForm((prev) => ({ ...prev, isCustom: true, templateId: null, templateTitle: '', timesPerWeek: presetTimes ? clampTimesPerWeek(presetTimes) : 3 }))
+  const isDetails = presetId !== null || isCustom
   // ②에서 뒤로 : 들어온 곳(① 또는 S-13)으로. 주소를 바로 열었으면(앞 기록 없음) ①로, partner는 그대로 (#340 CodeRabbit)
   // ①에서 뒤로 : 목록
   function back() {
@@ -192,7 +196,7 @@ export default function ChallengeCreatePage() {
   )
 
   // 없는 습관 id로 ②에 오면 ①로 (목록을 받은 뒤에만 판단)
-  if (isDetails && templates && !preset) return <Navigate to={createPath(null)} replace />
+  if (isDetails && !isCustom && templates && !preset) return <Navigate to={createPath(null)} replace />
 
   if (!isDetails)
     return (
@@ -206,6 +210,13 @@ export default function ChallengeCreatePage() {
           {retry}
           {templates && (
             <ul className="habit-grid habit-grid--list">
+              {/* 직접 만들기를 맨 앞에 (12/16 지연) */}
+              <li>
+                <Link className="habit-tile" to={createPath('custom')}>
+                  <HabitIcon category={null} selected={false} />
+                  직접 만들기
+                </Link>
+              </li>
               {templates.map((template) => (
                 <li key={template.id}>
                   <Link className="habit-tile" to={createPath(template.id)}>
@@ -224,14 +235,14 @@ export default function ChallengeCreatePage() {
     <div className="challenge-form-screen">
       <TopBar title="챌린지 만들기" onBack={back} />
       <form className="challenge-form" onSubmit={(event) => void submit(event)} noValidate>
-        {loading}
-        {retry}
-        {/* 고른 습관이 나오기 전(목록 불러오는 중, 실패)엔 아래 칸을 숨김. 저장해도 반응이 없던 문제 (#340 현지 리뷰) */}
-        {preset && (
+        {!isCustom && loading}
+        {!isCustom && retry}
+        {/* 고른 습관이 나오기 전(목록 불러오는 중, 실패)엔 아래 칸을 숨김. 저장해도 반응이 없던 문제 (#340 현지 리뷰). 직접 만들기는 목록이 필요 없음 */}
+        {(preset || isCustom) && (
           <>
             <div className="habit-picked">
-              <HabitIcon category={preset.category} selected />
-              <strong>{preset.title}</strong>
+              <HabitIcon category={preset ? preset.category : null} selected />
+              <strong>{preset ? preset.title : '직접 만들기'}</strong>
               <Link
                 className="habit-picked__change"
                 to={createPath(null)}
@@ -244,8 +255,8 @@ export default function ChallengeCreatePage() {
 
             <Input
               label="챌린지 이름"
-              hint="비워 두면 고른 습관 이름으로 만들어요"
-              placeholder={form.templateTitle || '예) 점심 먹고 10분 걷기'}
+              hint={isCustom ? '굶기, 약 끊기처럼 몸에 해로울 수 있는 목표는 만들 수 없어요' : '비워 두면 고른 습관 이름으로 만들어요'}
+              placeholder={isCustom ? '예) 단 음료 대신 보리차' : form.templateTitle || '예) 점심 먹고 10분 걷기'}
               value={form.title}
               maxLength={100}
               onChange={(event) => setForm((prev) => ({ ...prev, title: event.target.value }))}

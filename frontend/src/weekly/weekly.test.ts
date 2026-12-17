@@ -117,7 +117,7 @@ describe('주간 재설문 미리 채우기 (3-2 → WEEKLY)', () => {
     ...SURVEY_DEFINITION_ONBOARDING,
     kind: 'WEEKLY',
     questions: SURVEY_DEFINITION_ONBOARDING.questions
-      .filter((q) => [2, 3, 10, 11, 12, 13, 14, 15, 16, 19, 20, 21].includes(q.no))
+      .filter((q) => [2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].includes(q.no))
       .map((q) => (q.no === 13 ? { ...q, ask_when_applicable: askBinge } : q.no === 16 ? { ...q, ask_when_applicable: askCigarettes } : q)),
   })
 
