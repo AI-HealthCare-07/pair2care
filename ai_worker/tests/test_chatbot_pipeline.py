@@ -23,6 +23,7 @@ CTX = ToolContext(user_id=1, today=date(2026, 12, 12), now=datetime(2026, 12, 12
 
 class FakeArgs(ToolArgs):
     day: str = "today"
+    log_type: str | None = None  # 기록 Tool처럼 기록 종류를 받는 경우 (13-2 log_type)
 
 
 class FakeTool:
@@ -176,6 +177,18 @@ class PipelineTests(IsolatedAsyncioTestCase):
         result = await self.ask("이번 주 혈압 어때?", llm)
         assert (result.hold_reason, result.answer) == ("no_evidence", "record_review 기록이 없어요.")
         assert len(result.usages) == 2
+
+    async def test_record_review_log_type_goes_to_answer_even_without_records(self) -> None:
+        # 13-2 log_type : "기록하러 가기"를 그 기록 화면으로 바로 보내려고 (#448 후속). 기록이 없을 때가 제일 필요함
+        llm = StubLLM([ToolCall("record_review", {"log_type": "BLOOD_PRESSURE"})], "안 불려야 함")
+        result = await self.ask("이번 주 혈압 어때?", llm)
+        assert (result.hold_reason, result.log_type) == ("no_evidence", "BLOOD_PRESSURE")
+
+    async def test_log_type_is_none_for_all_kinds_other_tools_or_rejected_args(self) -> None:
+        all_kinds = await self.ask("이번 주 기록 어때?", StubLLM([ToolCall("record_review")], "x"))
+        other = await self.ask("오늘 나트륨?", StubLLM([ToolCall("meal_record", {"log_type": "WEIGHT"})], "x"))
+        rejected = await self.ask("혈압?", StubLLM([ToolCall("record_review", {"log_type": "BP", "who": 2})], "x"))
+        assert (all_kinds.log_type, other.log_type, rejected.log_type) == (None, None, None)
 
     async def test_ok_and_no_data_appends_fixed_line(self) -> None:
         llm = StubLLM([ToolCall("meal_record"), ToolCall("record_review")], "나트륨은 1820mg이에요.")
