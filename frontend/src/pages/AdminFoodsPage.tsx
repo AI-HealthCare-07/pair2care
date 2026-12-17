@@ -40,7 +40,7 @@ export default function AdminFoodsPage() {
   }, [])
 
   return (
-    <div className="meal-screen">
+    <div className="meal-screen admin-screen">
       <TopBar title="새 음식 후보" onBack={() => navigate('/my')} />
       <main className="meal-page admin-page">
         {forbidden ? (

@@ -13,11 +13,23 @@
   margin-bottom: 16px;
 }
 
-/* 폰에서는 한 줄에 하나, 넓은 화면(노트북으로 라벨 달 때)은 여러 장 */
+/* 폰에서는 한 줄에 하나 */
 .admin-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
+}
+
+/* 넓은 화면(노트북으로 라벨 달 때)은 앱 폭(375px) 틀을 풀고 2열 (12/17) */
+@media (min-width: 900px) {
+  .meal-screen.admin-screen {
+    max-width: 960px;
+  }
+
+  .admin-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
 }
 
 .admin-card {
@@ -182,4 +194,9 @@
   padding: 0;
   font-size: 14px;
   font-weight: 700;
+}
+
+/* 저장 중 입력 묶음 (테두리 없이 묶기만) */
+.admin-fieldset {
+  display: contents;
 }

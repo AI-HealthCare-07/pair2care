@@ -1,7 +1,7 @@
 // frontend/src/pages/AdminMealsPage.tsx
 // 백오피스 식단 사진 라벨링 (api.md 14장, REQ-ADMIN-001, 12/16 멘토링 "휴먼 인 더 루프")
 // 총괄, 운영 관리자만 (서버가 403이면 안내만, 조회 관리자도 403). 하단 탭 없음, 마이 화면에 링크 없이 주소로 들어옴.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { AdminMealItem, AdminMealLabel, LabeledFilter } from '../api/admin'
 import { adminApi } from '../api/adminApi'
@@ -32,6 +32,8 @@ export default function AdminMealsPage() {
   const [forbidden, setForbidden] = useState(false)
   // 사진 주소가 지나면 같은 거르기로 첫 쪽부터 다시 받음
   const [reloadKey, setReloadKey] = useState(0)
+  // 거르기를 바꾸거나 다시 받으면 올라감. 늦게 온 이전 "더 보기" 응답은 버림 (#484 CodeRabbit)
+  const generation = useRef(0)
 
   useEffect(() => {
     let ignore = false
@@ -56,22 +58,26 @@ export default function AdminMealsPage() {
     }
   }, [filter, reloadKey])
 
-  // 18종 이름은 자동 완성과 food_id 맞추기에만 씀. 못 받아도 이름만으로 저장할 수 있음
+  // 18종 이름은 자동 완성에만 씀. 못 받아도 저장할 수 있음 (음식은 서버가 이름으로 정함)
   useEffect(() => {
     mealsApi.listFoods().then(setFoods, () => setFoods([]))
   }, [])
 
   async function loadMore() {
     if (nextBeforeId === null) return
+    const requested = generation.current
     setLoading(true)
     try {
       const page = await adminApi.listMeals(filter, nextBeforeId)
+      if (requested !== generation.current) return
       setItems((prev) => [...prev, ...page.items])
       setNextBeforeId(page.next_before_id)
+      setError(null)
     } catch (err) {
+      if (requested !== generation.current) return
       setError(err instanceof MealApiError ? err.message : '사진을 더 불러오지 못했어요.')
     } finally {
-      setLoading(false)
+      if (requested === generation.current) setLoading(false)
     }
   }
 
@@ -83,18 +89,20 @@ export default function AdminMealsPage() {
   // 불러오는 중 표시는 바꾸는 쪽에서 켬 (effect 안에서 바로 setState 하지 않게)
   function changeFilter(value: LabeledFilter) {
     if (value === filter) return
+    generation.current += 1
     setLoading(true)
     setFilter(value)
   }
 
   const handleExpired = useCallback(() => {
+    generation.current += 1
     setLoading(true)
     setReloadKey((k) => k + 1)
   }, [])
 
   if (forbidden) {
     return (
-      <div className="meal-screen">
+      <div className="meal-screen admin-screen">
         <TopBar title="사진 라벨링" onBack={() => navigate('/home')} />
         <main className="meal-page admin-page">
           <p className="meal-status" role="alert">
@@ -106,7 +114,7 @@ export default function AdminMealsPage() {
   }
 
   return (
-    <div className="meal-screen">
+    <div className="meal-screen admin-screen">
       <TopBar title="사진 라벨링" onBack={() => navigate('/my')} />
       <main className="meal-page admin-page">
         <AdminTabs />

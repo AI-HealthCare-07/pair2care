@@ -140,16 +140,18 @@ class TestAdminMealAPI(TestCase):
 
         async with new_client() as client:
             admin = await self.login(client, "admin-label@example.com", role=AdminRole.ADMIN)
-            first = await client.put(f"{URL}/{jjondeugi_photo.id}/label", json={"name": "  쫀득이  "})
-            second = await client.put(f"{URL}/{jjondeugi_photo.id}/label", json={"name": "김밥", "food_id": kimbap.id})
+            first = await client.put(
+                f"{URL}/{jjondeugi_photo.id}/label", json={"name": "  쫀득이  ", "food_id": kimbap.id}
+            )
+            second = await client.put(f"{URL}/{jjondeugi_photo.id}/label", json={"name": " 김밥"})
             unlabeled = (await client.get(URL)).json()["items"]
             labeled = (await client.get(URL, params={"labeled": "labeled"})).json()["items"]
             everything = (await client.get(URL, params={"labeled": "all"})).json()["items"]
 
         assert first.status_code == status.HTTP_200_OK
         assert first.json()["name"] == "쫀득이"  # 앞뒤 공백 뺌, 18종에 없어도 됨
-        assert first.json()["food"] is None
-        assert second.json()["food"] == {"id": kimbap.id, "name": "김밥"}
+        assert first.json()["food"] is None  # 예전 화면이 보낸 food_id는 무시 (이름과 어긋나면 안 됨)
+        assert second.json()["food"] == {"id": kimbap.id, "name": "김밥"}  # food_id는 서버가 이름으로 정함
         label = await MealLabel.get(meal_id=jjondeugi_photo.id)  # 한 행만 (덮어씀)
         assert (label.name, label.food_id, label.labeled_by_id) == ("김밥", kimbap.id, admin.id)
         assert [i["meal_id"] for i in unlabeled] == [other_photo.id]
@@ -168,7 +170,7 @@ class TestAdminMealAPI(TestCase):
             await self.login(client, "admin-bad@example.com", role=AdminRole.ADMIN)
             blank = await client.put(f"{URL}/{meal.id}/label", json={"name": "   "})
             too_long = await client.put(f"{URL}/{meal.id}/label", json={"name": "가" * 51})
-            no_food = await client.put(f"{URL}/{meal.id}/label", json={"name": "쫀득이", "food_id": 999999})
+            slash = await client.put(f"{URL}/{meal.id}/label", json={"name": "김밥/라면"})
             responses_404 = [
                 await client.put(f"{URL}/{meal_id}/label", json={"name": "쫀득이"})
                 for meal_id in (member_meal.id, pending.id, meal.id + 1000)
@@ -176,7 +178,7 @@ class TestAdminMealAPI(TestCase):
 
         assert blank.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert too_long.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-        assert no_food.status_code == status.HTTP_404_NOT_FOUND
+        assert slash.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT  # 14-4 주소가 깨지지 않게
         assert all(r.status_code == status.HTTP_404_NOT_FOUND for r in responses_404)
         assert not await MealLabel.exists()
 

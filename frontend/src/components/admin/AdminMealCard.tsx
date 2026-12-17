@@ -32,13 +32,13 @@ export default function AdminMealCard({ item, foods, onSaved, onPhotoExpired }: 
 
   async function save() {
     if (problem) return
-    const body = labelBody(name, foods)
+    const body = labelBody(name)
     setBusy(true)
     setError(null)
     setSaved(false)
     try {
-      const foodName = foods.find((f) => f.id === body.food_id)?.model_label
-      onSaved(item.meal_id, await adminApi.putLabel(item.meal_id, body, foodName))
+      const food = foods.find((f) => f.model_label === body.name) // 가짜 API만 씀 (진짜는 서버가 정함)
+      onSaved(item.meal_id, await adminApi.putLabel(item.meal_id, body, food))
       setName(body.name)
       setSaved(true)
     } catch (err) {
@@ -81,33 +81,40 @@ export default function AdminMealCard({ item, foods, onSaved, onPhotoExpired }: 
           </dd>
         </dl>
 
-        {quickNames(item).length > 0 && (
-          <div className="admin-card__quick" role="group" aria-label="빠르게 고르기">
-            {quickNames(item).map((n) => (
-              <Chip key={n} mode="action" className="admin-chip" onClick={() => setName(n)}>
-                {n}
-              </Chip>
-            ))}
-          </div>
-        )}
+        {/* 저장 중에는 입력을 막음 : 응답이 새로 고른 이름을 덮어쓰지 않게 (#484 CodeRabbit) */}
+        <fieldset className="admin-fieldset" disabled={busy}>
+          {quickNames(item).length > 0 && (
+            <div className="admin-card__quick" role="group" aria-label="빠르게 고르기">
+              {quickNames(item).map((n) => (
+                <Chip key={n} mode="action" className="admin-chip" onClick={() => {
+                    setName(n)
+                    setSaved(false)
+                  }}>
+                  {n}
+                </Chip>
+              ))}
+            </div>
+          )}
 
-        <Input
-          label="정답 음식 이름"
-          value={name}
-          maxLength={NAME_MAX}
-          list={`${listId}-foods`}
-          placeholder="예: 쫀득이"
-          hint="18종에 없는 음식도 이름 그대로 써 주세요"
-          onChange={(e) => {
-            setName(e.target.value)
-            setSaved(false)
-          }}
-        />
-        <datalist id={`${listId}-foods`}>
-          {foods.map((f) => (
-            <option key={f.id} value={f.model_label} />
-          ))}
-        </datalist>
+          <Input
+            label="정답 음식 이름"
+            value={name}
+            maxLength={NAME_MAX}
+            list={`${listId}-foods`}
+            placeholder="예: 쫀득이"
+            hint="18종에 없는 음식도 이름 그대로 써 주세요"
+            error={name.trim() ? (problem ?? undefined) : undefined}
+            onChange={(e) => {
+              setName(e.target.value)
+              setSaved(false)
+            }}
+          />
+          <datalist id={`${listId}-foods`}>
+            {foods.map((f) => (
+              <option key={f.id} value={f.model_label} />
+            ))}
+          </datalist>
+        </fieldset>
 
         <Button fullWidth loading={busy} disabled={problem !== null} onClick={save}>
           {busy ? '저장하고 있어요' : item.label ? '정답 고치기' : '정답 저장'}
