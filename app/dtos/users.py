@@ -4,7 +4,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field
 
 from app.dtos.base import BaseSerializerModel
-from app.models.users import Gender, Region
+from app.models.users import AdminRole, Gender, Region
 
 
 class UserUpdateRequest(BaseModel):
@@ -24,4 +24,5 @@ class UserInfoResponse(BaseSerializerModel):
     gender: Gender
     region: Region | None
     has_health_profile: bool = False  # 가입 설문을 했는지 (api.md 2-5), 라우터에서 채움
+    admin_role: AdminRole | None = None  # 백오피스 역할, 일반 회원은 null. 화면은 마이 링크에만 씀 (api.md 2-5, 14장)
     created_at: datetime

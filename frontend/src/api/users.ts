@@ -5,6 +5,8 @@
 import { apiFetch, toApiError } from './client'
 import type { Gender } from './auth'
 
+export type AdminRole = 'SUPER_ADMIN' | 'ADMIN' | 'VIEWER'
+
 export interface Me {
   id: number
   email: string
@@ -13,6 +15,7 @@ export interface Me {
   birthday: string               // 'YYYY-MM-DD'
   region: string | null
   has_health_profile: boolean    // false면 가드가 /onboarding으로 보냄 (1단계에서 추가한 값)
+  admin_role: AdminRole | null   // 백오피스 역할 (api.md 2-5). 마이의 "백오피스" 링크에만 씀, 막는 건 서버
   created_at: string
 }
 
@@ -21,7 +24,7 @@ const useMock = import.meta.env.VITE_USE_MOCK === 'true'
 // 가짜 모드(백엔드 없이 화면 볼 때)에서도 가드가 /login으로 막지 않게 고정값
 const MOCK_ME: Me = {
   id: 1, email: 'demo@example.com', nickname: '데모', gender: 'MALE',
-  birthday: '1980-01-01', region: null, has_health_profile: true, created_at: '2026-11-25T00:00:00+09:00',
+  birthday: '1980-01-01', region: null, has_health_profile: true, admin_role: 'ADMIN', created_at: '2026-11-25T00:00:00+09:00',
 }
 
 export async function fetchMe(): Promise<Me> {

@@ -263,6 +263,18 @@ export default function MyPage() {
           </>
         )}
       </section>
+      {me?.admin_role && (
+        // 관리자만 보임 (api.md 2-5 admin_role). 막는 건 서버(14장 403)라 링크만 숨김
+        <section className="home-card" aria-labelledby="my-admin-title">
+          <h2 id="my-admin-title" className="home-section-title">
+            백오피스
+          </h2>
+          <p className="home-muted">식단 사진 정답 라벨과 새 음식 후보를 관리해요.</p>
+          <Link className="ui-btn ui-btn--secondary" to="/admin">
+            백오피스 열기
+          </Link>
+        </section>
+      )}
       <section className="home-card" aria-labelledby="my-account-title">
         <h2 id="my-account-title" className="home-section-title">
           계정

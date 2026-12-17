@@ -5,6 +5,7 @@ import type {
   AdminMealItem,
   AdminMealLabel,
   AdminMealList,
+  AdminSummary,
   FoodCandidateItem,
   FoodNutrition,
   LabeledFilter,
@@ -98,6 +99,18 @@ let candidates: FoodCandidateItem[] = [
     },
   },
 ]
+
+export async function getAdminSummary(): Promise<AdminSummary> {
+  await wait()
+  const unlabeled = items.filter((item) => item.label === null)
+  return {
+    unlabeled_meals: unlabeled.length,
+    mismatch_meals: unlabeled.filter((item) => item.mismatch).length,
+    labeled_meals: items.length - unlabeled.length,
+    food_candidates: candidates.length,
+    candidates_without_nutrition: candidates.filter((c) => c.nutrition === null).length,
+  }
+}
 
 export async function listFoodCandidates(): Promise<FoodCandidateItem[]> {
   await wait()

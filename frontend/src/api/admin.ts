@@ -75,6 +75,20 @@ export interface FoodCandidateItem {
   nutrition: (FoodNutrition & { updated_at: string }) | null
 }
 
+/** 14-0 어드민 메인 숫자 카드 (개수만이라 조회 관리자도 봄) */
+export interface AdminSummary {
+  unlabeled_meals: number
+  /** 라벨 없는 것 중 사용자 선택이 모델 1위와 다른 것 */
+  mismatch_meals: number
+  labeled_meals: number
+  food_candidates: number
+  candidates_without_nutrition: number
+}
+
+export async function getAdminSummary(): Promise<AdminSummary> {
+  return request<AdminSummary>('/admin/summary')
+}
+
 /** 14-3 18종 밖 라벨 이름마다 사진 수와 영양 정보 (사진 많은 순) */
 export async function listFoodCandidates(): Promise<FoodCandidateItem[]> {
   const data = await request<{ items: FoodCandidateItem[] }>('/admin/food-candidates')
