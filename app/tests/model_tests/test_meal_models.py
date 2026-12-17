@@ -70,14 +70,20 @@ async def make_meal(user: User, food: Food | None = None, **overrides: Any) -> M
 
 def test_food_nullable_fields_match_erd() -> None:
     nullable = {name for name in Food._meta.db_fields if _nullable(Food, name)}
-    assert nullable == {"serving_size", "serving_unit", *NUTRIENT_FIELDS}
+    assert nullable == {"serving_size", "serving_unit", "model_label", *NUTRIENT_FIELDS}
 
 
-def test_food_codes_are_required_and_unique() -> None:
-    for name in ("mfds_code", "model_label"):
+def test_food_codes_are_unique_and_only_mfds_code_is_required() -> None:
+    """model_label은 분류 모델 클래스가 있는 음식만 (검색용 음식은 null, 12/17)."""
+    for name, is_nullable in (("mfds_code", False), ("model_label", True)):
         field = Food._meta.fields_map[name]
-        assert not field.null
+        assert field.null is is_nullable
         assert field.unique
+
+
+def test_food_display_name_prefers_model_label() -> None:
+    assert Food(name="게장_간장", model_label="간장게장").display_name == "간장게장"
+    assert Food(name="가짜콤비네이션피자", model_label=None).display_name == "가짜콤비네이션피자"
 
 
 def test_meal_nullable_fields_match_erd() -> None:
@@ -125,8 +131,6 @@ class TestFoodModel(TestCase):
 
     async def test_missing_codes_are_rejected_by_orm(self) -> None:
         with pytest.raises(ValidationError):
-            await Food.create(name="코드없음", mfds_code="FAKE-0002")
-        with pytest.raises(ValidationError):
             await Food.create(name="코드없음", model_label="코드없음")
 
     async def test_missing_codes_are_rejected_by_db(self) -> None:
@@ -134,8 +138,6 @@ class TestFoodModel(TestCase):
         db = Food._meta.db
         with pytest.raises(IntegrityError, match="cannot be null"):
             await db.execute_query("INSERT INTO foods (name, mfds_code, model_label) VALUES ('코드없음', NULL, 'x')")
-        with pytest.raises(IntegrityError, match="cannot be null"):
-            await db.execute_query("INSERT INTO foods (name, mfds_code, model_label) VALUES ('코드없음', 'y', NULL)")
 
     async def test_mfds_code_is_unique(self) -> None:
         await make_food(code="FAKE-DUP", label="가짜A")
@@ -146,6 +148,12 @@ class TestFoodModel(TestCase):
         await make_food(code="FAKE-A", label="가짜중복")
         with pytest.raises(IntegrityError):
             await make_food(code="FAKE-B", label="가짜중복")
+
+    async def test_many_foods_can_have_no_model_label(self) -> None:
+        """UNIQUE여도 null은 여러 행 가능 (검색용 음식 250종)."""
+        for code in ("FAKE-S1", "FAKE-S2"):
+            await make_food(code=code, name="가짜검색음식", model_label=None)
+        assert await Food.filter(model_label__isnull=True).count() == 2
 
 
 class TestMealModel(TestCase):

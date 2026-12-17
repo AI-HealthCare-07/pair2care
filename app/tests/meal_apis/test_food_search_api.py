@@ -39,7 +39,7 @@ async def login(client: AsyncClient, email: str) -> None:
     client.headers["Authorization"] = f"Bearer {response.json()['access_token']}"
 
 
-async def make_food(name: str, model_label: str, **values: Any) -> Food:
+async def make_food(name: str, model_label: str | None, **values: Any) -> Food:
     defaults: dict[str, Any] = {
         "serving_size": Decimal("800"),
         "serving_unit": "ML",
@@ -50,7 +50,9 @@ async def make_food(name: str, model_label: str, **values: Any) -> Food:
         "protein_g": Decimal("19.2"),
         "fat_g": Decimal("6.7"),
     }
-    return await Food.create(name=name, model_label=model_label, mfds_code=f"FAKE-{model_label}", **(defaults | values))
+    return await Food.create(
+        name=name, model_label=model_label, mfds_code=f"FAKE-{model_label or name}", **(defaults | values)
+    )
 
 
 async def search(client: AsyncClient, q: str | None = None) -> list[dict[str, Any]]:
@@ -111,6 +113,20 @@ class TestFoodSearchAPI(TestCase):
         assert [item["id"] for item in noodle] == [by_name.id, by_label.id]
         assert [item["id"] for item in name_only] == [by_name.id]
         assert [item["id"] for item in label_only] == [by_label.id]
+
+    async def test_search_only_food_is_listed_with_null_label(self) -> None:
+        """분류 모델에 없는 검색용 음식(model_label null)도 이름으로 찾고, 전체 목록에도 나옴."""
+        labeled = await make_food("잔치국수", "잔치국수")
+        search_only = await make_food("가짜콤비네이션피자", None)
+        async with new_client() as client:
+            await login(client, "food-search-only@example.com")
+            found = await search(client, "피자")
+            everything = await search(client)
+
+        assert [(item["id"], item["name"], item["model_label"]) for item in found] == [
+            (search_only.id, "가짜콤비네이션피자", None)
+        ]
+        assert [item["id"] for item in everything] == [labeled.id, search_only.id]
 
     async def test_blank_q_returns_all_and_no_match_is_empty(self) -> None:
         await make_food("잔치국수", "잔치국수")
