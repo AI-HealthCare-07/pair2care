@@ -2,6 +2,7 @@
 // 13-2 tools(이번 답에 쓴 Tool), hold_reason, log_type만 보고 화면이 정함. 서버는 그대로
 import type { ChatAnswer } from '../../api/chat'
 import { RECORD_TYPES } from '../../records/recordTypes'
+import { RECORD_CARD_ID } from '../../records/recordView'
 
 export interface NextLink {
   label: string
@@ -44,12 +45,13 @@ const LEADS_TO_ACTION = new Set(['record_review', 'meal_record', 'risk_explain']
 
 const NONE: NextActions = { links: [], followUps: [] }
 
-/** 기록 Tool이 한 종류만 봤으면(13-2 log_type) 그 기록 화면으로. 기록이 없으면 바로 입력 화면.
+/** 기록 Tool이 한 종류만 봤으면(13-2 log_type) 그 기록 화면의 기록 카드로. 기록이 없으면 바로 입력 화면.
  *  CONDITION처럼 기록 화면이 없는 종류, 여러 종류, 예전 답(null)은 기록 탭 첫 화면 그대로 */
 function withRecordPage(link: NextLink, tool: string, logType: string | null | undefined, isEmpty: boolean): NextLink {
   const type = tool === 'record_review' ? RECORD_TYPES.find((t) => t.logType === logType) : undefined
   if (!type) return link
-  return { ...link, to: isEmpty ? `/records/${type.kind}/new` : `/records/${type.kind}` }
+  // 기록 탭은 맨 위에 관리 지수, 설문, 챌린지 카드가 있어서 그 기록 카드(#record-card)로 바로 내려감 (12/17 운영 확인)
+  return { ...link, to: isEmpty ? `/records/${type.kind}/new` : `/records/${type.kind}#${RECORD_CARD_ID}` }
 }
 
 function linksOf(tools: string[], table: Record<string, NextLink>, logType: string | null | undefined, isEmpty: boolean): NextLink[] {
