@@ -13,7 +13,6 @@ from app.main import app
 from app.models.foods import Food
 from app.models.meal_labels import MealLabel
 from app.models.meals import Meal, MealStatus
-from app.models.user_consents import Agreement, UserConsent
 from app.models.users import AdminRole, User
 from app.services import admin_meals
 from app.services.health_log_rules import KST
@@ -46,16 +45,10 @@ class TestAdminMealAPI(TestCase):
         client.headers["Authorization"] = f"Bearer {response.json()['access_token']}"
         return await User.get(email=email)
 
-    async def make_user(self, email: str, *, agreed: bool | None = True) -> User:
-        user = await User.create(
+    async def make_user(self, email: str) -> User:
+        return await User.create(
             email=email, hashed_password="!", nickname="사진주인", gender="FEMALE", birthday="1970-01-01"
         )
-        if agreed is not None:
-            await self.consent(user, agreed)
-        return user
-
-    async def consent(self, user: User, agreed: bool) -> None:
-        await UserConsent.create(user=user, agreement=Agreement.MODEL_IMPROVEMENT, version="v1.0", is_agreed=agreed)
 
     async def make_food(self, label: str) -> Food:
         return await Food.create(
@@ -96,8 +89,8 @@ class TestAdminMealAPI(TestCase):
         assert first.status_code == status.HTTP_200_OK
         assert after_revoke.status_code == status.HTTP_403_FORBIDDEN
 
-    async def test_list_shows_only_consented_finished_meals_without_user_info(self) -> None:
-        """동의 켠 사람의 COMPLETED, FAILED만. 동의 안 함, 철회, 분석 중은 빠짐. 회원 정보 필드 없음."""
+    async def test_list_shows_only_test_account_finished_meals_without_user_info(self) -> None:
+        """테스트 계정(@example.com, 대소문자 무관)의 COMPLETED, FAILED만. 실제 회원, 분석 중은 빠짐. 회원 정보 필드 없음."""
         yukgaejang, kimbap, ramen, noodle = [await self.make_food(n) for n in ("육개장", "김밥", "라면", "국수")]
         candidates = [
             {"food_id": yukgaejang.id, "score": 0.6},
@@ -105,15 +98,16 @@ class TestAdminMealAPI(TestCase):
             {"food_id": ramen.id, "score": 0.1},
             {"food_id": noodle.id, "score": 0.05},
         ]
-        agreed = await self.make_user("agreed@example.com")
-        withdrawn = await self.make_user("withdrawn@example.com")
-        await self.consent(withdrawn, False)  # 나중 행이 철회
-        never = await self.make_user("never@example.com", agreed=None)
-        shown = await self.make_meal(agreed, candidates=candidates, food=kimbap, model_version="food-cls-v2")
-        failed = await self.make_meal(agreed, status=MealStatus.FAILED)
-        await self.make_meal(agreed, status=MealStatus.PENDING)
-        await self.make_meal(withdrawn, candidates=candidates)
-        await self.make_meal(never, candidates=candidates)
+        tester = await self.make_user("tester@example.com")
+        upper = await self.make_user("UPPER@EXAMPLE.COM")
+        member = await self.make_user("member@gmail.com")
+        lookalike = await self.make_user("member@example.com.kr")  # 끝이 다르면 실제 회원
+        shown = await self.make_meal(tester, candidates=candidates, food=kimbap, model_version="food-cls-v2")
+        failed = await self.make_meal(tester, status=MealStatus.FAILED)
+        await self.make_meal(tester, status=MealStatus.PENDING)
+        upper_meal = await self.make_meal(upper)
+        await self.make_meal(member, candidates=candidates)
+        await self.make_meal(lookalike, candidates=candidates)
 
         async with new_client() as client:
             await self.login(client, "admin-list@example.com", role=AdminRole.ADMIN)
@@ -122,8 +116,8 @@ class TestAdminMealAPI(TestCase):
         assert response.status_code == status.HTTP_200_OK
         body = response.json()
         assert body["next_before_id"] is None
-        assert [item["meal_id"] for item in body["items"]] == [failed.id, shown.id]  # 최신부터
-        item = body["items"][1]
+        assert [item["meal_id"] for item in body["items"]] == [upper_meal.id, failed.id, shown.id]  # 최신부터
+        item = body["items"][2]
         assert set(item) == ITEM_FIELDS
         assert item["image_url"]
         assert item["model_version"] == "food-cls-v2"
@@ -135,8 +129,8 @@ class TestAdminMealAPI(TestCase):
         assert item["chosen_food"] == {"id": kimbap.id, "name": "김밥"}
         assert item["mismatch"] is True  # 사용자는 김밥, 모델 1위는 육개장
         assert item["label"] is None
-        assert body["items"][0]["candidates"] == []
-        assert body["items"][0]["mismatch"] is False
+        assert body["items"][1]["candidates"] == []
+        assert body["items"][1]["mismatch"] is False
 
     async def test_put_label_creates_then_overwrites_and_filters_follow(self) -> None:
         owner = await self.make_user("owner-label@example.com")
@@ -163,11 +157,11 @@ class TestAdminMealAPI(TestCase):
         assert labeled[0]["label"]["name"] == "김밥"
         assert len(everything) == 2
 
-    async def test_put_label_rejects_bad_input_and_unconsented_meal(self) -> None:
+    async def test_put_label_rejects_bad_input_and_member_meal(self) -> None:
         owner = await self.make_user("owner-bad@example.com")
         meal = await self.make_meal(owner)
-        never = await self.make_user("never-bad@example.com", agreed=None)
-        unconsented = await self.make_meal(never)
+        member = await self.make_user("member-bad@gmail.com")
+        member_meal = await self.make_meal(member)
         pending = await self.make_meal(owner, status=MealStatus.PENDING)
 
         async with new_client() as client:
@@ -177,7 +171,7 @@ class TestAdminMealAPI(TestCase):
             no_food = await client.put(f"{URL}/{meal.id}/label", json={"name": "쫀득이", "food_id": 999999})
             responses_404 = [
                 await client.put(f"{URL}/{meal_id}/label", json={"name": "쫀득이"})
-                for meal_id in (unconsented.id, pending.id, meal.id + 1000)
+                for meal_id in (member_meal.id, pending.id, meal.id + 1000)
             ]
 
         assert blank.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT

@@ -56,7 +56,7 @@
 |---|---|---|---|
 | `foods` | 식약처 영양 DB에서 가져온 음식. 1차 학습 한식 18종과 1:1, 18종 값을 한 번 조회해서 넣음 (API 매번 호출 안 함) | name, serving_size, serving_unit(G/ML), kcal, carbs_g, sugar_g, sodium_mg, protein_g, fat_g(영양값은 null 허용), mfds_code(출처, not null·unique), model_label(모델 클래스명, not null·unique) | FOOD-002 |
 | `meals` | 식단 사진 기록. 분류는 워커가 비동기로 채움 | user_id, image_url, eaten_at, category, status, retry_count, task_id(UUID, null 가능, 현재 Redis 작업 ID), candidates(JSON), food_id(사용자 선택, null 가능), portion, nutrients(JSON), model_version | FOOD-001~003 |
-| `meal_labels` | 백오피스 식단 사진 정답 라벨 (12/17, api.md 14장). 모델이 틀린 사진에 관리자가 정답을 달아 평가, 재학습에 씀. 모델 개선 동의자 사진만 받음 | meal_id(FK, 유니크, 식단 삭제 시 함께 삭제), name(50자, 18종 밖 음식도), food_id(FK, null 가능, 음식 삭제 시 null), labeled_by_id(FK users, null 가능), created_at, updated_at | ADMIN-001 |
+| `meal_labels` | 백오피스 식단 사진 정답 라벨 (12/17, api.md 14장). 모델이 틀린 사진에 관리자가 정답을 달아 평가, 재학습에 씀. 지금은 팀 테스트 계정 사진만 받음 | meal_id(FK, 유니크, 식단 삭제 시 함께 삭제), name(50자, 18종 밖 음식도), food_id(FK, null 가능, 음식 삭제 시 null), labeled_by_id(FK users, null 가능), created_at, updated_at | ADMIN-001 |
 | `food_candidates` | 새 음식 후보 (12/17, api.md 14-3, 14-4). 18종 밖 라벨 이름마다 식약처 식품코드와 1인분 영양값을 한 번. 서비스 화면에는 안 씀, 재학습 때 foods로 옮김 | name(50자, 유니크), mfds_code(필수, 출처), serving_size, serving_unit, kcal, carbs_g, sugar_g, sodium_mg, protein_g, fat_g(없으면 null), updated_by_id(FK users, null 가능), created_at, updated_at | ADMIN-002 |
 
 > 식단 값 (11/18 여현지 의견 반영)  

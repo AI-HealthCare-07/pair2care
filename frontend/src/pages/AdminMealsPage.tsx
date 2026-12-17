@@ -111,7 +111,7 @@ export default function AdminMealsPage() {
       <main className="meal-page admin-page">
         <AdminTabs />
         <p className="admin-page__intro">
-          모델이 틀린 사진에 정답을 달아 주세요. 모아서 모델을 다시 재고 학습해요. 모델 개선에 동의한 분의 사진만 보여요.
+          모델이 틀린 사진에 정답을 달아 주세요. 모아서 모델을 다시 재고 학습해요. 팀 테스트 계정 사진만 보여요.
         </p>
 
         <div className="admin-page__filters" role="radiogroup" aria-label="라벨 거르기">
