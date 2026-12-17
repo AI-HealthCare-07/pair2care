@@ -26,7 +26,7 @@
 ### 회원·건강 프로필 — 김지연
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
 |---|---|---|---|
-| `users` | 회원 (템플릿 있음, `phone_number` 제거, 실명 대신 닉네임) | email, hashed_password, nickname, gender, birthday, quiet_start·quiet_end(방해 금지 시간, null이면 안 씀), region(날씨·미세먼지용 시·도 17개 중 하나, null이면 안 씀 — api.md 11-7 초안), is_active, is_admin, last_login | USER-001~004, NOTI-001 |
+| `users` | 회원 (템플릿 있음, `phone_number` 제거, 실명 대신 닉네임) | email, hashed_password, nickname, gender, birthday, quiet_start·quiet_end(방해 금지 시간, null이면 안 씀), region(날씨·미세먼지용 시·도 17개 중 하나, null이면 안 씀 — api.md 11-7 초안), is_active, admin_role(백오피스 역할 `SUPER_ADMIN`/`ADMIN`/`VIEWER`, 일반 회원은 null, 12/17 `is_admin` 대신. `is_admin`은 안 쓰지만 다음 배포까지 남김), last_login | USER-001~004, NOTI-001 |
 | `user_consents` | 약관·개인정보·민감정보(필수)·모델 개선 활용(선택) 동의 기록. 동의·철회할 때마다 행을 쌓고, 현재 상태는 종류별 최신 행 | user_id, agreement(TERMS/PRIVACY/SENSITIVE_HEALTH 필수, MODEL_IMPROVEMENT 선택), version, is_agreed, created_at | USER-005 |
 | `health_profiles` | 생활습관 설문 응답. 재설문마다 새 행으로 쌓음 | user_id, kind(ONBOARDING/WEEKLY/EDIT), 신체·가족력·음주·흡연·진단 여부 20문항 (코드는 `survey-mapping.md`), is_pregnant(여성만, 예면 예측 안 함), created_at. 재설문에서 안 묻는 항목은 직전 값 복사(허리둘레는 빈칸), 상위 답이 바뀌면 하위 문항만 다시 물음 | PROF-001, PRED-004 |
 | `checkup_records` | 검진 수치. 집에서 잰 기록과 따로 둠 | user_id, systolic_bp, diastolic_bp, fasting_glucose, waist_cm, triglyceride, hdl_cholesterol, hba1c(선택), checked_on, source(MANUAL/OCR) | PROF-002, PROF-003 |
@@ -56,6 +56,8 @@
 |---|---|---|---|
 | `foods` | 식약처 영양 DB에서 가져온 음식. 1차 학습 한식 18종과 1:1, 18종 값을 한 번 조회해서 넣음 (API 매번 호출 안 함) | name, serving_size, serving_unit(G/ML), kcal, carbs_g, sugar_g, sodium_mg, protein_g, fat_g(영양값은 null 허용), mfds_code(출처, not null·unique), model_label(모델 클래스명, not null·unique) | FOOD-002 |
 | `meals` | 식단 사진 기록. 분류는 워커가 비동기로 채움 | user_id, image_url, eaten_at, category, status, retry_count, task_id(UUID, null 가능, 현재 Redis 작업 ID), candidates(JSON), food_id(사용자 선택, null 가능), portion, nutrients(JSON), model_version | FOOD-001~003 |
+| `meal_labels` | 백오피스 식단 사진 정답 라벨 (12/17, api.md 14장). 모델이 틀린 사진에 관리자가 정답을 달아 평가, 재학습에 씀. 지금은 팀 테스트 계정 사진만 받음 | meal_id(FK, 유니크, 식단 삭제 시 함께 삭제), name(50자, 18종 밖 음식도), food_id(FK, null 가능, 음식 삭제 시 null), labeled_by_id(FK users, null 가능), created_at, updated_at | ADMIN-001 |
+| `food_candidates` | 새 음식 후보 (12/17, api.md 14-3, 14-4). 18종 밖 라벨 이름마다 식약처 식품코드와 1인분 영양값을 한 번. 서비스 화면에는 안 씀, 재학습 때 foods로 옮김 | name(50자, 유니크), mfds_code(필수, 출처), serving_size, serving_unit, kcal, carbs_g, sugar_g, sodium_mg, protein_g, fat_g(없으면 null), updated_by_id(FK users, null 가능), created_at, updated_at | ADMIN-002 |
 
 > 식단 값 (11/18 여현지 의견 반영)  
 > - `meals.category`: `MEAL` / `DRINK` / `DESSERT`, 기본값 `'MEAL'`. 1차 학습 데이터는 식사 18종뿐이라 전부 `MEAL`, 음료·디저트 사전 분류 모델은 데이터 생기면 추가  
@@ -108,7 +110,7 @@
 | `custom_reminders` | 사용자가 직접 만든 리마인더 (영양제·혈압 재기 등). 약 정보는 저장 안 함, `title`은 짝꿍에게 비공개 | user_id, title, days(쉼표 구분 문자열, API는 배열), remind_at, is_enabled | NOTI-009 |
 | `notifications` | 보낸 알림 기록 (앱 안 알림 목록·읽음 표시) | user_id, noti_type, title, body, link(바로 이동할 화면), is_read, read_at, is_push_sent, created_at(보낸 시각) | NOTI-002, NOTI-004~007 |
 
-> 총 22개 (김지연 13 · 이지희 9, 11/27 `recommendation_feedbacks` 추가, 12/16 `chat_messages` 추가, 김지연은 공통 규칙·합치기 추가). 비동기 작업 상태는 별도 테이블 없이 `meals.status`, `recommendations.status`로 관리하는 안
+> 총 24개 (김지연 15 · 이지희 9, 11/27 `recommendation_feedbacks` 추가, 12/16 `chat_messages` 추가, 12/17 `meal_labels`, `food_candidates` 추가, 김지연은 공통 규칙·합치기 추가). 비동기 작업 상태는 별도 테이블 없이 `meals.status`, `recommendations.status`로 관리하는 안
 
 ## 3. 관계 한눈에 보기
 
