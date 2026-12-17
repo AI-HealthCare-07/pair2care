@@ -56,6 +56,31 @@ def decision_of(response_json: dict) -> bool:
     return bool(response_json["decision_required"])
 
 
+class TestDetailIsOwner(TestCase):
+    """8-9 상세 is_owner : 목록과 같은 값 (챌린지를 만든 사람만 true)."""
+
+    async def test_only_creator_is_owner_before_and_after_join(self) -> None:
+        async with new_client() as host, new_client() as guest:
+            me = await login(host, "owner-host@example.com")
+            partner = await login(guest, "owner-guest@example.com")
+            await make_pair(me, partner)
+            created = await host.post(URL, json=body("PAIR", [partner.id]))
+            detail_url = f"{URL}/{created.json()['id']}"
+
+            invited = await guest.get(detail_url)
+            joined = await guest.post(f"{detail_url}/join")
+            guest_detail = await guest.get(detail_url)
+            host_detail = await host.get(detail_url)
+            guest_item = (await guest.get(URL)).json()["items"][0]
+            host_item = (await host.get(URL)).json()["items"][0]
+
+        assert created.json()["is_owner"] is True  # 만들기(PAIR), 수락 응답도 상세와 같은 본문
+        assert joined.json()["is_owner"] is False
+        assert invited.json()["is_owner"] is False  # 수락 전
+        assert guest_detail.json()["is_owner"] is guest_item["is_owner"] is False
+        assert host_detail.json()["is_owner"] is host_item["is_owner"] is True
+
+
 class TestPairEndLeavesOneToOneChallenge(TestCase):
     """D4·D5·D8 : 끊은 사람 LEFT, 남은 사람 decision_required, 고르기 전 새 체크만 막음, 기록 보존."""
 
@@ -98,10 +123,14 @@ class TestPairEndLeavesOneToOneChallenge(TestCase):
             pair, challenge_id = await joined_pair_challenge(host, guest, me, partner)
 
             await end_pair(host, pair)
+            deciding = await guest.get(f"{URL}/{challenge_id}")
             ended = await guest.post(f"{URL}/{challenge_id}/end")
 
+        # is_owner가 false여도 고르는 중이면 끝낼 수 있음 (화면은 decision_required도 같이 봐야 함)
+        assert (deciding.json()["is_owner"], decision_of(deciding.json())) == (False, True)
         assert ended.status_code == status.HTTP_200_OK  # 호스트가 아니어도 종료 선택 가능 (명세 8-8)
         assert ended.json()["status"] == "ENDED"
+        assert ended.json()["is_owner"] is False
         assert decision_of(ended.json()) is False
         assert await participants_of(challenge_id) == {
             me.id: ParticipantStatus.LEFT,
@@ -242,6 +271,7 @@ class TestContinueSolo(TestCase):
         assert challenge.pair_id is None
         assert challenge.created_by_id == partner.id
         assert listed.json()["items"][0]["is_owner"] is True
+        assert continued.json()["is_owner"] is True  # 응답부터 바뀐 호스트 기준
         assert again.status_code == status.HTTP_409_CONFLICT
         assert again.json()["detail"] == NOT_DECIDING
         assert check.status_code == status.HTTP_201_CREATED
