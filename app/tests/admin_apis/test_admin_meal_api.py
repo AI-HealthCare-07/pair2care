@@ -90,7 +90,7 @@ class TestAdminMealAPI(TestCase):
         assert after_revoke.status_code == status.HTTP_403_FORBIDDEN
 
     async def test_list_shows_only_test_account_finished_meals_without_user_info(self) -> None:
-        """테스트 계정(@example.com, 대소문자 무관)의 COMPLETED, FAILED만. 실제 회원, 분석 중은 빠짐. 회원 정보 필드 없음."""
+        """테스트 계정(@example.com, 대소문자 무관)의 COMPLETED, FAILED만. 실제 회원, 분석 중, 사진 없는 행은 빠짐. 회원 정보 필드 없음."""
         yukgaejang, kimbap, ramen, noodle = [await self.make_food(n) for n in ("육개장", "김밥", "라면", "국수")]
         candidates = [
             {"food_id": yukgaejang.id, "score": 0.6},
@@ -105,6 +105,7 @@ class TestAdminMealAPI(TestCase):
         shown = await self.make_meal(tester, candidates=candidates, food=kimbap, model_version="food-cls-v2")
         failed = await self.make_meal(tester, status=MealStatus.FAILED)
         await self.make_meal(tester, status=MealStatus.PENDING)
+        await self.make_meal(tester, image_url="")  # 데모 시드처럼 사진 없는 행
         upper_meal = await self.make_meal(upper)
         await self.make_meal(member, candidates=candidates)
         await self.make_meal(lookalike, candidates=candidates)
@@ -205,6 +206,7 @@ class TestAdminMealAPI(TestCase):
         await self.make_meal(owner, food_id=kimbap.id, candidates=top_ramen)  # 모델 1위와 다름
         await self.make_meal(owner, food_id=ramen.id, candidates=top_ramen)  # 같음
         labeled = await self.make_meal(owner)
+        await self.make_meal(owner, image_url="")  # 사진 없는 행은 안 셈
         await self.make_meal(member, food_id=kimbap.id, candidates=top_ramen)  # 회원 사진은 안 셈
         await MealLabel.create(meal_id=labeled.id, name="쫀득이", labeled_by=owner)
 

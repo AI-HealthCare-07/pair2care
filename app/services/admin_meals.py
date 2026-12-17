@@ -92,8 +92,8 @@ class AdminMealService:
 
 
 def labelable_meals() -> QuerySet[Meal]:
-    """라벨링 대상 : 테스트 계정의 분석 끝난 식단."""
-    return Meal.filter(user__email__iendswith=TEST_EMAIL_DOMAIN, status__in=LABELABLE_STATUSES)
+    """라벨링 대상 : 테스트 계정의 분석 끝난 식단. 사진 없는 행(데모 시드 등)은 볼 게 없어서 뺌."""
+    return Meal.filter(user__email__iendswith=TEST_EMAIL_DOMAIN, status__in=LABELABLE_STATUSES).exclude(image_url="")
 
 
 def top_candidates(meal: Meal) -> list[dict[str, Any]]:
