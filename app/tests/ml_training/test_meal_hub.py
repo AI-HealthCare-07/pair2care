@@ -81,7 +81,7 @@ def model_path(tmp_path: Path) -> Path:
 @pytest.fixture
 def release(tmp_path: Path) -> "meal_hub.Release":
     card_path = tmp_path / "card.md"
-    card_path.write_text(CARD_TEXT, encoding="utf-8")
+    card_path.write_bytes(CARD_TEXT.encode())  # write_text는 Windows에서 줄바꿈을 CRLF로 바꿔 아래 바이트 비교가 틀어짐
     return meal_hub.Release(
         version="fake-v1",
         model_sha256=hashlib.sha256(MODEL_BYTES).hexdigest(),
