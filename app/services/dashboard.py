@@ -3,6 +3,8 @@
 from datetime import date, datetime, time, timedelta
 from typing import Any, Final
 
+from app.models.challenge_participants import ChallengeParticipant
+from app.models.challenges import Challenge
 from app.models.health_logs import HealthLog, HealthLogType
 from app.models.health_profiles import HealthProfile, SurveyKind
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
@@ -12,6 +14,7 @@ from app.repositories.health_log_repository import HealthLogRepository
 from app.repositories.health_profile_repository import HealthProfileRepository
 from app.repositories.meal_summary_repository import MealSummaryRepository
 from app.repositories.risk_prediction_repository import RiskPredictionRepository
+from app.services.challenges import is_deciding
 from app.services.dashboard_rules import (
     DISEASE_ORDER,
     bucket_logs,
@@ -147,6 +150,7 @@ class DashboardService:
             for challenge, membership in await self.challenge_repo.list_active_joined(user_id)
             if was_running_in_week(challenge.ends_on, week_start)
         ]
+        joined = await self.without_deciding(user_id, joined)
         if not joined:
             return None
         dates = await self.challenge_repo.checked_dates_by_challenge(
@@ -157,6 +161,35 @@ class DashboardService:
             for challenge, membership in joined
         ]
         return summarize_challenges(goals, week_start)
+
+    async def without_deciding(
+        self, user_id: int, joined: list[tuple[Challenge, ChallengeParticipant]]
+    ) -> list[tuple[Challenge, ChallengeParticipant]]:
+        """짝꿍이 나가 "종료 / 혼자 계속"을 고르는 중(8-8 decision_required)인 1:1은 고르기 전까지 뺌 (api.md 7-3, 12/16 확정).
+
+        새 체크가 막혀서 넣으면 그동안 달성률이 떨어져 보임. 지금 상태로 보니 어느 주를 봐도 뺌 (고르고 나면 다시 들어감).
+        1:1이 없으면 더 읽지 않음, 있으면 참여 상태와 짝꿍 상태를 한 번씩 (챌린지 수와 상관없이)
+        """
+        pair_challenges = [challenge for challenge, _ in joined if challenge.pair_id is not None]
+        if not pair_challenges:
+            return joined
+        participants = await self.challenge_repo.list_participants_by_challenge([c.id for c in pair_challenges])
+        pair_statuses = await self.challenge_repo.get_pair_statuses(
+            sorted({c.pair_id for c in pair_challenges if c.pair_id is not None})
+        )
+        today = today_kst()
+        return [
+            (challenge, membership)
+            for challenge, membership in joined
+            if challenge.pair_id is None
+            or not is_deciding(
+                challenge,
+                user_id,
+                {participant.user_id: participant.status for participant in participants[challenge.id]},
+                pair_statuses,
+                today,
+            )
+        ]
 
     async def latest_model_rows(self, profile: HealthProfile | None) -> list[RiskPrediction]:
         """최근 설문에 연결된 질환별 최신 MODEL 행 (5-2와 같은 기준), 당뇨 → 고혈압 순서."""
