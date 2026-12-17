@@ -294,7 +294,7 @@ HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ml --grou
 - 테스트: `app/tests/ml_training/test_meal_hub.py` (가짜 허깅페이스, CI)
 
 ## 관리 지수 모델 보관
-서버 JSON(`app/services/prediction/model_files/diabetes.json`, `hypertension.json`)을 [모델 설명서](model_cards/management-index-v3.md)와 함께 허깅페이스 **비공개** 저장소 `pair2care/management-index`에 올리고 버전 태그(`v3`)를 붙임. 두 질환은 같은 학습에서 나온 한 묶음이라 커밋 하나, 태그 하나. 버전 보관용이고 서버는 지금처럼 레포의 JSON을 읽음. 비공개인 이유: 국건영 이용 조건(공공누리 제4유형, 비상업)
+서버 JSON(`app/services/prediction/model_files/diabetes.json`, `hypertension.json`)을 [모델 설명서](model_cards/management-index-v3.md)와 함께 허깅페이스 **비공개** 저장소 `pair2care/management-index`에 올리고 버전 태그(`v3`)를 붙임. 두 질환은 같은 학습에서 나온 한 묶음이라 커밋 하나, 태그 하나. 버전 보관용이고 서버는 지금처럼 레포의 JSON을 읽음. 비공개인 이유: 버전 보관용이라 팀만 씀. 계수는 이 레포에 이미 공개돼 있음 (국건영은 비상업 교육, 연구 목적이면 출처를 밝혀 공개 가능, 질병관리청 회신 12/14)
 
 ### 받는 법 (팀원)
 `pair2care` 조직에 초대받고 읽기 토큰으로 로그인한 뒤 (위 [받는 법](#받는-법-팀원) 1, 2번과 같음):
