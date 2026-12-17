@@ -91,6 +91,7 @@ class TestChatQuestions(TruncationTestCase):
             "hold_reason": None,
             "tools": [],
             "log_type": None,
+            "history_answer": None,
         }
 
     async def test_crisis_question_answers_now_without_queue_or_count(self) -> None:
@@ -104,6 +105,7 @@ class TestChatQuestions(TruncationTestCase):
             "hold_reason": "crisis",
             "tools": [],
             "log_type": None,
+            "history_answer": None,
         }
         assert await self.redis.xlen(STREAM_KEY) == length_before
         assert await self.redis.get(self.count_key) is None

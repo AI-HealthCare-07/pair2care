@@ -6,7 +6,7 @@ import { waitForTask } from './events'
 vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<typeof import('./client')>()), apiFetch: vi.fn() }))
 vi.mock('./events', () => ({ waitForTask: vi.fn() }))
 
-const turn = (question: string, holdReason: ChatTurn['holdReason'] = null): ChatTurn => ({ question, answer: question + ' 답', holdReason })
+const turn = (question: string, holdReason: ChatTurn['holdReason'] = null): ChatTurn => ({ question, answer: question + ' 답', holdReason, historyAnswer: question + ' 답' })
 
 describe('historyOf (13-1 최근 3턴)', () => {
   it('최근 3턴만 오래된 것부터, 위기, 공격, 답을 못 만든 턴은 뺌', () => {
@@ -18,19 +18,37 @@ describe('historyOf (13-1 최근 3턴)', () => {
     ])
   })
   it('500자 넘는 답(답 확인 실패 때 Tool 문장)은 보낼 때만 잘라서 422가 나지 않음', () => {
-    const long: ChatTurn = { question: 'q', answer: '가'.repeat(513), holdReason: 'answer_check_failed' }
+    const long: ChatTurn = { question: 'q', answer: '가'.repeat(513), holdReason: null, historyAnswer: '가'.repeat(513) }
     expect(historyOf([long])[0].answer).toHaveLength(MAX_HISTORY_ANSWER)
     expect(long.answer).toHaveLength(513) // 화면에 보이는 답은 그대로
   })
   it('범위 밖처럼 다른 이유로 멈춘 턴은 넣음 (이어 묻기 문맥)', () => {
     expect(historyOf([turn('날씨', 'out_of_scope')])).toEqual([{ question: '날씨', answer: '날씨 답' }])
   })
+  it('서버가 DB 값으로 쓴 글은 화면엔 그대로, history엔 history_answer만 (#498)', () => {
+    const server: ChatTurn = {
+      question: '내가 설문에 뭐라고 답했지?',
+      answer: "12월 1일 가입 설문에서 이렇게 답하셨어요.\n진단받은 병: 고혈압 진단 '아니요'",
+      holdReason: 'no_evidence',
+      historyAnswer: '(앱이 저장된 값으로 바로 보여 준 답이라 내용은 넣지 않았어요)',
+    }
+    const mixed: ChatTurn = { question: '나트륨이랑 진단은?', answer: "나트륨은 1820mg이에요.\n고혈압 진단 '아니요'", holdReason: null, historyAnswer: '나트륨은 1820mg이에요.' }
+    const sent = historyOf([server, mixed])
+    expect(sent).toEqual([
+      { question: server.question, answer: server.historyAnswer },
+      { question: mixed.question, answer: '나트륨은 1820mg이에요.' },
+    ])
+    expect(JSON.stringify(sent)).not.toContain('진단 ')
+  })
+  it('history_answer가 없는 턴(배포 전 답, null)은 뺌', () => {
+    expect(historyOf([{ question: 'q', answer: 'a', holdReason: null }, { ...turn('2'), historyAnswer: null }, turn('3')])).toEqual([{ question: '3', answer: '3 답' }])
+  })
 })
 
 describe('askQuestion, waitAnswer (13-1, 13-2, #375)', () => {
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
   const answer = (status: 'PENDING' | 'COMPLETED' | 'FAILED', text: string | null = null) =>
-    json(200, { task_id: 't1', status, answer: text, hold_reason: null, tools: ['meal_record'] })
+    json(200, { task_id: 't1', status, answer: text, hold_reason: null, tools: ['meal_record'], history_answer: text })
 
   beforeEach(() => {
     vi.mocked(apiFetch).mockReset()
@@ -42,14 +60,14 @@ describe('askQuestion, waitAnswer (13-1, 13-2, #375)', () => {
       .mockResolvedValueOnce(json(202, { task_id: 't1', status: 'PENDING' }))
       .mockResolvedValueOnce(answer('PENDING'))
       .mockResolvedValueOnce(answer('COMPLETED', '오늘 나트륨은 1820mg이에요.'))
-    expect(await askQuestion('오늘 나트륨?', [])).toEqual({ answer: '오늘 나트륨은 1820mg이에요.', holdReason: null, tools: ['meal_record'], logType: null }) // 다음 행동 버튼용으로 tools를 그대로 받음
+    expect(await askQuestion('오늘 나트륨?', [])).toEqual({ answer: '오늘 나트륨은 1820mg이에요.', holdReason: null, tools: ['meal_record'], logType: null, historyAnswer: '오늘 나트륨은 1820mg이에요.' }) // 다음 행동 버튼용으로 tools를 그대로 받음
     expect(vi.mocked(apiFetch).mock.calls[2][0]).toBe('/chat/answers/t1')
     expect(vi.mocked(waitForTask).mock.calls[0][0]({ task_id: 't1', task_type: 'CHATBOT_ANSWER', target_id: 0, status: 'COMPLETED' })).toBe(true)
   })
 
   it('위기 표현 200은 기다리지 않고 바로 답', async () => {
     vi.mocked(apiFetch).mockResolvedValueOnce(json(200, { task_id: null, status: 'COMPLETED', answer: '109 안내', hold_reason: 'crisis', tools: [] }))
-    expect(await askQuestion('죽고 싶어', [])).toEqual({ answer: '109 안내', holdReason: 'crisis', tools: [], logType: null })
+    expect(await askQuestion('죽고 싶어', [])).toEqual({ answer: '109 안내', holdReason: 'crisis', tools: [], logType: null, historyAnswer: null })
   })
 
   it('13-2 log_type을 logType으로 받음 (기록하러 가기를 그 기록 화면으로)', async () => {

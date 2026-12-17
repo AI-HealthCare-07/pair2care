@@ -22,6 +22,8 @@ export interface ChatAnswer {
   logType?: string | null
   /** 기다리는 시간이 지나도 PENDING이면 실패로 확정하지 않고 작업 ID를 들고 있음 → "다시 확인하기"로 같은 답을 이어서 조회 (#375) */
   lateTaskId?: string
+  /** 다음 질문 history에 넣을 답 (13-2 history_answer, #498). 서버가 DB 값으로 쓴 글(설문 진단 등)은 빠지거나 한 줄로 바뀜. 없으면 history에서 뺌 */
+  historyAnswer?: string | null
 }
 
 export interface ChatTurn extends ChatAnswer {
@@ -39,12 +41,12 @@ export const LATE_TEXT = '답이 늦어지고 있어요. 잠시 뒤 다시 확�
 /** history에 넣지 않는 턴 : 위기, 공격(13-1 현지 리뷰), 답을 못 만든 턴(FAILED 문장이 다음 질문 맥락에 들어가지 않게, #373 현영 리뷰) */
 const SKIP_IN_HISTORY: ReadonlySet<HoldReason | null> = new Set(['crisis', 'prompt_attack', 'llm_error'])
 
-/** 13-1 history : 최근 3턴, 오래된 것부터 */
+/** 13-1 history : 최근 3턴, 오래된 것부터. 답은 화면 글(answer)이 아니라 history_answer (#498) */
 export function historyOf(turns: ChatTurn[]): { question: string; answer: string }[] {
   return turns
     .filter((turn) => !SKIP_IN_HISTORY.has(turn.holdReason) && !turn.lateTaskId) // 아직 답이 없는 턴도 뺌
+    .flatMap(({ question, historyAnswer }) => (historyAnswer ? [{ question, answer: historyAnswer.slice(0, MAX_HISTORY_ANSWER) }] : [])) // 없으면 뺌 (배포 전 답 포함)
     .slice(-MAX_HISTORY_TURNS)
-    .map(({ question, answer }) => ({ question, answer: answer.slice(0, MAX_HISTORY_ANSWER) }))
 }
 
 /** "다시 확인하기"로 받은 답을 그 턴에만 넣음 (질문은 그대로, 다시 늦으면 lateTaskId도 새 답 것으로) */
@@ -64,6 +66,7 @@ interface AnswerBody {
   hold_reason: HoldReason | null
   tools?: string[]
   log_type?: string | null
+  history_answer?: string | null
 }
 
 const RECHECK_MS = 3000 // SSE 알림을 놓쳐도 이만큼마다 13-2를 직접 다시 봄 (waitForTask)
@@ -71,7 +74,8 @@ export const MAX_CHECKS = 20 // 3초 x 20 = 1분. 워커는 LLM 2번이라 보�
 export const MAX_WAIT_MS = 60_000 // 조회가 느려도 1분을 넘기지 않게 경과 시간으로도 끊음 (#381 CodeRabbit)
 
 function toAnswer(body: AnswerBody): ChatAnswer {
-  if (body.status === 'COMPLETED' && body.answer !== null) return { answer: body.answer, holdReason: body.hold_reason, tools: body.tools ?? [], logType: body.log_type ?? null }
+  if (body.status === 'COMPLETED' && body.answer !== null)
+    return { answer: body.answer, holdReason: body.hold_reason, tools: body.tools ?? [], logType: body.log_type ?? null, historyAnswer: body.history_answer ?? null }
   return { answer: FAILED_TEXT, holdReason: 'llm_error' } // 서버가 확정한 FAILED
 }
 

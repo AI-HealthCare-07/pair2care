@@ -75,6 +75,7 @@ async def run_chatbot(task: TaskMessage, llm: ChatLLM | None = None) -> None:
             "hold_reason": result.hold_reason,
             "tools": result.tools,
             "log_type": result.log_type,
+            "history_answer": result.history_answer,  # 화면이 다음 질문 history에 넣을 답 (#498)
         }
         # 답이 이미 지워졌으면(10분 지남) 새로 만들지 않음 → 13-2 404, 발행 FAILED
         await redis.set(answer_key(task.task_id), json.dumps(body, ensure_ascii=False), ex=CHAT_TTL_SEC, xx=True)
