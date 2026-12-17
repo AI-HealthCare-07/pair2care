@@ -105,7 +105,7 @@ def top_candidates(meal: Meal) -> list[dict[str, Any]]:
 
 def meal_item(meal: Meal, image_url: str, foods: dict[int, Food], label: MealLabel | None) -> dict[str, Any]:
     candidates = [
-        {"food_id": c["food_id"], "name": foods[c["food_id"]].model_label, "score": c["score"]}
+        {"food_id": c["food_id"], "name": foods[c["food_id"]].display_name, "score": c["score"]}
         for c in top_candidates(meal)
         if c["food_id"] in foods  # foods에서 빠진 후보는 건너뜀 (10-4와 같음)
     ]
@@ -117,7 +117,7 @@ def meal_item(meal: Meal, image_url: str, foods: dict[int, Food], label: MealLab
         "status": meal.status,
         "model_version": meal.model_version,
         "candidates": candidates,
-        "chosen_food": None if chosen is None else {"id": chosen.id, "name": chosen.model_label},
+        "chosen_food": None if chosen is None else {"id": chosen.id, "name": chosen.display_name},
         # 사용자가 고른 음식이 모델 1위와 다르면 모델이 틀렸을 가능성이 큼 → 먼저 볼 사진
         "mismatch": chosen is not None and bool(candidates) and candidates[0]["food_id"] != chosen.id,
         "label": None if label is None else label_body(label, foods.get(label.food_id) if label.food_id else None),
@@ -127,6 +127,6 @@ def meal_item(meal: Meal, image_url: str, foods: dict[int, Food], label: MealLab
 def label_body(label: MealLabel, food: Food | None) -> dict[str, Any]:
     return {
         "name": label.name,
-        "food": None if food is None else {"id": food.id, "name": food.model_label},
+        "food": None if food is None else {"id": food.id, "name": food.display_name},
         "labeled_at": label.updated_at,
     }

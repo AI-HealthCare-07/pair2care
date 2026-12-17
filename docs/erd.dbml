@@ -509,7 +509,7 @@ Table foods {
   serving_size decimal(10,2) [null]   // 1인분 양
   serving_unit serving_unit [null]    // G / ML (식약처 기준량 단위)
   mfds_code varchar(100) [not null, unique]
-  model_label varchar(100) [not null, unique]
+  model_label varchar(100) [null, unique]   // 분류 모델 클래스명. 검색용 음식은 null
   kcal decimal(10,2) [null]
   carbs_g decimal(10,2) [null]
   sugar_g decimal(10,2) [null]

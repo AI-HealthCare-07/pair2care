@@ -80,6 +80,31 @@ class TestAdminFoodCandidateAPI(TestCase):
             ]
         }
 
+    async def test_food_without_model_label_does_not_hide_candidates(self) -> None:
+        """검색용 음식(model_label null)은 18종이 아님 : 같은 이름의 라벨도 후보에 나오고 영양 정보도 넣을 수 있음.
+
+        null을 글자로 바꾸면 "None"이라는 18종 이름이 생기므로 그 이름도 가려지지 않는지 봄.
+        """
+        owner = await self.make_owner()
+        for index in range(2):  # null은 여러 행
+            await Food.create(name=f"가짜검색음식{index}", mfds_code=f"FAKE-S{index}", model_label=None)
+        for _ in range(2):
+            await self.label(owner, "가짜검색음식0")
+        await self.label(owner, "None")
+
+        async with new_client() as client:
+            await self.login(client, "admin-food-null@example.com")
+            listed = await client.get(URL)
+            saved = await client.put(f"{URL}/가짜검색음식0", json=NUTRITION)
+
+        assert listed.json() == {
+            "items": [
+                {"name": "가짜검색음식0", "photo_count": 2, "nutrition": None},
+                {"name": "None", "photo_count": 1, "nutrition": None},
+            ]
+        }
+        assert saved.status_code == status.HTTP_200_OK
+
     async def test_put_saves_then_overwrites_nutrition(self) -> None:
         owner = await self.make_owner()
         await self.label(owner, "쫀득이")

@@ -277,6 +277,15 @@ class FoodFactsToolTests(IsolatedAsyncioTestCase):
         assert result.facts["meal_high_percent"] == 33.3
         assert FoodFactsTool().fallback_text(result).startswith("식약처 1일 영양성분 기준치는 나트륨 2000mg")
 
+    async def test_values_accepts_two_and_three_servings(self) -> None:
+        for portion, text, sodium in ((2.0, "2인분", 2800.0), (3.0, "3인분", 4200.0)):
+            result, _ = await self.run_tool(
+                FoodFactsArgs.model_validate({"ask": "values", "foods": ["육개장"], "portion": portion})
+            )
+
+            assert result.facts["portion"] == text
+            assert result.facts["foods"][0]["items"][0]["value"] == sodium
+
 
 @pytest.mark.parametrize(
     "raw",
@@ -286,7 +295,7 @@ class FoodFactsToolTests(IsolatedAsyncioTestCase):
         {"ask": "values", "foods": ["짬뽕", "칼국수", "육개장", "갈비탕"]},  # 최대 3개
         {"ask": "values", "foods": [""]},
         {"ask": "values", "foods": ["가" * 21]},
-        {"ask": "values", "foods": ["짬뽕"], "portion": 2.0},
+        {"ask": "values", "foods": ["짬뽕"], "portion": 2.5},
         {"ask": "values", "foods": ["짬뽕"], "portion": 0},
         {"ask": "rank", "nutrient": "energy_kcal"},
         {"ask": "rank", "order": "middle"},
@@ -301,7 +310,7 @@ def test_food_facts_args_reject_values_outside_allow_list(raw: dict[str, Any]) -
 def test_food_facts_args_shows_portion_choices_to_llm() -> None:
     schema = FoodFactsArgs.model_json_schema()
 
-    assert schema["properties"]["portion"]["enum"] == [0.5, 1.0, 1.5]
+    assert schema["properties"]["portion"]["enum"] == [0.5, 1.0, 1.5, 2.0, 3.0]
     assert schema["properties"]["portion"]["default"] == 1.0  # enum과 같은 숫자 (문자열 "1.0" 아님)
     assert schema["additionalProperties"] is False
 

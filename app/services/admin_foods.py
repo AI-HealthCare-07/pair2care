@@ -33,7 +33,8 @@ class AdminFoodService:
         )
         counts: dict[str, int] = {row["name"]: row["photo_count"] for row in rows}
         candidates = {c.name: c for c in await FoodCandidate.all()}
-        known = {str(label) for label in await Food.all().values_list("model_label", flat=True)}
+        labeled_foods = Food.filter(model_label__isnull=False)  # 검색용 음식(null)은 18종이 아님
+        known = {str(label) for label in await labeled_foods.values_list("model_label", flat=True)}
         names = (set(counts) | set(candidates)) - known  # 18종 이름은 후보가 아님 (라벨 food_id만 빠진 경우)
         ordered = sorted(names, key=lambda name: (-counts.get(name, 0), name))
         items = [

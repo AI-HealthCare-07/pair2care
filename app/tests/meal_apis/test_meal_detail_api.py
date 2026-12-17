@@ -319,6 +319,21 @@ class TestMealDetailAPI(TestCase):
                     assert body["nutrients"] == old_snapshot
                     assert body["feedback"]["items"][0]["running_total"] == 1266.3
 
+    async def test_patch_accepts_five_portions_and_food_without_label(self) -> None:
+        """0.5, 1, 1.5, 2, 3인분. 검색용 음식(model_label null)도 고를 수 있고 스냅샷은 1인분 값 × 인분."""
+        async with new_client() as client:
+            user = await self.login(client, "meal-portions@example.com")
+            food = await self.make_food()
+            await Food.filter(id=food.id).update(model_label=None, sodium_mg=Decimal("844.2"))
+            for portion, sodium in ((0.5, 422.1), (1, 844.2), (1.5, 1266.3), (2, 1688.4), (3, 2532.6)):
+                meal = await self.make_meal(user)
+                response = await client.patch(f"{URL}/{meal.id}", json={"food_id": food.id, "portion": portion})
+                assert response.status_code == status.HTTP_200_OK, portion
+                body = response.json()
+                assert (body["portion"], body["nutrients"]["sodium_mg"]) == (portion, sodium)
+                assert (body["food"]["id"], body["food"]["model_label"]) == (food.id, None)
+                assert (await Meal.get(id=meal.id)).portion == Decimal(str(portion))
+
     async def test_invalid_patch_keeps_meal(self) -> None:
         """잘못된 요청은 DB를 바꾸지 않음. 생략과 명시적 null은 다르게 봄, 빈 요청은 200."""
         async with new_client() as client:
@@ -327,6 +342,8 @@ class TestMealDetailAPI(TestCase):
             future = (datetime.now(KST) + timedelta(minutes=1)).isoformat()
             cases: list[tuple[dict[str, Any], int, str | None]] = [
                 ({"food_id": food.id, "portion": 0.7}, status.HTTP_422_UNPROCESSABLE_CONTENT, None),
+                ({"food_id": food.id, "portion": 2.5}, status.HTTP_422_UNPROCESSABLE_CONTENT, None),
+                ({"food_id": food.id, "portion": 4}, status.HTTP_422_UNPROCESSABLE_CONTENT, None),
                 ({"food_id": food.id, "portion": None}, status.HTTP_422_UNPROCESSABLE_CONTENT, None),
                 ({"food_id": None}, status.HTTP_400_BAD_REQUEST, "음식을 골라 주세요."),
                 ({"eaten_at": None}, status.HTTP_400_BAD_REQUEST, "먹은 시간을 입력해 주세요."),

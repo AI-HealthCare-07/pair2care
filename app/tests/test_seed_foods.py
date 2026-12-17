@@ -20,6 +20,8 @@ from tortoise.contrib.test import TruncationTestCase
 from app.core import config
 from app.core.config import Env
 from app.models.foods import Food, ServingUnit
+from app.models.meals import Meal
+from app.models.users import User
 from scripts import seed_foods
 from scripts.seed_foods import (
     EXPECTED_MODEL_LABELS,
@@ -88,6 +90,14 @@ def fake_rows() -> list[dict[str, str]]:
     return rows
 
 
+def fake_search_rows(count: int = 3) -> list[dict[str, str]]:
+    """검색용 음식 : model_label 빈 칸, 나머지 열은 18종 행과 같은 규칙 (가짜 식품코드·이름)."""
+    return [
+        {**fake_rows()[1], "model_label": "", "name": f"가짜검색음식{index}", "mfds_code": f"SEARCH-{index:04d}"}
+        for index in range(count)
+    ]
+
+
 def write_csv(directory: Path, rows: list[dict[str, str]], header: list[str] | None = None) -> Path:
     path = directory / "fake_foods.csv"
     # 실제 파일처럼 BOM 포함 (utf-8-sig)
@@ -136,7 +146,7 @@ def test_load_keeps_null_and_zero_apart_without_rescaling(tmp_path: Path) -> Non
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
-        (lambda rows: rows.pop(), "행 수가 18개가 아님"),
+        (lambda rows: rows.pop(), "model_label이 있는 행이 18개가 아님"),
         (lambda rows: rows[1].update(mfds_code=rows[0]["mfds_code"]), "mfds_code: 2행과 중복"),
         (lambda rows: rows[1].update(model_label=rows[0]["model_label"]), "model_label: 2행과 중복"),
         (lambda rows: rows[0].update(model_label="가짜음식"), "18종에 없는 라벨"),
@@ -159,6 +169,69 @@ def test_load_rejects_invalid_rows(
 ) -> None:
     with pytest.raises(FoodSeedError, match=message):
         load_with(tmp_path, mutate)
+
+
+def test_load_accepts_search_only_file(tmp_path: Path) -> None:
+    """model_label이 하나도 없는 검색용 파일은 18종 검증(행 수, 라벨 누락)을 하지 않음."""
+    rows = load_food_rows(write_csv(tmp_path, fake_search_rows(250)))
+
+    assert len(rows) == 250
+    assert {row.model_label for row in rows} == {None}
+
+
+def test_load_accepts_18_labeled_rows_with_search_rows(tmp_path: Path) -> None:
+    rows = load_food_rows(write_csv(tmp_path, [*fake_rows(), *fake_search_rows()]))
+
+    assert len(rows) == 21
+    assert sum(row.model_label is not None for row in rows) == 18
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda rows: rows[0].update(model_label=""), "model_label이 있는 행이 18개가 아님"),
+        (lambda rows: rows[-1].update(model_label="가짜피자"), "18종에 없는 라벨"),
+        (lambda rows: rows[-1].update(mfds_code="SEARCH-0000"), "mfds_code: 20행과 중복"),
+        (lambda rows: rows[-1].update(name=""), "name: 필수 값이 비어 있음"),
+        (lambda rows: rows[-1].update(kcal="abc"), "kcal: 숫자가 아님"),
+    ],
+)
+def test_load_checks_mixed_file(tmp_path: Path, mutate: Callable[[list[dict[str, str]]], None], message: str) -> None:
+    """라벨이 있는 행은 18종 검증을 그대로, 검색용 행도 이름·코드·영양값 검증은 똑같이 받음."""
+    rows = [*fake_rows(), *fake_search_rows()]
+    mutate(rows)
+
+    with pytest.raises(FoodSeedError, match=message):
+        load_food_rows(write_csv(tmp_path, rows))
+
+
+def test_load_rejects_18_foods_file_with_all_labels_blank(tmp_path: Path) -> None:
+    """라벨 열만 통째로 빈 18종 파일은 검색용 파일로 보지 않음 (이름이 18종과 같은 행으로 알아봄)."""
+
+    def blank_all_labels(rows: list[dict[str, str]]) -> None:
+        for row, label in zip(rows, LABELS, strict=True):
+            row.update(model_label=" ", name=label)
+        rows[0]["name"] = "게장_간장"  # 실제 파일처럼 이름이 라벨과 다른 음식이 섞여 있어도 나머지로 멈춤
+
+    with pytest.raises(FoodSeedError) as error_info:
+        load_with(tmp_path, blank_all_labels)
+
+    assert len(error_info.value.errors) == 17
+    assert error_info.value.errors[0] == f"3행 model_label: 18종 음식({LABELS[1]!r})인데 라벨이 비어 있음"
+
+
+def test_load_accepts_search_food_whose_name_contains_18_label(tmp_path: Path) -> None:
+    """이름에 18종 이름이 들어 있을 뿐 다른 음식이면 검색용으로 받음."""
+    rows = fake_search_rows(3)
+    for row, name in zip(rows, ("비빔냉면", "돼지고기 김치찌개", "짬뽕밥"), strict=True):
+        row["name"] = name
+
+    assert [row.model_label for row in load_food_rows(write_csv(tmp_path, rows))] == [None, None, None]
+
+
+def test_load_rejects_file_without_rows(tmp_path: Path) -> None:
+    with pytest.raises(FoodSeedError, match="데이터 행이 없음"):
+        load_food_rows(write_csv(tmp_path, []))
 
 
 def test_load_collects_all_errors_at_once(tmp_path: Path) -> None:
@@ -457,6 +530,50 @@ class TestSeedFoods(TruncationTestCase):
         assert await Food.all().count() == 1  # 나머지 17행도 들어가지 않음
         after = await Food.get(id=existing.id)
         assert (after.mfds_code, after.model_label, after.name) == ("FAKE-0000", "예전라벨", "기존 행")
+
+    async def test_search_rows_are_added_without_touching_18_foods_and_meals(self) -> None:
+        """검색용 파일만 넣어도 기존 18종의 id·값과 식단 참조는 그대로. 다시 넣어도 중복 없음."""
+        await upsert_foods(self.load(fake_rows()))
+        before = await Food.all().order_by("id").values()
+        user = await User.create(
+            email="seed-meal@example.com", hashed_password="!", nickname="주인", gender="MALE", birthday="1970-01-01"
+        )
+        meal = await Meal.create(
+            user=user, food_id=before[0]["id"], image_url="k", eaten_at="2026-12-17T12:00:00+09:00"
+        )
+
+        first = await upsert_foods(self.load(fake_search_rows(250)))
+        again = await upsert_foods(self.load(fake_search_rows(250)))
+
+        assert (len(first.created), len(first.updated)) == (250, 0)
+        assert first.created[0] == "가짜검색음식0"  # 라벨이 없으면 이름으로 남김
+        assert (len(again.unchanged), len(again.created), len(again.updated)) == (250, 0, 0)
+        assert await Food.filter(model_label__isnull=False).order_by("id").values() == before
+        assert await Food.filter(model_label__isnull=True).count() == 250
+        assert (await Meal.get(id=meal.id)).food_id == before[0]["id"]
+
+    async def test_blank_label_never_clears_label_in_db(self) -> None:
+        """18종 식품코드가 라벨 없이 들어오면 멈춤 (라벨이 지워지면 사진 분류가 그 음식을 못 찾음)."""
+        await upsert_foods(self.load(fake_rows()))
+        rows = fake_search_rows(1)
+        rows[0]["mfds_code"] = "FAKE-0000"
+
+        with pytest.raises(FoodSeedError, match="FAKE-0000"):
+            await upsert_foods(self.load(rows))
+
+        assert (await Food.get(mfds_code="FAKE-0000")).model_label == LABELS[0]
+
+    async def test_label_can_be_added_to_search_food_keeping_id(self) -> None:
+        """검색용으로 먼저 넣은 음식에 나중에 라벨을 붙일 수 있음. 이름과 라벨이 달라도 됨."""
+        search_rows = fake_search_rows(1)
+        search_rows[0]["mfds_code"] = "FAKE-0000"
+        await upsert_foods(self.load(search_rows))
+        before = await Food.get(mfds_code="FAKE-0000")
+
+        await upsert_foods(self.load(fake_rows()))
+
+        after = await Food.get(mfds_code="FAKE-0000")
+        assert (after.id, after.model_label, after.name) == (before.id, LABELS[0], f"가짜_{LABELS[0]}")
 
     async def test_failure_midway_rolls_back_everything(self) -> None:
         await upsert_foods(self.load(fake_rows()))

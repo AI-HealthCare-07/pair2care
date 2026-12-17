@@ -133,6 +133,33 @@ class TestAdminMealAPI(TestCase):
         assert body["items"][1]["candidates"] == []
         assert body["items"][1]["mismatch"] is False
 
+    async def test_food_without_model_label_is_shown_by_name(self) -> None:
+        """사용자가 고른 음식이나 이미 연결된 라벨의 음식이 검색용 음식(model_label null)이면 이름은 name으로."""
+        owner = await self.make_user("owner-search-food@example.com")
+        food = await Food.create(name="가짜콤비네이션피자", mfds_code="FAKE-SEARCH", model_label=None)
+        meal = await self.make_meal(owner, food=food)
+        await MealLabel.create(meal=meal, name=food.name, food=food)
+        async with new_client() as client:
+            await self.login(client, "admin-search-food@example.com", role=AdminRole.ADMIN)
+            response = await client.get(URL, params={"labeled": "all"})
+
+        expected = {"id": food.id, "name": "가짜콤비네이션피자"}
+        item = response.json()["items"][0]
+        assert (item["chosen_food"], item["label"]["food"]) == (expected, expected)
+
+    async def test_put_label_does_not_link_food_without_model_label(self) -> None:
+        """라벨은 18종(model_label)하고만 연결. 검색용 음식은 이름이 같아도, food_id를 보내도 연결하지 않음."""
+        owner = await self.make_user("owner-search-label@example.com")
+        food = await Food.create(name="가짜콤비네이션피자", mfds_code="FAKE-SEARCH", model_label=None)
+        meal = await self.make_meal(owner, food=food)
+        async with new_client() as client:
+            await self.login(client, "admin-search-label@example.com", role=AdminRole.ADMIN)
+            response = await client.put(f"{URL}/{meal.id}/label", json={"name": food.name, "food_id": food.id})
+
+        assert response.status_code == status.HTTP_200_OK
+        assert (response.json()["name"], response.json()["food"]) == ("가짜콤비네이션피자", None)
+        assert (await MealLabel.get(meal_id=meal.id)).food_id is None
+
     async def test_put_label_creates_then_overwrites_and_filters_follow(self) -> None:
         owner = await self.make_user("owner-label@example.com")
         jjondeugi_photo = await self.make_meal(owner)

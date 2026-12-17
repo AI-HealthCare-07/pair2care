@@ -371,6 +371,16 @@ def server_call(remote_env: RemoteEnv) -> str:
     return calls[0]
 
 
+def test_search_csv_name_is_accepted(remote_env: RemoteEnv) -> None:
+    """검색용 음식 파일(foods_search_YYYYMMDD_v2.csv)도 같은 절차로 보냄."""
+    search_csv = remote_env.csv_path.rename(remote_env.csv_path.with_name("foods_search_20261217_v2.csv"))
+
+    code, output = run_in_pty(remote_env, answers_for(csv_path=search_csv), extra_env=BASE_ENV)
+
+    assert code == 0, output
+    assert "'foods_search_20261217_v2.csv'" in server_call(remote_env)
+
+
 def test_normal_flow_sends_only_needed_files_and_runs_server_file_with_ssh_t(remote_env: RemoteEnv) -> None:
     code, output = run_ok_inputs(remote_env, BASE_ENV)
 
