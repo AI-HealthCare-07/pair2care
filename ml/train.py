@@ -9,6 +9,8 @@
 - 결과 JSON은 MLflow artifacts(mlruns/, .gitignore)에 저장. 레포 model_files/ 교체는 따로 PR
 - 질환별 입력 9개: 다른 질환 가족력은 학습에서 빼고, 서버 JSON은 12개 틀을 유지한 채 그 3개만 계수 0
   (11/26 v2. 노트북 셀 22–28: 성능 같음, 다른 질환 가족력의 작은 음수가 "위험을 낮춤" 계산을 만들어서 뺌)
+- v3 (12/16): 현재 흡연 = 일반담배(BS3_1) 또는 궐련형 전자담배(BS12_47)를 지금 매일, 가끔. 액상형(BS12_2)은 넣지 않음
+  (prediction-story.md 6절. 진행 전 검사 7개 모두 통과, 가열담배만 하는 사람의 예측 평균 차이가 줄어듦)
 """
 
 import argparse
@@ -62,6 +64,7 @@ RAW_TO_APP: Final = {
     "BD1_11": "alcohol_frequency",
     "BD2_1": "alcohol_amount",
     "BS3_1": "smoking_current",
+    "BS12_47": "heated_tobacco",
 }
 FAMILY_RAW: Final = ("HE_DMfh1", "HE_DMfh2", "HE_DMfh3", "HE_HPfh1", "HE_HPfh2", "HE_HPfh3")
 RAW_COLUMNS: Final = (*RAW_TO_APP, "HE_DM_HbA1c", "HE_sbp", "HE_dbp", "DE1_dg", "DI1_dg", "HE_prg")
@@ -83,10 +86,10 @@ class DiseaseConfig:
 
 DISEASES: Final = {
     "diabetes": DiseaseConfig(
-        "DIABETES", "diabetes_risk:v2", "diabetes.json", DIABETES_FAMILY_FIELDS, HYPERTENSION_FAMILY_FIELDS
+        "DIABETES", "diabetes_risk:v3", "diabetes.json", DIABETES_FAMILY_FIELDS, HYPERTENSION_FAMILY_FIELDS
     ),
     "hypertension": DiseaseConfig(
-        "HYPERTENSION", "hypertension_risk:v2", "hypertension.json", HYPERTENSION_FAMILY_FIELDS, DIABETES_FAMILY_FIELDS
+        "HYPERTENSION", "hypertension_risk:v3", "hypertension.json", HYPERTENSION_FAMILY_FIELDS, DIABETES_FAMILY_FIELDS
     ),
 }
 
@@ -125,6 +128,7 @@ def keep_complete(df: pd.DataFrame) -> pd.DataFrame:
         is_ok &= df[col].isin(allowed)
     is_ok &= df["BD1_11"].isin([1, 2, 3, 4, 5, 6, 8]) & df["BD2_1"].isin([1, 2, 3, 4, 5, 8])
     is_ok &= df["BS3_1"].isin([1, 2, 3, 8])
+    is_ok &= df["BS12_47"].isin([1, 2, 3, 8])  # v3: 모름 9, 빈칸은 뺌 (2022~2024 대상에서 빠지는 사람 0명, 12/16 검사)
     return df[is_ok].copy()
 
 

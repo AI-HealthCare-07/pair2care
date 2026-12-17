@@ -5,7 +5,7 @@
 
 통과하면 저장할 21개 값을 돌려준다.
 - 건너뛴 비해당 문항은 서버가 8 / 888로 채움 (프론트는 null로 보냄)
-- WEEKLY에서 안 묻는 문항(키·가족력·전자담배)은 온 값을 무시하고 직전 행 값 복사
+- WEEKLY에서 안 묻는 문항(키, 가족력)은 온 값을 무시하고 직전 행 값 복사
 - WEEKLY 13·16번은 직전에 비해당이었다가 이번에 해당될 때만 받고, 계속 해당이면 직전 값 복사
 - WEEKLY 10·14번은 직전 답이 다시 바뀔 수 없는 값(있다·5갑 이상)이면 온 값을 무시하고 직전 값 복사.
   11·15·16번 건너뛰기도 복사한 값 기준으로 봄 (예전 화면이 10번을 "없다"로 보내도 11번을 건너뛰지 않게)
@@ -47,8 +47,8 @@ MISSING_DETAIL_BY_FIELD: Final[dict[str, str]] = {
     "alcohol_frequency": "최근 1년간 술을 마신 횟수를 골라 주세요.",
     "alcohol_amount": "한 번에 마시는 양을 골라 주세요.",
     "binge_frequency": "한 번에 많이 마시는 날이 얼마나 되는지 골라 주세요.",
-    "smoking_lifetime": "지금까지 담배를 피운 양을 골라 주세요.",
-    "smoking_current": "지금 담배를 피우는지 골라 주세요.",
+    "smoking_lifetime": "지금까지 일반담배를 피운 양을 골라 주세요.",
+    "smoking_current": "지금 일반담배를 피우는지 골라 주세요.",
     "cigarettes_per_day": "하루에 피우는 개비 수를 입력해 주세요.",
     "heated_tobacco": "궐련형 전자담배 사용 여부를 골라 주세요.",
     "liquid_ecig": "액상형 전자담배 사용 여부를 골라 주세요.",
@@ -63,9 +63,9 @@ SKIP_VIOLATION_DETAIL: Final[dict[tuple[str, str], str]] = {
     ("alcohol_ever", "binge_frequency"): "술을 1잔 이상 마셔 본 적이 없으면 폭음 횟수는 보낼 수 없어요.",
     ("alcohol_frequency", "alcohol_amount"): "최근 1년간 술을 마시지 않았다면 한 번 음주량은 보낼 수 없어요.",
     ("alcohol_frequency", "binge_frequency"): "최근 1년간 술을 마시지 않았다면 폭음 횟수는 보낼 수 없어요.",
-    ("smoking_lifetime", "smoking_current"): "담배를 피운 적이 없으면 현재 흡연 여부는 보낼 수 없어요.",
-    ("smoking_lifetime", "cigarettes_per_day"): "담배를 피운 적이 없으면 하루 흡연량은 보낼 수 없어요.",
-    ("smoking_current", "cigarettes_per_day"): "지금 담배를 피우지 않으면 하루 흡연량은 보낼 수 없어요.",
+    ("smoking_lifetime", "smoking_current"): "일반담배를 피운 적이 없으면 지금 피우는지는 보낼 수 없어요.",
+    ("smoking_lifetime", "cigarettes_per_day"): "일반담배를 피운 적이 없으면 하루 흡연량은 보낼 수 없어요.",
+    ("smoking_current", "cigarettes_per_day"): "지금 일반담배를 피우지 않으면 하루 흡연량은 보낼 수 없어요.",
     ("sibling_diabetes_history", "sibling_hypertension_history"): "형제자매가 없으면 형제자매 고혈압은 보낼 수 없어요.",
 }
 
@@ -140,7 +140,12 @@ def resolve_field(
     answers: dict[str, Any],
     previous: dict[str, Any],
 ) -> Any:
-    """문항 하나의 저장 값. 규칙 위반이면 SurveyFieldError. previous는 ONBOARDING이면 빈 dict."""
+    """문항 하나의 저장 값. 규칙 위반이면 SurveyFieldError. previous는 ONBOARDING이면 빈 dict.
+
+    챗봇 설문 답 Tool(ai_worker/chatbot/tools/survey_answers.py `was_asked`)이 이 규칙을 거꾸로 따라가서
+    문항마다 그 값을 실제로 물은 설문 날짜를 찾음 (주간 복사 → 10·14번 확정 답 → 이번 주 건너뛰기 → 13·16번).
+    여기 순서나 조건을 바꾸면 `was_asked`와 그 테스트도 같이 바꿈 (12/16 #457 리뷰).
+    """
     field = str(question["field"])
     value = answers.get(field)
 

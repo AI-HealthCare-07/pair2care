@@ -116,7 +116,8 @@ def test_changed_inputs_only_fields_the_disease_model_uses() -> None:
         "weight_kg",
         "alcohol_frequency",
         "smoking_current",
-    } <= hypertension & diabetes  # 키·몸무게는 BMI로
+        "heated_tobacco",
+    } <= hypertension & diabetes  # 키, 몸무게는 BMI로, 궐련형 전자담배는 흡연으로 (v3)
 
     before = {"father_diabetes_history": 0, "weight_kg": 80.0}
     after = {"father_diabetes_history": 1, "weight_kg": 78.2}
@@ -125,14 +126,14 @@ def test_changed_inputs_only_fields_the_disease_model_uses() -> None:
         "weight_kg",
         "father_diabetes_history",
     ]
-    assert len(find_changed_inputs(before, after)) == 2  # used_fields 없으면 11개 전부 (모델을 못 찾은 옛 행)
+    assert len(find_changed_inputs(before, after)) == 2  # used_fields 없으면 12개 전부 (모델을 못 찾은 옛 행)
 
 
 # ───── #271 높아짐·낮아짐 비교 기준과 항목별 방향 ─────
 
 
 def model_row(score: int, age: int, inputs: dict[str, Any], row_id: int = 2) -> Any:
-    """MODEL 행 흉내: input_snapshot은 실제 저장 모양 (inputs 11개 + model_inputs 12개)."""
+    """MODEL 행 흉내: input_snapshot은 실제 저장 모양 (inputs 12개 + model_inputs 12개)."""
     snapshot = build_input_snapshot("MALE", age, inputs)
     return SimpleNamespace(
         id=row_id,
@@ -159,6 +160,7 @@ BASE_INPUTS: dict[str, Any] = {
     "alcohol_frequency": 3,
     "alcohol_amount": 2,
     "smoking_current": 3,
+    "heated_tobacco": 8,
 }
 
 
@@ -213,6 +215,17 @@ def test_direction_uses_model_meaning_not_raw_code() -> None:
     directions = {item["feature"]: item["direction"] for item in body["changed_inputs"]}
     smoking_up = load_model(Disease.DIABETES).coefficients["smoking_current"] > 0
     assert directions == {"father_diabetes_history": "NONE", "smoking_current": "UP" if smoking_up else "DOWN"}
+
+
+def test_heated_tobacco_change_is_shown_with_smoking_direction() -> None:
+    # v3: 궐련형 전자담배를 새로 쓰면 흡연 입력이 0 → 1 (일반담배는 그대로 지금은 안 피움 3)
+    previous = scored_row(45, BASE_INPUTS, row_id=1)
+    body = detail_of(scored_row(45, {**BASE_INPUTS, "heated_tobacco": 2}), previous)
+
+    smoking_up = load_model(Disease.DIABETES).coefficients["smoking_current"] > 0
+    assert body["changed_inputs"] == [
+        {"feature": "heated_tobacco", "before": 8, "after": 2, "direction": "UP" if smoking_up else "DOWN"}
+    ]
 
 
 def test_rise_from_answers_is_up() -> None:

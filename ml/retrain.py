@@ -66,7 +66,7 @@ from shared.atomic_file import write_text_atomically
 Candidate = Callable[[pd.DataFrame, pd.Series, pd.DataFrame], np.ndarray | None]
 # v2를 고치는 방법, 덜 고치는 순서: ① 그대로 ② 절편만 ③ 절편과 기울기 ④ 국건영 + 쌍 다시 학습 ⑤ 쌍만 다시 학습
 CANDIDATE_NAMES: Final = ("keep", "intercept", "recalibrate", "refit_with_knhanes", "refit_pairs_only")
-# 계수를 새로 학습하는 후보 (④⑤). ①②③은 건강 나이, 요인, 계수 부호, 줄 세우기가 v2와 같아 자동 통과 (b > 0)
+# 계수를 새로 학습하는 후보 (④⑤). ①②③은 건강 나이, 요인, 계수 부호, 줄 세우기가 지금 모델과 같아 자동 통과 (b > 0)
 REFIT_CANDIDATES: Final = frozenset({"refit_with_knhanes", "refit_pairs_only"})
 BOOTSTRAP_ROUNDS: Final = 100  # 1단계 사람 단위 다시 뽑기 횟수 (Davis 2019 업데이트 고르기)
 BRIER_ROUNDS: Final = 1000  # 2단계 모은 예측을 사람 단위로 다시 뽑는 횟수 (Davis 2019)
@@ -493,7 +493,7 @@ def recalibrated_coefficients(
 
 
 def next_model_version(model_version: str) -> str:
-    """ "diabetes_risk:v2" → "diabetes_risk:v3" (같은 버전 = 같은 계산이라 계수가 바뀌면 버전을 올림)."""
+    """ "diabetes_risk:v3" → "diabetes_risk:v4" (같은 버전 = 같은 계산이라 계수가 바뀌면 버전을 올림)."""
     name, version = model_version.rsplit(":v", 1)
     return f"{name}:v{int(version) + 1}"
 
@@ -540,7 +540,7 @@ def person_bootstrap_rounds(
 
 
 def needs_refit_checks(name: str) -> bool:
-    """건강 나이, 계수 부호, 국건영 비교 검사를 돌려야 하는 후보인가 (④⑤만). ①②③은 v2와 계산이 같아 자동 통과."""
+    """건강 나이, 계수 부호, 국건영 비교 검사를 돌려야 하는 후보인가 (④⑤만). ①②③은 지금 모델과 계산이 같아 자동 통과."""
     return name in REFIT_CANDIDATES
 
 
@@ -759,7 +759,7 @@ def discrimination_record(oob: OutOfBag, label: pd.Series, chosen: str) -> dict[
 class CalibrationCheck:
     """사용자 쌍 보정 검사. slope는 보정 기울기 95% 구간, mean_gap은 평균 예측 − 실제 위험 비율 95% 구간.
 
-    uncomputable_rounds: 정답은 양쪽 다 있는데 기울기를 계산할 수 없던(예측에 퍼짐 없음) 회차 수. 1 이상이면 기울기 판단 불가.
+    uncomputable_rounds: 기울기를 계산할 수 없던 회차 수(정답이 한쪽만 뽑힘, 예측에 퍼짐 없음). 1 이상이면 기울기 판단 불가.
     """
 
     slope: Interval
@@ -775,7 +775,8 @@ def check_pair_calibration(
 
     pooled_resamples로 사람 단위로 n_rounds번 다시 뽑아 구간을 냄. 줄마다 모델 하나의 예측이라
     한 모델이 과적합해 예측이 극단적이면 기울기가 1보다 작게 그대로 보임 (평균내면 가려짐).
-    정답이 한쪽만 뽑힌 회차는 기울기를 잴 수 없어 NaN(구간 계산에서 빠짐).
+    정답이 한쪽만 뽑힌 회차도 기울기를 잴 수 없는 회차로 셈 (12/10 결정 "계산 불가가 한 번이라도 나오면 판단 불가").
+    빼고 나머지로 구간을 내면 남은 회차가 그 후보에 유리해짐 (12/16, 12/10 독립 리뷰 지적).
     """
     p_all = oob.predictions[name]
     labels = np.asarray(label)[oob.pair_ids]
@@ -787,12 +788,11 @@ def check_pair_calibration(
     for i, rows in enumerate(pooled_resamples(oob, person, n_rounds=n_rounds, seed=seed)):
         drawn_labels = labels[rows]
         mean_gaps[i] = float(np.mean(p_all[rows]) - np.mean(drawn_labels))
-        if drawn_labels.min() != drawn_labels.max():
-            line = fit_calibration_line(logit[rows], drawn_labels)
-            if line is None:
-                uncomputable_rounds += 1
-            else:
-                slopes[i] = line[1]
+        line = fit_calibration_line(logit[rows], drawn_labels) if drawn_labels.min() != drawn_labels.max() else None
+        if line is None:
+            uncomputable_rounds += 1
+        else:
+            slopes[i] = line[1]
     slope = interval_or_nan(slopes)
     mean_gap = percentile_interval(mean_gaps)
     slope_judgement = Judgement.UNDECIDED if uncomputable_rounds > 0 else judge_slope(slope)
@@ -1181,7 +1181,7 @@ def count_monotonic_violations(
 class HealthAgeCheck:
     """④⑤ 건강 나이 검사 합격선 (부호 위반은 check_refit_signs 결과를 같이 봄).
 
-    is_computable: 나이 계수 > 0 (아니면 건강 나이를 계산할 수 없어 탈락)
+    is_computable: 배포될 모델의 나이 계수 > 0 (아니면 건강 나이를 계산할 수 없어 탈락)
     gap, current_gap: 5겹 교차 적합 정확도(가중 |차이|), 새 모델과 v2 방식(국건영만)
     gap_difference: (새 − v2) 95% 구간 / monotonic_violations: 배포될 모델의 단조 위반 사람 수 (계산 못 하면 None)
     """
@@ -1223,24 +1223,27 @@ def check_health_age(
         raise ValueError(f"{name}은 건강 나이 검사 대상이 아님 (④⑤만)")
     fit = refit_function(name, pairs, cfg)
     final_intercept, final_coefficients = fit(knhanes_x, knhanes_y)
-    new_ages = out_of_fold_health_ages(fit, knhanes_x, knhanes_y, means_by_sex, cfg, seed)
-    if final_coefficients["age"] <= 0 or new_ages is None:
-        return NOT_COMPUTABLE
+    if final_coefficients["age"] <= 0:
+        return NOT_COMPUTABLE  # 배포될 모델로 건강 나이를 계산할 수 없음 → 탈락
 
     def current_fit(x: pd.DataFrame, y: pd.Series) -> tuple[float, dict[str, float]]:
         return fit_coefficients(x, y, cfg)
 
-    current_ages = out_of_fold_health_ages(current_fit, knhanes_x, knhanes_y, means_by_sex, cfg, seed)
     final_model = checking_model(final_intercept, final_coefficients, cfg)
     violations = count_monotonic_violations(final_model, knhanes_x, means_by_sex, cfg.own_family_fields)
-    if current_ages is None:
+    monotonic = Judgement.PASS if violations == 0 else Judgement.FAIL
+    new_ages = out_of_fold_health_ages(fit, knhanes_x, knhanes_y, means_by_sex, cfg, seed)
+    current_ages = out_of_fold_health_ages(current_fit, knhanes_x, knhanes_y, means_by_sex, cfg, seed)
+    if new_ages is None or current_ages is None:
+        # 5조각 중 나이 계수가 0 이하인 조각이 있으면 정확도만 잴 수 없음 → 판단 불가 (새 모델, 지금 방식 같은 처리, 12/16).
+        # 배포될 모델의 단조 검사는 따로 판정 (위반이면 탈락)
         return HealthAgeCheck(
             is_computable=True,
             gap=float("nan"),
             current_gap=float("nan"),
             gap_difference=(float("nan"), float("nan")),
             monotonic_violations=violations,
-            judgement=Judgement.UNDECIDED,
+            judgement=combine((Judgement.UNDECIDED, monotonic)),
         )
 
     actual_age, label = knhanes_x["age"].to_numpy(dtype=float), np.asarray(knhanes_y)
@@ -1258,7 +1261,6 @@ def check_health_age(
         ]
     )
     gap_difference = interval_or_nan(differences)
-    monotonic = Judgement.PASS if violations == 0 else Judgement.FAIL
     return HealthAgeCheck(
         is_computable=True,
         gap=gap,
@@ -1342,7 +1344,7 @@ def screen_change_rate(
 
 @dataclass(frozen=True)
 class HealthAgeRecord:
-    """④⑤ 건강 나이 기록만 (판정 없음). current는 지금 v2 모델 값."""
+    """④⑤ 건강 나이 기록만 (판정 없음). current는 지금 모델(v3) 값."""
 
     factor_max: float
     current_factor_max: float
@@ -1498,7 +1500,7 @@ def run_update_selection(
 
     1 행 정리, 사람 수, 빈 회차, 치우침 → 판정 미룸이면 끝 2 후보 고르기(Davis 2019) → "그대로 쓰기"면 끝
     3 고른 후보를 모든 쌍으로 다시 만들어 안전 검사 8개. ②③은 국건영 나이+BMI 비교, 계수 부호, 건강 나이,
-    국건영 나이대별 상대 기울기가 v2와 계산상 같아 자동 통과(b > 0), ④⑤만 계산 4 결과 이유(final_result), 교체면 새 JSON.
+    국건영 나이대별 상대 기울기가 지금 모델과 계산상 같아 자동 통과(b > 0), ④⑤만 계산 4 결과 이유(final_result), 교체면 새 JSON.
     치우침 집계의 쌍 있는 사람 수는 정리 전 CSV의 이 질환 사람 수와 비교 (집계는 정리를 모름. 같은 실행에서 만들어 정상이면 늘 같음).
     """
     disease_rows = pair_rows[pair_rows["disease"] == cfg.code]

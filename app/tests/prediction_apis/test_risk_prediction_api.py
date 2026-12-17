@@ -50,6 +50,8 @@ def weekly_same_habits(weight_kg: float) -> dict[str, Any]:
         "smoking_lifetime": 3,
         "smoking_current": None,
         "cigarettes_per_day": None,
+        "heated_tobacco": 8,  # 17, 18번은 매주 물음 (12/16)
+        "liquid_ecig": 8,
         "is_hypertension_diagnosed": False,
         "is_diabetes_diagnosed": False,
         "is_pregnant": None,

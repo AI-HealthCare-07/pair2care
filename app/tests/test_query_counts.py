@@ -46,6 +46,8 @@ WEEKLY_SURVEY = {
     "binge_frequency": 1,
     "smoking_lifetime": 2,
     "smoking_current": 3,
+    "heated_tobacco": 8,
+    "liquid_ecig": 8,
     "is_hypertension_diagnosed": False,
     "is_diabetes_diagnosed": False,
 }

@@ -53,7 +53,7 @@ def test_labels_match_screen() -> None:
         ("father_diabetes_history", "UP", 5, "아버지 가족력이 있어요"),
         ("sibling_hypertension_history", "DOWN", -1, "형제자매 가족력이 없어요"),
         ("alcohol_amount", "DOWN", -2, "술 마시는 양이 같은 성별 평균보다 적어요"),
-        ("smoking_current", "UP", 3, "지금 담배를 피워요"),
+        ("smoking_current", "UP", 3, "지금 담배(궐련형 전자담배 포함)를 피워요"),
         # years None = 옛 평균 기준 행: 체중, 음주만 "같은 성별" 없이
         ("bmi", "UP", None, "체중(BMI)이 평균보다 높아요"),
         ("alcohol_frequency", "DOWN", None, "술 마시는 횟수가 평균보다 적어요"),
@@ -121,7 +121,7 @@ def test_change_title() -> None:
         ("weight_kg", 80.0, 78.2, "체중 80 → 78.2kg"),
         ("alcohol_frequency", 3, 5, "술 마시는 횟수 월 1회 정도 → 주 2~3회"),
         ("alcohol_amount", 8, 1, "한 번에 마시는 양 최근 1년 안 마심 → 1~2잔"),
-        ("smoking_current", 3, 1, "현재 흡연 과거엔 피웠으나 지금은 안 피움 → 매일"),
+        ("smoking_current", 3, 1, "일반담배 과거엔 피웠으나 지금은 안 피움 → 매일"),
         ("sibling_diabetes_history", 9, 8, "형제자매 당뇨 모름 → 형제자매 없음"),
         ("father_hypertension_history", None, 1, "아버지 고혈압 응답 없음 → 예"),
         ("waist_cm", 80.0, 82.0, None),  # 예측 입력이 아닌 값
