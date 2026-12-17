@@ -200,3 +200,35 @@
 .admin-fieldset {
   display: contents;
 }
+
+/* 어드민 메인 숫자 카드 (AdminHomePage) */
+.admin-stat {
+  gap: 4px;
+  padding: 20px;
+}
+
+.admin-stat__value {
+  margin: 8px 0 0;
+  color: var(--color-primary);
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.admin-stat__unit {
+  margin-left: 4px;
+  font-size: 18px;
+}
+
+.admin-stat__label {
+  margin: 0;
+  font-weight: 700;
+}
+
+.admin-stat__note {
+  margin: 0 0 12px;
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1.5;
+  word-break: keep-all;
+}

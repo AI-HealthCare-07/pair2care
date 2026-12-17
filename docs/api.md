@@ -140,8 +140,9 @@ S-04 · REQ-USER-002 · 로그인 필요 없음
 S-27 · REQ-USER-003
 **GET 응답 200**
 ```json
-{ "id": 3, "email": "minsu@example.com", "nickname": "민수", "gender": "MALE", "birthday": "1972-03-15", "has_health_profile": true, "region": "서울", "created_at": "2026-11-19T10:00:00+09:00" }
+{ "id": 3, "email": "minsu@example.com", "nickname": "민수", "gender": "MALE", "birthday": "1972-03-15", "has_health_profile": true, "region": "서울", "admin_role": null, "created_at": "2026-11-19T10:00:00+09:00" }
 ```
+- `admin_role` : 백오피스 역할 `SUPER_ADMIN`, `ADMIN`, `VIEWER`, 일반 회원은 `null` (14장, 12/17). 화면은 마이에 "백오피스" 링크를 보일지에만 씀. 막는 건 서버(14장 API의 403)
 **PATCH** `{ "nickname": "민수아빠" }` 또는 `{ "region": "경기" }`
 - 바꿀 수 있는 건 **`nickname`** (2~20자)과 **`region`** (날씨·미세먼지용 시·도, 11-7). `region`은 11-7의 17개 값 중 하나 또는 `null`(날씨 안 씀), 그 밖의 값은 422
 - `email`: 로그인 아이디라 바꾸지 않음 (1차)
@@ -2087,6 +2088,17 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - 응답에 회원 id, 닉네임, 이메일은 없음 (사진과 식단 id만). 사진 주소는 10-3과 같은 10분 서명 URL
 - 18종(`foods`)에 없는 음식도 쌓이게 정답은 이름 글자로 받음. 이름이 18종 `model_label`과 같으면 서버가 그 `food_id`도 같이 저장 (화면이 따로 보내지 않음, 이름과 음식이 어긋나지 않게)
 - 응답의 음식 `name`은 `foods.model_label`(화면에 보이는 이름, 10-8 직접 검색과 같음)
+
+### 14-0. 백오피스 요약 `GET /api/v1/admin/summary` → 200 / 403
+
+어드민 메인(`/admin`) 숫자 카드. 개수만이라 세 역할(`SUPER_ADMIN`, `ADMIN`, `VIEWER`) 모두 볼 수 있음 (조회 관리자 = 개인을 알 수 없는 집계). 일반 회원은 403
+
+```json
+{ "unlabeled_meals": 12, "mismatch_meals": 3, "labeled_meals": 40, "food_candidates": 5, "candidates_without_nutrition": 2 }
+```
+- `unlabeled_meals`, `labeled_meals` : 14-1과 같은 대상(팀 테스트 계정의 분석 끝난 식단)에서 라벨 없는 것, 있는 것
+- `mismatch_meals` : 라벨 없는 것 중 사용자가 고른 음식이 모델 1위와 다른 것 (14-1 `mismatch`와 같은 기준, 먼저 볼 사진)
+- `food_candidates`, `candidates_without_nutrition` : 14-3 목록의 개수와 그중 영양 정보가 없는 것
 
 ### 14-1. 라벨링할 사진 목록 `GET /api/v1/admin/meals?labeled=unlabeled&before_id=` → 200 / 403
 
