@@ -27,7 +27,7 @@
 | 항목 | 규칙 |
 |---|---|
 | 기본 주소 | `/api/v1` (기존 `v1_routers` 그대로) |
-| 인증 | `Authorization: Bearer <access_token>`. 아래 예외를 빼고 모두 로그인 필요 → 없거나 만료되면 401<br>**예외(로그인 없이)**: 회원가입 2-1, 로그인 2-2, 토큰 갱신 2-3(refresh 쿠키로 판단), 로그아웃 2-4, 비밀번호 찾기 2-7<br>SSE(12-6)는 헤더 대신 1회용 티켓(`?ticket=`)으로 인증 |
+| 인증 | `Authorization: Bearer <access_token>`. 아래 예외를 빼고 모두 로그인 필요 → 없거나 만료되면 401<br>**예외(로그인 없이)**: 회원가입 2-1, 로그인 2-2, 토큰 갱신 2-3(refresh 쿠키로 판단), 로그아웃 2-4, 비밀번호 찾기 2-7<br>**유효 시간**: access 30분, refresh 14일. 종류가 다른 토큰(refresh를 access 자리에 등)은 401<br>SSE(12-6)는 헤더 대신 1회용 티켓(`?ticket=`)으로 인증 |
 | 내 데이터만 | 경로에 `user_id`를 받지 않음. 토큰의 사용자 기준으로만 읽고 씀. 남의 리소스 id로 접근하면 **404** (존재 여부를 숨김) |
 | 필드 이름 | 요청·응답 JSON은 **ERD 컬럼 이름 그대로** snake_case |
 | enum | ERD와 같은 대문자 (`ONBOARDING`, `HYPERTENSION`, `BLOOD_PRESSURE` …) |
@@ -122,6 +122,7 @@ S-04 · REQ-USER-002 · 로그인 필요 없음
 ### 2-3. 토큰 갱신 `POST /api/v1/auth/token/refresh` → 200
 - 요청 본문 없음, refresh 토큰 쿠키로 판단. 응답 `{ "access_token": "..." }`
 - 쿠키가 없거나 만료·위조면 **401** `"다시 로그인해 주세요."` → 프론트는 S-04로 (GET은 405)
+- 토큰이 맞아도 사용자가 없거나 막힌 계정(`is_active = false`)이면 같은 **401** `"다시 로그인해 주세요."` (가입 상태를 알려 주지 않게 만료와 같은 문구)
 - 프론트는 API가 401을 주면 한 번 갱신하고 원래 요청을 다시 보냄 (갱신도 401이면 로그아웃 처리)
 
 ### 2-4. 로그아웃 `POST /api/v1/auth/logout` → 204
@@ -204,6 +205,7 @@ S-27 · REQ-USER-003
   3. `users`는 `is_active = false`, 이메일·닉네임을 지워서(예: `deleted_3@invalid`, "탈퇴한 사용자") 같은 이메일로 다시 가입 가능하게 함. 상대에게 남는 체크·응원 기록은 "탈퇴한 사용자"로 보임
 - **식단 사진**: 트랜잭션 커밋 뒤 `meal_storage.delete_user(user_id)`로 `meals/{user_id}/` 아래 사진을 모두 지울 예정 (R2는 DB 트랜잭션 밖이라 커밋 뒤에. 실패하면 경고 로그만, 응답은 204). **삭제 연동은 아직 없음(후속)** → 그 전까지는 탈퇴 뒤에도 사진이 R2에 남을 수 있음. 연동 뒤에도 `delete_user`가 실패하면 고아 사진 정리 작업(후속)이 돌 때까지 남음 (10-1 "사진 저장소")
 - **업로드와 겹칠 때**: 탈퇴 트랜잭션은 맨 앞에서 `users` 행을 `SELECT … FOR UPDATE`로 잠금. 10-1도 `meals` 저장 트랜잭션에서 같은 행을 잠그고 `is_active`를 확인함 → 두 흐름이 한 줄로 서서, 탈퇴가 커밋된 뒤에는 새 `meals` 행이 생기지 않음. 사진은 위 "식단 사진"처럼 남을 수 있음 (10-1 "사진 저장소" 참고)
+- **이미 로그인한 기기**: `is_active = false`가 커밋되면 다음 요청부터 로그인이 필요한 모든 API와 토큰 갱신(2-3)이 401. 이미 열린 실시간 연결(12-6 SSE)은 끊지 않음 (작업 ID와 상태만 보냄)
 - 삭제 범위·보관 기간은 개인정보 처리방침과 맞춰야 함 → 정할 것 26번
 - 응답 뒤 refresh 쿠키 삭제
 
@@ -220,7 +222,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
 ```json
 {
   "kind": "ONBOARDING",
-  "survey_version": "v1.2",
+  "survey_version": "v1.3",
   "height_cm": 172.5,
   "weight_kg": 78.2,
   "waist_cm": null,
@@ -261,8 +263,8 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
 | smoking_lifetime | 3(없음) / 1(5갑 미만) / 2(5갑 이상) | 필수 | 필수. 단 직전 답이 2(5갑 이상)면 안 물음 → 보내지 않음, 직전 값 복사 (보내도 무시) |
 | smoking_current | 1 / 2 / 3 | 해당자 필수 | 해당자 필수 |
 | cigarettes_per_day | 1~60 | 해당자 필수 | 상위 답이 바뀌어 **새로 해당되면 필수**, 계속 해당이면 복사 |
-| heated_tobacco | 8 / 1 / 2 / 3 | 필수 | 보내지 않음 → 복사 |
-| liquid_ecig | 8 / 1 / 2 | 필수 | 보내지 않음 → 복사 |
+| heated_tobacco | 8 / 1 / 2 / 3 | 필수 | 필수 (v3 모델부터 흡연에 들어가서 매주 물음, 12/16) |
+| liquid_ecig | 8 / 1 / 2 | 필수 | 필수 (12/16부터 매주 물음, 점수엔 안 씀) |
 | is_hypertension_diagnosed / is_diabetes_diagnosed | true / false | 필수 | 필수 |
 | is_pregnant | 여성: true / false 필수, 남성: null (보내면 422) | 필수(여성) | 필수(여성) |
 
@@ -277,7 +279,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
 - 건너뛸 조건인데 값을 보냄(예: `alcohol_ever = 1`인데 `alcohol_frequency = 4`) → **422** `"술을 1잔 이상 마셔 본 적이 없으면 음주 횟수는 보낼 수 없어요."` (서버가 조용히 덮어쓰지 않음, 프론트 버그를 드러내기 위함)
 - **보내면 안 되는 문항에 값이 왔을 때 두 갈래** (11/23 여현지 리뷰)
   - 앞 답 때문에 **비해당**이 된 문항 (건너뛰기) → **422** `SURVEY_FIELD_INVALID` (위 줄)
-  - 이번 설문에서 **안 묻는** 문항 (WEEKLY의 키·가족력·전자담배, `ask_when_applicable: false`인 10·13·14·16번) → **무시하고 직전 값 복사**. 10·14번을 복사하면 11·15·16번 건너뛰기도 복사한 값 기준으로 판단
+  - 이번 설문에서 **안 묻는** 문항 (WEEKLY의 키, 가족력, `ask_when_applicable: false`인 10, 13, 14, 16번) → **무시하고 직전 값 복사**. 10, 14번을 복사하면 11, 15, 16번 건너뛰기도 복사한 값 기준으로 판단
 - 해당자인데 값이 빠짐(예: `alcohol_frequency = 5`인데 `alcohol_amount = null`) → **422** `"한 번에 마시는 양을 골라 주세요."`
 - 문항별 전체 문구·검사 순서(형식 422 → 버전·순서 409 → 성별 422 → 문항 번호 순 422, 첫 에러 하나만)는 3-1 구현 PR에서 코드 상수와 같이 정리 (11/23 최현영 목록)
 - **문항 규칙 위반 422(`SURVEY_FIELD_INVALID`)에는 어느 문항인지 최상위 `field`를 같이 줌** (형식 오류는 FastAPI 기본 422라 `detail`이 배열이고 최상위 `field` 없음) → 프론트가 문구를 해석하지 않고 그 문항으로 이동 (11/23 여현지 리뷰)
@@ -314,7 +316,7 @@ S-06(가입 설문), S-11(주간 재설문 앞부분), `/survey/edit`(마이에�
   "health_profile": {
     "id": 31,
     "kind": "ONBOARDING",
-    "survey_version": "v1.2",
+    "survey_version": "v1.3",
     "height_cm": 172.5,
     "weight_kg": 78.2,
     "waist_cm": null,
@@ -350,7 +352,7 @@ S-11 재설문 기본값 채우기, S-27 마이
 ### 3-4. 마이에서 설문 고치기 `POST /api/v1/health-profiles` `kind: "EDIT"` ⚕️
 마이(M18·S-27) "고치기" → 화면 `/survey/edit` (S-06 설문 화면 재사용, 3-2로 답을 미리 채움) · **정할 것 1번 11/26 확정** (현영·현지·지연)
 - 행을 고치지 않고 **새 행을 쌓는 원칙** 그대로 (예측 이력의 `health_profile_id`가 가리키는 값이 바뀌면 안 됨)
-- 재설문(WEEKLY)에서 안 묻는 키·가족력·전자담배까지 **21문항 전부** 받음. 요청 모양·검사(건너뛰기·성별·범위)는 ONBOARDING과 같음 (숨겨지는 문항은 null → 서버가 8/888, 사용자가 고른 보기 8은 그대로)
+- 재설문(WEEKLY)에서 안 묻는 키, 가족력까지 **21문항 전부** 받음. 요청 모양, 검사(건너뛰기, 성별, 범위)는 ONBOARDING과 같음 (숨겨지는 문항은 null → 서버가 8/888, 사용자가 고른 보기 8은 그대로)
 - 가입 설문 뒤에만: 없으면 **409** `ONBOARDING_REQUIRED`. `SURVEY_VERSION_MISMATCH`는 3-1과 같음. EDIT를 여러 번 해도 됨
 - 저장하면 예측도 다시 함 (키가 바뀌면 BMI·위험도가 바뀜) → 응답은 3-1과 같고, 화면은 가입 설문처럼 S-09로. 예측 실패면 S-09 다시 계산(5-5)
 - 다음 WEEKLY는 이 행 값을 복사함 (고친 키·가족력이 이어짐)
@@ -365,7 +367,7 @@ S-06, S-11, `/survey/edit` · 로그인 필요 · **11/23 7번 결정으로 확�
 - 문항 문구·보기·저장값·건너뛰기 조건의 **기준은 서버 상수 한 곳**, 이 API가 그대로 내려줌 → 학습 코드(survey-mapping.md)와 어긋나지 않게
 - 프론트는 같은 JSON 모양 상수로 먼저 시작하고, **S-11(주간 재설문) 구현 전에 이 API fetch로 바꿈** (그전까지 규칙이 두 곳이라 오래 두지 않음)
 - 대응표 코드가 바뀌면 `survey-mapping.md` + 서버 상수를 **같은 PR**에서 고치고 `survey_version`을 올림 (형식은 ERD와 같은 `v1.0` → `v1.1`, 409 비교는 문자열 그대로)
-- 질문 문장·보기·건너뛰기 조건이 바뀌어 답의 뜻이 달라질 때도 `survey_version`을 올림 (v1.1 형제자매 없음 → 9번 건너뜀, v1.2 제9기 조사표 문구). `help` 문구만 바뀌면 그대로 (아래 `help` 설명)
+- 질문 문장, 보기, 건너뛰기 조건이 바뀌어 답의 뜻이 달라질 때도 `survey_version`을 올림 (v1.1 형제자매 없음 → 9번 건너뜀, v1.2 제9기 조사표 문구, v1.3 14, 15번 "일반담배"와 17번 제품 예시로 둘을 구분). `help` 문구만 바뀌면 그대로 (아래 `help` 설명)
 - 담당: 문항 정의 내용 장성은(대응표 담당) / 서버 상수 위치·3-1 검사·건너뛰기 로직은 3-1 구현 담당과 함께
 
 **문항 타입**
@@ -391,7 +393,7 @@ S-06, S-11, `/survey/edit` · 로그인 필요 · **11/23 7번 결정으로 확�
 
 ```json
 {
-  "survey_version": "v1.2",
+  "survey_version": "v1.3",
   "kind": "WEEKLY",
   "questions": [
     { "no": 2, "field": "weight_kg", "text": "몸무게를 알려 주세요.",
@@ -554,9 +556,9 @@ S-09(예측 결과), S-10(습관 시뮬레이션) · REQ-PRED-001~004 · 근거:
 | score | 모델 확률 × 100, 0.5 올림 정수 0~100 (model.py `to_score`: floor(확률 × 100 + 0.5), 파이썬 round 아님) |
 | level | `LOW` / `CAUTION` / `HIGH`. 두 질환 같은 기준: score 30 미만 `LOW` / 30–59 `CAUTION` / 60 이상 `HIGH` (11/24 확정, 학습 세트 out-of-fold 점수로 정함). 판정은 반올림한 score로 함 (확률 0.296 → score 30 → `CAUTION`, 화면 숫자와 단계가 어긋나지 않게). 30/60을 고른 이유: 점수와 실제 위험 비율이 비슷해서 "같은 점수 = 같은 단계"로 두 질환을 같이 설명할 수 있음. 평가 세트로 확인해도 단계마다 평균 점수와 실제 위험 비율(%)의 차이가 5 안 (단계별 표는 [ml/README](../ml/README.md) 평가). 질환별 같은 비율(하위 50% / 중간 30% / 상위 20%)로 자르면 같은 점수가 질환마다 다른 단계가 되고, 고혈압은 실제 위험 40%대도 `HIGH`가 돼서 쓰지 않음 |
 | factors | 저장값은 예측 때 기록용(옛 기준). **응답의 factors는 5-3 조회 때 `input_snapshot.model_inputs`로 다시 계산** (#114, 기준을 바꿔도 예전 행까지 한 번에 맞춤). 후보는 건강 나이와 같은 7문항(`bmi`, `smoking_current`, `alcohol_frequency`, `alcohol_amount`, 그 질환 가족력 3개). 성별·나이는 바꿀 수 없는 값이고 나이 비교는 건강 나이가 따로 보여 줌, 다른 질환 가족력은 v2부터 모델에서 빠져 계수 0 (11/26, 그 전 v1에서는 계수가 작은 음수라 "위험을 낮춤"처럼 보여서 후보에서만 뺐음). 항목마다 가감 나이 = 계수 × (내 값 − 같은 성별 평균) ÷ 나이 계수 (BMI는 17–35로 자른 값, 11/30) → **반올림 전 값의 절댓값 큰 순으로 정렬 → `years` = 절댓값 기준 0.5 올림 정수(부호 대칭: +2.5 → +3, −2.5 → −3, to_score의 floor(x + 0.5)와 다름) → 0살은 빼고 앞에서 3개** (반올림 후 정렬하면 같은 살 수가 많아 순서가 흔들림), 양수 `UP` / 음수 `DOWN`. `[{"feature": "bmi", "direction": "UP", "years": 5}]`. 같은 성별 평균은 모델 JSON `means_by_sex` (5-2 `health_age`와 같은 기준이라 요인과 건강 나이가 항상 같은 말을 함). 최종 모델은 로지스틱으로 확정 (11/24, XGBoost와 유의한 차이 없음) |
-| model_version | MLflow 등록 이름:버전 (`diabetes_risk:v2`, `hypertension_risk:v2`). v2(11/26): 질환마다 다른 질환 가족력 3개를 빼고 입력 9개로 학습, JSON은 12개 틀을 유지하고 그 3개만 계수 0 (v1과 성능 같음, 노트북 셀 22–29·MLflow). 버전이 바뀌면 옛 행은 그 버전 모델 파일(`model_files/archive/`, 이름은 `diabetes_risk_v1.json`처럼 `:` → `_`)로 건강 나이·`years`를 설명하고, 파일이 없으면 null (점수와 설명이 같은 모델, 11/27 지연·성은·현영). 배포 모델을 바꿀 때 예전 JSON을 git 기록 그대로 보관 폴더로 옮김(다시 만들면 run id·평균이 달라짐). 모델 JSON(`app/services/prediction/model_files/`)에 절편·계수(`coefficients`)·평균(`means`)을 입력 이름 키로, 같은 성별 평균(`means_by_sex`: `MALE`·`FEMALE`마다 건강 나이·요인 7문항, #118)과 `mlflow_run_id`를 같이 저장. 위험 단계 기준값 30 / 60은 서버 코드 상수 |
+| model_version | MLflow 등록 이름:버전 (`diabetes_risk:v3`, `hypertension_risk:v3`). v3(12/16): 현재 흡연에 궐련형 전자담배(17번)를 합침, 액상형(18번)은 기록만 (prediction-story.md 6절). v2(11/26): 질환마다 다른 질환 가족력 3개를 빼고 입력 9개로 학습, JSON은 12개 틀을 유지하고 그 3개만 계수 0 (v1과 성능 같음, 노트북 셀 22–29, MLflow). 버전이 바뀌면 옛 행은 그 버전 모델 파일(`model_files/archive/`, 이름은 `diabetes_risk_v1.json`처럼 `:` → `_`)로 건강 나이, `years`를 설명하고, 파일이 없으면 null (점수와 설명이 같은 모델, 11/27 지연, 성은, 현영). 배포 모델을 바꿀 때 예전 JSON을 git 기록 그대로 보관 폴더로 옮김(다시 만들면 run id, 평균이 달라짐). 모델 JSON(`app/services/prediction/model_files/`)에 절편, 계수(`coefficients`), 평균(`means`)을 입력 이름 키로, 같은 성별 평균(`means_by_sex`: `MALE`, `FEMALE`마다 건강 나이, 요인 7문항, #118)과 `mlflow_run_id`를 같이 저장. 위험 단계 기준값 30 / 60은 서버 코드 상수 |
 | checkup_record_id | null |
-| input_snapshot | `inputs`(변환 전: 설문 값 11개 — height_cm, weight_kg, 가족력 6개, alcohol_frequency, alcohol_amount, smoking_current — + sex(users.gender 그대로)·age) + `model_inputs`(모델에 넣은 값, 변환 후 12개). 예: `{"inputs": {"height_cm": 172.5, "weight_kg": 78.2, "father_diabetes_history": 1, ..., "smoking_current": 8, "sex": "MALE", "age": 45}, "model_inputs": {"sex": 1, "age": 45, "bmi": 26.3, ...}}` |
+| input_snapshot | `inputs`(변환 전: 설문 값 12개 — height_cm, weight_kg, 가족력 6개, alcohol_frequency, alcohol_amount, smoking_current, heated_tobacco(v3부터, v1, v2 행은 마이그레이션 15번이 그 설문 행 값으로 채움) — + sex(users.gender 그대로), age) + `model_inputs`(모델에 넣은 값, 변환 후 12개). 예: `{"inputs": {"height_cm": 172.5, "weight_kg": 78.2, "father_diabetes_history": 1, ..., "smoking_current": 8, "heated_tobacco": 8, "sex": "MALE", "age": 45}, "model_inputs": {"sex": 1, "age": 45, "bmi": 26.3, ...}}` |
 
 **입력 변환**
 - 모델 입력 12개: sex, age, bmi(키·몸무게로 계산), 가족력 6개, alcohol_frequency, alcohol_amount, smoking_current
@@ -572,7 +574,7 @@ S-09(예측 결과), S-10(습관 시뮬레이션) · REQ-PRED-001~004 · 근거:
 | 가족력 6개 | 0 / 1 / 9 / 8 | 1만 1, 0·9·8은 0. 두 모델 모두 6개 |
 | alcohol_frequency | 1~6 / 8 | 8 → 1, 숫자 그대로 |
 | alcohol_amount | 1~5 / 8 | 8 → 0, 숫자 그대로 |
-| smoking_current | 1·2·3 / 8 | 1·2 → 1, 3·8 → 0 |
+| smoking_current + heated_tobacco | 둘 다 1, 2, 3 / 8 | 둘 중 하나라도 1, 2(지금 매일, 가끔)면 1, 아니면 0 (v3, 12/16. v1, v2는 smoking_current만) |
 
 - 원칙: 계수 방향이 진료지침과 반대로 나오면 원인을 확인하고, 데이터 특성(한 시점 조사의 상관관계 등)으로 설명되면 그 변환은 쓰지 않음 (예: 음주 빈도를 범주로 넣으면 금주 시 고혈압 점수가 올라가서 제외)
 - 체중 요인은 factors에 `bmi`로 나옴 (화면 문구 "체중")
@@ -704,7 +706,7 @@ S-09 상세
     { "feature": "father_diabetes_history", "direction": "UP", "years": 5 },
     { "feature": "alcohol_frequency", "direction": "DOWN", "years": -1 }
   ],
-  "model_version": "diabetes_risk:v2",
+  "model_version": "diabetes_risk:v3",
   "changed_inputs": [ { "feature": "weight_kg", "before": 80.0, "after": 78.2, "direction": "DOWN" } ],
   "previous": {
     "id": 40, "score": 37, "level": "CAUTION",
@@ -715,8 +717,8 @@ S-09 상세
   "created_at": "2026-11-19T10:40:00+09:00"
 }
 ```
-- `changed_inputs`: 같은 질환, **이전 설문**의 가장 최근 `MODEL` 행 `input_snapshot.inputs`와 비교한 값 (검진 저장으로 같은 설문에 생긴 행은 건너뜀, 4-1) (설문 값 11개만 비교, sex·age는 제외 — 생일이 지나도 나이가 변화로 안 보이게. 변환 전 값이라 몸무게 등 사용자 단위). "지난번보다 관리 지수가 낮아졌어요" / "높아졌어요"는 아래 `previous.change`로 정하고, 이 값과 같이 보여줌 (REQ-NFR-003, #271)
-  - **그 질환 점수에 들어가는 값만** (모델 계수가 0이 아닌 값, 키·몸무게는 BMI로 셈). v2 고혈압은 당뇨 가족력 3개, v2 당뇨는 고혈압 가족력 3개를 안 쓰므로 빠짐 → 고혈압 카드에 "아버지 당뇨"가 나와 그 값 때문에 낮아진 것처럼 읽히지 않게 (12/1 성은 리뷰). 옛 버전 행은 보관한 그 버전 모델 기준, 모델을 못 찾으면 11개 전부. 화면은 따로 거르지 않음
+- `changed_inputs`: 같은 질환, **이전 설문**의 가장 최근 `MODEL` 행 `input_snapshot.inputs`와 비교한 값 (검진 저장으로 같은 설문에 생긴 행은 건너뜀, 4-1) (설문 값 12개만 비교, sex, age는 제외 — 생일이 지나도 나이가 변화로 안 보이게. 변환 전 값이라 몸무게 등 사용자 단위). "지난번보다 관리 지수가 낮아졌어요" / "높아졌어요"는 아래 `previous.change`로 정하고, 이 값과 같이 보여줌 (REQ-NFR-003, #271)
+  - **그 질환 점수에 들어가는 값만** (모델 계수가 0이 아닌 값, 키, 몸무게는 BMI로 셈). v2 고혈압은 당뇨 가족력 3개, v2 당뇨는 고혈압 가족력 3개를 안 쓰므로 빠짐 → 고혈압 카드에 "아버지 당뇨"가 나와 그 값 때문에 낮아진 것처럼 읽히지 않게 (12/1 성은 리뷰). `heated_tobacco`는 흡연 계수로 셈(v3). 옛 버전 행은 보관한 그 버전 모델 기준, 모델을 못 찾으면 12개 전부. 화면은 따로 거르지 않음
   - `direction` (#271): 그 응답이 위험을 올렸는지. 직전 응답(지금 나이)에서 **그 항목 하나만** 이번 값으로 바꿔 이 행의 모델로 다시 계산한 확률이 오르면 `UP`, 내리면 `DOWN`, 그대로면 `NONE`(가족력 아니요 → 모름처럼 모델 입력이 같거나 계수가 0). 설문 코드는 크기 순서가 아니라서(흡연 3 지금은 안 피움 → 1 매일은 코드가 줄어도 위험은 오름) 코드 차이로 정하지 않음. 모델을 못 찾으면 null. 화면은 `UP` 빨강, `DOWN` 파랑, `NONE`·null은 기본 색
 - `previous.comparable_score`·`previous.change` (#271): 직전 응답을 **지금 나이 + 이 행의 모델**로 다시 계산한 점수와 지금 `score`를 비교. `UP`(높아짐) / `DOWN`(낮아짐) / `SAME`. 나이만 올랐거나(생일) 모델 버전만 바뀐 경우는 응답이 같아서 `SAME` → 화면은 높아짐·낮아짐 문구를 안 띄움. 모델을 못 찾으면 둘 다 null(문구 없음). `previous.score`는 저장된 그때 점수 그대로이고 화면엔 안 씀 (S-09, 추이 카드 모두 숫자 없이 문구 + 달라진 응답만, 12/4 지연)
   - 화면은 `change`가 `UP`·`DOWN`일 때만 문구와 항목 색을 씀. `SAME`·null이면 문구도 색도 안 씀 (`change`는 정수 점수, `direction`은 확률로 정해서 `SAME`인데 항목이 `UP`일 수 있음)
@@ -741,14 +743,14 @@ S-10 · **저장하지 않음** (`risk_predictions`에 행 안 생김)
 
 **요청**
 ```json
-{ "changes": { "weight_kg": 75.0, "alcohol_frequency": 3, "alcohol_amount": 2, "smoking_current": 3 } }
+{ "changes": { "weight_kg": 75.0, "alcohol_frequency": 3, "alcohol_amount": 2, "smoking_current": 3, "heated_tobacco": 3 } }
 ```
-- 바꿀 수 있는 값: `weight_kg`, `alcohol_frequency`, `alcohol_amount`, `smoking_current` (위험도를 바꾸는 생활 요인 = 체중·음주·흡연)
+- 바꿀 수 있는 값: `weight_kg`, `alcohol_frequency`, `alcohol_amount`, `smoking_current`, `heated_tobacco` (위험도를 바꾸는 생활 요인 = 체중, 음주, 흡연). v3(12/16)부터 흡연은 일반담배와 궐련형 전자담배 둘 다라, 하나만 끊고 다른 하나를 계속하면 점수는 그대로
 - 검사 순서: ① 필드 422 → ② 형식 422 → ③ 설문 없음 404 → ④ 해당 여부·음주 규칙 409 (최근 설문과 비교해야 알아서)
   - ① `changes`가 비었거나 그 외 필드가 있으면 **422** `"체중, 음주, 흡연만 바꿔 볼 수 있어요."`
-  - ② 값 범위는 3-1과 같음 (체중 25.0~300.0 소수 한 자리, 음주 빈도 1~6, 음주량 1~5, 현재 흡연 1~3). 비해당 8은 보낼 수 없음. 틀리면 **422**
+  - ② 값 범위는 3-1과 같음 (체중 25.0~300.0 소수 한 자리, 음주 빈도 1~6, 음주량 1~5, 현재 흡연 1~3, 궐련형 전자담배 1~3). 비해당, 사용한 적 없음 8은 보낼 수 없음. 틀리면 **422**
   - ③ 설문이 없으면 **404**
-  - ④ 최근 설문에서 비해당인 문항은 바꿀 수 없음 → **409** `"지금 해당하지 않는 습관은 바꿔 볼 수 없어요."` (예: 음주 경험 "없다"인 사람이 `alcohol_frequency`를 보냄, 흡연한 적 없는 사람이 `smoking_current`를 보냄). S-10 화면은 해당하는 습관만 보여줌
+  - ④ 최근 설문에서 비해당인 문항은 바꿀 수 없음 → **409** `"지금 해당하지 않는 습관은 바꿔 볼 수 없어요."` (예: 음주 경험 "없다"인 사람이 `alcohol_frequency`를 보냄, 흡연한 적 없는 사람이 `smoking_current`를 보냄, 궐련형 전자담배를 사용한 적 없는(8) 사람이 `heated_tobacco`를 보냄). S-10 화면은 해당하는 습관만 보여줌
 - 보낸 값만 최근 설문 값 위에 덮어서 계산. 음주는 3-1 건너뛰기 규칙과 같음
   - 덮은 뒤 음주 빈도가 1이면 양은 서버가 8로 채움. 양을 같이 보내면 **409** `"최근 1년간 술을 마시지 않았다면 한 번 음주량은 보낼 수 없어요."`
   - 최근 설문의 음주 빈도 1을 2 이상으로 바꾸면 `alcohol_amount`도 같이 보내야 함. 없으면 **409** `"한 번에 마시는 양을 골라 주세요."`
@@ -939,6 +941,7 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
 - `weekly_survey_done`: 그 주(월~일, KST)에 가입 설문(`ONBOARDING`)이나 주간 재설문(`WEEKLY`)을 했으면 true. `EDIT`(정보 수정)는 안 셈 (12-3 재설문 알림 기준과 같게). S-11 진입 카드가 "이번 주 설문 완료"로 바뀌는 기준 (12/1). 같은 주에 두 번 해도 막지 않음
 - `week_start`가 월요일이 아니면 422 `"week_start는 그 주 월요일 날짜로 보내 주세요."`. 설문 전이어도 200 (`priority_disease: null`, `latest_risk: []`)
 - `challenge`: 내가 JOINED인 챌린지 중 **그 주에 진행 중이던 것**(8-9 "진행 중 / 지난 챌린지 나누기" 기준: 끝난 날이 그 주 월요일 이후면 넣음, 끝난 날은 `ended_at` 날짜, 없으면 `ends_on`)들의 그 주 `Σ filled ÷ Σ target` (8-11과 같은 계산: 챌린지마다 `filled = min(그 주 체크 수, 개인 목표)`, 개인 목표가 없으면 챌린지 목표). `achievement_rate`는 % 정수를 0.5 올림으로 반올림한 뒤 ÷100 (`achieved_checks × 100 ÷ target_checks`, 23/40 = 57.5% → 0.58). 화면에 %로 보여 줄 땐 `achievement_rate × 100`이 아니라 **`achieved_checks × 100 ÷ target_checks`를 반올림**(기록 탭 #172와 같은 식, 부동소수점 오차 없음). 넣을 챌린지가 없으면 **null** (카드 숨김)
+  - **12/16 확정 (팀장 답변) : "종료 / 혼자 계속"을 고르는 중인 1:1 챌린지(`decision_required = true`)는 고르기 전까지 이 집계에서 뺌** → 8-8 "남은 사람이 고르기". 12/17 구현 (최현영) : 지금 고르는 중이면 어느 `week_start`를 봐도 뺌 (고르고 나면 다시 들어감). 1:1이 있을 때만 참여 상태와 짝꿍 상태를 한 번씩 더 읽음
 - `meal`: 그 주 식단 영양 요약 (REQ-DASH-004, 12/2). 식단을 기록한 날마다 하루 합계(10-3 `daily_total`과 같은 계산: 음식을 고른 식단 `nutrients` 합, null은 0으로 더함)를 내고 그 평균. 기록한 날이 없으면 null
   - `days_logged`: 음식을 고른 식단이 하나라도 있는 날 수 (KST 날짜). 안 찍은 날을 0으로 넣지 않음 (넣으면 평균이 실제보다 낮아짐)
   - `kcal_avg`·`sodium_avg_mg`·`sugar_avg_g`: 하루 평균, 소수 첫째 자리 (0.05는 올림). 나트륨 기준 2,000mg, 당류 기준 100g(10-9 표)과 비교는 화면에서
@@ -951,7 +954,7 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
 S-13~S-17 · REQ-CHAL-001~004, PAIR-001~004 · 근거: erd.dbml, erd.md "짝꿍 챌린지 결정(11/19)", [짝꿍챌린지_구체화_제안.md](짝꿍챌린지_구체화_제안.md)
 
 **공통 원칙**
-- 짝꿍에게 보이는 건 **닉네임 + 날짜별 완료 여부(`checked_on`)뿐**. 건강 수치·검진·위험도·기록은 어떤 응답에도 넣지 않음 (REQ-PAIR-003). 체중 챌린지도 "쟀다/안 쟀다"만
+- 짝꿍(같은 챌린지 참여자)에게 보이는 건 **닉네임 + 합의한 습관의 날짜별 완료 여부(`checked_on`) + 각자의 주간 목표 횟수(`times_per_week`)**. 건강 수치·검진 결과·관리 지수(위험도)·건강 기록은 본인에게만 보이고 어떤 응답에도 넣지 않음 (REQ-PAIR-003, 12/16 팀장 답변으로 주간 목표 횟수 공개 확정). 체중 챌린지도 "쟀다/안 쟀다"만
 - 참여자가 아닌 챌린지·남의 짝꿍 관계는 404
 - 범위: 12/4까지 **혼자(SOLO)·1:1(PAIR)**, 1:N(GROUP)은 그 다음. 같은 API에 `mode`만 추가하는 구조라 12/4 이후 엔드포인트가 늘지 않음
 - **`mode`는 DB에 저장하지 않고 응답에서 계산** (ERD 컬럼 추가 없음): `pair_id`가 있으면 `PAIR` / 아니고 남은 참여자(INVITED·JOINED)가 2명 이상이면 `GROUP` / 그 외 `SOLO` → `continue-solo` 뒤엔 `pair_id`가 비어 `SOLO`로 보임. 8-7 요청의 `mode`는 초대 인원 검사에만 씀
@@ -1041,7 +1044,11 @@ S-13~S-17 · REQ-CHAL-001~004, PAIR-001~004 · 근거: erd.dbml, erd.md "짝꿍 
 - 끊긴 초대의 코드로는 다시 수락할 수 없음 (8-4 409) → 같은 두 사람은 **새 초대**로 다시 짝꿍 (새 `pair_id`, 같은 `pair_key`)
 - 진행 중인 1:1 챌린지: 끊은 사람은 LEFT, 남은 사람은 **"종료 / 혼자 계속"을 직접 고름** (자동으로 계속하지 않음) → 8-8
 - 1:N 챌린지: 끊은 사람만 LEFT, 나머지는 계속 (11/19 확정)
-- **구현 상태 (12/7)**: 위 두 줄(참여자 LEFT, 남은 사람의 종료 / 혼자 계속 선택)은 **아직 구현하지 않음** (8-6은 짝꿍 관계만 ENDED로 바꿈). 지금 8-7 API는 SOLO만 만듦(`pair_id` 없음). **PAIR 챌린지를 열기 전에** 8-7 PAIR 생성·8-8과 같은 후속 작업에서 반드시 구현
+- **구현 상태 (12/15)**: 8-7이 PAIR·GROUP도 만들면서 1:1 연동을 같이 구현함
+  - 구현함 : ACCEPTED를 끊으면 같은 트랜잭션에서 **진행 중**(ACTIVE, 종료일 안 지남)인 그 관계의 1:1 챌린지(`pair_id`)에서 끊은 사람을 LEFT로 (INVITED여도 LEFT). 참여 행·체크·`pair_id`는 남김. 남은 사람은 8-8 "남은 사람이 고르기"(`decision_required`, 종료, `continue-solo`). 종료일이 지났거나 ENDED인 챌린지는 그대로 (지난 목록은 JOINED만 보여서 기록이 사라지지 않게)
+  - 잠금 순서 : `pairs` 행 → 그 챌린지 행들(id 순 `FOR UPDATE`) → 참여 행(`FOR UPDATE`, 그사이 커밋된 수락도 봄). 챌린지 쪽 흐름(체크, join, end, continue-solo)은 챌린지 행만 잠그고 짝꿍 상태는 읽기만 해서 거꾸로 잡는 순서가 없음
+  - 자정 경계 (#434 CodeRabbit) : 챌린지 행 잠금을 기다리는 동안 자정을 넘을 수 있어서, **잠금을 얻은 뒤 KST 시각을 다시 읽어** 챌린지마다 진행 중인지 다시 봄. 그사이 종료일이 지났으면 참여 상태·기록을 바꾸지 않음 (짝꿍 관계는 끊김). LEFT로 바꾼 시각도 이 시각
+  - **아직 아님 (정책 확인 중)** : 1:1에서 호스트가 끊었는데 상대가 아직 INVITED라 남은 JOINED가 0명이 되는 경우(참여 행을 바꾸지 않고 자동 종료도 안 함. 상대는 수락 409, 거절만 가능), **1:N 챌린지 연동 전체**(위 "끊은 사람만 LEFT"와 호스트 넘기기, 1:N 수락 검사), 2-8 탈퇴 연동(같은 함수를 쓰도록 만들어 둠)
 
 ### 8-7. 챌린지 만들기 `POST /api/v1/challenges` → 201
 S-14, S-10 "이걸로 챌린지 만들기"
@@ -1067,26 +1074,36 @@ S-14, S-10 "이걸로 챌린지 만들기"
 | invite_user_ids | SOLO: 빈 배열 / PAIR: 정확히 1명 / GROUP: 1~3명 (나 포함 2~4명) |
 
 **검사**
-- 초대 대상은 모두 **나와 ACCEPTED인 짝꿍**이어야 함 → 아니면 409 `"짝꿍으로 맺은 사람만 초대할 수 있어요."`
+- 초대 인원·중복·본인 (12/15 구현, **422** 보낸 값만 봐도 틀림, 1장 "400 대신 422") : 인원이 위 표와 다르면 SOLO `"혼자 하는 챌린지는 초대할 수 없어요."` / PAIR `"1:1 챌린지는 짝꿍 1명을 초대해 주세요."` / GROUP `"함께하는 챌린지는 짝꿍 1~3명을 초대할 수 있어요."`, 같은 id 두 번 `"같은 짝꿍을 두 번 초대할 수 없어요."`, 내 id `"나는 초대할 수 없어요."`
+- 초대 대상은 모두 **나와 ACCEPTED인 짝꿍**이어야 함 → 아니면 409 `"짝꿍으로 맺은 사람만 초대할 수 있어요."` (한 명이라도 아니면 아무것도 만들지 않음. 없는 사용자도 같음)
+  - 저장 트랜잭션에서 그 `pairs` 행들을 `SELECT … FOR UPDATE`로 잠그고 확인 → 8-6 끊기와 한 줄로 서서, 만드는 도중 끊긴 짝꿍은 초대하지 않음
 - PAIR: 그 짝꿍의 `pairs.id`를 `challenges.pair_id`에 넣음 / GROUP·SOLO: `pair_id = null`
 
 **저장 (한 트랜잭션)**
 1. `challenges` 1행, `status = ACTIVE`, `created_by = 나`
 2. `challenge_participants`: **만든 사람(= 호스트)은 `JOINED` + `joined_at = 지금`**, 초대한 사람은 `INVITED`
-3. 초대 알림 생성 (알림 담당과 맞춤)
+3. 초대 알림 생성 (알림 담당과 맞춤) — **아직 없음 (12/15)** : 알림 저장 모델·API가 아직 없어서 후속. 그 전까지 초대받은 사람은 8-9 목록(INVITED도 보임)에서 확인
 
-응답: 8-9 상세와 같은 형태 + `crisis_notice` (아래)
+**응답 201** (12/16 정리, 모드마다 다름)
+- `SOLO` : `{ id, title, mode: "SOLO", times_per_week, starts_on, ends_on, status: "ACTIVE", participants: [나 1명 (user_id, nickname, status: JOINED, times_per_week, is_me: true)], my_checks: [], crisis_notice }`. 8-9 상세의 `challenge_template_id`·`my_started_on`·`ended_at`·`decision_required`는 **넣지 않음** (필요하면 8-9 상세를 다시 조회)
+- `PAIR`·`GROUP` : 8-9 상세를 그대로 돌려줌 (참여자에 INVITED 포함) + `crisis_notice: null` (위기 표현이면 아래처럼 만들지 않아서 늘 null)
 
 **위기 표현 (REQ-NFR-015, 12/4 지연 결정)**: 사용자가 직접 쓴 `title`에 자해·자살 표현이 있으면 (6-1과 같은 서버 키워드 목록, 템플릿 제목은 검사 안 함)
 - `SOLO`: 나만 보여서 그대로 만들고 201 응답에 `crisis_notice` (6-1과 같은 모양 `{ "title", "message", "phone": "109" }`). 없으면 `null`. 8-9 상세·목록에는 안 붙임
 - `PAIR`·`GROUP`: 제목이 짝꿍에게 보여서 **만들지 않음** → 422 `"함께하는 챌린지 이름은 짝꿍에게 보여서 이 표현은 쓸 수 없어요. 혼자 하기로 만들거나 이름을 바꿔 주세요."` + `code: CRISIS_TITLE_SHARED` + 같은 높이 `crisis_notice` (1장 `AppError`). 다른 검사보다 먼저 봄
 - 서버 로그엔 "위기 표현 안내 1건 (챌린지 제목)"만, 제목은 남기지 않음
 
+**몸에 해로운 목표 (12/16 지연 결정, 직접 만들기 열면서 추가)**: 사용자가 직접 쓴 `title`에 굶기, 단식, 약 끊기처럼 몸에 해로울 수 있는 목표가 있으면 **만들지 않음** → 400 `"건강에 해로울 수 있는 목표라 만들 수 없어요. 식사량이나 약은 의사와 상의해 주세요."` (모든 mode)
+- 서버 키워드 목록(`app/services/challenge_title_rules.py`, 띄어쓰기 지우고 찾음). 템플릿 제목은 검사 안 함
+- 키워드 바로 뒤에 부정(`지않`, `지말`, `안하`, `금지`, `그만`, `멈추` 등)이 붙으면 "하지 않겠다"는 목표라 막지 않음 ("단식하지 않기", "약 끊지 말기", "단식은 금지", #475 지희 리뷰). 사이에는 `하`, `을 하`, `를 하`, `은`, `는`만 올 수 있음. "혈압약 끊고 술 금지"처럼 다른 행동으로 넘어간 뒤의 부정은 그 키워드 것이 아니라 막음 (#475 지희 2차 리뷰). 같은 키워드가 다른 곳에 부정 없이 또 나오면 막음
+- 위기 표현이 같이 있으면 위기 표현 규칙(위)을 먼저 따르고 이 검사는 건너뜀 (109 안내가 우선)
+- 로그엔 "해로운 목표 1건 (챌린지 제목)"만, 제목은 남기지 않음
+
 ### 8-8. 챌린지 초대 수락·거절·나가기·종료 (11/19 확정)
 | API | 누가 | 바뀌는 상태 | 규칙 |
 |---|---|---|---|
-| `POST /api/v1/challenges/{id}/join` | 초대받은 사람 | INVITED → JOINED, `joined_at = 지금` | `times_per_week`(개인 목표)를 같이 보낼 수 있음, 안 보내면 챌린지 기본값 |
-| `POST /api/v1/challenges/{id}/decline` | 초대받은 사람 | INVITED → LEFT | |
+| `POST /api/v1/challenges/{id}/join` | 초대받은 사람 | INVITED → JOINED, `joined_at = 지금` | `times_per_week`(개인 목표)를 같이 보낼 수 있음, 안 보내면 챌린지 기본값. **12/15 구현** : 본문 `{ "times_per_week": 1~7 }`(생략 가능, 범위 밖 422. 12/16부터 strict 정수라 `true`·`false`·숫자 문자열도 422) → 200 + 8-9 상세. 초대받지 않았거나 이미 거절·나감 404 `"챌린지를 찾을 수 없어요."`, 이미 JOINED 409 `"이미 참여 중인 챌린지예요."`, ENDED이거나 `ends_on`이 지남 409 `"이미 끝난 챌린지예요."` (end와 같은 경계, 종료일 당일은 수락 가능). end·체크와 같은 챌린지 행 잠금을 먼저 잡아 end와 한 줄로 섬 |
+| `POST /api/v1/challenges/{id}/decline` | 초대받은 사람 | INVITED → LEFT | **12/15 구현** : 204. 404·409는 join과 같음 (끝난 챌린지의 초대는 거절 가능). 거절하면 내 목록·상세에서 사라지고, 다른 참여자의 상세에는 `LEFT`로 남음 |
 | `POST /api/v1/challenges/{id}/leave` | 참여자 | JOINED → LEFT | 체크 기록은 남김. 1:N 호스트면 아래 "호스트 넘기기", 1:1이면 남은 사람이 고르기 |
 | `PATCH /api/v1/challenges/{id}/me` | 참여자 | 개인 목표 변경 | 1~7, 다음 주 월요일부터 적용 (이번 주 칸 수가 바뀌지 않게) |
 | `PATCH /api/v1/challenges/{id}` | **호스트만** | 제목·기간·기본 횟수 수정 | 그 외 403 `"호스트만 바꿀 수 있어요."` |
@@ -1108,14 +1125,21 @@ POST /api/v1/challenges/{id}/leave
 
 **1:1에서 짝꿍이 끊거나 나갔을 때 — 남은 사람이 고르기**
 - 조건: `pair_id`가 있는 챌린지에서 상대가 LEFT이거나 짝꿍이 ENDED → 목록·상세 응답에 `"decision_required": true`
+  - 12/15 구현 : **내가 JOINED이고 진행 중**(ACTIVE, 종료일 안 지남)일 때만 true. 상대가 초대를 거절(LEFT)해도 같음. 수락을 기다리는 INVITED는 아님
 - 고르기 전엔 체크 불가 (409 `"계속할지 먼저 골라 주세요."`) → 자동으로 계속되지 않게
+  - 12/15 구현 : 새 체크만 막음(이미 한 날을 다시 보내도 409), **체크 취소는 허용**. 검사 위치는 기존 "참여 중·진행 중" 검사 뒤, 날짜 검사 앞
+- **고르는 중인 챌린지의 집계 (12/16 확정, 팀장 답변)**
+  - 고르기(종료 / 혼자 계속) 전까지 **달성률 집계에서 뺌** : 7-3 요약 카드 `challenge`(12/17 구현, 최현영), 챗봇 `challenge_progress` Tool(구현 예정, 담당 이지희, 고르는 중인 챌린지가 있으면 "고르는 중인 챌린지가 있어요" 안내)
+  - **챌린지 목록(8-9)에서는 빼지 않음**. 화면은 `decision_required`로 "종료 / 혼자 계속 고르는 중"을 보여 줌 (필드 그대로 유지)
 
 | 선택 | API | 처리 |
 |---|---|---|
-| 혼자 계속 | `POST /api/v1/challenges/{id}/continue-solo` | `pair_id = null` → 혼자 챌린지로 (참여 기록은 `challenge_participants`에 남음) |
-| 종료 | `POST /api/v1/challenges/{id}/end` | ACTIVE → ENDED (이 경우는 남은 사람이 호스트가 아니어도 허용) |
+| 혼자 계속 | `POST /api/v1/challenges/{id}/continue-solo` | `pair_id = null` → 혼자 챌린지로 (참여 기록은 `challenge_participants`에 남음). **12/15 구현** : 200 + 8-9 상세(`mode: SOLO`). 고른 사람이 호스트가 아니면 `created_by`를 그 사람으로 (혼자 남은 챌린지를 나중에 끝내거나 지울 수 있게). 아직 수락하지 않은 초대(INVITED)는 같은 트랜잭션에서 LEFT로 닫음 (12/16, 그 초대로는 수락할 수 없고 404. 참여 행·체크는 남김). 참여자가 아니면 404 `"챌린지를 찾을 수 없어요."`, 끝났으면 409 `"이미 끝난 챌린지예요."`, 골라야 하는 상태가 아니면 409 `"혼자 계속할 수 있는 상태가 아니에요."` (이 순서) |
+| 종료 | `POST /api/v1/challenges/{id}/end` | ACTIVE → ENDED (이 경우는 남은 사람이 호스트가 아니어도 허용). **12/15 구현** : 골라야 하는 상태가 아닐 때 호스트가 아닌 사람은 그대로 403 |
 
 - 컬럼 추가 없이 "`pair_id`가 남아 있고 상대가 빠졌는지"로 판단
+- 짝꿍 관계가 끝난 1:1 챌린지의 초대는 수락할 수 없음 → join 409 `"짝꿍 관계가 끝나서 참여할 수 없어요."` (12/15, 검사 순서 이미 JOINED → 끝남 → 짝꿍 끝남. 거절은 됨). 1:N 수락 검사는 정책 확인 중
+- 고르기, 체크, join, end, continue-solo는 모두 같은 챌린지 행 잠금을 먼저 잡음 → 8-6 끊기와 한 줄로 섬 (8-6 "구현 상태")
 
 ### 8-9. 챌린지 목록·상세
 `GET /api/v1/challenges?status=ACTIVE` (S-13, 홈 S-12) — 내가 INVITED·JOINED인 것
@@ -1138,9 +1162,11 @@ POST /api/v1/challenges/{id}/leave
     { "user_id": 7, "nickname": "현영", "status": "JOINED", "times_per_week": 2, "is_me": false }
   ],
   "my_checks": ["2026-11-24", "2026-11-26"],
-  "is_owner": true
+  "decision_required": false
 }
 ```
+- 상세 `participants[].times_per_week`는 각자의 주간 목표 횟수 (같은 챌린지 참여자에게 공개, 8장 공통 원칙·REQ-PAIR-003)
+- 상세 `is_owner`는 **아직 응답에 없음 (구현 예정)**. 목록 항목에만 있음 → 아래 "상세 `is_owner`"
 - 화면 순서(11/19 결정): **"이번 주 N회·누적" 먼저, 연속은 아래**
 - `challenge_template_id`: 어느 기본 습관(8-1)으로 만들었는지, 직접 만들었으면 null. S-13 "해 볼 수 있는 챌린지"에서 진행 중인 습관을 뺄 때 씀 (12/4)
 - 연속 = **목표를 채운 주가 몇 주 연속인지**(`streak_weeks`, 11/19 확정). 이번 주는 진행 중이라 지난주까지로 셈
@@ -1160,8 +1186,9 @@ POST /api/v1/challenges/{id}/leave
 - `view` 말고 그 밖의 값(소문자 포함)은 422. 기존 `status` 쿼리는 그대로 둠. 다만 `view`를 안 보내면 `ACTIVE`로 걸러서 **`status=ACTIVE`만 보내던 화면(목록, 홈)도 종료일 지난 챌린지를 더는 안 받음** (이게 목적, 화면 쪽 바꿀 것 없음)
 - 상세(아래)는 `ended_at`과 `my_started_on` 추가. `my_started_on` = 내 실제 참여 시작일, 서버가 `starts_on`과 내 `joined_at` KST 날짜 중 늦은 날로 계산해 줌 (화면이 `joined_at`을 따로 받지 않게, #354 CodeRabbit). 아직 수락 전(INVITED)이면 `joined_at`이 없어서 `null` (참여 기간을 보여 주지 않음). 화면은 `ends_on`이 지났거나 `ended_at`이 있으면 끝난 챌린지로 보여 줌 (#353). 끝난 챌린지 상세에서 보여 줄 것 (1차) : 실제 참여 기간(시작은 `my_started_on`, 끝은 `ended_at` 날짜, 없으면 `ends_on`. #354 CodeRabbit). 시작하기 전에 끝낸 챌린지(끝난 날이 `my_started_on`보다 앞)는 기간을 거꾸로 보여 주지 않고 "시작하기 전에 끝낸 챌린지예요." 한 줄과 "다시 도전하기"만, 누적 실천 횟수, 주별 기록과 목표 채운 주(#353에 있음), **"다시 도전하기"**(S-14 만들기를 같은 습관, 같은 주 목표로 채워서 엶). 시작 전과 참여 기간의 건강 기록 변화는 비교 기준을 정해야 해서 기능 동결(12/20) 뒤 검토
 - **7-3 요약 카드 `challenge`도 같은 기준** (현영 #354 리뷰) : 지금은 `status = ACTIVE`만 보고 목표를 더해서 종료일 지난 챌린지가 분모에 남음. 종료일 지난 것은 빼되, **그 주 월요일 이후에 끝난 챌린지는 그 주까지는 넣음** (월~끝난 날 체크는 진짜 기록이라, 끝난 날은 `ended_at` 날짜, 없으면 `ends_on`). 서버 7-3은 현영
-- 8-8 `end`는 SOLO부터 먼저 (지금 8-7은 SOLO만 만듦). 끝내면 `ENDED`와 `ended_at`, 다음 조회부터 `PAST`로 감
-- 상세 `is_owner` (12/14 초안) : 목록과 같은 값(`created_by`가 나인지). 상세 화면이 "챌린지 끝내기", "챌린지 삭제" 버튼을 호스트에게만 보여 줄 때 씀. 버튼은 같이 하는 사람이 없을 때만, 삭제는 체크가 0개일 때만 보이고, 아니면 끝내기만 보임
+- 8-8 `end`는 SOLO부터 먼저 만들었고(#408), 12/15부터 8-7이 PAIR·GROUP도 만듦. end는 여전히 JOINED가 나 혼자일 때만 (1:1에서 짝꿍이 빠진 뒤 남은 사람의 종료 포함). 끝내면 `ENDED`와 `ended_at`, 다음 조회부터 `PAST`로 감
+- 상세 `decision_required` (12/15) : 목록과 같은 값 (8-8 "남은 사람이 고르기")
+- 상세 `is_owner` (12/14 초안, **구현 예정** : 지금 상세 응답에는 없고 목록 항목에만 있음) : 목록과 같은 값(`created_by`가 나인지). 상세 화면이 "챌린지 끝내기", "챌린지 삭제" 버튼을 호스트에게만 보여 줄 때 씀. 버튼은 같이 하는 사람이 없을 때만, 삭제는 체크가 0개일 때만 보이고, 아니면 끝내기만 보임
 - ERD : `challenges.ended_at` DATETIME null 추가 (8-8 end에서만 채움, 기간 만료는 채우지 않음)
 
 ### 8-10. 완료 체크 (S-12, S-15)
@@ -1972,7 +1999,7 @@ S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatb
 
 **응답 200 (위기 표현)** — 13-2의 `COMPLETED` 본문과 같은 모양, `task_id`는 `null`
 ```json
-{ "task_id": null, "status": "COMPLETED", "answer": "<CRISIS_NOTICE 문구>", "hold_reason": "crisis", "tools": [] }
+{ "task_id": null, "status": "COMPLETED", "answer": "<CRISIS_NOTICE 문구>", "hold_reason": "crisis", "tools": [], "log_type": null }
 ```
 
 ### 13-2. 답 받기 `GET /api/v1/chat/answers/{task_id}` → 200 / 404 ⚕️
@@ -1991,7 +2018,8 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
   "status": "COMPLETED",
   "answer": "12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.\n분석 중인 1끼는 합계에 안 들어갔어요.",
   "hold_reason": null,
-  "tools": ["meal_record"]
+  "tools": ["meal_record"],
+  "log_type": null
 }
 ```
 | 필드 | 값 |
@@ -2000,6 +2028,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | `answer` | 화면에 그대로 보여 줄 문장. LLM 답, 또는 멈출 때 문장(공통 틀 7절): `crisis`, `prompt_attack`, `out_of_scope`, `medical`, `llm_error`는 고정 문장, `no_evidence`, `answer_check_failed`는 Tool의 `fallback_text`로 만든 영역별 문장(고정 문구로 비교하지 않음, 성은 리뷰). `PENDING`, `FAILED`면 `null` |
 | `hold_reason` | 통과면 `null`. 멈추면 공통 틀 7절의 7가지 중 하나 (`crisis`, `prompt_attack`, `out_of_scope`, `medical`, `no_evidence`, `answer_check_failed`, `llm_error`). 화면은 `crisis`일 때만 109 카드 모양으로 바꾸고, 나머지는 `answer`를 그대로 보여 줌 |
 | `tools` | 이번 턴에 부른 Tool 이름 (0~2개). 화면에 글자로 보여 주지는 않고, 마지막 답 아래 다음 행동 버튼(근거 화면, 기록하러 가기, 꼬리 질문)을 고르는 데 씀 (12/16, `frontend/src/components/chat/nextActions.ts`). 디버깅과 화면 테스트에도 씀 |
+| `log_type` | 기록 Tool(`record_review`)을 한 종류로 불렀으면 그 종류(`BLOOD_PRESSURE`, `BLOOD_GLUCOSE`, `STEPS`, `WEIGHT`, `ALCOHOL`, `EXERCISE`, `CONDITION`), 아니면 `null`. 기록이 없어 `no_evidence`여도 내려 줌. 화면이 "기록하러 가기", "기록 탭에서 보기"를 그 기록 화면으로 바로 보내는 데 씀 (12/17, #448 후속). 값은 서버 기록 종류 그대로이고, 화면이 기록 화면 주소(`/records/blood-pressure`처럼 소문자 하이픈)로 바꿔서 씀. `CONDITION`은 기록 화면이 없어서 화면이 정함. 여러 종류를 한 번에 봤거나 다른 Tool만 불렀으면 `null`. 한 턴에 `record_review`를 다른 종류로 두 번 부르면 **첫 종류만** 들어감. 배포 전에 저장된 답도 `null` |
 
 - `FAILED` : 워커 오류(재시도 3번 실패). `answer`는 `null`, 화면은 "지금은 답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요."를 직접 보여 줌. 다시 묻기는 13-1을 새로 부름 (`FAILED`는 하루 횟수에서 빠짐)
 - 응답에 Tool facts, 숫자 대조 결과, 근거 글은 넣지 않음

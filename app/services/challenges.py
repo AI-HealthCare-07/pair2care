@@ -14,28 +14,41 @@ from app.core.exceptions import AppError, ErrorCode
 from app.dtos.challenges import ChallengeCreateRequest, ChallengeView
 from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
 from app.models.challenges import Challenge, ChallengeStatus
+from app.models.pairs import PairStatus
 from app.models.users import User
 from app.repositories.challenge_repository import ChallengeRepository
 from app.repositories.challenge_template_repository import ChallengeTemplateRepository
 from app.services.challenge_progress import MemberWeek, is_week_start, team_progress, week_progress
 from app.services.challenge_rules import (
+    ALREADY_JOINED_DETAIL,
+    DECIDE_FIRST_DETAIL,
+    NOT_PAIR_DETAIL,
     active_week_counts,
     actual_end_date,
     challenge_view,
+    continue_solo_rejection,
+    decision_required,
     end_rejection,
+    invite_rejection,
+    join_rejection,
     kst_iso,
     my_started_on,
     past_end_type,
     past_sort_key,
     past_week_counts,
 )
+from app.services.challenge_title_rules import is_harmful_goal
 from app.services.crisis_notice import crisis_notice_for
+from app.services.pairs import make_pair_key
 
 KST = ZoneInfo("Asia/Seoul")
 # 함께하는 챌린지 제목은 짝꿍에게 보여서 위기 표현이면 만들지 않음 (REQ-NFR-015, 12/4 지연 결정: 거절처럼 안 들리게)
 CRISIS_TITLE_SHARED_DETAIL = (
     "함께하는 챌린지 이름은 짝꿍에게 보여서 이 표현은 쓸 수 없어요. 혼자 하기로 만들거나 이름을 바꿔 주세요."
 )
+
+
+HARMFUL_GOAL_DETAIL = "건강에 해로울 수 있는 목표라 만들 수 없어요. 식사량이나 약은 의사와 상의해 주세요."
 
 
 def week_range_end(week_start: date) -> date:
@@ -64,6 +77,25 @@ def challenge_mode(challenge: Challenge, participants: list[ChallengeParticipant
     return "PAIR" if challenge.pair_id is not None else "GROUP" if active_count > 1 else "SOLO"
 
 
+def is_deciding(
+    challenge: Challenge,
+    user_id: int,
+    statuses: dict[int, ParticipantStatus],
+    pair_statuses: dict[int, PairStatus],
+    today: date,
+) -> bool:
+    """이 챌린지에서 내가 "종료 / 혼자 계속"을 골라야 하는지 (decision_required에 읽은 값을 넘김, 8-8)."""
+    return decision_required(
+        pair_id=challenge.pair_id,
+        pair_status=pair_statuses.get(challenge.pair_id) if challenge.pair_id is not None else None,
+        my_status=statuses[user_id],
+        other_statuses=[participant_status for uid, participant_status in statuses.items() if uid != user_id],
+        challenge_status=challenge.status,
+        ends_on=challenge.ends_on,
+        today=today,
+    )
+
+
 def times_per_week_of(participant: ChallengeParticipant, challenge: Challenge) -> int:
     """참여자별 주간 목표. 따로 정하지 않았으면 챌린지 목표."""
     return participant.times_per_week if participant.times_per_week is not None else challenge.times_per_week
@@ -83,29 +115,40 @@ def streak_weeks(checked_dates: list[date], starts_on: date, week_start: date, t
     return streak
 
 
+def check_title(data: ChallengeCreateRequest) -> dict[str, str] | None:
+    """8-7 직접 쓴 제목 검사. 위기 표현이면 SOLO는 안내를 돌려주고(만들기는 계속) 함께하는 챌린지는 422, 해로운 목표는 400.
+
+    REQ-NFR-015: 함께하는 챌린지는 짝꿍에게 보여서 만들지 않음 (템플릿 제목은 우리가 쓴 글이라 검사하지 않음).
+    SOLO 제한보다 먼저 봐서 PAIR·GROUP에도 안내가 나가게. 위기 표현이 있으면 109 안내가 해로운 목표보다 우선.
+    """
+    crisis_notice = crisis_notice_for(data.title)
+    if crisis_notice is not None:
+        logger.info("위기 표현 안내 1건 (챌린지 제목)")  # 내용은 남기지 않음
+        if data.mode != "SOLO":
+            raise AppError(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,  # 보낸 제목만 봐도 아는 거절 (api.md 1장 12/10)
+                detail=CRISIS_TITLE_SHARED_DETAIL,
+                code=ErrorCode.CRISIS_TITLE_SHARED,
+                extra={"crisis_notice": crisis_notice},
+            )
+        return crisis_notice
+    # 12/16 직접 만들기 : 굶기, 약 끊기 같은 목표는 만들지 않음 (api.md 8-7)
+    if is_harmful_goal(data.title):
+        logger.info("해로운 목표 1건 (챌린지 제목)")  # 내용은 남기지 않음
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=HARMFUL_GOAL_DETAIL)
+    return None
+
+
 class ChallengeService:
     async def create(self, user: User, data: ChallengeCreateRequest) -> dict:
         """8-7. SOLO 챌린지 생성."""
+        crisis_notice = check_title(data)
 
-        # REQ-NFR-015: 직접 쓴 제목에 위기 표현이 있으면 109 안내. 함께하는 챌린지는 짝꿍에게 보여서 만들지 않음
-        # (템플릿 제목은 우리가 쓴 글이라 검사하지 않음). SOLO 제한보다 먼저 봐서 PAIR·GROUP에도 안내가 나가게
-        crisis_notice = crisis_notice_for(data.title)
-        if crisis_notice is not None:
-            logger.info("위기 표현 안내 1건 (챌린지 제목)")  # 내용은 남기지 않음
-            if data.mode != "SOLO":
-                raise AppError(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=CRISIS_TITLE_SHARED_DETAIL,
-                    code=ErrorCode.CRISIS_TITLE_SHARED,
-                    extra={"crisis_notice": crisis_notice},
-                )
-
-        # 1차 PR에서는 SOLO만 지원
-        if data.mode != "SOLO" or data.invite_user_ids:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="현재는 혼자 하는 챌린지만 만들 수 있어요.",
-            )
+        # 8-7 초대 인원(SOLO 0, PAIR 1, GROUP 1~3)·중복·본인은 보낸 값만 봐도 알아서 422.
+        # 짝꿍인지는 DB를 봐야 해서 저장 트랜잭션에서 잠그고 확인 (409)
+        invite_detail = invite_rejection(data.mode, data.invite_user_ids, user.id)
+        if invite_detail is not None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=invite_detail)
 
         now = datetime.now(KST)
         starts_on = data.starts_on or now.date()
@@ -139,6 +182,13 @@ class ChallengeService:
                 status_code=400,
                 detail="챌린지 제목을 입력해 주세요.",
             )
+
+        if data.mode != "SOLO":
+            challenge_id = await self._create_shared(
+                user, data, template_id=template.id if template else None, title=title, starts_on=starts_on
+            )
+            # 응답 = 8-9 상세 + crisis_notice (함께하는 챌린지는 위기 표현이면 위에서 이미 막아서 늘 null)
+            return {**await self.get_detail(user, challenge_id), "crisis_notice": None}
 
         # 챌린지와 참여자를 Repository에서 함께 생성
         challenge = await ChallengeRepository().create_solo(
@@ -218,6 +268,10 @@ class ChallengeService:
         mode = challenge_mode(challenge, participants)
         # 8-9 #354 : 목록과 같은 계산 (이미 읽은 내 참여 행의 joined_at, 수락 전이면 None)
         started_on = my_started_on(challenge.starts_on, membership.joined_at)
+        pair_statuses = await repo.get_pair_statuses([challenge.pair_id] if challenge.pair_id is not None else [])
+        deciding = is_deciding(
+            challenge, user.id, {p.user_id: p.status for p in participants}, pair_statuses, datetime.now(KST).date()
+        )
 
         return {
             "id": challenge.id,
@@ -242,6 +296,8 @@ class ChallengeService:
             "my_checks": [check.checked_on.isoformat() for check in checks],
             "my_started_on": started_on.isoformat() if started_on else None,
             "ended_at": kst_iso(challenge.ended_at),  # 8-8 end로 일찍 끝낸 시각만 (기간 만료는 null)
+            # 8-8 1:1에서 짝꿍이 빠져 "종료 / 혼자 계속"을 골라야 함 (목록과 같은 값, 명세 "목록·상세 응답에")
+            "decision_required": deciding,
         }
 
     async def list_challenges(
@@ -271,6 +327,9 @@ class ChallengeService:
         challenge_ids = [challenge.id for challenge in challenges]
         participants_by_challenge = await repo.list_participants_by_challenge(challenge_ids)
         checked_days_by_challenge = await repo.list_my_checked_days(challenge_ids, user.id)
+        pair_statuses = await repo.get_pair_statuses(
+            [challenge.pair_id for challenge in challenges if challenge.pair_id is not None]
+        )
 
         week_start = today - timedelta(days=today.weekday())
         items = []
@@ -315,7 +374,9 @@ class ChallengeService:
                 "streak_weeks": streak_weeks(checked_dates, challenge.starts_on, week_start, target),
                 "checked_today": today in checked_dates,
                 "is_owner": challenge.created_by_id == user.id,
-                "decision_required": False,
+                "decision_required": is_deciding(
+                    challenge, user.id, {p.user_id: p.status for p in participants}, pair_statuses, today
+                ),
                 # 8-9 #354 두 view 공통 : 기간과 달성 주가 같은 기준이 되게 화면은 my_started_on부터 보여 줌
                 "starts_on": challenge.starts_on.isoformat(),
                 "ends_on": challenge.ends_on.isoformat() if challenge.ends_on else None,
@@ -349,6 +410,21 @@ class ChallengeService:
             raise HTTPException(status_code=404, detail="챌린지를 찾을 수 없어요.")
         return challenge, membership
 
+    @staticmethod
+    async def _is_deciding_locked(
+        repo: ChallengeRepository, challenge: Challenge, user_id: int, today: date, conn: BaseDBAsyncClient
+    ) -> bool:
+        """챌린지 행을 잠근 트랜잭션 안에서 decision_required. 1:1(pair_id 있음)이 아니면 조회 없이 False.
+
+        짝꿍 행은 잠그지 않고 읽기만 (잠금 순서는 8-6 끊기의 pairs → challenges 한 방향).
+        끊기가 커밋된 뒤 이 잠금을 얻었으면 ENDED·LEFT를 보고, 끊기보다 먼저 잠금을 얻었으면 끊기 전 상태로 처리됨
+        """
+        if challenge.pair_id is None:
+            return False
+        statuses = await repo.list_participant_statuses(challenge.id, conn)
+        pair_statuses = await repo.get_pair_statuses([challenge.pair_id], conn)
+        return is_deciding(challenge, user_id, statuses, pair_statuses, today)
+
     async def end(self, user: User, challenge_id: int) -> dict:
         """8-8 end (SOLO 먼저, 정할 것 35) : ACTIVE → ENDED, ended_at = 지금. ends_on·체크 기록은 그대로.
 
@@ -368,11 +444,112 @@ class ChallengeService:
                 user_id=user.id,
                 joined_user_ids=await repo.list_joined_user_ids(challenge_id, conn),
                 today=now.date(),
+                # 1:1에서 짝꿍이 빠져 남은 사람이 "종료"를 고르면 호스트가 아니어도 허용 (8-8)
+                is_deciding=await self._is_deciding_locked(repo, challenge, user.id, now.date(), conn),
             )
             if rejection is not None:
                 status_code, detail = rejection
                 raise HTTPException(status_code=status_code, detail=detail)
             await repo.end_challenge(challenge_id, now, conn)
+        return await self.get_detail(user, challenge_id)
+
+    @staticmethod
+    async def _create_shared(
+        user: User, data: ChallengeCreateRequest, *, template_id: int | None, title: str, starts_on: date
+    ) -> int:
+        """8-7 PAIR·GROUP 저장 (한 트랜잭션) : 초대 대상과의 ACCEPTED 짝꿍 행 잠금 → 하나라도 없으면 409 →
+        챌린지(PAIR면 pair_id) + 호스트 JOINED + 초대 대상 INVITED. 초대 알림은 알림 기능이 생기면 (api.md 8-7 저장 3)
+        """
+        repo = ChallengeRepository()
+        pair_keys = [make_pair_key(user.id, invited_id) for invited_id in data.invite_user_ids]
+        async with in_transaction() as conn:
+            pair_ids = await repo.lock_accepted_pairs(pair_keys, conn)
+            if len(pair_ids) != len(pair_keys):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_PAIR_DETAIL)
+            # 잠금을 얻은 뒤의 시각 (잠금을 기다리는 동안 흐른 시간까지)
+            now = datetime.now(KST)
+            challenge = await repo.create_shared(
+                user_id=user.id,
+                template_id=template_id,
+                title=title,
+                times_per_week=data.times_per_week,
+                starts_on=starts_on,
+                ends_on=data.ends_on,
+                joined_at=now,
+                pair_id=pair_ids[pair_keys[0]] if data.mode == "PAIR" else None,
+                invite_user_ids=data.invite_user_ids,
+                using_db=conn,
+            )
+        return challenge.id
+
+    async def _lock_invitation(
+        self, repo: ChallengeRepository, challenge_id: int, user_id: int, conn: BaseDBAsyncClient
+    ) -> tuple[Challenge, ChallengeParticipant]:
+        """8-8 join·decline 첫 단계 : end·체크와 같은 챌린지 행 잠금 → 내 행. 초대받지 않았거나 LEFT면 404, 이미 JOINED면 409."""
+        challenge, membership = await self._lock_with_membership(repo, challenge_id, user_id, conn)
+        if membership.status == ParticipantStatus.JOINED:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ALREADY_JOINED_DETAIL)
+        return challenge, membership
+
+    async def join(self, user: User, challenge_id: int, times_per_week: int | None) -> dict:
+        """8-8 join : INVITED → JOINED, joined_at = 지금(잠금 뒤), 개인 목표(없으면 챌린지 기본값). 200 상세(8-9).
+
+        챌린지 행을 먼저 잠가서 end와 한 줄로 섬 : end가 먼저면 ENDED를 보고 409, join이 먼저면 end가 JOINED 2명을 보고 409
+        """
+        repo = ChallengeRepository()
+        async with in_transaction() as conn:
+            challenge, membership = await self._lock_invitation(repo, challenge_id, user.id, conn)
+            now = datetime.now(KST)
+            # 1:1만 짝꿍 관계를 다시 봄 (GROUP 수락 검사는 정책 확인 전). 짝꿍 행은 잠그지 않고 읽기만
+            pair_statuses = await repo.get_pair_statuses(
+                [challenge.pair_id] if challenge.pair_id is not None else [], conn
+            )
+            rejection = join_rejection(
+                participant_status=membership.status,
+                challenge_status=challenge.status,
+                ends_on=challenge.ends_on,
+                today=now.date(),
+                is_pair_ended=challenge.pair_id is not None
+                and pair_statuses.get(challenge.pair_id) != PairStatus.ACCEPTED,
+            )
+            if rejection is not None:
+                status_code, detail = rejection
+                raise HTTPException(status_code=status_code, detail=detail)
+            await repo.join_challenge(membership.id, times_per_week, now, conn)
+        return await self.get_detail(user, challenge_id)
+
+    async def decline(self, user: User, challenge_id: int) -> None:
+        """8-8 decline : INVITED → LEFT. 끝난 챌린지의 초대도 거절할 수 있음 (참여가 아니라 정리라서)."""
+        repo = ChallengeRepository()
+        async with in_transaction() as conn:
+            _, membership = await self._lock_invitation(repo, challenge_id, user.id, conn)
+            await repo.decline_invite(membership.id, datetime.now(KST), conn)
+
+    async def continue_solo(self, user: User, challenge_id: int) -> dict:
+        """8-8 continue-solo : 1:1에서 짝꿍이 빠진 뒤 남은 사람이 "혼자 계속"을 고름 → pair_id = null (SOLO로 보임).
+
+        고른 사람이 호스트가 아니면 호스트를 넘김 (12/15 결정 ④, 혼자 남은 챌린지를 나중에 끝낼 수 있게).
+        아직 수락하지 않은 초대(INVITED)는 같은 트랜잭션에서 LEFT로 닫음 : pair_id가 비면 join이 짝꿍 관계를 다시
+        보지 않아서 뒤늦게 수락할 수 있었고, 응답 mode도 SOLO가 아니라 GROUP이 됐음 (#434 CodeRabbit).
+        참여 행·체크·나간 사람 기록은 그대로. 잠금 순서는 챌린지 행 → 참여 행 (end·체크·join과 같음). 200 상세(8-9)
+        """
+        repo = ChallengeRepository()
+        async with in_transaction() as conn:
+            challenge, _ = await self._lock_with_membership(repo, challenge_id, user.id, conn)
+            now = datetime.now(KST)
+            rejection = continue_solo_rejection(
+                challenge_status=challenge.status,
+                ends_on=challenge.ends_on,
+                today=now.date(),
+                is_deciding=await self._is_deciding_locked(repo, challenge, user.id, now.date(), conn),
+            )
+            if rejection is not None:
+                status_code, detail = rejection
+                raise HTTPException(status_code=status_code, detail=detail)
+            for participant in await repo.lock_participants(challenge_id, conn):
+                if participant.status == ParticipantStatus.INVITED:
+                    await repo.mark_left(participant.id, now, conn)
+            await repo.continue_solo(challenge_id, user.id, now, conn)
         return await self.get_detail(user, challenge_id)
 
     async def check(
@@ -408,6 +585,11 @@ class ChallengeService:
                     status_code=400,
                     detail="진행 중인 챌린지만 체크할 수 있어요.",
                 )
+
+            # 8-8 1:1에서 짝꿍이 빠졌으면 "종료 / 혼자 계속"을 고르기 전엔 새 체크를 막음 (자동으로 계속되지 않게).
+            # 체크 취소는 막지 않음 (12/15 결정 ⑥)
+            if await self._is_deciding_locked(repo, challenge, user.id, today, conn):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DECIDE_FIRST_DETAIL)
 
             if target_day < challenge.starts_on or (challenge.ends_on is not None and target_day > challenge.ends_on):
                 raise HTTPException(

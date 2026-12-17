@@ -1,4 +1,3 @@
-from calendar import timegm
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Self
 from uuid import uuid4
@@ -34,6 +33,9 @@ class Token:
                 raise ExpiredTokenError("Token is expired") from err
             except TokenBackendError as err:
                 raise TokenError("Token is invalid") from err
+            # 종류가 다르면 거절 (refresh를 access로, access를 refresh로 쓰지 못하게)
+            if self.payload.get("type") != self.token_type:
+                raise TokenError("Token has wrong type")
         else:
             self.payload = {"type": self.token_type}
             self.set_exp(from_time=self.current_time, lifetime=self.lifetime)
@@ -70,7 +72,7 @@ class Token:
         assert lifetime is not None
 
         dt = from_time + lifetime
-        self.payload["exp"] = timegm(dt.timetuple())
+        self.payload["exp"] = int(dt.timestamp())  # timetuple()은 시간대를 버려서 만료가 9시간 늦어짐
 
     def set_jti(self) -> None:
         self.payload["jti"] = uuid4().hex
@@ -89,7 +91,7 @@ class AccessToken(Token):
 
 class RefreshToken(Token):
     token_type = "refresh"
-    lifetime = timedelta(days=config.REFRESH_TOKEN_EXPIRE_MINUTES)
+    lifetime = timedelta(minutes=config.REFRESH_TOKEN_EXPIRE_MINUTES)
     no_copy_claims = ("type", "exp", "jti")
 
     @property

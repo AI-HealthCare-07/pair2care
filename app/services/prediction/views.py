@@ -89,7 +89,8 @@ def metabolic_to_response(result: MetabolicSyndromeResult | None) -> dict[str, A
 
 
 # 설문 값 → 모델 변수 (키·몸무게는 BMI로 들어감)
-_MODEL_FEATURE_OF: Final = {"height_cm": "bmi", "weight_kg": "bmi"}
+# 궐련형 전자담배는 v3(12/16)부터 일반담배와 합쳐 smoking_current 하나로 들어감 (features.to_smoking_flag)
+_MODEL_FEATURE_OF: Final = {"height_cm": "bmi", "weight_kg": "bmi", "heated_tobacco": "smoking_current"}
 
 
 def used_survey_fields(coefficients: Mapping[str, float]) -> frozenset[str]:

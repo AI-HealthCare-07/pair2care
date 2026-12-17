@@ -101,8 +101,8 @@ class TestChallengeCreateAPI(TestCase):
         assert crisis.json()["crisis_notice"]["phone"] == "109"
         assert calm.json()["crisis_notice"] is None
 
-    async def test_shared_crisis_title_is_400_with_109_notice(self) -> None:
-        """PAIR·GROUP은 제목이 짝꿍에게 보여서 만들지 않고 400 + 109 안내 + code (12/4 지연 결정)."""
+    async def test_shared_crisis_title_is_422_with_109_notice(self) -> None:
+        """PAIR·GROUP은 제목이 짝꿍에게 보여서 만들지 않고 422 + 109 안내 + code (12/4 지연 결정, 12/10 400 → 422)."""
         async with new_client() as client:
             await login(client, "chal-crisis-pair@example.com")
             responses = [
@@ -115,7 +115,7 @@ class TestChallengeCreateAPI(TestCase):
             listed = await client.get(URL)
 
         for response in responses:
-            assert response.status_code == status.HTTP_400_BAD_REQUEST
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
             body = response.json()
             assert body["code"] == "CRISIS_TITLE_SHARED"
             assert body["detail"] == (
@@ -123,3 +123,54 @@ class TestChallengeCreateAPI(TestCase):
             )
             assert body["crisis_notice"]["phone"] == "109"
         assert listed.json()["items"] == []  # 아무것도 만들어지지 않음
+
+
+class TestHarmfulGoalTitle(TestCase):
+    """12/16 직접 만들기 : 굶기, 단식, 약 끊기 같은 목표는 만들지 않음 (api.md 8-7)."""
+
+    async def test_harmful_title_is_400_and_not_saved(self) -> None:
+        async with new_client() as client:
+            await login(client, "chal-harmful@example.com")
+            harmful = await client.post(URL, json={"title": "혈압약 끊어 보기", "times_per_week": 3, "mode": "SOLO"})
+            listed = await client.get(URL)
+
+        assert harmful.status_code == status.HTTP_400_BAD_REQUEST
+        assert (
+            harmful.json()["detail"]
+            == "건강에 해로울 수 있는 목표라 만들 수 없어요. 식사량이나 약은 의사와 상의해 주세요."
+        )
+        assert all(item["title"] != "혈압약 끊어 보기" for item in listed.json()["items"])
+
+    async def test_custom_title_without_template_is_created(self) -> None:
+        async with new_client() as client:
+            await login(client, "chal-custom@example.com")
+            response = await client.post(
+                URL,
+                json={
+                    "challenge_template_id": None,
+                    "title": "단 음료 대신 보리차",
+                    "times_per_week": 4,
+                    "mode": "SOLO",
+                },
+            )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.json()["title"] == "단 음료 대신 보리차"
+
+    async def test_avoiding_harmful_habit_is_created(self) -> None:
+        """해로운 행동을 하지 않겠다는 목표는 만들어짐 (#475 지희 리뷰)."""
+        async with new_client() as client:
+            await login(client, "chal-not-harmful@example.com")
+            response = await client.post(URL, json={"title": "단식하지 않기", "times_per_week": 7, "mode": "SOLO"})
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.json()["title"] == "단식하지 않기"
+
+    async def test_crisis_comes_before_harmful_check(self) -> None:
+        """위기 표현이 같이 있으면 109 안내가 우선 (SOLO는 만들고 안내)."""
+        async with new_client() as client:
+            await login(client, "chal-harmful-crisis@example.com")
+            response = await client.post(URL, json={"title": "죽고 싶어서 굶기", "times_per_week": 3, "mode": "SOLO"})
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.json()["crisis_notice"]["phone"] == "109"

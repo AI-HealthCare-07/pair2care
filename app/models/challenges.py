@@ -51,6 +51,7 @@ class Challenge(models.Model):
 
     # 외래키 id 칸 (Tortoise가 만들어 줌, 타입 검사용 선언만. DB 변경 없음)
     created_by_id: int
+    pair_id: int | None
 
     class Meta:
         table = "challenges"

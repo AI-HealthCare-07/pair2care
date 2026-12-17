@@ -56,7 +56,7 @@ function modelDetail(row: LatestPrediction, factors: Factor[], withPrevious = fa
     score: row.score ?? 0,
     level: row.level,
     factors,
-    model_version: row.disease === 'DIABETES' ? 'diabetes_risk:v2' : 'hypertension_risk:v2',
+    model_version: row.disease === 'DIABETES' ? 'diabetes_risk:v3' : 'hypertension_risk:v3',
     changed_inputs: withPrevious ? [{ feature: 'weight_kg', before: 80.0, after: 78.2 }] : null,
     previous: withPrevious
       ? { id: row.id - 20, score: (row.score ?? 0) + 3, level: row.level, created_at: PREVIOUS_AT, comparable_score: (row.score ?? 0) + 3, change: 'DOWN' }

@@ -87,7 +87,10 @@ const FACTOR_TEXT: Record<string, Record<Factor['direction'], string>> = {
   sibling: { UP: '형제자매 가족력이 있어요', DOWN: '형제자매 가족력이 없어요' },
   alcohol_frequency: { UP: '술 마시는 횟수가 같은 성별 평균보다 많아요', DOWN: '술 마시는 횟수가 같은 성별 평균보다 적어요' },
   alcohol_amount: { UP: '한 번에 마시는 양이 같은 성별 평균보다 많아요', DOWN: '술 마시는 양이 같은 성별 평균보다 적어요' },
-  smoking_current: { UP: '지금 담배를 피워요', DOWN: '지금 담배를 피우지 않아요' },
+  smoking_current: {
+    UP: '지금 담배(궐련형 전자담배 포함)를 피워요',
+    DOWN: '지금 담배(궐련형 전자담배 포함)를 피우지 않아요',
+  },
 }
 
 /**

@@ -15,6 +15,7 @@ from app.models.users import User
 from app.repositories.pair_repository import PairRepository, is_pair_key_conflict
 from app.services.health_log_rules import KST
 from app.services.meal_feedback_rules import as_kst
+from app.services.pair_challenge_exit import leave_pair_challenges
 from app.services.pair_invite_url import invite_url
 
 INVITE_CODE_BYTES: Final = 32  # secrets.token_urlsafe(32) → 43자, 추측 불가능 (api.md 8-2)
@@ -151,7 +152,8 @@ class PairService:
         그다음 화면에서 본 상태(expected_status)와 잠근 뒤 상태가 다르면 409, 바꾸지 않음 (#306: 대기 중 초대를
         취소했는데 그사이 수락됐으면 짝꿍이 해제되던 문제). 404를 먼저 봐서 남의 관계 상태는 드러나지 않음.
         expected_status가 없으면(옛 화면) 비교 없이 잠근 시점 상태대로 처리 → 이 경우엔 #306 경합을 막지 못함.
-        진행 중인 챌린지 참여자 LEFT·남은 사람의 종료/혼자 계속 선택은 8-7 PAIR·8-8과 함께 후속 구현.
+        맺어진 짝꿍(ACCEPTED)을 끊으면 같은 트랜잭션에서 진행 중 1:1 챌린지의 끊은 사람을 LEFT로
+        (잠금 순서 pairs → challenges → 참여 행). 남은 사람은 8-8 decision_required로 "종료 / 혼자 계속"을 고름.
         """
         async with in_transaction() as conn:
             pair = await self._pairs.lock_pair(pair_id, conn)
@@ -163,7 +165,10 @@ class PairService:
                     detail=PAIR_STATUS_CHANGED_DETAIL,
                     code=ErrorCode.PAIR_STATUS_CHANGED,
                 )
-            await self._pairs.end_pair(pair_id, now_kst(), conn)
+            now = now_kst()
+            await self._pairs.end_pair(pair_id, now, conn)
+            if pair["status"] == PairStatus.ACCEPTED:  # 대기 중 초대(PENDING) 취소엔 묶인 챌린지가 없음
+                await leave_pair_challenges(pair_id, user.id, now, conn)
         return {"pair_id": pair_id, "status": PairStatus.ENDED}
 
 

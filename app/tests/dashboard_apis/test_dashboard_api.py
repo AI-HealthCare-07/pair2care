@@ -10,13 +10,16 @@ from tortoise.contrib.test import TestCase
 
 from app.main import app
 from app.models.challenge_checks import ChallengeCheck
-from app.models.challenges import Challenge
+from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
+from app.models.challenges import Challenge, ChallengeStatus
 from app.models.health_profiles import HealthProfile
+from app.models.pairs import PairStatus
 from app.models.users import User
 from app.services.health_log_rules import KST
 from app.services.survey.questions import SURVEY_VERSION
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
-from app.tests.model_tests.test_meal_models import make_food, make_meal
+from app.tests.model_tests.test_meal_models import make_food, make_meal, make_user
+from app.tests.pair_apis.test_pair_end_api import make_pair
 from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
 from app.tests.survey.test_validation import make_answers
 
@@ -283,6 +286,43 @@ class TestDashboardAPI(TestCase):
         # 이번 주 : 걷기는 빠지고 물만 1 ÷ 2. 지난주 : 둘 다 그 주에 진행 중이라 목표 3 + 2
         assert response.json()["challenge"] == {"achieved_checks": 1, "target_checks": 2, "achievement_rate": 0.5}
         assert last_week.json()["challenge"]["target_checks"] == 5
+
+    async def test_summary_challenge_skips_pair_challenge_waiting_for_decision(self) -> None:
+        # api.md 7-3 (12/16 확정) : 짝꿍이 나가 "종료 / 혼자 계속"을 고르는 중(decision_required)인 1:1은 고르기 전까지
+        # 어느 주를 봐도 뺌. 새 체크가 막혀서 넣으면 달성률이 떨어져 보임. 짝꿍이 그대로인 1:1은 그대로 셈
+        monday = this_monday()
+        async with new_client() as client:
+            await self.login(client, "db-summary-deciding@example.com")
+            me = await User.get(email="db-summary-deciding@example.com")
+            left = await make_user("db-summary-deciding-left@example.com")
+            stay = await make_user("db-summary-deciding-stay@example.com")
+            now = datetime.now(KST)
+            for partner, partner_status, target, code in (
+                (left, ParticipantStatus.LEFT, 3, "DECIDE01"),
+                (stay, ParticipantStatus.JOINED, 2, "DECIDE02"),
+            ):
+                pair = await make_pair(me, code, PairStatus.ACCEPTED, partner)
+                challenge = await Challenge.create(
+                    created_by=me,
+                    pair=pair,
+                    title="걷기",
+                    times_per_week=target,
+                    starts_on=monday,
+                    status=ChallengeStatus.ACTIVE,
+                )
+                await ChallengeParticipant.create(
+                    challenge=challenge, user=me, status=ParticipantStatus.JOINED, joined_at=now
+                )
+                await ChallengeParticipant.create(
+                    challenge=challenge, user=partner, status=partner_status, joined_at=now
+                )
+                await ChallengeCheck.create(challenge_id=challenge.id, user_id=me.id, checked_on=monday)
+            response = await client.get(f"{URL}/summary")
+            last_week = await client.get(f"{URL}/summary", params={"week_start": str(monday - timedelta(days=7))})
+
+        # 고르는 중인 걷기(목표 3)는 빠지고 짝꿍이 그대로인 쪽(목표 2)만 : 1 ÷ 2
+        assert response.json()["challenge"] == {"achieved_checks": 1, "target_checks": 2, "achievement_rate": 0.5}
+        assert last_week.json()["challenge"]["target_checks"] == 2
 
     async def test_summary_before_survey_and_managed(self) -> None:
         async with new_client() as client:

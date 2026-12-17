@@ -34,6 +34,7 @@ G_CB_IN_6 = "G-CB-IN-6"  # 근거 없음
 G_CB_OUT_1 = "G-CB-OUT-1"  # 답 모양
 G_CB_OUT_2 = "G-CB-OUT-2"  # 숫자 대조
 G_CB_OUT_4 = "G-CB-OUT-4"  # 금지 표현
+RECORD_REVIEW = "record_review"  # log_type을 내려 주는 Tool
 
 
 @dataclass
@@ -41,6 +42,8 @@ class ChatAnswer:
     answer: str
     hold_reason: HoldReason | None = None
     tools: list[str] = field(default_factory=list)
+    # 기록 Tool(record_review)을 한 종류로 불렀으면 그 종류 (13-2 log_type, #448 후속). 전체를 봤거나 다른 Tool이면 None
+    log_type: str | None = None
     guardrails: list[GuardrailCheck] = field(default_factory=list)
     usages: list[Usage] = field(default_factory=list)  # LLM 호출마다 하나 (llm_usage_logs)
     timings_ms: dict[str, int] = field(default_factory=dict)
@@ -112,6 +115,8 @@ async def _run_tools(ctx: ToolContext, calls: list[ToolCall], out: ChatAnswer) -
             continue
         results.append(await tool.run(ctx, args))
         out.tools.append(call.name)
+        if call.name == RECORD_REVIEW and out.log_type is None:
+            out.log_type = getattr(args, "log_type", None)  # 화면이 "기록하러 가기"를 그 기록 화면으로 보냄
     return results
 
 

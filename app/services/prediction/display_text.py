@@ -50,7 +50,10 @@ _FACTOR_TEXT: Final = {
         "UP": "한 번에 마시는 양이 같은 성별 평균보다 많아요",
         "DOWN": "술 마시는 양이 같은 성별 평균보다 적어요",
     },
-    "smoking_current": {"UP": "지금 담배를 피워요", "DOWN": "지금 담배를 피우지 않아요"},
+    "smoking_current": {
+        "UP": "지금 담배(궐련형 전자담배 포함)를 피워요",
+        "DOWN": "지금 담배(궐련형 전자담배 포함)를 피우지 않아요",
+    },
 }
 # years가 null인 요인(같은 성별 평균을 못 쓴 옛 행)은 체중, 음주 3개만 옛 평균 기준 문장 (labels.ts LEGACY_AVERAGE_TEXT)
 _LEGACY_AVERAGE_TEXT: Final = {
@@ -73,7 +76,7 @@ _CHANGE_TITLE: Final = {
     "UP": f"지난번보다 {INDEX_NAME}가 높아졌어요.",
 }
 
-# 달라진 응답 이름 (riskTrend.ts INPUT_NAME, 설문 값 11개)
+# 달라진 응답 이름 (riskTrend.ts INPUT_NAME, 설문 값 12개)
 _INPUT_NAME: Final = {
     "height_cm": "키",
     "weight_kg": "체중",
@@ -85,7 +88,8 @@ _INPUT_NAME: Final = {
     "sibling_hypertension_history": "형제자매 고혈압",
     "alcohol_frequency": "술 마시는 횟수",
     "alcohol_amount": "한 번에 마시는 양",
-    "smoking_current": "현재 흡연",
+    "smoking_current": "일반담배",
+    "heated_tobacco": "궐련형 전자담배",
 }
 _UNIT: Final = {"height_cm": "cm", "weight_kg": "kg"}
 # 설문 보기 글 (questions.py). 화면 보기(definition.ts)와 같은 글

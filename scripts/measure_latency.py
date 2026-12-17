@@ -193,6 +193,8 @@ def write_targets() -> list[Target]:
                 "binge_frequency": 1,
                 "smoking_lifetime": 2,
                 "smoking_current": 3,
+                "heated_tobacco": 8,  # 17, 18번은 매주 물음 (12/16)
+                "liquid_ecig": 8,
                 "is_hypertension_diagnosed": False,
                 "is_diabetes_diagnosed": False,
             },

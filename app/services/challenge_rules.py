@@ -7,7 +7,9 @@ DB·I/O·await 없는 순수 계산만 (docs/system-design.md "Put pure logic in
 from datetime import date, datetime, timedelta
 
 from app.dtos.challenges import ChallengeView
+from app.models.challenge_participants import ParticipantStatus
 from app.models.challenges import ChallengeStatus
+from app.models.pairs import PairStatus
 from app.services.dashboard_rules import monday_of
 from app.services.meal_feedback_rules import as_kst
 
@@ -25,18 +27,117 @@ def end_rejection(
     user_id: int,
     joined_user_ids: list[int],
     today: date,
+    is_deciding: bool = False,
 ) -> tuple[int, str] | None:
     """8-8 end를 거절할 이유 (상태 코드, 문구). 끝낼 수 있으면 None.
 
     순서(구현 제안) : 호스트 아님 403 → 이미 끝남 409(ENDED이거나 종료일 지남) → 나 말고 JOINED 있음 409.
     종료일 당일은 아직 진행 중이라 끝낼 수 있음 (8-9와 같은 경계). 같이 하는 사람은 JOINED만 봄 (명세 "JOINED가 나 혼자일 때만")
+    is_deciding : 1:1에서 짝꿍이 빠져 남은 사람이 골라야 하는 상태 → 호스트가 아니어도 종료 허용 (8-8 "남은 사람이 고르기")
     """
-    if created_by_id != user_id:
+    if created_by_id != user_id and not is_deciding:
         return 403, HOST_ONLY_END_DETAIL
     if challenge_status != ChallengeStatus.ACTIVE or (ends_on is not None and ends_on < today):
         return 409, ALREADY_ENDED_DETAIL
     if any(joined_id != user_id for joined_id in joined_user_ids):
         return 409, TOGETHER_CANNOT_END_DETAIL
+    return None
+
+
+# 8-7 PAIR·GROUP 초대 검사. 명세는 인원만 정함 → 문구는 기존 만들기 검사와 같은 말투 (구현 제안).
+# 인원·중복·본인은 422(보낸 값 잘못), 짝꿍 아님은 409(저장된 관계와 비교, api.md 1장 "400 대신 422")
+NOT_PAIR_DETAIL = "짝꿍으로 맺은 사람만 초대할 수 있어요."
+INVITE_SOLO_DETAIL = "혼자 하는 챌린지는 초대할 수 없어요."
+INVITE_PAIR_COUNT_DETAIL = "1:1 챌린지는 짝꿍 1명을 초대해 주세요."
+INVITE_GROUP_COUNT_DETAIL = "함께하는 챌린지는 짝꿍 1~3명을 초대할 수 있어요."
+INVITE_DUPLICATE_DETAIL = "같은 짝꿍을 두 번 초대할 수 없어요."
+INVITE_SELF_DETAIL = "나는 초대할 수 없어요."
+INVITE_COUNT_RANGE = {"SOLO": (0, 0), "PAIR": (1, 1), "GROUP": (1, 3)}  # GROUP은 나 포함 2~4명 (api.md 8-7)
+INVITE_COUNT_DETAIL = {"SOLO": INVITE_SOLO_DETAIL, "PAIR": INVITE_PAIR_COUNT_DETAIL, "GROUP": INVITE_GROUP_COUNT_DETAIL}
+# 8-8 join·decline
+ALREADY_JOINED_DETAIL = "이미 참여 중인 챌린지예요."
+PAIR_ENDED_JOIN_DETAIL = "짝꿍 관계가 끝나서 참여할 수 없어요."  # 12/15 결정 ⑨
+# 8-8 남은 사람이 고르기 (체크 문구는 명세, continue-solo 문구는 12/15 결정 ⑤)
+DECIDE_FIRST_DETAIL = "계속할지 먼저 골라 주세요."
+NOT_DECIDING_DETAIL = "혼자 계속할 수 있는 상태가 아니에요."
+
+
+def invite_rejection(mode: str, invite_user_ids: list[int], user_id: int) -> str | None:
+    """8-7 초대 목록 검사 (짝꿍인지는 DB에서 따로). 문제가 있으면 422 문구, 없으면 None.
+
+    순서 : 인원(보낸 그대로 셈) → 중복 → 본인
+    """
+    low, high = INVITE_COUNT_RANGE[mode]
+    if not low <= len(invite_user_ids) <= high:
+        return INVITE_COUNT_DETAIL[mode]
+    if len(set(invite_user_ids)) != len(invite_user_ids):
+        return INVITE_DUPLICATE_DETAIL
+    if user_id in invite_user_ids:
+        return INVITE_SELF_DETAIL
+    return None
+
+
+def join_rejection(
+    *,
+    participant_status: ParticipantStatus,
+    challenge_status: ChallengeStatus,
+    ends_on: date | None,
+    today: date,
+    is_pair_ended: bool = False,
+) -> tuple[int, str] | None:
+    """8-8 join을 거절할 이유. 수락할 수 있으면 None.
+
+    순서 : 이미 JOINED 409 → 끝남(ENDED·종료일 지남, end와 같은 경계) 409 → PAIR의 짝꿍 관계가 끝남 409.
+    is_pair_ended는 1:1(pair_id 있음)만 봄. GROUP 수락 검사는 정책 확인 전이라 넘기지 않음
+    """
+    if participant_status == ParticipantStatus.JOINED:
+        return 409, ALREADY_JOINED_DETAIL
+    if challenge_status != ChallengeStatus.ACTIVE or (ends_on is not None and ends_on < today):
+        return 409, ALREADY_ENDED_DETAIL
+    if is_pair_ended:
+        return 409, PAIR_ENDED_JOIN_DETAIL
+    return None
+
+
+def decision_required(
+    *,
+    pair_id: int | None,
+    pair_status: PairStatus | None,
+    my_status: ParticipantStatus,
+    other_statuses: list[ParticipantStatus],
+    challenge_status: ChallengeStatus,
+    ends_on: date | None,
+    today: date,
+) -> bool:
+    """1:1에서 남은 사람이 "종료 / 혼자 계속"을 골라야 하는지 (api.md 8-8, 컬럼 없이 pair_id와 상대 상태로 판단).
+
+    pair_id가 있고, 내가 JOINED이고, 진행 중(ACTIVE, 종료일 안 지남)이고, 상대가 LEFT이거나 짝꿍이 ACCEPTED가 아님.
+    continue-solo는 pair_id를 비워서, 종료는 ENDED가 돼서 다시 false
+    """
+    if pair_id is None or my_status != ParticipantStatus.JOINED:
+        return False
+    if challenge_status != ChallengeStatus.ACTIVE or (ends_on is not None and ends_on < today):
+        return False
+    return pair_status != PairStatus.ACCEPTED or ParticipantStatus.LEFT in other_statuses
+
+
+def leaves_on_pair_end(leaver_status: ParticipantStatus, other_statuses: list[ParticipantStatus]) -> bool:
+    """8-6 짝꿍 끊기 때 끊은 사람을 진행 중 1:1 챌린지에서 LEFT로 바꾸는지.
+
+    끊은 사람이 INVITED·JOINED이고 상대가 JOINED일 때만 (12/15 결정 ②, INVITED가 끊어도 LEFT).
+    상대가 INVITED·LEFT라 남은 JOINED가 0명이 되는 경우는 정책 확인 전이라 바꾸지 않음 (자동 종료도 하지 않음)
+    """
+    return leaver_status != ParticipantStatus.LEFT and ParticipantStatus.JOINED in other_statuses
+
+
+def continue_solo_rejection(
+    *, challenge_status: ChallengeStatus, ends_on: date | None, today: date, is_deciding: bool
+) -> tuple[int, str] | None:
+    """8-8 continue-solo를 거절할 이유. 순서 : 끝남 409 → 골라야 하는 상태가 아님 409 (12/15 결정 ⑤)."""
+    if challenge_status != ChallengeStatus.ACTIVE or (ends_on is not None and ends_on < today):
+        return 409, ALREADY_ENDED_DETAIL
+    if not is_deciding:
+        return 409, NOT_DECIDING_DETAIL
     return None
 
 

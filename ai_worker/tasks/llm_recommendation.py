@@ -173,7 +173,7 @@ _REASON_TEXT = {
     "is_diabetes_diagnosed": "설문에서 당뇨병을 진단받았다고 답해서 골랐어요.",
     "has_zero_walk_days": "최근 한 주 걸은 날이 0일이라 골랐어요.",
     "has_walk_days": "요즘 걷기를 잘 이어 가고 있어서 골랐어요.",
-    "is_current_smoker": "설문에서 담배를 피운다고 답해서 골랐어요.",
+    "is_current_smoker": "설문에서 담배나 전자담배를 피운다고 답해서 골랐어요.",
     "has_fewer_strength_days": "근력 운동이 주 2일보다 적어서 골랐어요.",
     "has_short_weekday_sleep": "평일 잠이 7시간보다 짧아서 골랐어요.",
     "has_reported_alcohol": "설문에서 한 달에 한 번 이상 술을 마신다고 답해서 골랐어요.",
