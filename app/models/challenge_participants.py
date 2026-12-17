@@ -37,6 +37,9 @@ class ChallengeParticipant(models.Model):
     created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)
 
+    # 외래키 id 칸 (Tortoise가 만들어 줌, 타입 검사용 선언만. DB 변경 없음)
+    user_id: int
+
     class Meta:
         table = "challenge_participants"
         unique_together = (("challenge_id", "user_id"),)

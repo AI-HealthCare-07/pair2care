@@ -101,8 +101,8 @@ class TestChallengeCreateAPI(TestCase):
         assert crisis.json()["crisis_notice"]["phone"] == "109"
         assert calm.json()["crisis_notice"] is None
 
-    async def test_shared_crisis_title_is_400_with_109_notice(self) -> None:
-        """PAIR·GROUP은 제목이 짝꿍에게 보여서 만들지 않고 400 + 109 안내 + code (12/4 지연 결정)."""
+    async def test_shared_crisis_title_is_422_with_109_notice(self) -> None:
+        """PAIR·GROUP은 제목이 짝꿍에게 보여서 만들지 않고 422 + 109 안내 + code (12/4 지연 결정, 12/10 400 → 422)."""
         async with new_client() as client:
             await login(client, "chal-crisis-pair@example.com")
             responses = [
@@ -115,7 +115,7 @@ class TestChallengeCreateAPI(TestCase):
             listed = await client.get(URL)
 
         for response in responses:
-            assert response.status_code == status.HTTP_400_BAD_REQUEST
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
             body = response.json()
             assert body["code"] == "CRISIS_TITLE_SHARED"
             assert body["detail"] == (

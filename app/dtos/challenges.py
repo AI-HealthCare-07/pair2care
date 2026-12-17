@@ -4,7 +4,7 @@ from datetime import date
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 
 class ChallengeView(StrEnum):
@@ -22,6 +22,15 @@ class ChallengeCreateRequest(BaseModel):
     ends_on: date | None = None
     mode: Literal["SOLO", "PAIR", "GROUP"]
     invite_user_ids: list[int] = Field(default_factory=list)
+
+
+class ChallengeJoinRequest(BaseModel):
+    """8-8 join. 개인 목표(1~7), 안 보내면 챌린지 기본값.
+
+    strict 정수 : JSON true·false를 1·0으로 바꿔 받지 않음 (#434 CodeRabbit). 숫자 문자열("3")도 422
+    """
+
+    times_per_week: StrictInt | None = Field(default=None, ge=1, le=7)
 
 
 class ChallengeCheckRequest(BaseModel):
