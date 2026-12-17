@@ -24,7 +24,7 @@
 .record-tabs-wrap::after { right: 0; border-radius: 0 14px 14px 0; background: linear-gradient(to left, #e8eaf8 40%, rgba(232, 234, 248, 0)); }
 .record-tabs-wrap.has-left::before,
 .record-tabs-wrap.has-right::after { opacity: 1; }
-.record-tabs__more { position: absolute; z-index: 1; top: 50%; right: 6px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--color-surface); color: var(--color-primary); box-shadow: 0 1px 4px rgba(24, 33, 77, 0.18); transform: translateY(-50%); cursor: pointer; }
+.record-tabs__more { position: absolute; z-index: var(--z-content); top: 50%; right: 6px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--color-surface); color: var(--color-primary); box-shadow: 0 1px 4px rgba(24, 33, 77, 0.18); transform: translateY(-50%); cursor: pointer; }
 .record-tabs__more--left { right: auto; left: 6px; }
 .record-tabs {
   display: flex;

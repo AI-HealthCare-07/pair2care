@@ -13,11 +13,15 @@ export default function RequireAuth() {
   const { state, reload } = useAuth()
   const { pathname, search } = useLocation()
 
+  // index.html의 시작 화면과 같은 모양 (스타일도 index.html). 불러오면 바로 다음 화면으로 넘어감
   if (state.status === 'loading')
     return (
-      <p className="auth-status" role="status">
-        불러오는 중이에요.
-      </p>
+      <div className="splash" role="status">
+        <img src="/icon-192.png" alt="" />
+        <p>
+          Pair <b>n</b> Care<span className="ui-visually-hidden"> 불러오는 중이에요.</span>
+        </p>
+      </div>
     )
   if (state.status === 'error')
     return (
