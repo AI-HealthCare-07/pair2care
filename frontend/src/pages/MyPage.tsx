@@ -9,6 +9,8 @@ import { ApiError } from '../api/client'
 import { getConsents, saveConsent } from '../api/consents'
 import type { HealthProfile } from '../api/healthProfiles'
 import { healthProfilesApi } from '../api/healthProfilesApi'
+import { termsPath } from '../auth/termsRoute'
+import { TERMS_TEXT } from '../auth/termsText'
 import { useAuth } from '../auth/useAuth'
 import Button from '../components/common/Button'
 import Checkbox from '../components/common/Checkbox'
@@ -262,6 +264,19 @@ export default function MyPage() {
             </Button>
           </>
         )}
+      </section>
+      {/* 가입 때 동의한 약관 전문을 다시 보기 (12/17) */}
+      <section className="home-card" aria-labelledby="my-terms-title">
+        <h2 id="my-terms-title" className="home-section-title">
+          약관
+        </h2>
+        <ul className="my-terms">
+          {(['TERMS', 'PRIVACY', 'SENSITIVE_HEALTH', 'MODEL_IMPROVEMENT'] as const).map((agreement) => (
+            <li key={agreement}>
+              <Link to={termsPath(agreement)}>{TERMS_TEXT[agreement].title}</Link>
+            </li>
+          ))}
+        </ul>
       </section>
       <section className="home-card" aria-labelledby="my-account-title">
         <h2 id="my-account-title" className="home-section-title">

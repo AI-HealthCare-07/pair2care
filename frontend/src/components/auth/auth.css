@@ -36,7 +36,6 @@
 .auth__term .ui-check { flex: 1; }
 .auth__view { flex-shrink: 0; padding: 0; border: 0; background: none; color: var(--color-muted); font: inherit; font-size: 15px; line-height: 22px; cursor: pointer; }
 .auth__view:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-.auth__term-body { margin: -6px 0 0 38px; font-size: 15px; line-height: 22px; color: var(--color-muted); }
 
 /* 서버 오류 안내: color/warn, 가운데 정렬 15px */
 .auth__alert { margin: 0; font-size: 15px; line-height: 22px; color: var(--color-warn); text-align: center; }
@@ -60,3 +59,23 @@
 .start__actions { display: flex; flex-direction: column; gap: 16px; padding-top: 16px; }
 .start .ui-btn--ghost { font-weight: 700; }
 .start__note { margin: 0; font-size: 14px; line-height: 20px; color: var(--color-muted); text-align: center; }
+
+/* ───── 약관 전문 (TermDocumentView, TermsModal, TermsPage, 12/17) ───── */
+.terms-doc { display: grid; gap: 20px; font-size: 15px; line-height: 1.6; color: var(--color-text); }
+.terms-doc__section { display: grid; gap: 6px; }
+.terms-doc__section p { margin: 0; }
+.terms-doc__title { margin: 0; font-size: 16px; font-weight: 700; }
+/* 민감정보, 보유 기간 : 굵게 + 색 바탕 (고시 4조) */
+.terms-doc__section.is-emphasis { padding: 12px 14px; border-radius: 12px; background: var(--color-warn-bg); color: var(--color-warn-text); font-weight: 700; }
+.terms-doc__section.is-emphasis .terms-doc__title { color: var(--color-warn-text); }
+
+.terms-modal[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 16px; }
+.terms-modal { box-sizing: border-box; width: min(400px, calc(100% - 32px)); max-height: min(640px, calc(100dvh - 48px)); margin: auto; padding: 22px 20px 20px; border: 0; border-radius: 20px; background: var(--color-surface); color: var(--color-text); box-shadow: 0 16px 40px -12px rgba(20, 26, 64, 0.35); }
+.terms-modal::backdrop { background: rgba(20, 26, 64, 0.45); }
+.terms-modal__title { margin: 0; font-size: 19px; text-wrap: balance; }
+.terms-modal__body { overflow-y: auto; overscroll-behavior: contain; padding: 2px 6px 2px 2px; border-radius: 8px; }
+.terms-modal__body:focus { outline: none; }
+.terms-modal__body:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+.terms-screen { max-width: 375px; min-height: 100dvh; margin: 0 auto; background: var(--color-surface); }
+.terms-screen__body { padding: 16px 20px 40px; }

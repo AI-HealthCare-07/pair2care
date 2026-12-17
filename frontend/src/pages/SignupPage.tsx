@@ -14,6 +14,7 @@ import { moveRadioFocus } from '../components/common/radioKeys'
 import { signup, TERMS_VERSION, type Agreement, type Gender } from '../api/auth'
 import { ApiError } from '../api/client'
 import { useAuth } from '../auth/useAuth'
+import TermsModal from '../components/auth/TermsModal'
 import { AlertIcon } from '../components/common/UiIcons'
 
 // 서버 규칙과 같음 (api.md 2-1): 8자 이상, 영문·숫자·특수문자(키보드 기호) 각 1개 이상, 공백·한글 안 됨
@@ -21,17 +22,12 @@ const PASSWORD_RULE = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[!-/:-@[-`{-~])[!-~]{8,}$/
 const EMAIL_RULE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PASSWORD_HINT = '8자 이상, 영문+숫자+특수문자(!@#$ 등)'
 
-const TERMS: { key: Agreement; label: string; required: boolean; detail?: string }[] = [
+const TERMS: { key: Agreement; label: string; required: boolean }[] = [
   { key: 'TERMS', label: '(필수) 이용약관', required: true },
   { key: 'PRIVACY', label: '(필수) 개인정보 수집 및 이용', required: true },
   { key: 'SENSITIVE_HEALTH', label: '(필수) 건강정보(민감정보) 처리', required: true },
   // 기본 해제, 안 해도 가입됨. 마이에서 켜고 끌 수 있음 (2-6, docs/feedback-loop.md)
-  {
-    key: 'MODEL_IMPROVEMENT',
-    label: '(선택) 예측 모델 개선에 내 데이터 활용',
-    required: false,
-    detail: '동의한 뒤의 설문과 검진만 이름 없이 학습에 사용해요. 마이에서 언제든 체크를 해제할 수 있어요.',
-  },
+  { key: 'MODEL_IMPROVEMENT', label: '(선택) 예측 모델 개선에 내 데이터 활용', required: false },
 ]
 const NONE_AGREED: Record<Agreement, boolean> = { TERMS: false, PRIVACY: false, SENSITIVE_HEALTH: false, MODEL_IMPROVEMENT: false }
 
@@ -344,18 +340,19 @@ export default function SignupPage() {
               <button
                 type="button"
                 className="auth__view"
-                aria-expanded={openTerm === t.key}
-                onClick={() => setOpenTerm(openTerm === t.key ? null : t.key)}
+                aria-haspopup="dialog"
+                aria-label={`${t.label} 전문 보기`}
+                onClick={() => setOpenTerm(t.key)}
               >
                 보기
               </button>
             </div>
-            {/* shortcut: 필수 약관 전문이 아직 없음. 전문이 정해지면 이 자리에 내용(또는 모달)을 넣음 */}
-            {openTerm === t.key && <p className="auth__term-body">{t.detail ?? '약관 전문은 준비 중이에요.'}</p>}
           </div>
         ))}
         {errors.terms && <p className="auth__hint is-error" role="alert">{errors.terms}</p>}
       </div>
+      {/* 전문은 다른 화면으로 넘어가지 않고 모달로 : 넘어가면 입력한 값이 날아감 (12/17) */}
+      {openTerm && <TermsModal agreement={openTerm} onClose={() => setOpenTerm(null)} />}
     </AuthLayout>
   )
 }
