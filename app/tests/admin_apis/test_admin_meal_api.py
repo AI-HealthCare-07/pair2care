@@ -14,7 +14,7 @@ from app.models.foods import Food
 from app.models.meal_labels import MealLabel
 from app.models.meals import Meal, MealStatus
 from app.models.user_consents import Agreement, UserConsent
-from app.models.users import User
+from app.models.users import AdminRole, User
 from app.services import admin_meals
 from app.services.health_log_rules import KST
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
@@ -38,10 +38,10 @@ def new_client() -> AsyncClient:
 
 
 class TestAdminMealAPI(TestCase):
-    async def login(self, client: AsyncClient, email: str, *, admin: bool = False) -> User:
+    async def login(self, client: AsyncClient, email: str, *, role: AdminRole | None = None) -> User:
         await client.post("/api/v1/auth/signup", json=make_signup_data(email))
-        if admin:
-            await User.filter(email=email).update(is_admin=True)
+        if role is not None:
+            await User.filter(email=email).update(admin_role=role)
         response = await client.post("/api/v1/auth/login", json={"email": email, "password": DEFAULT_PASSWORD})
         client.headers["Authorization"] = f"Bearer {response.json()['access_token']}"
         return await User.get(email=email)
@@ -70,16 +70,31 @@ class TestAdminMealAPI(TestCase):
         }
         return await Meal.create(user=user, **(defaults | values))
 
-    async def test_non_admin_gets_403(self) -> None:
+    async def test_member_and_viewer_get_403(self) -> None:
+        """일반 회원과 조회 관리자(집계만)는 사진 목록, 라벨 모두 403 (12/17 권한 개편안)."""
         owner = await self.make_user("owner-403@example.com")
         meal = await self.make_meal(owner)
-        async with new_client() as client:
-            await self.login(client, "normal@example.com")
-            list_response = await client.get(URL)
-            put_response = await client.put(f"{URL}/{meal.id}/label", json={"name": "쫀득이"})
-        for response in (list_response, put_response):
-            assert response.status_code == status.HTTP_403_FORBIDDEN
+        for email, role in (("normal@example.com", None), ("viewer@example.com", AdminRole.VIEWER)):
+            async with new_client() as client:
+                await self.login(client, email, role=role)
+                list_response = await client.get(URL)
+                put_response = await client.put(f"{URL}/{meal.id}/label", json={"name": "쫀득이"})
+            for response in (list_response, put_response):
+                assert response.status_code == status.HTTP_403_FORBIDDEN
+                assert response.json() == {"detail": "이 기능을 쓸 권한이 없어요."}
         assert not await MealLabel.exists()
+
+    async def test_super_admin_can_label_and_revoked_role_is_blocked_next_request(self) -> None:
+        """총괄도 라벨을 달 수 있음. 역할을 회수하면 같은 로그인(토큰)으로도 다음 요청부터 403."""
+        owner = await self.make_user("owner-super@example.com")
+        meal = await self.make_meal(owner)
+        async with new_client() as client:
+            admin = await self.login(client, "super@example.com", role=AdminRole.SUPER_ADMIN)
+            first = await client.put(f"{URL}/{meal.id}/label", json={"name": "쫀득이"})
+            await User.filter(id=admin.id).update(admin_role=None)
+            after_revoke = await client.get(URL)
+        assert first.status_code == status.HTTP_200_OK
+        assert after_revoke.status_code == status.HTTP_403_FORBIDDEN
 
     async def test_list_shows_only_consented_finished_meals_without_user_info(self) -> None:
         """동의 켠 사람의 COMPLETED, FAILED만. 동의 안 함, 철회, 분석 중은 빠짐. 회원 정보 필드 없음."""
@@ -101,7 +116,7 @@ class TestAdminMealAPI(TestCase):
         await self.make_meal(never, candidates=candidates)
 
         async with new_client() as client:
-            await self.login(client, "admin-list@example.com", admin=True)
+            await self.login(client, "admin-list@example.com", role=AdminRole.ADMIN)
             response = await client.get(URL)
 
         assert response.status_code == status.HTTP_200_OK
@@ -130,7 +145,7 @@ class TestAdminMealAPI(TestCase):
         kimbap = await self.make_food("김밥")
 
         async with new_client() as client:
-            admin = await self.login(client, "admin-label@example.com", admin=True)
+            admin = await self.login(client, "admin-label@example.com", role=AdminRole.ADMIN)
             first = await client.put(f"{URL}/{jjondeugi_photo.id}/label", json={"name": "  쫀득이  "})
             second = await client.put(f"{URL}/{jjondeugi_photo.id}/label", json={"name": "김밥", "food_id": kimbap.id})
             unlabeled = (await client.get(URL)).json()["items"]
@@ -156,7 +171,7 @@ class TestAdminMealAPI(TestCase):
         pending = await self.make_meal(owner, status=MealStatus.PENDING)
 
         async with new_client() as client:
-            await self.login(client, "admin-bad@example.com", admin=True)
+            await self.login(client, "admin-bad@example.com", role=AdminRole.ADMIN)
             blank = await client.put(f"{URL}/{meal.id}/label", json={"name": "   "})
             too_long = await client.put(f"{URL}/{meal.id}/label", json={"name": "가" * 51})
             no_food = await client.put(f"{URL}/{meal.id}/label", json={"name": "쫀득이", "food_id": 999999})
@@ -176,7 +191,7 @@ class TestAdminMealAPI(TestCase):
         meals = [await self.make_meal(owner) for _ in range(3)]
         with patch.object(admin_meals, "PAGE_SIZE", 2):
             async with new_client() as client:
-                await self.login(client, "admin-page@example.com", admin=True)
+                await self.login(client, "admin-page@example.com", role=AdminRole.ADMIN)
                 first = (await client.get(URL)).json()
                 second = (await client.get(URL, params={"before_id": first["next_before_id"]})).json()
 

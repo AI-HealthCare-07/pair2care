@@ -1,10 +1,10 @@
-"""14장 백오피스 API (api.md 14-1, 14-2). 관리자(users.is_admin)만, 아니면 403."""
+"""14장 백오피스 API (api.md 14-1, 14-2). 총괄, 운영 관리자만 (조회 관리자, 일반 회원은 403)."""
 
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 
-from app.dependencies.security import get_admin_user
+from app.dependencies.security import get_operator
 from app.dtos.admin import LabeledFilter, MealLabelRequest
 from app.models.users import User
 from app.services.admin_meals import AdminMealService
@@ -14,7 +14,7 @@ admin_router = APIRouter(prefix="/admin", tags=["admin"])
 
 @admin_router.get("/meals")
 async def list_meals(
-    _admin: Annotated[User, Depends(get_admin_user)],
+    _admin: Annotated[User, Depends(get_operator)],
     service: Annotated[AdminMealService, Depends(AdminMealService)],
     labeled: Annotated[LabeledFilter, Query()] = LabeledFilter.UNLABELED,
     before_id: Annotated[int | None, Query(ge=1)] = None,
@@ -27,7 +27,7 @@ async def list_meals(
 async def put_meal_label(
     meal_id: int,
     data: MealLabelRequest,
-    admin: Annotated[User, Depends(get_admin_user)],
+    admin: Annotated[User, Depends(get_operator)],
     service: Annotated[AdminMealService, Depends(AdminMealService)],
 ) -> dict[str, Any]:
     """14-2 정답 라벨 달기, 고치기."""

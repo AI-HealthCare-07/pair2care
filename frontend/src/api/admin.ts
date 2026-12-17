@@ -1,5 +1,5 @@
 // frontend/src/api/admin.ts
-// api.md 14장 백오피스 (식단 사진 라벨링). 관리자(users.is_admin)만, 아니면 403.
+// api.md 14장 백오피스 (식단 사진 라벨링). 총괄, 운영 관리자만 (users.admin_role), 아니면 403.
 // 화면은 이 파일을 직접 부르지 않고 adminApi.ts를 씀 (가짜 모드 전환).
 import { request, type MealStatus } from './meals'
 

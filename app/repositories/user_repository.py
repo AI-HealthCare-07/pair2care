@@ -30,7 +30,6 @@ class UserRepository:
         birthday: date,
         *,
         is_active: bool = True,
-        is_admin: bool = False,
     ) -> User:
         return await self._model.create(
             email=email,
@@ -39,7 +38,6 @@ class UserRepository:
             gender=gender,
             birthday=birthday,
             is_active=is_active,
-            is_admin=is_admin,
         )
 
     async def get_user_by_email(self, email: str) -> User | None:

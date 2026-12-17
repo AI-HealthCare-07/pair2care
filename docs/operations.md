@@ -65,3 +65,30 @@ R2의 원본은 **지우지 않음**. 사용자가 자기 식단 기록에서 �
 - 요청한 사람에게 지운 날짜와 범위를 알림
 - 처리한 날짜와 `user_id`만 팀 노션에 남김 (개인정보는 남기지 않음)
 - 백업에 남은 데이터의 보관 기간은 개인정보 처리방침과 같이 정함 → 정할 것 26번
+
+## 2. 백오피스 역할 지정 (담당 : 김지연)
+
+백오피스(api.md 14장)는 `users.admin_role`로 들어감. 초대 화면이 없어서 지금은 운영 DB에서 직접 지정함 (12/17).
+
+| 역할 | 누구 | 할 수 있는 것 |
+|---|---|---|
+| `SUPER_ADMIN` | 총괄 1명 (김지연) | 운영 전반, 역할 지정과 회수 |
+| `ADMIN` | 운영에 필요한 사람 | 식단 사진 라벨링 등 |
+| `VIEWER` | 현황만 보는 사람 | 개인을 알 수 없는 집계만 |
+
+- 반드시 그 사람 **개인 계정**에 지정함. 공용 계정은 만들지 않음 (누가 했는지 남기려고)
+- 총괄은 항상 1명만. 바꿀 때는 새 총괄을 지정하고 같은 트랜잭션에서 이전 총괄을 내림
+- 지정, 회수한 날짜와 `user_id`, 역할을 팀 노션에 남김 (비밀번호, 토큰은 남기지 않음)
+- 회수하면 그 사람이 이미 로그인해 있어도 다음 요청부터 막힘. 회원 계정은 그대로 둠
+
+```sql
+-- 지정 (이메일로 사람을 확인한 뒤 id로)
+SELECT id, nickname, admin_role FROM users WHERE email = '<팀원 이메일>';
+UPDATE users SET admin_role = 'ADMIN' WHERE id = <user_id>;
+
+-- 회수
+UPDATE users SET admin_role = NULL WHERE id = <user_id>;
+
+-- 지금 역할 확인
+SELECT id, nickname, admin_role FROM users WHERE admin_role IS NOT NULL;
+```

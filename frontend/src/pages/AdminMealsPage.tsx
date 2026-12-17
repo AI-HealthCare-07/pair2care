@@ -1,6 +1,6 @@
 // frontend/src/pages/AdminMealsPage.tsx
 // 백오피스 식단 사진 라벨링 (api.md 14장, REQ-ADMIN-001, 12/16 멘토링 "휴먼 인 더 루프")
-// 관리자만 (서버가 403이면 안내만). 하단 탭 없음, 마이 화면에 링크 없이 주소로 들어옴.
+// 총괄, 운영 관리자만 (서버가 403이면 안내만, 조회 관리자도 403). 하단 탭 없음, 마이 화면에 링크 없이 주소로 들어옴.
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { AdminMealItem, AdminMealLabel, LabeledFilter } from '../api/admin'
@@ -97,7 +97,7 @@ export default function AdminMealsPage() {
         <TopBar title="사진 라벨링" onBack={() => navigate('/home')} />
         <main className="meal-page admin-page">
           <p className="meal-status" role="alert">
-            관리자 계정만 볼 수 있는 화면이에요.
+            이 화면을 볼 권한이 없어요. 총괄, 운영 관리자만 볼 수 있어요.
           </p>
         </main>
       </div>
