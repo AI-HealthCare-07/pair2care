@@ -568,8 +568,28 @@ Table meal_labels {
   Note: 'REQ-ADMIN-001, 백오피스 식단 사진 정답 라벨 (api.md 14장, 12/17)'
 }
 
+Table food_candidates {
+  id bigint [pk, increment]
+  name varchar(50) [not null, unique]   // meal_labels.name과 같은 글자 (18종 밖)
+  mfds_code varchar(100) [not null]     // 식약처 식품코드 (출처)
+  serving_size decimal(10,2) [not null]
+  serving_unit serving_unit [not null]
+  kcal decimal(10,2) [null]
+  carbs_g decimal(10,2) [null]
+  sugar_g decimal(10,2) [null]
+  sodium_mg decimal(10,2) [null]
+  protein_g decimal(10,2) [null]
+  fat_g decimal(10,2) [null]
+  updated_by_id bigint [null]           // 마지막으로 고친 관리자
+  created_at datetime [not null]
+  updated_at datetime [not null]
+
+  Note: 'REQ-ADMIN-002, 새 음식 후보 1인분 영양값 (api.md 14-3, 14-4, 12/17)'
+}
+
 // 인라인 ref는 delete 옵션을 못 달아서 따로 둠
 Ref: meals.food_id > foods.id [delete: restrict]
+Ref: food_candidates.updated_by_id > users.id [delete: set null]
 Ref: meal_labels.meal_id - meals.id [delete: cascade]
 Ref: meal_labels.food_id > foods.id [delete: set null]
 Ref: meal_labels.labeled_by_id > users.id [delete: set null]
@@ -602,6 +622,7 @@ TableGroup meal {  // 식단
   foods
   meals
   meal_labels
+  food_candidates
 }
 
 TableGroup llm {  // LLM 추천·사용량

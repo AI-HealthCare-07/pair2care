@@ -114,3 +114,72 @@
 .admin-page__more {
   margin-top: 16px;
 }
+
+/* 백오피스 화면 사이 링크 */
+.admin-tabs {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.admin-tabs__link {
+  padding: 8px 0;
+  border-bottom: 2px solid transparent;
+  color: var(--color-muted);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.admin-tabs__link.active {
+  border-bottom-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+/* 새 음식 후보 카드 */
+.admin-food {
+  gap: 12px;
+}
+
+.admin-food__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-food__head .admin-card__title {
+  margin-right: 4px;
+}
+
+.admin-food__serving {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.admin-food__serving .ui-field {
+  flex: 1;
+}
+
+.admin-food__unit {
+  display: flex;
+  gap: 6px;
+  margin-top: 30px; /* 입력칸 위 라벨 높이만큼 내려 줄을 맞춤 */
+}
+
+.admin-food__nutrients {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin-food__nutrients legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 700;
+}

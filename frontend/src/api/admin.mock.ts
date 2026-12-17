@@ -1,7 +1,15 @@
 // frontend/src/api/admin.mock.ts
 // 백엔드 없이 백오피스 화면을 볼 때 쓰는 가짜 데이터 (admin.ts와 함수 이름, 시그니처가 같음).
 // 사진은 실제 사용자 사진을 쓰지 않으려고 음식 이름을 적은 색 그림으로 대신함. 음식 id는 meals.mock.ts 18종과 같음.
-import type { AdminMealItem, AdminMealLabel, AdminMealList, LabeledFilter, MealLabelBody } from './admin'
+import type {
+  AdminMealItem,
+  AdminMealLabel,
+  AdminMealList,
+  FoodCandidateItem,
+  FoodNutrition,
+  LabeledFilter,
+  MealLabelBody,
+} from './admin'
 import { MealApiError } from './meals'
 
 const PAGE_SIZE = 4
@@ -74,4 +82,38 @@ export async function putMealLabel(mealId: number, body: MealLabelBody, foodName
   }
   items = items.map((row) => (row.meal_id === mealId ? { ...row, label } : row))
   return label
+}
+
+// ─────────────────────────────────────────────
+// 14-3, 14-4 새 음식 후보 (가짜). 영양값은 화면 확인용 숫자라 식약처 값이 아님
+// ─────────────────────────────────────────────
+
+let candidates: FoodCandidateItem[] = [
+  { name: '쫀득이', photo_count: 3, nutrition: null },
+  {
+    name: '떡볶이', photo_count: 2,
+    nutrition: {
+      mfds_code: 'MOCK-0001', serving_size: 200, serving_unit: 'G', kcal: 300, carbs_g: 60, sugar_g: 12,
+      sodium_mg: 900, protein_g: 6, fat_g: null, updated_at: at(15, '11:00'),
+    },
+  },
+]
+
+export async function listFoodCandidates(): Promise<FoodCandidateItem[]> {
+  await wait()
+  // 라벨에서 새로 생긴 18종 밖 이름도 보이게 (가짜 사진 라벨과 맞춤)
+  for (const item of items) {
+    if (item.label && !item.label.food && !candidates.some((c) => c.name === item.label?.name)) {
+      candidates = [...candidates, { name: item.label.name, photo_count: 1, nutrition: null }]
+    }
+  }
+  return JSON.parse(JSON.stringify(candidates)) as FoodCandidateItem[]
+}
+
+export async function putFoodCandidate(name: string, body: FoodNutrition): Promise<FoodCandidateItem['nutrition']> {
+  await wait()
+  if (!body.mfds_code.trim() || !(body.serving_size > 0)) throw new MealApiError(422, '요청을 처리하지 못했어요.')
+  const nutrition = { ...body, mfds_code: body.mfds_code.trim(), updated_at: new Date().toISOString() }
+  candidates = candidates.map((c) => (c.name === name ? { ...c, nutrition } : c))
+  return nutrition
 }

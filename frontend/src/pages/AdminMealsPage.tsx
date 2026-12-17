@@ -11,6 +11,7 @@ import Button from '../components/common/Button'
 import Chip from '../components/common/Chip'
 import TopBar from '../components/common/TopBar'
 import AdminMealCard from '../components/admin/AdminMealCard'
+import AdminTabs from '../components/admin/AdminTabs'
 import '../components/meal/meal.css'
 import '../components/admin/admin.css'
 
@@ -108,6 +109,7 @@ export default function AdminMealsPage() {
     <div className="meal-screen">
       <TopBar title="사진 라벨링" onBack={() => navigate('/my')} />
       <main className="meal-page admin-page">
+        <AdminTabs />
         <p className="admin-page__intro">
           모델이 틀린 사진에 정답을 달아 주세요. 모아서 모델을 다시 재고 학습해요. 모델 개선에 동의한 분의 사진만 보여요.
         </p>

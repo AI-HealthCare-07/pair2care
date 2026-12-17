@@ -23,6 +23,7 @@ TORTOISE_APP_MODELS = [
     "app.models.foods",
     "app.models.meals",
     "app.models.meal_labels",
+    "app.models.food_candidates",
     "app.models.chat_messages",
 ]
 

@@ -2117,7 +2117,33 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - 동의 안 한 사람 사진, 분석 중인 사진, 없는 식단은 404 `식단 기록을 찾을 수 없어요.`
 - 응답 : 14-1의 `label`과 같은 모양
 
-### 14-3. 나중에 (이번 범위 밖)
+### 14-3. 새 음식 후보 목록 `GET /api/v1/admin/food-candidates` → 200 / 403
+
+- 12/17 결정 : 영양 정보는 사진마다가 아니라 **음식마다 한 번**, 식약처 식품코드로 출처를 남김 (`food_candidates`)
+- 사진 라벨 중 18종 밖 이름(`food_id`가 null, 18종 `model_label`과 같은 이름은 뺌)을 이름마다 묶어 사진 수와 영양 정보를 줌. 사진 많은 순, 같으면 이름 순. 개수만 주므로 회원 정보 없음
+
+```json
+{"items": [
+  {"name": "쫀득이", "photo_count": 3, "nutrition": null},
+  {"name": "떡볶이", "photo_count": 2, "nutrition": {"mfds_code": "D...", "serving_size": 200.0, "serving_unit": "G",
+    "kcal": 300.0, "carbs_g": 60.0, "sugar_g": 12.0, "sodium_mg": 900.0, "protein_g": 6.0, "fat_g": null,
+    "updated_at": "2026-12-17T14:00:00+09:00"}}
+]}
+```
+
+### 14-4. 새 음식 후보 영양 정보 `PUT /api/v1/admin/food-candidates/{name}` → 200 / 403 / 404 / 409 / 422
+
+```json
+{"mfds_code": "D...", "serving_size": 30, "serving_unit": "G", "kcal": 98.5, "carbs_g": 22.1, "sugar_g": 9.0,
+ "sodium_mg": 35, "protein_g": 0.8, "fat_g": null}
+```
+
+- `mfds_code` 필수 (식약처 통합식품영양성분DB(음식) 식품코드, 값의 출처). 1인분 값은 운영자가 그 행에서 옮겨 적음 (서버에 식약처 API 키가 없어 자동으로 못 가져옴)
+- `serving_size` > 0, 영양값 6개는 0 이상 소수 둘째 자리까지, 식약처에 값이 없으면 null (foods와 같은 칸). 틀리면 422
+- 다시 보내면 덮어씀 (`updated_by` = 로그인한 관리자). 18종 이름이면 409 `이미 18종에 있는 음식이에요.`, 그 이름의 라벨도 후보도 없으면 404
+- 서비스 화면(10장)에는 쓰지 않음. 18종(`foods`)에 실제로 넣는 건 분류 모델을 다시 학습할 때 `seed_foods.py` 흐름으로 (여현지 확인)
+
+### 14-5. 나중에 (이번 범위 밖)
 
 - 이메일 초대와 수락(24시간 일회용 링크), 관리자 관리 화면, 총괄 이전, 역할 변경 이력 (12/17 권한 개편안). 지금은 메일 발송과 가입 이메일 인증이 없어서 역할을 DB에서 직접 지정
 
