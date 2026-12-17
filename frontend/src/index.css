@@ -33,3 +33,5 @@ body {
 
 /* 제목과 카드 제목이 두 줄이 될 때 한 단어만 아래로 떨어지지 않게 두 줄 길이를 맞춤 (12/17 멘토 피드백, 안 되는 브라우저는 그냥 keep-all) */
 h1, h2, h3, .ui-row__title, .ui-row__sub, .habit-tile { text-wrap: balance; }
+/* 본문 글은 마지막 줄에 한 단어만 떨어지지 않게 ("…동의를 / 받아요", 12/17 전체 점검에서 11곳). balance보다 가벼워 긴 문단에도 씀 */
+p, li, dd, small, label, .ui-check__label, p > span { text-wrap: pretty; }
