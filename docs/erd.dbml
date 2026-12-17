@@ -556,8 +556,23 @@ Table meals {
   Note: 'REQ-FOOD-001~003 · 분류는 워커가 비동기로 채움'
 }
 
+Table meal_labels {
+  id bigint [pk, increment]
+  meal_id bigint [not null, unique]   // 사진 하나에 라벨 하나, 식단이 지워지면 같이 지움 (아래 Ref)
+  name varchar(50) [not null]         // 정답 음식 이름. 18종에 없어도 됨 (쫀득이 등)
+  food_id bigint [null]               // 18종에 있으면 그 음식
+  labeled_by_id bigint [null]         // 마지막으로 단 관리자
+  created_at datetime [not null]
+  updated_at datetime [not null]
+
+  Note: 'REQ-ADMIN-001, 백오피스 식단 사진 정답 라벨 (api.md 14장, 12/17)'
+}
+
 // 인라인 ref는 delete 옵션을 못 달아서 따로 둠
 Ref: meals.food_id > foods.id [delete: restrict]
+Ref: meal_labels.meal_id - meals.id [delete: cascade]
+Ref: meal_labels.food_id > foods.id [delete: set null]
+Ref: meal_labels.labeled_by_id > users.id [delete: set null]
 
 TableGroup user_profile {  // 회원·동의·설문·검진
   users
@@ -586,6 +601,7 @@ TableGroup health_record {  // 집에서 잰 기록
 TableGroup meal {  // 식단
   foods
   meals
+  meal_labels
 }
 
 TableGroup llm {  // LLM 추천·사용량
