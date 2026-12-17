@@ -246,7 +246,8 @@ export default function CheckupPage() {
           </Button>
           <p className="checkup-photo__hint">
             <LockIcon size={14} />
-            사진은 글자만 읽고 저장하지 않아요. 읽는 데 몇 초 걸려요
+            {/* span : flex 안 맨글자는 text-wrap이 안 먹어서 "몇 초 / 걸려요"처럼 끊김 (12/17) */}
+            <span>사진은 글자만 읽고 저장하지 않아요. 읽는 데 몇 초 걸려요</span>
           </p>
         </section>
         {photoMessage && (
