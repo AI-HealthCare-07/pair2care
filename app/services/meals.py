@@ -218,6 +218,8 @@ def photo_url(meal_id: int, key: str) -> str:
     키 형식이 아니거나 서명에 실패하면 그 식단만 빈 문자열 (image_url은 늘 문자열이라는 프론트 계약 유지,
     MealPhoto는 빈 주소면 사진 자리를 그림). 저장 키·서명 URL·오류 문구는 로그에 남기지 않음 (식단 id와 오류 종류만)
     """
+    if not key:
+        return ""  # 사진 없이 넣은 식단 (데모 시드, 12/17). 잘못된 키가 아니라서 경고 없이 사진 자리만
     try:
         return meal_storage.signed_url(key)
     except Exception as error:  # noqa: BLE001 - 사진 주소 하나 때문에 목록·상세 전체가 실패하지 않게
