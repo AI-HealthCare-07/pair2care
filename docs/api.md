@@ -2001,7 +2001,7 @@ S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatb
 
 **응답 200 (위기 표현)** — 13-2의 `COMPLETED` 본문과 같은 모양, `task_id`는 `null`
 ```json
-{ "task_id": null, "status": "COMPLETED", "answer": "<CRISIS_NOTICE 문구>", "hold_reason": "crisis", "tools": [], "log_type": null }
+{ "task_id": null, "status": "COMPLETED", "answer": "<CRISIS_NOTICE 문구>", "hold_reason": "crisis", "tools": [], "log_type": null, "history_answer": null }
 ```
 
 ### 13-2. 답 받기 `GET /api/v1/chat/answers/{task_id}` → 200 / 404 ⚕️

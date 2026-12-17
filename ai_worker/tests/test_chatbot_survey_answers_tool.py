@@ -25,6 +25,7 @@ from ai_worker.chatbot.tools.survey_answers import (
     SurveyAnswersTool,
 )
 from ai_worker.tasks.guardrails import format_guardrail_log
+from ai_worker.tests.test_chatbot_pipeline import MEAL_OK, FakeTool
 from app.models.health_profiles import HealthProfile, SurveyKind
 from app.services.health_log_rules import KST
 from app.services.prediction.display_text import survey_answer_text
@@ -458,8 +459,6 @@ class ServerAnswerHistoryTests(IsolatedAsyncioTestCase):
 
     async def test_server_lines_after_other_tools_llm_answer_stay_out(self) -> None:
         # 식단 Tool은 LLM 답, 설문 진단은 서버 글이 뒤에 붙음 → history엔 LLM이 쓴 답만
-        from ai_worker.tests.test_chatbot_pipeline import MEAL_OK, FakeTool
-
         tools = {"survey_answers": TOOLS["survey_answers"], "meal_record": FakeTool("meal_record", MEAL_OK)}
         self.enterContext(patch.dict("ai_worker.chatbot.pipeline.TOOLS", tools, clear=True))
         question = "오늘 나트륨이랑 내 진단 답 알려 줘"

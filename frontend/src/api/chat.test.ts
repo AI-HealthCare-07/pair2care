@@ -47,8 +47,8 @@ describe('historyOf (13-1 최근 3턴)', () => {
 
 describe('askQuestion, waitAnswer (13-1, 13-2, #375)', () => {
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
-  const answer = (status: 'PENDING' | 'COMPLETED' | 'FAILED', text: string | null = null) =>
-    json(200, { task_id: 't1', status, answer: text, hold_reason: null, tools: ['meal_record'], history_answer: text })
+  const answer = (status: 'PENDING' | 'COMPLETED' | 'FAILED', text: string | null = null, historyText: string | null = null) =>
+    json(200, { task_id: 't1', status, answer: text, hold_reason: null, tools: ['meal_record'], history_answer: historyText })
 
   beforeEach(() => {
     vi.mocked(apiFetch).mockReset()
@@ -59,8 +59,11 @@ describe('askQuestion, waitAnswer (13-1, 13-2, #375)', () => {
     vi.mocked(apiFetch)
       .mockResolvedValueOnce(json(202, { task_id: 't1', status: 'PENDING' }))
       .mockResolvedValueOnce(answer('PENDING'))
-      .mockResolvedValueOnce(answer('COMPLETED', '오늘 나트륨은 1820mg이에요.'))
-    expect(await askQuestion('오늘 나트륨?', [])).toEqual({ answer: '오늘 나트륨은 1820mg이에요.', holdReason: null, tools: ['meal_record'], logType: null, historyAnswer: '오늘 나트륨은 1820mg이에요.' }) // 다음 행동 버튼용으로 tools를 그대로 받음
+      .mockResolvedValueOnce(answer('COMPLETED', '오늘 나트륨은 1820mg이에요.\n분석 중인 1끼는 합계에 안 들어갔어요.', '오늘 나트륨은 1820mg이에요.'))
+    const got = await askQuestion('오늘 나트륨?', [])
+    expect(got).toMatchObject({ holdReason: null, tools: ['meal_record'], logType: null }) // 다음 행동 버튼용으로 tools를 그대로 받음
+    expect(got.answer).toBe('오늘 나트륨은 1820mg이에요.\n분석 중인 1끼는 합계에 안 들어갔어요.') // 화면엔 서버 문장까지
+    expect(got.historyAnswer).toBe('오늘 나트륨은 1820mg이에요.') // history엔 LLM 답만 (answer가 복사되지 않음, #505 리뷰)
     expect(vi.mocked(apiFetch).mock.calls[2][0]).toBe('/chat/answers/t1')
     expect(vi.mocked(waitForTask).mock.calls[0][0]({ task_id: 't1', task_type: 'CHATBOT_ANSWER', target_id: 0, status: 'COMPLETED' })).toBe(true)
   })
