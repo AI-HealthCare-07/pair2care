@@ -91,6 +91,7 @@ class TestChatWorker(TruncationTestCase):
             "answer": "오늘 나트륨은 1,820mg이에요.\n분석 중인 1끼는 합계에 안 들어갔어요.",
             "hold_reason": None,
             "tools": ["meal_record"],
+            "log_type": None,
         }
         assert await self.redis.exists(question_key(task_id)) == 0  # 끝나면 질문은 지움
         logs = await LlmUsageLog.filter(user_id=self.user.id).order_by("id")
@@ -104,6 +105,22 @@ class TestChatWorker(TruncationTestCase):
             "오늘 나트륨 얼마나 먹었어?",
             answer["answer"],
             None,
+        )
+
+    async def test_record_review_log_type_reaches_answer(self) -> None:
+        # 13-2 log_type : 기록 Tool을 한 종류로 불렀으면 그 종류. 기록이 없어 no_evidence여도 내려 줌 (#448 후속)
+        no_record = FakeTool("record_review", ToolResult("record_review", "no_data", {}, "NO_RECORD"))
+        self.enterContext(
+            patch.dict("ai_worker.chatbot.pipeline.TOOLS", {"record_review": no_record})
+        )  # setUp은 식단만
+        task_id, message_id, fields = await self.ask_and_read("이번 주 혈압 어때?")
+        llm = StubLLM([ToolCall("record_review", {"log_type": "BLOOD_PRESSURE"})], "안 불려야 함")
+        assert await self.process(message_id, fields, llm) == "COMPLETED"
+        answer = (await self.client.get(f"/api/v1/chat/answers/{task_id}")).json()
+        assert (answer["tools"], answer["hold_reason"], answer["log_type"]) == (
+            ["record_review"],
+            "no_evidence",
+            "BLOOD_PRESSURE",
         )
 
     async def test_retry_overwrites_row_left_by_earlier_attempt(self) -> None:
