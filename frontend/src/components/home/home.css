@@ -178,6 +178,9 @@
 .home-more > summary { cursor: pointer; padding: 16px 18px; font-size: 16px; font-weight: 700; color: var(--color-text); list-style-position: inside; }
 .home-more__body { display: flex; flex-direction: column; gap: 12px; padding: 0 16px 16px; }
 
-/* 마이 약관 링크 (12/17) : 44px은 줄 간격이 너무 넓어 보여서 36px (터치 최소 24px보다는 넉넉함) */
+/* 마이 약관 링크 (12/17) : 데이터 활용 설명(.home-muted)과 같은 글자 크기와 색, 끝에 한 칸 띄운 꺽쇠
+   줄 높이 30px (터치 최소 24px보다는 넉넉함) */
 .my-terms { display: grid; margin: 0; padding: 0; list-style: none; }
-.my-terms a { display: flex; align-items: center; min-height: 36px; color: var(--color-text); font-size: 16px; text-decoration: underline; text-underline-offset: 3px; }
+.my-terms a { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; color: var(--color-muted); font-size: 15px; line-height: 1.5; text-decoration: none; }
+.my-terms a:hover { color: var(--color-text); }
+.my-terms svg { flex-shrink: 0; }
