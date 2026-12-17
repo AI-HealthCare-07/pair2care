@@ -51,7 +51,7 @@ export default function DailyFeedback({ recommendationId, initial }: Props) {
   const statusText = collapsed
     ? feedbackSummary(feedback)
     : feedback
-      ? '알려 줘서 고마워요. 더 나은 추천을 만드는 데 참고할게요.'
+      ? '알려 줘서 고마워요. 팀이 보고 추천을 다듬을게요.'
       : '이 추천이 도움이 됐나요?'
 
   return (
