@@ -1,5 +1,6 @@
 """혈압, 혈당 기준 Tool (ai_worker/chatbot/tools/health_criteria.py). DB, LLM 없이 확인함."""
 
+import re
 import subprocess
 import sys
 from datetime import date, datetime
@@ -11,7 +12,7 @@ from pydantic import ValidationError
 from ai_worker.chatbot.answer_check import allowed_numbers, forbidden_hits, is_bad_shape, unknown_numbers
 from ai_worker.chatbot.intent import classify_intent, is_medical
 from ai_worker.chatbot.tool_base import ToolContext
-from ai_worker.chatbot.tools.health_criteria import HealthCriteriaArgs, HealthCriteriaTool
+from ai_worker.chatbot.tools.health_criteria import CRITERIA, HealthCriteriaArgs, HealthCriteriaTool
 from app.services.health_log_rules import KST
 from app.services.prediction.checkup_bands import diastolic_band, fasting_glucose_band, hba1c_band, systolic_band
 
@@ -72,6 +73,31 @@ async def test_returns_criteria_table(measure: str, name: str, unit: str, count:
 def test_table_matches_checkup_bands(band: Any, value: float, expected: str) -> None:
     # Tool 표의 경계값이 검진 화면 구간(checkup_bands)과 같아야 함. 한쪽만 바뀌면 여기서 깨짐
     assert band(value).value == expected
+
+
+def _is_boundary(band: Any, value: float, step: float) -> bool:
+    return bool(band(value) != band(value - step) or band(value) != band(value + step))
+
+
+@pytest.mark.parametrize("measure", MEASURES)
+def test_numbers_in_range_text_are_real_boundaries(measure: str) -> None:
+    # 범위 글은 손으로 씀 → 글 속 숫자가 모두 checkup_bands의 실제 경계값인지 (오타로 135를 쓰면 깨짐, #500 현영 리뷰)
+    _, _, bands = CRITERIA[measure]
+    for _, range_text in bands:
+        clause_text = range_text.split("(")[0]  # 괄호 안 설명은 빼고
+        if measure == "blood_pressure":
+            pairs = re.findall(r"(수축기|이완기) (\d+)(?:~(\d+))?", clause_text)
+            checks = [
+                (systolic_band if side == "수축기" else diastolic_band, n) for side, *ns in pairs for n in ns if n
+            ]
+            step = 1.0
+        else:
+            band = fasting_glucose_band if measure == "fasting_glucose" else hba1c_band
+            checks = [(band, n) for n in re.findall(r"\d+(?:\.\d+)?", clause_text)]
+            step = 1.0 if measure == "fasting_glucose" else 0.1
+        assert checks, range_text
+        for band_of, number in checks:
+            assert _is_boundary(band_of, float(number), step), (measure, range_text, number)
 
 
 @pytest.mark.parametrize("measure", MEASURES)

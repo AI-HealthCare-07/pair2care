@@ -302,7 +302,7 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 
 - 무엇 : "고혈압 기준이 뭐야?", "공복혈당 정상 범위가 얼마야?"처럼 기록이 아닌 기준 질문에 공식 기준표를 돌려줌. 내 기록은 안 읽음
 - 인자 : `measure: Literal["blood_pressure", "fasting_glucose", "hba1c"]`
-- 근거 : 새 기준을 만들지 않음. 검진 화면 구간 `app/services/prediction/checkup_bands.py`와 같은 값 (질병관리청 국가건강정보포털, 고혈압 진료지침 분류, 12/1 성은 원문 확인). 테스트가 경계값을 `checkup_bands` 함수와 대조해서 한쪽만 바뀌면 깨짐
+- 근거 : 새 기준을 만들지 않음. 검진 화면 구간 `app/services/prediction/checkup_bands.py`와 같은 값 (질병관리청 국가건강정보포털, 고혈압 진료지침 분류, 12/1 성은 원문 확인). 테스트가 경계값을 `checkup_bands` 함수와 대조하고, 범위 글 속 숫자도 모두 실제 경계값인지 봐서 한쪽만 바뀌거나 글에 오타가 나면 깨짐. 공복혈당 낮은 편은 "(검진 기준, 기록 알림은 70 미만)"을 붙임 (#500 현영 리뷰)
 - facts : `measure`(한국어 이름), `unit`, `bands[]` = `{band, range}`(구간 이름은 검진 화면 문구와 같게), `basis`, `note`("한 번 잰 값으로 정하지 않고 여러 번 잰 값과 의료진 확인이 필요해요")
 - 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "혈압 기준(mmHg)은 (구간 범위, ...)예요. (note). 출처 : (basis)"
 - 내 값이 어느 구간인지는 `record_review`(현영), `risk_explain`(성은)으로 감. description에 적어 둠
