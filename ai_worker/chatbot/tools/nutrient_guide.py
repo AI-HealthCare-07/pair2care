@@ -38,11 +38,20 @@ class NutrientGuideTool:
         "음식별 값이나 순위는 food_facts, 내가 먹은 양은 meal_record로 가요. "
         "nutrient : sodium_mg 나트륨(소금, 짠 음식), sugar_g 당류(설탕, 단 음식), carbs_g 탄수화물. "
         "돌려주는 값 : daily_reference 하루 기준치, guides 공식 자료 요약(summary), 해 볼 만한 행동(action), 출처 이름(source). "
-        "guides에 없는 효능, 병 이름, 숫자는 말하지 않아요. action은 일반 예시라 '오늘의 한 가지'(내 추천)라고 부르지 않아요"
+        "guides에 없는 효능, 병 이름, 숫자는 말하지 않아요. 왜 안 좋은지 이유가 guides에 없으면 지어내지 말고 공식 자료가 권하는 내용만 말해요. "
+        "탄수화물은 어떻게 먹으면 좋은지(식이섬유)만 답해요. action은 일반 예시라 '오늘의 한 가지'(내 추천)라고 부르지 않아요"
     )
     args_model: ClassVar[type[ToolArgs]] = NutrientGuideArgs
     # 가이드 action을 홈 추천 이름으로 부르면 내 맞춤 추천처럼 들림 (12/17 실제 하이쿠 답에서 나옴)
-    forbidden_phrases: ClassVar[tuple[str, ...]] = (*MEAL_FORBIDDEN_PHRASES, "오늘의 한 가지")
+    # 가이드에 없는 병 이름 : 하이쿠가 "왜 안 좋아?"를 아는 내용으로 채우면 막음 (#485 현지 리뷰). "당뇨"는 출처 이름에 있어 못 넣음
+    forbidden_phrases: ClassVar[tuple[str, ...]] = (
+        *MEAL_FORBIDDEN_PHRASES,
+        "오늘의 한 가지",
+        "뇌졸중",
+        "심장병",
+        "심혈관",
+        "비만",
+    )
 
     async def run(self, ctx: ToolContext, args: NutrientGuideArgs) -> ToolResult:
         # ctx는 쓰지 않음: 개인 기록과 상관없는 공식 정보만 돌려줌

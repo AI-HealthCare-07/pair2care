@@ -293,4 +293,5 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 - 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "나트륨 하루 기준치는 2,000mg예요 (식약처 1일 영양성분 기준치). (첫 가이드 action) 출처 : (첫 가이드 이름)"
 - 음식별 값, 순위는 `food_facts`(현지), 내가 먹은 양은 `meal_record`(현지)로 감. description에 적어 둠
 - 의도 분류 : `chatbot_intent.txt` HEALTH_RECORD에 "왜 조심해야 하는지, 어떻게 줄이는지 묻는 건강 정보 질문" 한 줄과 예시 3개, 규칙 폴백 `HEALTH_WORDS`에 "소금", "설탕", "염분"
-- `forbidden_phrases` : 식단 Tool과 같은 `MEAL_FORBIDDEN_PHRASES` (음식 판정 말 막기)와 "오늘의 한 가지". 가이드 action을 홈 추천 이름으로 부르면 내 맞춤 추천처럼 들려서 (12/17 실제 하이쿠 답에서 나옴)
+- `forbidden_phrases` : 식단 Tool과 같은 `MEAL_FORBIDDEN_PHRASES` (음식 판정 말 막기)와 "오늘의 한 가지". 가이드 action을 홈 추천 이름으로 부르면 내 맞춤 추천처럼 들려서 (12/17 실제 하이쿠 답에서 나옴). 가이드에 없는 병 이름 "뇌졸중", "심장병", "심혈관", "비만"도 막음 (하이쿠가 "왜 안 좋아?"를 아는 내용으로 채우지 않게, #485 현지 리뷰. "당뇨"는 출처 이름에 있어서 못 넣음)
+- description : 이유가 guides에 없으면 공식 자료가 권하는 내용만, 탄수화물은 어떻게 먹으면 좋은지(식이섬유)만 (#485 현지 리뷰)

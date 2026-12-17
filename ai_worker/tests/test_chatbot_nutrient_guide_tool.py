@@ -62,7 +62,7 @@ def test_tool_shape() -> None:
     tool = NutrientGuideTool()
 
     assert tool.name == "nutrient_guide"
-    assert tool.forbidden_phrases == (*MEAL_FORBIDDEN_PHRASES, "오늘의 한 가지")
+    assert tool.forbidden_phrases == (*MEAL_FORBIDDEN_PHRASES, "오늘의 한 가지", "뇌졸중", "심장병", "심혈관", "비만")
     assert "food_facts" in tool.description and "meal_record" in tool.description
 
 
@@ -74,3 +74,22 @@ async def test_rule_fallback_keeps_salt_and_sugar_questions_in_scope(question: s
 def test_tools_package_import_registers_nutrient_guide() -> None:
     code = "import ai_worker.chatbot.tools; from ai_worker.chatbot.tool_base import TOOLS; assert 'nutrient_guide' in TOOLS"
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["당류를 많이 먹으면 비만과 당뇨병 위험이 커져요.", "나트륨을 많이 먹으면 심장병과 뇌졸중으로 이어질 수 있어요."],
+)
+def test_disease_claims_outside_guides_are_blocked(answer: str) -> None:
+    # 가이드에 없는 이유를 하이쿠가 채우면 답 검사에서 막힘 → fallback (#485 현지 리뷰)
+    tool = NutrientGuideTool()
+    assert forbidden_hits(answer, [tool.name], tool.forbidden_phrases) != []
+
+
+async def test_guides_never_contain_blocked_phrases() -> None:
+    # 금지어가 가이드 글 자체에 있으면 fallback도 막힘
+    tool = NutrientGuideTool()
+    for nutrient in ("sodium_mg", "sugar_g", "carbs_g"):
+        result = await tool.run(CTX, NutrientGuideArgs(nutrient=nutrient))  # type: ignore[arg-type]
+        texts = [text for guide in result.facts["guides"] for text in guide.values()]  # 가이드 글만 (키 이름은 내부 말)
+        assert forbidden_hits(" ".join(texts), [tool.name], tool.forbidden_phrases) == []
