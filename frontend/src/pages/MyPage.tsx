@@ -113,7 +113,7 @@ export default function MyPage() {
         {me?.admin_role && (
           // 관리자만 보임 (api.md 2-5 admin_role). 막는 건 서버(14장 403)라 입구만 숨김
           <Link className="my-header__admin" to="/admin" aria-label="백오피스" title="백오피스">
-            <ShieldIcon size={24} />
+            <ShieldIcon size={30} />
           </Link>
         )}
       </div>
