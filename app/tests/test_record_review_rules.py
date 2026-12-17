@@ -14,6 +14,7 @@ from app.services.record_review_rules import (
     count_severe_blood_pressure,
     is_severe_blood_pressure,
     missing_days,
+    not_logged_today,
     record_review_fallback,
     review_facts,
     week_comparison,
@@ -55,13 +56,24 @@ def test_count_severe_only_blood_pressure_rows() -> None:
     assert count_severe_blood_pressure(rows) == 2
 
 
-# ───── 기록 빠진 날 (그 주 월요일 ~ 오늘, 미래 날짜는 셈하지 않음) ─────
+# ───── 기록 빠진 날 (그 주 월요일 ~ 어제, 오늘과 미래 날짜는 셈하지 않음) ─────
 
 
-def test_missing_days_until_today_only() -> None:
+def test_missing_days_until_yesterday_only() -> None:
     rows = [log(HealthLogType.STEPS, 23, "6000"), log(HealthLogType.STEPS, 25, "7000")]
-    today = date(2026, 11, 26)  # 목요일 → 월~목만 봄
-    assert missing_days(rows, HealthLogType.STEPS, WEEK_START, today) == [date(2026, 11, 24), date(2026, 11, 26)]
+    today = date(2026, 11, 26)  # 목요일 → 월~수만 봄. 오늘은 아직 안 끝나서 빠진 날이 아님 (12/17 운영 확인)
+    assert missing_days(rows, HealthLogType.STEPS, WEEK_START, today) == [date(2026, 11, 24)]
+
+
+def test_missing_days_on_monday_is_empty() -> None:
+    assert missing_days([], HealthLogType.STEPS, WEEK_START, WEEK_START) == []
+
+
+def test_not_logged_today_only_this_week() -> None:
+    rows = [log(HealthLogType.STEPS, 26, "6000")]
+    today = date(2026, 11, 26)
+    assert not_logged_today(rows, ["STEPS", "WEIGHT"], WEEK_START, today) == ["WEIGHT"]
+    assert not_logged_today([], ["STEPS"], WEEK_START, date(2026, 12, 1)) == []  # 지난 주차는 오늘이 주 밖
 
 
 def test_missing_days_past_week_sees_whole_week_and_other_types_ignored() -> None:
@@ -154,8 +166,9 @@ def test_facts_all_types_with_severe_count_and_missing_dates_as_text() -> None:
     assert facts["period"] == "this_week" and facts["week"] == "11월 30일 ~ 12월 6일"
     assert facts["records"]["BLOOD_PRESSURE"] == {"count": 2, "systolic_avg": 155.0, "diastolic_avg": 88.5}
     assert facts["severe_bp_count"] == 1
-    # 빠진 날은 날짜 문자열로 (#318 리뷰 3), 오늘(수)까지만
-    assert facts["missing_dates"]["STEPS"] == ["12월 1일", "12월 2일"]
+    # 빠진 날은 날짜 문자열로 (#318 리뷰 3), 어제(화)까지만. 오늘(수)은 not_logged_today로 따로
+    assert facts["missing_dates"]["STEPS"] == ["12월 1일"]
+    assert set(facts["not_logged_today"]) == {"STEPS", "BLOOD_PRESSURE", "CONDITION"}
     # 컨디션은 0~2 평균 대신 날 수로 (#318 리뷰 2)
     assert facts["records"]["CONDITION"] == {"days_logged": 1, "good_days": 1, "normal_days": 0, "bad_days": 0}
     assert "memo" not in str(facts)

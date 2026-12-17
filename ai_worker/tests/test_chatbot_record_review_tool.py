@@ -70,7 +70,8 @@ class RecordReviewToolTests(IsolatedAsyncioTestCase):
         assert last_call.args[2:4] == (datetime(2026, 11, 30, tzinfo=KST), datetime(2026, 12, 7, tzinfo=KST))
         assert result.tool == "record_review" and result.status == "ok"
         assert result.facts["records"] == {"STEPS": {"days_logged": 1, "avg": 6000.0}}
-        assert result.facts["missing_dates"] == {"STEPS": ["12월 8일", "12월 9일"]}
+        assert result.facts["missing_dates"] == {"STEPS": ["12월 8일"]}  # 오늘(9일)은 안 셈
+        assert result.facts["not_logged_today"] == ["STEPS"]
         assert result.facts["vs_last_week"] == {"STEPS": {"average": {"direction": "UP", "difference": 1000.0}}}
         assert "비밀 메모" not in str(result.facts)  # IN-5 메모 제외
 
