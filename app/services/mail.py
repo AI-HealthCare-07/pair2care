@@ -9,6 +9,7 @@
 
 import asyncio
 import smtplib
+import ssl
 from email.message import EmailMessage
 from email.utils import formataddr
 from typing import Final
@@ -44,8 +45,8 @@ def build_message(to: str, subject: str, body: str, html: str | None = None) -> 
 
 
 def is_retryable(error: Exception) -> bool:
-    """연결 문제와 4xx(잠시 뒤 다시)는 다시 시도. 인증 실패(535), 주소 거절(5xx)은 다시 해도 같음."""
-    if isinstance(error, smtplib.SMTPRecipientsRefused | smtplib.SMTPAuthenticationError):
+    """연결 문제와 4xx(잠시 뒤 다시)는 다시 시도. 인증 실패(535), 주소 거절(5xx), 인증서 문제는 다시 해도 같음."""
+    if isinstance(error, smtplib.SMTPRecipientsRefused | smtplib.SMTPAuthenticationError | ssl.SSLError):
         return False
     if isinstance(error, smtplib.SMTPResponseException):
         return 400 <= error.smtp_code < 500
@@ -54,7 +55,7 @@ def is_retryable(error: Exception) -> bool:
 
 def _send_once(message: EmailMessage) -> None:
     with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=SMTP_TIMEOUT_SECONDS) as smtp:
-        smtp.starttls()
+        smtp.starttls(context=ssl.create_default_context())  # 서버 인증서 검증 (#487 지희 리뷰, 기본값은 검증 안 함)
         smtp.login(config.SMTP_USER, config.SMTP_PASSWORD.get_secret_value())
         smtp.send_message(message)
 

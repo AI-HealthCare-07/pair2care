@@ -1,6 +1,7 @@
 """app/services/mail.py : 보낸 척 모드, 다시 시도, 바로 실패, 로그에 주소 가림."""
 
 import smtplib
+import ssl
 from email.message import EmailMessage
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -47,6 +48,7 @@ def test_build_message_has_text_and_html() -> None:
         (smtplib.SMTPAuthenticationError(535, b"bad password"), False),
         (smtplib.SMTPRecipientsRefused({TO: (550, b"no user")}), False),
         (smtplib.SMTPResponseException(550, b"rejected"), False),
+        (ssl.SSLCertVerificationError("certificate verify failed"), False),  # OSError 하위지만 다시 해도 같음
         (ValueError(), False),
     ],
 )
@@ -114,6 +116,7 @@ def test_send_once_uses_starttls_and_login() -> None:
         mail._send_once(build_message(TO, "제목", "본문"))
     session = smtp.__enter__.return_value
     smtp_class.assert_called_once_with(config.SMTP_HOST, config.SMTP_PORT, timeout=mail.SMTP_TIMEOUT_SECONDS)
-    session.starttls.assert_called_once()
+    context = session.starttls.call_args.kwargs["context"]  # 인증서 검증하는 context를 넘김 (#487 지희 리뷰)
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname is True
     session.login.assert_called_once_with("pairncare@gmail.com", "app-password")
     session.send_message.assert_called_once()
