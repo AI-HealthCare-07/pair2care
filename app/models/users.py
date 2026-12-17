@@ -49,6 +49,8 @@ class User(models.Model):
     region = fields.CharEnumField(enum_type=Region, max_length=10, null=True)  # 날씨용 시·도, 안 고르면 비어 있음
     is_active = fields.BooleanField(default=True)
     admin_role = fields.CharEnumField(enum_type=AdminRole, max_length=20, null=True)  # 일반 회원은 null
+    # 안 씀. 배포 중 옛 서버와 되돌리기를 위해 남겨 두고 다음 배포에서 지움 (16번은 값만 admin_role로 옮김, #484 현지 리뷰)
+    is_admin = fields.BooleanField(default=False)
     last_login = fields.DatetimeField(null=True)
     created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)

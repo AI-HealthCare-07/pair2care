@@ -33,6 +33,7 @@ Table users {
   region varchar(10) [null]      // 날씨·미세먼지용 시·도 (서울·경기 등 17개, null이면 안 씀) — api.md 11-7
   is_active bool [not null, default: true]
   admin_role varchar(20) [null]  // 백오피스 역할 SUPER_ADMIN, ADMIN, VIEWER. 일반 회원은 null (api.md 14장, 12/17 is_admin 대신)
+  is_admin boolean [default: false]  // 안 씀. 배포 중 옛 서버와 되돌리기를 위해 남김, 다음 배포에서 지움 (#484 현지 리뷰)
   last_login datetime [null]
   created_at datetime [not null]
   updated_at datetime [not null]
