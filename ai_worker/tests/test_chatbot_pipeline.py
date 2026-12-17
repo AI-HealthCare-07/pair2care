@@ -461,7 +461,7 @@ class HaikuWriteAnswerTests(IsolatedAsyncioTestCase):
 class HaikuPickToolsTests(IsolatedAsyncioTestCase):
     """도구 고르기가 max_tokens로 잘렸을 때 (#493 현영 리뷰 후속)."""
 
-    async def pick(self, content: list[SimpleNamespace]):
+    async def pick(self, content: list[SimpleNamespace]) -> tuple[list[ToolCall], Usage]:
         message = SimpleNamespace(
             stop_reason="max_tokens", content=content, usage=SimpleNamespace(input_tokens=5, output_tokens=512)
         )
