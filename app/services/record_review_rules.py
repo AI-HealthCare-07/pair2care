@@ -10,7 +10,7 @@
 - 컨디션(좋음 2, 보통 1, 나쁨 0)은 평균 대신 날 수로 넘김. 지난주 비교도 안 함 (코드 평균은 뜻이 없어서)
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -80,11 +80,22 @@ def count_severe_blood_pressure(rows: Sequence[HealthLog]) -> int:
 
 
 def missing_days(rows: Sequence[HealthLog], log_type: HealthLogType, week_start: date, today: date) -> list[date]:
-    """그 주 월요일부터 오늘까지 이 종류의 기록이 하나도 없는 날 (하루 여러 번 재도 하루로 셈)."""
+    """그 주 월요일부터 어제까지 이 종류의 기록이 하나도 없는 날 (하루 여러 번 재도 하루로 셈).
+
+    오늘은 아직 안 끝나서 빠진 날로 세지 않음 (12/17 운영 확인 : "오늘(17일)까지 기록이 없어요"). 오늘은 not_logged_today로 따로.
+    """
     logged = {kst_date(row.measured_at) for row in rows if row.log_type == log_type}
-    last_day = min(today, week_start + timedelta(days=DAYS_IN_WEEK - 1))
+    last_day = min(today - timedelta(days=1), week_start + timedelta(days=DAYS_IN_WEEK - 1))
     days = (week_start + timedelta(days=offset) for offset in range((last_day - week_start).days + 1))
     return [day for day in days if day not in logged]
+
+
+def not_logged_today(rows: Sequence[HealthLog], kinds: Iterable[str], week_start: date, today: date) -> list[str]:
+    """오늘이 그 주 안이면 오늘 아직 기록이 없는 종류. 지난 주차는 오늘이 주 밖이라 빈 목록."""
+    if not week_start <= today < week_start + timedelta(days=DAYS_IN_WEEK):
+        return []
+    logged_today = {row.log_type.value for row in rows if kst_date(row.measured_at) == today}
+    return [kind for kind in kinds if kind not in logged_today]
 
 
 def direction_of(difference: Decimal) -> str:
@@ -284,6 +295,8 @@ def review_facts(
     facts["missing_dates"] = {
         kind: [day_text(day) for day in missing_days(rows, HealthLogType(kind), week_start, today)] for kind in records
     }
+    if pending := not_logged_today(rows, records, week_start, today):
+        facts["not_logged_today"] = pending  # 빠진 날이 아니라 "오늘은 아직 기록 전"
     previous_start = week_start - timedelta(days=DAYS_IN_WEEK)
     until = compare_end(week_start, today, period)
     facts["vs_last_week_range"] = f"{day_text(previous_start)} ~ {day_text(until)}"
