@@ -109,6 +109,10 @@ class TestChatWorker(TruncationTestCase):
 
     async def test_record_review_log_type_reaches_answer(self) -> None:
         # 13-2 log_type : 기록 Tool을 한 종류로 불렀으면 그 종류. 기록이 없어 no_evidence여도 내려 줌 (#448 후속)
+        no_record = FakeTool("record_review", ToolResult("record_review", "no_data", {}, "NO_RECORD"))
+        self.enterContext(
+            patch.dict("ai_worker.chatbot.pipeline.TOOLS", {"record_review": no_record})
+        )  # setUp은 식단만
         task_id, message_id, fields = await self.ask_and_read("이번 주 혈압 어때?")
         llm = StubLLM([ToolCall("record_review", {"log_type": "BLOOD_PRESSURE"})], "안 불려야 함")
         assert await self.process(message_id, fields, llm) == "COMPLETED"
