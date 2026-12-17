@@ -1,9 +1,10 @@
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.models.users import User
+from app.models.users import AdminRole, User
 from app.repositories.user_repository import UserRepository
 from app.services.jwt import JwtService
 
@@ -19,3 +20,24 @@ async def get_request_user(credential: Annotated[HTTPAuthorizationCredentials, D
     if not user or not user.is_active:
         raise HTTPException(detail="Authenticate Failed.", status_code=status.HTTP_401_UNAUTHORIZED)
     return user
+
+
+ADMIN_FORBIDDEN_DETAIL = "이 기능을 쓸 권한이 없어요."
+
+
+def require_admin_role(*roles: AdminRole) -> Callable[[User], Awaitable[User]]:
+    """백오피스(api.md 14장) 역할 확인. roles에 없는 역할이거나 일반 회원(null)이면 403.
+
+    역할은 요청마다 DB에서 다시 읽으므로(get_request_user) 회수하면 기존 로그인도 다음 요청부터 막힘.
+    """
+
+    async def check(user: Annotated[User, Depends(get_request_user)]) -> User:
+        if user.admin_role not in roles:
+            raise HTTPException(detail=ADMIN_FORBIDDEN_DETAIL, status_code=status.HTTP_403_FORBIDDEN)
+        return user
+
+    return check
+
+
+# 사진, 회원처럼 개인 데이터를 보는 기능: 총괄과 운영 관리자만 (조회 관리자는 집계만)
+get_operator = require_admin_role(AdminRole.SUPER_ADMIN, AdminRole.ADMIN)

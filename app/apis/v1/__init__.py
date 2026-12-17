@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.apis.v1.admin_routers import admin_router
 from app.apis.v1.auth_routers import auth_router
 from app.apis.v1.challenge_routers import challenge_router
 from app.apis.v1.challenge_template_routers import challenge_template_router
@@ -32,3 +33,4 @@ v1_routers.include_router(meal_router)
 v1_routers.include_router(food_router)
 v1_routers.include_router(pair_router)
 v1_routers.include_router(chat_router)
+v1_routers.include_router(admin_router)
