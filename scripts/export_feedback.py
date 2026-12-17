@@ -214,27 +214,40 @@ def candidates_from_rows(rows: Iterable[RiskPrediction], since: datetime) -> lis
     return candidates
 
 
-async def fill_missing_heated_tobacco(rows: Sequence[RiskPrediction]) -> None:
+def lacks_heated_tobacco(row: RiskPrediction) -> bool:
+    """설문 값(inputs)은 있는데 궐련형 전자담배(17번) 값이 없는 행."""
+    snapshot: Any = row.input_snapshot
+    return (
+        isinstance(snapshot, dict)
+        and isinstance(snapshot.get("inputs"), dict)
+        and "heated_tobacco" not in snapshot["inputs"]
+    )
+
+
+async def heated_tobacco_answers(profile_ids: Sequence[int]) -> dict[int, int]:
+    """설문 행 id → 17번 답."""
+    return dict(await HealthProfile.filter(id__in=list(profile_ids)).values_list("id", "heated_tobacco"))
+
+
+async def fill_missing_heated_tobacco(rows: Sequence[RiskPrediction]) -> list[RiskPrediction]:
     """inputs에 궐련형 전자담배(17번) 값이 없는 행은 그 예측을 만든 설문 행의 실제 답으로 채움 (메모리에서만, DB는 안 바꿈).
 
     배포는 새 이미지로 마이그레이션 15번을 먼저 돌리고 컨테이너를 바꿈 → 그 사이 옛 API가 저장한 행은 15번이 못 채움 (#474 리뷰).
     15번과 같은 방법. 일괄 8(안 함)로 두면 실제로 지금 쓰는 사람의 답을 잃음.
+    설문 행에서도 답을 못 찾은 행은 빼고 나머지를 돌려줌. 한 행 때문에 전체가 KeyError로 멈추지 않게, 뺀 개수만 로그 (#486 현영 리뷰)
     """
-    missing = [
-        row
-        for row in rows
-        if isinstance(row.input_snapshot, dict)
-        and isinstance(row.input_snapshot.get("inputs"), dict)
-        and "heated_tobacco" not in row.input_snapshot["inputs"]
-    ]
+    missing = [row for row in rows if lacks_heated_tobacco(row)]
     if not missing:
-        return
-    profile_ids = {row.health_profile_id for row in missing}
-    answers = dict(await HealthProfile.filter(id__in=list(profile_ids)).values_list("id", "heated_tobacco"))
+        return list(rows)
+    answers = await heated_tobacco_answers(list({row.health_profile_id for row in missing}))
     for row in missing:
         answer = answers.get(row.health_profile_id)
         if answer is not None:
             row.input_snapshot["inputs"]["heated_tobacco"] = answer
+    kept = [row for row in rows if not lacks_heated_tobacco(row)]
+    if len(kept) < len(rows):
+        logger.warning("궐련형 전자담배(17번) 답을 찾지 못해 뺀 예측 행: %d개", len(rows) - len(kept))  # 개수만
+    return kept
 
 
 def to_csv_rows(
@@ -286,8 +299,9 @@ async def consent_times_by_user() -> dict[int, datetime]:
 
 
 async def pairs_for_user(user_id: int, since: datetime) -> list[FeedbackPair]:
-    rows = await RiskPrediction.filter(user_id=user_id, method=PredictionMethod.MODEL)
-    await fill_missing_heated_tobacco(rows)
+    rows = await fill_missing_heated_tobacco(
+        await RiskPrediction.filter(user_id=user_id, method=PredictionMethod.MODEL)
+    )
     # 검진도 동의한 뒤에 입력한 것만 (검진일이 아니라 입력 시각 기준, #162 성은 리뷰)
     records = await CheckupRecord.filter(user_id=user_id, created_at__gte=since).order_by("checked_on", "id")
     checkups = [

@@ -5,7 +5,7 @@ import math
 import os
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 from tortoise.contrib.test import TestCase
@@ -30,6 +30,7 @@ from scripts.check_input_drift import (
     group_report,
     group_summary,
     latest_model_inputs,
+    latest_model_inputs_by_user,
     mean_and_sd,
     paired_user_ids,
     proportion_smd,
@@ -245,6 +246,23 @@ class TestInputDriftQuery(TestCase):
         assert real_id in user_ids and test_id not in user_ids and inactive_id not in user_ids
         assert len(inputs) == 1
         assert inputs[0]["bmi"] != 99.0  # 가장 최근 행
+
+    async def test_person_without_heated_tobacco_answer_is_skipped(self) -> None:
+        # 17번 답을 못 찾은 사람만 빠지고 나머지는 KeyError 없이 비교됨, 뺀 개수만 로그 (#486 현영 리뷰)
+        kept_id = await self.signup_and_survey("drift-kept@pair2care.kr")
+        lost_id = await self.signup_and_survey("drift-lost@pair2care.kr")
+        row = await RiskPrediction.get(user_id=lost_id, disease=Disease.DIABETES, method=PredictionMethod.MODEL)
+        row.input_snapshot["inputs"].pop("heated_tobacco")
+        await row.save(update_fields=["input_snapshot"])
+
+        with (
+            patch("scripts.export_feedback.heated_tobacco_answers", AsyncMock(return_value={})),
+            patch("scripts.export_feedback.logger.warning") as warning,
+        ):
+            inputs = await latest_model_inputs_by_user(Disease.DIABETES, [kept_id, lost_id])
+
+        assert set(inputs) == {kept_id}
+        warning.assert_called_once_with(ANY, 1)
 
     async def test_paired_user_ids_follow_feedback_pairing(self) -> None:
         # 재학습 쌍 조건(동의 + 설문 앞뒤 30일 안 검진)을 export_feedback과 같은 함수로 셈

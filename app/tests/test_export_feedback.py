@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
@@ -338,6 +339,25 @@ class TestExportFeedback(TestCase):
 
         pairs = await pairs_for_user(summary.user_id, since=now - timedelta(days=365))  # KeyError 없이 쌍이 나옴
         assert pairs and all(pair.model_inputs["smoking_current"] == 1 for pair in pairs)  # 궐련형 매일 → 흡연 1
+
+    async def test_rows_without_any_heated_tobacco_answer_are_skipped(self) -> None:
+        # 설문 행에서도 17번 답을 못 찾으면 그 행만 빠지고 쌍 뽑기는 KeyError로 멈추지 않음, 뺀 개수만 로그 (#486 현영 리뷰)
+        now = datetime(2026, 11, 26, 10, 0, tzinfo=KST)
+        summary = await seed(now, "Demo1234!")
+        rows = await RiskPrediction.filter(user_id=summary.user_id, method=PredictionMethod.MODEL)
+        assert rows
+        for row in rows:
+            row.input_snapshot["inputs"].pop("heated_tobacco", None)
+            await row.save(update_fields=["input_snapshot"])
+
+        with (
+            patch.object(export_feedback, "heated_tobacco_answers", AsyncMock(return_value={})),
+            patch.object(export_feedback.logger, "warning") as warning,
+        ):
+            pairs = await pairs_for_user(summary.user_id, since=now - timedelta(days=365))
+
+        assert pairs == []
+        warning.assert_called_once_with(ANY, len(rows))
 
     async def test_pairs_exclude_surveys_before_consent(self) -> None:
         now = datetime(2026, 11, 26, 10, 0, tzinfo=KST)
