@@ -18,6 +18,8 @@ export interface ChatAnswer {
   holdReason: HoldReason | null
   /** 이번 답에 쓴 Tool 이름 (13-2 tools). 답 아래 다음 행동 버튼을 고르는 데 씀 */
   tools?: string[]
+  /** 기록 Tool을 한 종류로 불렀으면 그 종류 (13-2 log_type, 예: BLOOD_PRESSURE). "기록하러 가기"를 그 기록 화면으로 보냄 */
+  logType?: string | null
   /** 기다리는 시간이 지나도 PENDING이면 실패로 확정하지 않고 작업 ID를 들고 있음 → "다시 확인하기"로 같은 답을 이어서 조회 (#375) */
   lateTaskId?: string
 }
@@ -61,6 +63,7 @@ interface AnswerBody {
   answer: string | null
   hold_reason: HoldReason | null
   tools?: string[]
+  log_type?: string | null
 }
 
 const RECHECK_MS = 3000 // SSE 알림을 놓쳐도 이만큼마다 13-2를 직접 다시 봄 (waitForTask)
@@ -68,7 +71,7 @@ export const MAX_CHECKS = 20 // 3초 x 20 = 1분. 워커는 LLM 2번이라 보�
 export const MAX_WAIT_MS = 60_000 // 조회가 느려도 1분을 넘기지 않게 경과 시간으로도 끊음 (#381 CodeRabbit)
 
 function toAnswer(body: AnswerBody): ChatAnswer {
-  if (body.status === 'COMPLETED' && body.answer !== null) return { answer: body.answer, holdReason: body.hold_reason, tools: body.tools ?? [] }
+  if (body.status === 'COMPLETED' && body.answer !== null) return { answer: body.answer, holdReason: body.hold_reason, tools: body.tools ?? [], logType: body.log_type ?? null }
   return { answer: FAILED_TEXT, holdReason: 'llm_error' } // 서버가 확정한 FAILED
 }
 

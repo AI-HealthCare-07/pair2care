@@ -32,7 +32,8 @@ Table users {
   quiet_end time [null]          // 방해 금지 끝 (시작보다 이르면 다음 날까지)
   region varchar(10) [null]      // 날씨·미세먼지용 시·도 (서울·경기 등 17개, null이면 안 씀) — api.md 11-7
   is_active bool [not null, default: true]
-  is_admin bool [not null, default: false]
+  admin_role varchar(20) [null]  // 백오피스 역할 SUPER_ADMIN, ADMIN, VIEWER. 일반 회원은 null (api.md 14장, 12/17 is_admin 대신)
+  is_admin boolean [default: false]  // 안 씀. 배포 중 옛 서버와 되돌리기를 위해 남김, 다음 배포에서 지움 (#484 현지 리뷰)
   last_login datetime [null]
   created_at datetime [not null]
   updated_at datetime [not null]
@@ -556,8 +557,43 @@ Table meals {
   Note: 'REQ-FOOD-001~003 · 분류는 워커가 비동기로 채움'
 }
 
+Table meal_labels {
+  id bigint [pk, increment]
+  meal_id bigint [not null, unique]   // 사진 하나에 라벨 하나, 식단이 지워지면 같이 지움 (아래 Ref)
+  name varchar(50) [not null]         // 정답 음식 이름. 18종에 없어도 됨 (쫀득이 등)
+  food_id bigint [null]               // 18종에 있으면 그 음식
+  labeled_by_id bigint [null]         // 마지막으로 단 관리자
+  created_at datetime [not null]
+  updated_at datetime [not null]
+
+  Note: 'REQ-ADMIN-001, 백오피스 식단 사진 정답 라벨 (api.md 14장, 12/17)'
+}
+
+Table food_candidates {
+  id bigint [pk, increment]
+  name varchar(50) [not null, unique]   // meal_labels.name과 같은 글자 (18종 밖)
+  mfds_code varchar(100) [not null]     // 식약처 식품코드 (출처)
+  serving_size decimal(10,2) [not null]
+  serving_unit serving_unit [not null]
+  kcal decimal(10,2) [null]
+  carbs_g decimal(10,2) [null]
+  sugar_g decimal(10,2) [null]
+  sodium_mg decimal(10,2) [null]
+  protein_g decimal(10,2) [null]
+  fat_g decimal(10,2) [null]
+  updated_by_id bigint [null]           // 마지막으로 고친 관리자
+  created_at datetime [not null]
+  updated_at datetime [not null]
+
+  Note: 'REQ-ADMIN-002, 새 음식 후보 1인분 영양값 (api.md 14-3, 14-4, 12/17)'
+}
+
 // 인라인 ref는 delete 옵션을 못 달아서 따로 둠
 Ref: meals.food_id > foods.id [delete: restrict]
+Ref: food_candidates.updated_by_id > users.id [delete: set null]
+Ref: meal_labels.meal_id - meals.id [delete: cascade]
+Ref: meal_labels.food_id > foods.id [delete: set null]
+Ref: meal_labels.labeled_by_id > users.id [delete: set null]
 
 TableGroup user_profile {  // 회원·동의·설문·검진
   users
@@ -586,6 +622,8 @@ TableGroup health_record {  // 집에서 잰 기록
 TableGroup meal {  // 식단
   foods
   meals
+  meal_labels
+  food_candidates
 }
 
 TableGroup llm {  // LLM 추천·사용량

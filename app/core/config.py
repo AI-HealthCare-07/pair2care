@@ -143,6 +143,13 @@ class Config(BaseSettings):
     R2_SECRET_ACCESS_KEY: SecretStr = SecretStr("")  # repr·로그에 값이 안 나오게
     R2_BUCKET: str = ""
 
+    # 메일 발송 (초대 메일 공통, app/services/mail.py). SMTP_USER가 비면 보내지 않고 로그만 남김 (로컬, 테스트)
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: SecretStr = SecretStr("")  # repr·로그에 값이 안 나오게
+    MAIL_FROM_NAME: str = "Pair n Care"
+
     @field_validator("FRONTEND_BASE_URL")
     @classmethod
     def check_frontend_base_url(cls, value: str) -> str:

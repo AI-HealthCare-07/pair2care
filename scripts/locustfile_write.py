@@ -23,6 +23,9 @@
   사진은 LOCUST_MEAL_IMAGE=<음식 사진 경로>로 줌 (사전 점검 : 224px 이상, 흐리거나 어둡지 않게, 얼굴 없이). 없으면 식단 작업만 건너뜀
 - 결과지 인식(4-6)은 CLOVA OCR(외부 API)도 불러서 이번엔 뺌 (LLM 모킹은 LLM만 대신함)
 - 단계 : 5명 → 10명 → 20명, 단계마다 60초 (LOCUST_STEPS, LOCUST_STEP_SECONDS)
+- 작업마다 태그 : write(6-1 저장), read(7-3, 6-2 화면), chat(13 챗봇 왕복), meal(10 식단 왕복)
+  API 한계만 볼 때 (워커 줄 빼고, 모킹·워커 없이) : LOCUST_STEPS=50,100,200 ... --exclude-tags chat meal
+  (12/17 : 20명에서 워커 줄이 이미 끝없이 길어져서, 사람을 더 늘리면 챗봇·식단은 시간 초과만 쌓임)
 """
 
 import itertools
@@ -35,7 +38,7 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 import requests
-from locust import HttpUser, LoadTestShape, between, events, task  # type: ignore[import-not-found]
+from locust import HttpUser, LoadTestShape, between, events, tag, task  # type: ignore[import-not-found]
 from locust.exception import StopUser  # type: ignore[import-not-found]
 
 LOCAL_HOSTS: Final = {"localhost", "127.0.0.1", "host.docker.internal"}
@@ -150,6 +153,7 @@ class AppUser(HttpUser):  # type: ignore[misc]
             response.failure(f"{response.status_code}")
 
     @task(3)
+    @tag("write")
     def save_blood_pressure(self) -> None:
         """6-1 기록 저장 (쓰기). 값은 정상 범위 안에서."""
         body = {
@@ -163,6 +167,7 @@ class AppUser(HttpUser):  # type: ignore[misc]
             self.check(response, (200, 201))
 
     @task(3)
+    @tag("read")
     def open_records(self) -> None:
         """방금 쓴 기록을 읽는 화면 (7-3 요약, 6-2 혈압 2주)."""
         today = datetime.now(KST).date()
@@ -177,6 +182,7 @@ class AppUser(HttpUser):  # type: ignore[misc]
             self.check(response, (200,))
 
     @task(2)
+    @tag("chat")
     def ask_chatbot(self) -> None:
         """13-1 질문 → 13-2 답이 COMPLETED/FAILED가 될 때까지 확인. 왕복 시간을 따로 셈."""
         started, started_wall = time.perf_counter(), time.time()
@@ -208,6 +214,7 @@ class AppUser(HttpUser):  # type: ignore[misc]
         return status if status != "PENDING" else "시간 초과"
 
     @task(1)
+    @tag("meal")
     def upload_meal(self) -> None:
         """10-1 사진 올리기 → 워커가 실제 모델로 분류 → 10-4가 COMPLETED/FAILED가 될 때까지 확인."""
         if SHARED["meal_image"] is None:

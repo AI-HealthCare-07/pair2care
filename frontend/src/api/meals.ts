@@ -63,7 +63,7 @@ function errorText(status: number, detail: string | null): string {
   return DEFAULT_ERROR_TEXT
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await apiFetch(path, options)
   if (!res.ok) {
     let detail: string | null = null

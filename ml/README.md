@@ -22,6 +22,8 @@
 | meal_metrics.py | 식단 분류 평가 지표: 상위 k개 정확도, 음식별 재현율과 정밀도, 확률 기준별 결과 (torch 없음, CI 테스트) |
 | meal_evaluate.py | 식단 분류: 배포한 모델 파일로 평가 문서의 표를 다시 계산 + MLflow 기록 |
 | meal_hub.py | 식단 분류: 모델 파일과 설명서(`model_cards/`)를 허깅페이스 비공개 저장소에 올리고 버전 태그를 붙임 (torch 없음, CI 테스트) |
+| management_hub.py | 관리 지수: 서버 JSON 2개(당뇨, 고혈압)와 설명서를 허깅페이스 비공개 저장소에 올리고 버전 태그를 붙임 ([관리 지수 모델 보관](#관리-지수-모델-보관)) |
+| hf_hub.py | 허깅페이스 보관 공통부: 비공개 확인, 같은 태그 있으면 멈춤, 올린 뒤 다시 받아 해시 비교, 태그. meal_hub, management_hub가 같이 씀 |
 | meal_precheck_thresholds.py | 식단 사진 사전 점검: 음식 사진 폴더로 밝기·흐림·얼굴 값 분포, 지금 기준으로 잘못 막는 비율, 일부러 망가뜨린 사진을 잡는 비율 (`uv run python -m ml.meal_precheck_thresholds <폴더>`, 사진별 CSV는 레포 밖에) |
 | serving_json.py | 원래 단위 계수 → 서버 모델 JSON, 같은 성별 평균(건강 나이·요인 7문항, 서버 `ITEM_FIELDS_BY_DISEASE`와 같은 목록) (표준 라이브러리만, CI 테스트) |
 
@@ -282,3 +284,24 @@ HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ml --grou
 - 올린 파일을 다시 받아 해시가 같을 때만 태그를 붙임. 태그 전에 실패하면 다시 실행하면 됨
 - 새 버전을 올릴 때: `meal_hub.py`의 `RELEASE`와 `model_cards/`의 설명서를 새로 씀. 태그를 붙인 뒤 설명서의 오타는 웹에서 고치고 태그는 그대로 둠
 - 테스트: `app/tests/ml_training/test_meal_hub.py` (가짜 허깅페이스, CI)
+
+## 관리 지수 모델 보관
+서버 JSON(`app/services/prediction/model_files/diabetes.json`, `hypertension.json`)을 [모델 설명서](model_cards/management-index-v3.md)와 함께 허깅페이스 **비공개** 저장소 `pair2care/management-index`에 올리고 버전 태그(`v3`)를 붙임. 두 질환은 같은 학습에서 나온 한 묶음이라 커밋 하나, 태그 하나. 버전 보관용이고 서버는 지금처럼 레포의 JSON을 읽음. 비공개인 이유: 국건영 이용 조건(공공누리 제4유형, 비상업)
+
+### 받는 법 (팀원)
+`pair2care` 조직에 초대받고 읽기 토큰으로 로그인한 뒤 (위 [받는 법](#받는-법-팀원) 1, 2번과 같음):
+```
+uv run --group ml hf download pair2care/management-index --revision v3 --local-dir management-index-v3
+```
+레포의 같은 파일과 내용이 같음 (Windows는 줄바꿈만 다를 수 있음)
+
+### 올리는 법 (담당자)
+- 필요한 env(올릴 때만): `MANAGEMENT_HUB_REPO_ID`(`pair2care/management-index`), `HF_UPLOAD_TOKEN`(이 저장소 하나에만 쓰기 권한이 있는 토큰, 다 올리면 허깅페이스에서 지움)
+- 미리 보기 (아무것도 올리지 않음, env 없어도 됨):
+```
+HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ml --group app python -m ml.management_hub
+```
+- 올릴 파일 3개, 해시, 저장소 이름이 맞으면 같은 명령 끝에 `--upload`
+- 멈추는 경우: JSON 해시나 `model_version`이 정해 둔 버전과 다름, 저장소가 비공개로 확인되지 않음, 같은 태그가 이미 있음. 올린 파일을 다시 받아 해시가 같을 때만 태그를 붙임 (순서는 `hf_hub.py`, 식단과 같음)
+- 서버 모델을 교체하면([feedback-loop.md](../docs/feedback-loop.md) ④ "교체되면"): `management_hub.py`의 `RELEASE`(태그, 해시, model_version)와 `model_cards/`에 새 버전 설명서를 쓰고, 교체 PR이 머지된 뒤 올림
+- 테스트: `app/tests/ml_training/test_management_hub.py` (레포 JSON과 가짜 허깅페이스, CI)

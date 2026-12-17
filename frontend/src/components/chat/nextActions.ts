@@ -1,6 +1,7 @@
 // 챗봇 답 아래 다음 행동 (12/15 멘토링 : 기록을 찾아 주는 데서 끝내지 말고 다음 행동과 근거 화면까지)
-// 13-2 tools(이번 답에 쓴 Tool)와 hold_reason만 보고 화면이 정함. 서버는 그대로
+// 13-2 tools(이번 답에 쓴 Tool), hold_reason, log_type만 보고 화면이 정함. 서버는 그대로
 import type { ChatAnswer } from '../../api/chat'
+import { RECORD_TYPES } from '../../records/recordTypes'
 
 export interface NextLink {
   label: string
@@ -43,12 +44,21 @@ const LEADS_TO_ACTION = new Set(['record_review', 'meal_record', 'risk_explain']
 
 const NONE: NextActions = { links: [], followUps: [] }
 
-export function nextActions({ holdReason, tools = [] }: Pick<ChatAnswer, 'holdReason' | 'tools'>): NextActions {
-  if (holdReason === 'no_evidence') {
-    const links = tools.flatMap((tool) => (EMPTY_LINKS[tool] ? [EMPTY_LINKS[tool]] : []))
-    return { links, followUps: [] }
-  }
-  const links = tools.flatMap((tool) => (SOURCE_LINKS[tool] ? [SOURCE_LINKS[tool]] : []))
+/** 기록 Tool이 한 종류만 봤으면(13-2 log_type) 그 기록 화면으로. 기록이 없으면 바로 입력 화면.
+ *  CONDITION처럼 기록 화면이 없는 종류, 여러 종류, 예전 답(null)은 기록 탭 첫 화면 그대로 */
+function withRecordPage(link: NextLink, tool: string, logType: string | null | undefined, isEmpty: boolean): NextLink {
+  const type = tool === 'record_review' ? RECORD_TYPES.find((t) => t.logType === logType) : undefined
+  if (!type) return link
+  return { ...link, to: isEmpty ? `/records/${type.kind}/new` : `/records/${type.kind}` }
+}
+
+function linksOf(tools: string[], table: Record<string, NextLink>, logType: string | null | undefined, isEmpty: boolean): NextLink[] {
+  return tools.flatMap((tool) => (table[tool] ? [withRecordPage(table[tool], tool, logType, isEmpty)] : []))
+}
+
+export function nextActions({ holdReason, tools = [], logType }: Pick<ChatAnswer, 'holdReason' | 'tools' | 'logType'>): NextActions {
+  if (holdReason === 'no_evidence') return { links: linksOf(tools, EMPTY_LINKS, logType, true), followUps: [] }
+  const links = linksOf(tools, SOURCE_LINKS, logType, false)
   // 답 확인 실패는 Tool fallback_text(DB 값 문장)라 숫자 근거 화면만 붙임, 꼬리 질문은 안 붙임 (#448 현영 리뷰)
   if (holdReason === 'answer_check_failed') return { links, followUps: [] }
   if (holdReason !== null) return NONE // 위기, 공격, 약 상담, 범위 밖, 오류는 붙이지 않음
