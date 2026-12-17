@@ -57,6 +57,25 @@ class AdminMealService:
             "next_before_id": meals[-1].id if has_next else None,
         }
 
+    async def summary(self) -> dict[str, int]:
+        """14-0 숫자 카드용 개수 (14-1과 같은 대상)."""
+        labeled_ids = Subquery(MealLabel.all().values("meal_id"))
+        unlabeled = await labelable_meals().filter(id__not_in=labeled_ids).values("food_id", "status", "candidates")
+        # shortcut: 라벨 안 단 사진을 다 읽어 파이썬에서 셈, 테스트 계정 사진만이라 적음. 실제 회원 사진을 넣으면 DB에서 세기
+        mismatch = sum(
+            1
+            for row in unlabeled
+            if row["food_id"] is not None
+            and row["status"] == MealStatus.COMPLETED
+            and row["candidates"]
+            and row["candidates"][0]["food_id"] != row["food_id"]
+        )
+        return {
+            "unlabeled_meals": len(unlabeled),
+            "mismatch_meals": mismatch,
+            "labeled_meals": await labelable_meals().filter(id__in=labeled_ids).count(),
+        }
+
     async def put_label(self, meal_id: int, data: MealLabelRequest, admin: User) -> dict[str, Any]:
         """14-2 라벨을 달거나 고침 (사진 하나에 라벨 하나). 테스트 계정 사진이 아니면 없는 식단처럼 404."""
         meal = await labelable_meals().get_or_none(id=meal_id)

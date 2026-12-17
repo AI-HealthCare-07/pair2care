@@ -1,16 +1,26 @@
-"""14장 백오피스 API (api.md 14-1~14-4). 총괄, 운영 관리자만 (조회 관리자, 일반 회원은 403)."""
+"""14장 백오피스 API (api.md 14-0~14-4). 14-0 요약은 세 역할 모두, 나머지는 총괄, 운영 관리자만 (일반 회원은 403)."""
 
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path, Query
 
-from app.dependencies.security import get_operator
+from app.dependencies.security import get_any_admin, get_operator
 from app.dtos.admin import FoodCandidateRequest, LabeledFilter, MealLabelRequest
 from app.models.users import User
 from app.services.admin_foods import AdminFoodService
 from app.services.admin_meals import AdminMealService
 
 admin_router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+@admin_router.get("/summary")
+async def get_summary(
+    _admin: Annotated[User, Depends(get_any_admin)],
+    meals: Annotated[AdminMealService, Depends(AdminMealService)],
+    foods: Annotated[AdminFoodService, Depends(AdminFoodService)],
+) -> dict[str, int]:
+    """14-0 어드민 메인 숫자 카드. 개수만이라 조회 관리자도 봄."""
+    return {**await meals.summary(), **await foods.summary()}
 
 
 @admin_router.get("/meals")

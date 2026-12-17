@@ -8,6 +8,7 @@ const useMock = import.meta.env.VITE_USE_MOCK === 'true'
 const loadMock = () => import('./admin.mock')
 
 export const adminApi = {
+  summary: () => (useMock ? loadMock().then((m) => m.getAdminSummary()) : real.getAdminSummary()),
   listMeals: (...args: Parameters<typeof real.listAdminMeals>) =>
     useMock ? loadMock().then((m) => m.listAdminMeals(...args)) : real.listAdminMeals(...args),
   putLabel: (mealId: number, body: real.MealLabelBody, food?: Food) =>
