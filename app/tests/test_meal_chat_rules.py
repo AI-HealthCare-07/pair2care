@@ -411,14 +411,52 @@ def test_food_values_match_ignores_spaces_and_accepts_mfds_name(name: str) -> No
     assert result.status == "ok"
 
 
-def test_food_values_accepts_saisiot_spelling() -> None:
-    """사이시옷을 넣은 표준어 "떡만둣국"도 foods의 떡만두국으로 찾고, 답에는 화면 이름을 넣는다 (운영 확인 12/14)."""
-    catalog = [catalog_food("떡만두국", 1306.5, 2.0, 80.4)]
+@pytest.mark.parametrize(
+    ("asked", "found"),
+    [
+        ("돈까스", "돈가스"),
+        ("치즈 돈까스", "치즈돈가스"),
+        ("자장면", "짜장면"),
+        ("간자장", "간짜장"),
+        ("순댓국밥", "순대국밥"),
+        ("떡만둣국", "떡만두국"),
+        ("북엇국", "북어국"),
+        ("쭈꾸미볶음", "주꾸미볶음"),
+        ("계란말이", "달걀말이"),
+        ("물냉면", "냉면"),
+        ("계란후라이", "달걀프라이"),
+        ("쇠고기국밥", "소고기국밥"),
+        ("김치찌게", "김치찌개"),
+        ("떡볶기", "떡볶이"),
+    ],
+)
+def test_food_values_accepts_other_spellings(asked: str, found: str) -> None:
+    """표기만 다른 이름도 찾고, 답에는 foods 이름을 넣는다 ("떡만둣국"은 운영 확인 12/14)."""
+    names = ["돈가스", "치즈돈가스", "짜장면", "간짜장", "순대국밥", "북어국", "주꾸미볶음", "달걀말이"]
+    names += ["달걀프라이", "소고기국밥", "김치찌개", "떡볶이"]
+    catalog = [search_food(name, 100.0, 1.0, 1.0) for name in names]
+    catalog += [catalog_food("떡만두국", 1306.5, 2.0, 80.4), catalog_food("냉면", 1000.0, 1.0, 1.0, "냉면_물냉면")]
 
-    result = food_values(["떡만둣국"], Decimal("1.0"), "sodium_mg", catalog)
+    result = food_values([asked], Decimal("1.0"), "sodium_mg", catalog)
 
     assert result.status == "ok"
-    assert result.facts["foods"][0]["food"] == "떡만두국"
+    assert result.facts["foods"][0]["food"] == found
+
+
+def test_food_values_prefers_exact_name_over_other_spelling() -> None:
+    """쓴 이름 그대로 있는 음식이 먼저. 표기를 바꾼 이름은 없을 때만 본다."""
+    catalog = [search_food("달걀빵", 100.0, 1.0, 1.0), search_food("계란빵", 200.0, 1.0, 1.0)]
+
+    result = food_values(["계란빵"], Decimal("1.0"), "sodium_mg", catalog)
+
+    assert result.facts["foods"][0]["food"] == "계란빵"
+
+
+def test_food_values_other_spelling_still_needs_whole_name() -> None:
+    """표기를 바꾼 뒤에도 이름이 똑같아야 한다. 일부만 같은 다른 음식 값으로 답하지 않는다."""
+    result = food_values(["계란찜"], Decimal("1.0"), None, [search_food("달걀말이", 100.0, 1.0, 1.0)])
+
+    assert (result.status, result.reason) == ("no_data", "NOT_IN_CATALOG")
 
 
 def test_food_values_unknown_name_is_not_in_catalog_without_echoing_input() -> None:
@@ -545,6 +583,63 @@ def test_food_facts_not_in_catalog_fallback_does_not_list_foods(names: list[str]
     assert food_facts_fallback(result) == (
         "물어본 음식 중에 아직 영양 정보가 없는 음식이 있어요. 다른 음식 이름으로 물어봐 주세요."
     )
+
+
+SIMILAR_CATALOG = [
+    catalog_food("짬뽕", 1950.0, 9.6, 149.2),
+    *[search_food(f"{kind}국밥", 900.0, 1.0, 60.0) for kind in ("순대", "돼지", "콩나물", "소고기", "굴", "황태")],
+    search_food("치즈돈가스", 900.0, 1.0, 60.0),
+]
+
+
+def test_food_facts_not_in_catalog_tells_similar_names() -> None:
+    """모르는 이름이 다른 음식 이름에 들어 있으면 그 이름을 최대 5개까지 알려 준다. 값은 말하지 않는다."""
+    result = food_values(["국밥"], Decimal("1.0"), None, SIMILAR_CATALOG)
+
+    assert (result.status, result.reason) == ("no_data", "NOT_IN_CATALOG")
+    assert result.facts == {"similar_foods": ["순대국밥", "돼지국밥", "콩나물국밥", "소고기국밥", "굴국밥"]}
+    assert food_facts_fallback(result) == (
+        "물어본 음식 중에 아직 영양 정보가 없는 음식이 있어요. "
+        "순대국밥, 돼지국밥, 콩나물국밥, 소고기국밥, 굴국밥 같은 이름으로 물어봐 주세요."
+    )
+
+
+@pytest.mark.parametrize(
+    ("names", "similar"),
+    [
+        (["돈까스"], ["치즈돈가스"]),  # 표기를 바꾼 뒤에 찾음
+        (["짬뽕", "돈가스"], ["치즈돈가스"]),  # 아는 음식은 빼고 모르는 이름만 봄
+        (["국밥", "돈가스"], ["순대국밥", "치즈돈가스", "돼지국밥", "콩나물국밥", "소고기국밥"]),  # 이름마다 하나씩
+        (["국밥", "국 밥"], ["순대국밥", "돼지국밥", "콩나물국밥", "소고기국밥", "굴국밥"]),  # 같은 이름은 한 번만
+    ],
+)
+def test_food_values_similar_names_by_unknown_name(names: list[str], similar: list[str]) -> None:
+    """표기를 바꿔서 찾고, 모르는 이름이 여럿이면 한 이름이 5개를 다 차지하지 않게 번갈아 넣는다."""
+    result = food_values(names, Decimal("1.0"), None, SIMILAR_CATALOG)
+
+    assert result.facts == {"similar_foods": similar}
+
+
+def test_food_values_similar_names_put_same_kind_first() -> None:
+    """물어본 말로 끝나는 이름이 같은 종류라 먼저 나온다 (김치 → 김치찌개보다 배추김치)."""
+    catalog = [search_food(name, 100.0, 1.0, 1.0) for name in ("김치찌개", "김치만두", "배추김치", "파김치")]
+
+    result = food_values(["김치"], Decimal("1.0"), None, catalog)
+
+    assert result.facts == {"similar_foods": ["배추김치", "파김치", "김치찌개", "김치만두"]}
+
+
+def test_food_values_similar_names_check_name_as_asked_too() -> None:
+    """foods 이름이 바꾸기 전 표기여도 찾는다."""
+    result = food_values(["계란"], Decimal("1.0"), None, [search_food("계란빵", 100.0, 1.0, 1.0)])
+
+    assert result.facts == {"similar_foods": ["계란빵"]}
+
+
+@pytest.mark.parametrize("name", ["밥", "마라탕", " "])
+def test_food_values_no_similar_names_for_short_or_unrelated_name(name: str) -> None:
+    """한 글자는 너무 많이 걸려서 보지 않는다. 비슷한 이름이 없으면 지금 문장 그대로."""
+    assert food_values([name], Decimal("1.0"), None, SIMILAR_CATALOG).facts == {}
 
 
 def test_meal_record_ok_fallback_reads_day_totals() -> None:

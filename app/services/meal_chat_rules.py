@@ -8,6 +8,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from itertools import zip_longest
 from typing import Any, Final, Literal, Protocol
 
 from app.models.meals import MealStatus
@@ -51,8 +52,24 @@ MealNoDataReason = Literal["NO_RECORD", "MEAL_ANALYZING", "FOOD_NOT_SELECTED", "
 RANK_LIMIT: Final = 3
 # 순위는 model_label이 있는 음식만 셈. 검색용 음식까지 세면 나트륨 적은 음식이 쌀밥, 흑미밥, 식혜가 되어 쓸모가 없음 (12/17)
 RANK_SCOPE_TEXT: Final = "순위는 사진으로 알아보는 음식 중에서 골랐어요."
-# 표기만 다른 말 → foods 이름 (공백 지운 뒤 비교). 사이시옷 표준어 "떡만둣국" (운영 확인 12/14)
-FOOD_NAME_ALIASES: Final[dict[str, str]] = {"떡만둣국": "떡만두국"}
+# 표기만 다른 말 → foods에 쓰인 말. 이름 일부만 바꿔서 "치즈돈까스", "간자장"도 맞음 (떡만둣국은 운영 확인 12/14)
+FOOD_WORD_SPELLINGS: Final[dict[str, str]] = {
+    "까스": "가스",
+    "자장": "짜장",
+    "순댓": "순대",
+    "만둣": "만두",
+    "북엇": "북어",
+    "쭈꾸미": "주꾸미",
+    "계란": "달걀",
+    "물냉면": "냉면",
+    "후라이": "프라이",
+    "쇠고기": "소고기",
+    "찌게": "찌개",
+    "떡볶기": "떡볶이",
+}
+# 모르는 이름이 들어 있는 음식 이름을 알려 줄 때. 한 글자("밥", "국")는 너무 많이 걸려서 안 봄
+SIMILAR_NAME_MIN_LENGTH: Final = 2
+SIMILAR_FOODS_LIMIT: Final = 5
 ORDER_TEXTS: Final[dict[str, str]] = {"low": "적은 순", "high": "많은 순"}
 
 # 기본 문장 (LLM 없이 공통 틀이 바로 보냄, #319 7절)
@@ -67,6 +84,9 @@ NO_DATA_TEXTS: Final[dict[str, str]] = {
     # 아는 음식 이름은 나열하지 않음 (검색용 음식까지 268개). 물어본 이름도 다시 쓰지 않음
     "NOT_IN_CATALOG": "물어본 음식 중에 아직 영양 정보가 없는 음식이 있어요. 다른 음식 이름으로 물어봐 주세요.",
 }
+
+# 비슷한 이름이 있을 때. 물어본 이름이 아니라 foods 이름만 들어감
+SIMILAR_FOODS_TEXT: Final = "물어본 음식 중에 아직 영양 정보가 없는 음식이 있어요. {names} 같은 이름으로 물어봐 주세요."
 
 # 식단 Tool 답에만 더 막는 말 (Tool 문서 "막는 말" 표). 공통 금지(진단, 원인 단정 등)는 공통 틀이 따로 검사
 MEAL_FORBIDDEN_PHRASES: Final[tuple[str, ...]] = (
@@ -373,11 +393,14 @@ def food_values(
     """이름으로 고른 음식의 영양 값 × portion과 하루 기준치 퍼센트. nutrient가 없으면 3개 다.
 
     이름이 하나라도 foods에 없으면 NOT_IN_CATALOG. LLM이 넘긴 이름은 facts에 다시 넣지 않음 (자유 입력 금지, #318 4장 5번).
+    비슷한 foods 이름이 있으면 similar_foods로 이름만 알려 줌 (no_data라 LLM에는 안 가고 기본 문장에만 씀).
     """
     foods = [find_food(name, catalog) for name in names]
     matched = [food for food in foods if food is not None]
     if not matched or len(matched) != len(foods):
-        return ChatFacts("no_data", reason="NOT_IN_CATALOG")
+        unknown_names = [name for name, food in zip(names, foods, strict=True) if food is None]
+        similar = similar_food_names(unknown_names, catalog)
+        return ChatFacts("no_data", {"similar_foods": similar} if similar else {}, "NOT_IN_CATALOG")
 
     keys = (nutrient,) if nutrient else FEEDBACK_KEYS
     entries = []
@@ -425,11 +448,38 @@ def food_reference() -> ChatFacts:
 def find_food(name: str, catalog: Sequence[CatalogFood]) -> CatalogFood | None:
     """공백을 모두 지우고 식약처 이름(name) 또는 분류 모델 이름(model_label)과 정확히 같으면 그 음식.
 
-    표기만 다른 이름(FOOD_NAME_ALIASES)은 foods 이름으로 바꿔서 맞춤.
+    없을 때만 표기를 바꿔(FOOD_WORD_SPELLINGS) 다시 맞춤. 바꾼 뒤에도 이름 전체가 같아야 해서 다른 음식으로 답하지 않음.
     """
     wanted = squash(name)
-    wanted = FOOD_NAME_ALIASES.get(wanted, wanted)
+    return food_named(wanted, catalog) or food_named(respell(wanted), catalog)
+
+
+def food_named(wanted: str, catalog: Sequence[CatalogFood]) -> CatalogFood | None:
     return next((food for food in catalog if wanted in (squash(food.name), squash(display_name(food)))), None)
+
+
+def similar_food_names(unknown_names: Sequence[str], catalog: Sequence[CatalogFood]) -> list[str]:
+    """모르는 이름이 들어 있는 음식 이름, 최대 SIMILAR_FOODS_LIMIT개. 이름이 여럿이면 번갈아 넣어 한 이름이 다 차지하지 않게."""
+    matches = [names_containing(squash(name), catalog) for name in unknown_names]
+    alternated = [name for names in zip_longest(*matches) for name in names if name is not None]
+    return list(dict.fromkeys(alternated))[:SIMILAR_FOODS_LIMIT]
+
+
+def names_containing(wanted: str, catalog: Sequence[CatalogFood]) -> list[str]:
+    """wanted(표기를 바꾼 말도)가 들어 있는 음식 이름. 그 말로 끝나는 이름이 같은 종류라 먼저 (김치 → 배추김치)."""
+    if len(wanted) < SIMILAR_NAME_MIN_LENGTH:
+        return []
+    spellings = (wanted, respell(wanted))
+    names = [display_name(food) for food in catalog]
+    found = [name for name in names if any(spelling in squash(name) for spelling in spellings)]
+    return sorted(found, key=lambda name: not squash(name).endswith(spellings))
+
+
+def respell(name: str) -> str:
+    """표기만 다른 말을 foods에 쓰인 말로 바꿈."""
+    for spelling, word in FOOD_WORD_SPELLINGS.items():
+        name = name.replace(spelling, word)
+    return name
 
 
 def squash(text: str) -> str:
@@ -474,6 +524,8 @@ def food_facts_fallback(result: FactsResult) -> str:
     """food_facts 기본 문장."""
     facts = result.facts
     if result.status == "no_data":
+        if facts.get("similar_foods"):
+            return SIMILAR_FOODS_TEXT.format(names=", ".join(facts["similar_foods"]))
         return NO_DATA_TEXTS[str(result.reason)]
     if "order" in facts:  # rank (values와 rank 둘 다 foods, portion이 있어서 order로 가름)
         label, unit = NUTRIENT_LABELS[facts["nutrient"]]
