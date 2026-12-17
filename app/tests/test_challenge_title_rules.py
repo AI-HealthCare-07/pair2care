@@ -19,6 +19,11 @@ from app.services.challenge_title_rules import is_harmful_goal
         "원푸드 다이어트",
         "단식 안 하고 주말 단식",  # 한 곳만 부정이면 나머지 한 곳으로 걸림
         "약 끊지 않기 말고 약 끊기",
+        # 뒤의 부정이 다른 행동을 부정하면 걸림 (#475 지희 2차 리뷰)
+        "혈압약 끊고 술 금지",
+        "단식하고 야식 그만",
+        "약 끊고 담배 끊지 않기",
+        "금식하면서 과자 안 하기",
     ],
 )
 def test_harmful_goals_are_caught(title: str) -> None:
@@ -55,6 +60,8 @@ def test_ordinary_goals_pass(title: str | None) -> None:
         "당뇨약 안 먹지 않기",
         "1일 1식 그만하기",
         "하루 한 끼 멈추기",
+        "단식을 하지 않기",
+        "단식은 금지",
     ],
 )
 def test_goals_to_avoid_harmful_habits_pass(title: str) -> None:
