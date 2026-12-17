@@ -17,7 +17,8 @@ from tortoise.contrib.test import TestCase
 
 from app.core import config
 from app.models.checkup_records import CheckupRecord
-from app.models.risk_predictions import Disease
+from app.models.health_profiles import HealthProfile
+from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
 from app.models.users import User
 from app.services.health_log_rules import KST
 from app.services.prediction.features import FEATURE_NAMES
@@ -34,6 +35,7 @@ from scripts.export_feedback import (
     consented_since,
     diabetes_label,
     export,
+    fill_missing_heated_tobacco,
     hypertension_label,
     is_test_account,
     latest_flags,
@@ -317,6 +319,25 @@ class TestExportFeedback(TestCase):
         assert sorted((p.disease.value, p.label) for p in pairs) == [("DIABETES", 1), ("HYPERTENSION", 1)]
         assert all(p.gap_days <= 30 for p in pairs)
         assert checkup.checked_on <= now.date()
+
+    async def test_rows_without_heated_tobacco_use_the_survey_answer(self) -> None:
+        # 마이그레이션 15번 뒤, 컨테이너를 바꾸기 전 옛 API가 저장한 행: inputs에 17번 값이 없음 (#474 리뷰)
+        now = datetime(2026, 11, 26, 10, 0, tzinfo=KST)
+        summary = await seed(now, "Demo1234!")
+        rows = await RiskPrediction.filter(user_id=summary.user_id, method=PredictionMethod.MODEL)
+        for row in rows:
+            row.input_snapshot["inputs"].pop("heated_tobacco", None)
+            await row.save(update_fields=["input_snapshot"])
+        await HealthProfile.filter(id__in=[row.health_profile_id for row in rows]).update(heated_tobacco=1)
+
+        rows = await RiskPrediction.filter(user_id=summary.user_id, method=PredictionMethod.MODEL)
+        await fill_missing_heated_tobacco(rows)
+        assert rows and all(
+            row.input_snapshot["inputs"]["heated_tobacco"] == 1 for row in rows
+        )  # 일괄 8이 아니라 실제 답
+
+        pairs = await pairs_for_user(summary.user_id, since=now - timedelta(days=365))  # KeyError 없이 쌍이 나옴
+        assert pairs and all(pair.model_inputs["smoking_current"] == 1 for pair in pairs)  # 궐련형 매일 → 흡연 1
 
     async def test_pairs_exclude_surveys_before_consent(self) -> None:
         now = datetime(2026, 11, 26, 10, 0, tzinfo=KST)

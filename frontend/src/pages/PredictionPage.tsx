@@ -79,7 +79,7 @@ async function loadDetails(view: PredictionView): Promise<Details> {
   const details = models.map(detailOf)
   const factorGroups = resultCards.map((card, i) => {
     const detail = details[i]
-    return { disease: card.disease, lines: detail?.method === 'MODEL' ? factorLines(detail.factors) : [] }
+    return { disease: card.disease, lines: detail?.method === 'MODEL' ? factorLines(detail.factors, detail.model_version) : [] }
   })
   return { factorGroups, compare: compareGroups(resultCards, details), isFirst: isFirstResult(details) }
 }

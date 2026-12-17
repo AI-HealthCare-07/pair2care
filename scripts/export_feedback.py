@@ -43,6 +43,7 @@ from tortoise import Tortoise
 from app.core import default_logger as logger
 from app.core.db.databases import TORTOISE_ORM
 from app.models.checkup_records import CheckupRecord
+from app.models.health_profiles import HealthProfile
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
 from app.models.user_consents import Agreement, UserConsent
 from app.models.users import User
@@ -213,6 +214,29 @@ def candidates_from_rows(rows: Iterable[RiskPrediction], since: datetime) -> lis
     return candidates
 
 
+async def fill_missing_heated_tobacco(rows: Sequence[RiskPrediction]) -> None:
+    """inputs에 궐련형 전자담배(17번) 값이 없는 행은 그 예측을 만든 설문 행의 실제 답으로 채움 (메모리에서만, DB는 안 바꿈).
+
+    배포는 새 이미지로 마이그레이션 15번을 먼저 돌리고 컨테이너를 바꿈 → 그 사이 옛 API가 저장한 행은 15번이 못 채움 (#474 리뷰).
+    15번과 같은 방법. 일괄 8(안 함)로 두면 실제로 지금 쓰는 사람의 답을 잃음.
+    """
+    missing = [
+        row
+        for row in rows
+        if isinstance(row.input_snapshot, dict)
+        and isinstance(row.input_snapshot.get("inputs"), dict)
+        and "heated_tobacco" not in row.input_snapshot["inputs"]
+    ]
+    if not missing:
+        return
+    profile_ids = {row.health_profile_id for row in missing}
+    answers = dict(await HealthProfile.filter(id__in=list(profile_ids)).values_list("id", "heated_tobacco"))
+    for row in missing:
+        answer = answers.get(row.health_profile_id)
+        if answer is not None:
+            row.input_snapshot["inputs"]["heated_tobacco"] = answer
+
+
 def to_csv_rows(
     pairs_by_person: Iterable[Sequence[FeedbackPair]], rng: random.Random | None = None
 ) -> list[dict[str, Any]]:
@@ -263,6 +287,7 @@ async def consent_times_by_user() -> dict[int, datetime]:
 
 async def pairs_for_user(user_id: int, since: datetime) -> list[FeedbackPair]:
     rows = await RiskPrediction.filter(user_id=user_id, method=PredictionMethod.MODEL)
+    await fill_missing_heated_tobacco(rows)
     # 검진도 동의한 뒤에 입력한 것만 (검진일이 아니라 입력 시각 기준, #162 성은 리뷰)
     records = await CheckupRecord.filter(user_id=user_id, created_at__gte=since).order_by("checked_on", "id")
     checkups = [

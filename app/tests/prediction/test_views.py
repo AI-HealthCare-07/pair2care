@@ -105,6 +105,14 @@ def test_criteria_with_model_row_also_needs_current_checkup() -> None:
     assert drop_stale_criteria([model, criteria], current_checkup_id=6) == [model]  # 더 최근 검진
 
 
+def test_changed_inputs_before_v3_leave_out_heated_tobacco() -> None:
+    # v1, v2 점수엔 궐련형 전자담배(17번)가 안 들어감 → 그 행의 "달라진 응답"에 나오면 안 됨 (#474 리뷰)
+    coefficients = load_model(Disease.DIABETES).coefficients
+    assert "heated_tobacco" not in used_survey_fields(coefficients, "diabetes_risk:v2")
+    assert "smoking_current" in used_survey_fields(coefficients, "diabetes_risk:v2")
+    assert "heated_tobacco" in used_survey_fields(coefficients, "diabetes_risk:v3")
+
+
 def test_changed_inputs_only_fields_the_disease_model_uses() -> None:
     # 12/1 성은 리뷰: 고혈압 카드에 "아버지 당뇨"가 나오면 그 값 때문에 낮아진 것처럼 읽힘 → 서버가 걸러서 줌
     hypertension = used_survey_fields(load_model(Disease.HYPERTENSION).coefficients)

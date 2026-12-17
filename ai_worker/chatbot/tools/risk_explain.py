@@ -92,7 +92,7 @@ def disease_facts(
 
     factors: list[dict[str, str]] = []
     for factor in detail.get("factors") or []:
-        text = factor_text(factor["feature"], factor["direction"], factor.get("years"))
+        text = factor_text(factor["feature"], factor["direction"], factor.get("years"), detail.get("model_version"))
         if text is None:
             continue
         line = {"text": text}

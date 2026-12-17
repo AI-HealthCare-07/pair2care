@@ -16,9 +16,25 @@ from app.services.prediction.features import (
     calculate_age,
     calculate_bmi,
     is_age_in_range,
+    smoking_includes_heated,
     to_feature_vector,
     to_model_inputs,
 )
+
+
+@pytest.mark.parametrize(
+    ("model_version", "expected"),
+    [
+        ("diabetes_risk:v1", False),
+        ("hypertension_risk:v2", False),
+        ("diabetes_risk:v3", True),
+        ("hypertension_risk:v12", True),
+        (None, True),  # 버전을 모르면 지금 모델 기준
+        ("unknown", True),
+    ],
+)
+def test_smoking_includes_heated_from_v3(model_version: str | None, expected: bool) -> None:
+    assert smoking_includes_heated(model_version) is expected
 
 
 def make_survey(**overrides: Any) -> dict[str, Any]:

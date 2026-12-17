@@ -66,6 +66,17 @@ def test_factor_text(feature: str, direction: str, years: int | None, expected: 
     assert factor_text(feature, direction, years) == expected
 
 
+def test_factor_text_smoking_follows_the_row_model_version() -> None:
+    # v1, v2는 일반담배만 흡연으로 셌음 → 궐련형만 쓰는 사람이 DOWN이어도 "궐련형 포함"이 되면 틀림 (#474 리뷰)
+    assert factor_text("smoking_current", "DOWN", -1, "diabetes_risk:v2") == "지금 일반담배를 피우지 않아요"
+    assert factor_text("smoking_current", "UP", 2, "hypertension_risk:v1") == "지금 일반담배를 피워요"
+    assert (
+        factor_text("smoking_current", "DOWN", -1, "diabetes_risk:v3")
+        == "지금 담배(궐련형 전자담배 포함)를 피우지 않아요"
+    )
+    assert factor_text("smoking_current", "UP", 2, None) == "지금 담배(궐련형 전자담배 포함)를 피워요"
+
+
 @pytest.mark.parametrize(
     ("years", "expected"),
     [

@@ -69,7 +69,7 @@ from app.models.users import User
 from app.services.health_log_rules import KST
 from app.services.prediction.features import FEATURE_NAMES, to_model_inputs
 from app.services.prediction.model import read_model_file
-from scripts.export_feedback import consent_times_by_user, pairs_for_user
+from scripts.export_feedback import consent_times_by_user, fill_missing_heated_tobacco, pairs_for_user
 from shared.atomic_file import write_text_atomically  # export_feedback을 거치지 않고 바로 (#383 리뷰)
 
 TEST_EMAIL_DOMAIN: Final = "@example.com"
@@ -283,6 +283,7 @@ async def latest_model_inputs_by_user(disease: Disease, user_ids: Sequence[int])
         current = latest.get(user_id)
         if current is None or (row.created_at, row.id) > (current.created_at, current.id):
             latest[user_id] = row
+    await fill_missing_heated_tobacco(list(latest.values()))
     inputs: dict[int, Mapping[str, float]] = {}
     for user_id, row in latest.items():
         snapshot: Any = row.input_snapshot

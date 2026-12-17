@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from app.models.risk_predictions import PredictionMethod, RiskPrediction
 from app.services.prediction.criteria import MetabolicSyndromeResult
-from app.services.prediction.features import SURVEY_INPUT_FIELDS, to_model_inputs
+from app.services.prediction.features import SURVEY_INPUT_FIELDS, smoking_includes_heated, to_model_inputs
 from app.services.prediction.model import LogisticModel, to_score
 from app.services.prediction.plan import DISEASE_ORDER
 
@@ -93,10 +93,17 @@ def metabolic_to_response(result: MetabolicSyndromeResult | None) -> dict[str, A
 _MODEL_FEATURE_OF: Final = {"height_cm": "bmi", "weight_kg": "bmi", "heated_tobacco": "smoking_current"}
 
 
-def used_survey_fields(coefficients: Mapping[str, float]) -> frozenset[str]:
-    """그 모델 점수에 실제로 들어가는(계수가 0이 아닌) 설문 값. 예: v2 고혈압은 당뇨 가족력 3개를 안 씀 (계수 0)."""
+def used_survey_fields(coefficients: Mapping[str, float], model_version: str | None = None) -> frozenset[str]:
+    """그 모델 점수에 실제로 들어가는(계수가 0이 아닌) 설문 값. 예: v2 고혈압은 당뇨 가족력 3개를 안 씀 (계수 0).
+
+    v1, v2는 흡연 계수가 있어도 궐련형 전자담배(17번)를 안 썼으므로 뺌 (#474 리뷰, 버전을 모르면 지금 모델 기준).
+    """
+    heated_used = smoking_includes_heated(model_version)
     return frozenset(
-        field for field in SURVEY_INPUT_FIELDS if coefficients.get(_MODEL_FEATURE_OF.get(field, field), 0.0) != 0.0
+        field
+        for field in SURVEY_INPUT_FIELDS
+        if (heated_used or field != "heated_tobacco")
+        and coefficients.get(_MODEL_FEATURE_OF.get(field, field), 0.0) != 0.0
     )
 
 

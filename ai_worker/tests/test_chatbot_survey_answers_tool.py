@@ -203,6 +203,20 @@ class SurveyAnswersToolTests(IsolatedAsyncioTestCase):
 
         assert surveys(result)["12월 10일 주간 설문"]["하루 개비"] == "해당 없음"
 
+    async def test_weekly_before_v1_3_did_not_ask_e_cigarettes(self) -> None:
+        # v1.3(12/16) 전 주간 설문은 17, 18번을 안 묻고 복사함 → 날짜는 그 전에 물은 설문 (#474 현영님 리뷰)
+        old_weekly = row(2, SurveyKind.WEEKLY, datetime(2026, 12, 10, 9, tzinfo=KST))  # survey_version v1.2
+        result = await self.run_tool([old_weekly, ONBOARDING], topics=LLM_ALL)
+        assert source_of(result, "궐련형 전자담배") == "12월 1일 가입 설문"
+        assert source_of(result, "액상형 전자담배") == "12월 1일 가입 설문"
+
+    async def test_weekly_from_v1_3_asks_e_cigarettes(self) -> None:
+        new_weekly = row(2, SurveyKind.WEEKLY, datetime(2026, 12, 17, 9, tzinfo=KST))
+        new_weekly.survey_version = "v1.3"
+        result = await self.run_tool([new_weekly, ONBOARDING], topics=LLM_ALL)
+        assert source_of(result, "궐련형 전자담배") == "12월 17일 주간 설문"
+        assert source_of(result, "액상형 전자담배") == "12월 17일 주간 설문"
+
     async def test_waist_is_not_copied_from_older_survey(self) -> None:
         first = row(1, SurveyKind.ONBOARDING, datetime(2026, 12, 1, 9, tzinfo=KST), waist_cm=Decimal("85.0"))
         weekly = row(2, SurveyKind.WEEKLY, datetime(2026, 12, 10, 9, tzinfo=KST))

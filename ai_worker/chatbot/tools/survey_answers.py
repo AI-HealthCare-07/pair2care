@@ -32,6 +32,10 @@ from app.services.survey.questions import (
 )
 from app.services.survey.validation import find_skipping_field
 
+# v1.3(12/16) 전 주간 설문은 17, 18번도 직전 값을 복사했음 (#474 현영님 리뷰). 그 행은 survey_version으로 구분
+COPIED_BEFORE_V1_3: Final = ("heated_tobacco", "liquid_ecig")
+VERSIONS_BEFORE_V1_3: Final = ("v1.0", "v1.1", "v1.2")
+
 Topic = Literal["BODY", "FAMILY", "ALCOHOL", "SMOKING", "CONDITION"]
 
 # 마이 "내 건강 정보" 묶음 이름, 문항 짧은 이름 (profileSummary.ts GROUPS와 같은 순서, 같은 글). 질문 글은 안 씀:
@@ -110,6 +114,8 @@ def was_asked(row: HealthProfile, previous: HealthProfile | None, field: str) ->
     if previous is None:
         return None
     if field in WEEKLY_COPIED_FIELDS:
+        return False
+    if field in COPIED_BEFORE_V1_3 and row.survey_version in VERSIONS_BEFORE_V1_3:
         return False
     if is_settled_answer(field, getattr(previous, field)):
         return False

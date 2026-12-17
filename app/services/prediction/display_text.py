@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any, Final
 
-from app.services.prediction.features import NOT_APPLICABLE
+from app.services.prediction.features import NOT_APPLICABLE, smoking_includes_heated
 from app.services.survey.questions import QUESTIONS, is_not_applicable_code
 
 DISEASE_LABEL: Final = {"DIABETES": "당뇨", "HYPERTENSION": "고혈압"}
@@ -55,6 +55,8 @@ _FACTOR_TEXT: Final = {
         "DOWN": "지금 담배(궐련형 전자담배 포함)를 피우지 않아요",
     },
 }
+# v1, v2 행은 일반담배만 흡연으로 셌음 → 궐련형만 쓰는 사람에게 "궐련형 포함 안 피워요"가 되지 않게 (labels.ts CIGARETTE_ONLY_TEXT)
+_CIGARETTE_ONLY_TEXT: Final = {"UP": "지금 일반담배를 피워요", "DOWN": "지금 일반담배를 피우지 않아요"}
 # years가 null인 요인(같은 성별 평균을 못 쓴 옛 행)은 체중, 음주 3개만 옛 평균 기준 문장 (labels.ts LEGACY_AVERAGE_TEXT)
 _LEGACY_AVERAGE_TEXT: Final = {
     "bmi": {"UP": "체중(BMI)이 평균보다 높아요", "DOWN": "체중(BMI)이 평균보다 낮아요"},
@@ -155,10 +157,15 @@ _NOT_SHOWN_TEXT: Final = {
 CHECKUP_ADVICE: Final = LEVEL_MESSAGE["HIGH"]
 
 
-def factor_text(feature: str, direction: str, years: int | None) -> str | None:
-    """요인 한 개의 문장. years가 None이면 옛 평균 기준 문장(체중, 음주만). 모르는 feature는 None."""
+def factor_text(feature: str, direction: str, years: int | None, model_version: str | None = None) -> str | None:
+    """요인 한 개의 문장. years가 None이면 옛 평균 기준 문장(체중, 음주만). 모르는 feature는 None.
+
+    흡연은 그 행 모델 버전 기준: v1, v2는 일반담배만, v3부터 궐련형 전자담배 포함 (#474 리뷰).
+    """
     family = _FAMILY_FEATURE.fullmatch(feature)
     key = family.group(1) if family else feature
+    if key == "smoking_current" and not smoking_includes_heated(model_version):
+        return _CIGARETTE_ONLY_TEXT.get(direction)
     if years is None and key in _LEGACY_AVERAGE_TEXT:
         return _LEGACY_AVERAGE_TEXT[key].get(direction)
     return _FACTOR_TEXT.get(key, {}).get(direction)
