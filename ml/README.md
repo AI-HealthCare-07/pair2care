@@ -227,6 +227,14 @@ HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --grou
 - DINOv3는 Hugging Face 승인 모델이라 처음 받을 때 `HF_TOKEN`(또는 `hf auth login`)이 필요. 한 번 받으면 캐시를 씀
 - 맥 CPU 기준 전체 3~4분 (특징 추출이 대부분)
 - 하는 일: 분할이 `MEAL_SPLIT_PATH`와 같은지 확인(다르면 멈춤) → 학습 → 저장한 체크포인트를 서빙 경로(`load_classifier`)로 다시 읽어 테스트 1위가 같은지 확인(다르면 멈춤) → MLflow 실험 `pair2care-meal`에 기록
+- 음식을 늘려 학습할 때: `MEAL_FIXED_SPLIT_PATH`에 `split.csv`(path, label, split)를 주면 8:1:1로 다시 섞지 않고 그 분할을 그대로 씀. 다시 섞으면 기존 테스트 사진이 학습에 들어가 배포 모델과 비교할 수 없기 때문
+  - 음식 개수는 그 파일의 음식 수로 확인함. `MEAL_DEPLOYED_MODEL_PATH`가 꼭 있어야 하고, `MEAL_SPLIT_PATH`는 비움. 저장 폴더가 배포 모델 폴더와 같으면 멈춤
+  - 배포 모델과는 기존 음식의 테스트 사진으로만 비교함 (`existing_test_*`, `deployed_existing_test_*`). 새 음식은 `new_test_*`, 배포 모델보다 4장 이상 덜 맞힌 음식은 `meal_metrics.json`의 `dropped_foods`
+  - `.local.env`는 18종 그대로 두고 값은 그 실행에만 명령 앞에 붙임 (`meal_evaluate`가 같은 `MEAL_IMAGE_DIR`을 씀)
+  ```
+  MEAL_IMAGE_DIR=<사진 폴더> MEAL_FIXED_SPLIT_PATH=<split.csv> MEAL_SPLIT_PATH= MEAL_TRAIN_OUT_DIR=<새 폴더> MEAL_DEPLOYED_MODEL_PATH=<배포한 linear_head.pt> HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --group ml --group app python -m ml.meal_train
+  ```
+  - MLflow run 이름은 `food-cls-v3-candidate`
 - MLflow 화면은 위 [실행](#실행) 절의 `mlflow ui` 명령 그대로, 실험 `pair2care-meal`에서 run 이름 `food-cls-v2-candidate`
 - 체크포인트는 `MEAL_TRAIN_OUT_DIR/linear_head.pt`와 MLflow artifacts. 12/8 팀 결정으로 서버 `ml_models/meal/`을 이 체크포인트(`food-cls-v2`)로 바꾸기로 함 (바꿀 때 `MEAL_BACKBONE_REVISION`도 체크포인트의 `backbone_revision`과 맞추기)
 - 테스트: `app/tests/ml_training/test_meal_data.py`(torch 없음, CI), `ai_worker/tests/test_meal_train.py`(torch, 맥에서 `--noconftest`)

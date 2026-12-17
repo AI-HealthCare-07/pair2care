@@ -8,6 +8,7 @@
       → 테스트 top-1/top-5 + 배포 체크포인트 기준선(주면) → 체크포인트 저장 → 서빙 경로로 다시 읽어 1위가 같은지 → MLflow
 - 사진, split.csv, 특징은 레포·MLflow에 남기지 않음. 기록은 개수, 해시, 지표, 음식 이름별 집계만
 - 체크포인트는 MEAL_TRAIN_OUT_DIR과 MLflow artifacts(mlruns/, .gitignore)에 저장. 이 결과를 서버 ml_models/에 food-cls-v2로 배포하기로 12/8 결정
+- MEAL_FIXED_SPLIT_PATH를 주면 다시 섞지 않고 그 파일의 분할을 그대로 씀 (음식을 늘릴 때). 배포 모델과는 기존 음식 사진으로만 비교
 - 노트북과 다른 점: 서빙 전처리(JPEG draft + EXIF)를 그대로 씀, Colab GPU float16 대신 CPU float32, 백본 revision 고정
 """
 
@@ -40,13 +41,19 @@ from ai_worker.tasks.meal_classify import (
     load_classifier,
 )
 from ml.meal_data import (
-    CANDIDATE_VERSION,
     SPLIT_NAMES,
     BackboneInfo,
+    FixedSplitResult,
     HeadConfig,
+    ImageScan,
+    MealMetrics,
     compare_split,
     data_fingerprint,
+    dropped_foods,
+    fixed_split_record,
+    label_of_key,
     make_split,
+    read_fixed_split,
     read_split_csv,
     run_record,
     scan_images,
@@ -68,6 +75,7 @@ ENV_IMAGE_DIR: Final = "MEAL_IMAGE_DIR"
 ENV_OUT_DIR: Final = "MEAL_TRAIN_OUT_DIR"
 ENV_SPLIT_PATH: Final = "MEAL_SPLIT_PATH"
 ENV_DEPLOYED_MODEL_PATH: Final = "MEAL_DEPLOYED_MODEL_PATH"
+ENV_FIXED_SPLIT_PATH: Final = "MEAL_FIXED_SPLIT_PATH"
 
 
 class MissingSettingError(ValueError):
@@ -80,6 +88,7 @@ class TrainSettings:
     out_dir: Path
     split_path: Path | None  # 노트북 split.csv (주면 다시 만든 분할과 비교)
     deployed_model_path: Path | None  # 지금 배포한 체크포인트 (주면 같은 특징으로 기준선을 잼)
+    fixed_split_path: Path | None = None  # 그대로 쓸 split.csv (주면 8:1:1로 다시 섞지 않음)
 
 
 @dataclass(frozen=True)
@@ -113,7 +122,24 @@ def read_settings(environ: Mapping[str, str]) -> TrainSettings:
         out_dir=Path(environ[ENV_OUT_DIR]),
         split_path=_optional_path(environ.get(ENV_SPLIT_PATH)),
         deployed_model_path=_optional_path(environ.get(ENV_DEPLOYED_MODEL_PATH)),
+        fixed_split_path=_optional_path(environ.get(ENV_FIXED_SPLIT_PATH)),
     )
+
+
+def check_fixed_split_settings(settings: TrainSettings) -> None:
+    """고정 분할로 학습할 때만: 비교할 배포 모델이 있고, 그 파일을 덮어쓰지 않는지 (몇 분 걸리는 특징 추출 전에)"""
+    if settings.fixed_split_path is None:
+        return
+    if settings.deployed_model_path is None:
+        raise MissingSettingError(f"env가 없어요: {ENV_DEPLOYED_MODEL_PATH} ({ENV_FIXED_SPLIT_PATH}를 쓸 때 필요)")
+    if settings.split_path is not None:
+        raise ValueError(f"{ENV_SPLIT_PATH}와 {ENV_FIXED_SPLIT_PATH}는 같이 쓸 수 없어요")
+    if not settings.deployed_model_path.is_file():  # 경로는 남기지 않고 env 이름만 말함
+        raise ValueError(f"{ENV_DEPLOYED_MODEL_PATH}에 적은 파일이 없어요")
+    target = settings.out_dir / CHECKPOINT_NAME
+    # 경로 글자가 아니라 파일로 비교 (맥은 대소문자나 한글 자모만 다른 경로도 같은 파일)
+    if target.exists() and target.samefile(settings.deployed_model_path):
+        raise ValueError(f"{ENV_OUT_DIR}에 저장하면 배포 모델 파일을 덮어써요. 다른 폴더를 주세요")
 
 
 def _optional_path(value: str | None) -> Path | None:
@@ -252,6 +278,32 @@ def predict_top5(head: HeadResult, features: torch.Tensor, labels: list[str]) ->
     return [[candidate.model_label for candidate in top_candidates(row.tolist(), labels)] for row in probs]
 
 
+def compare_existing_foods(
+    truths: Sequence[str],
+    candidate_top5: Sequence[list[str]],
+    deployed_top5: Sequence[list[str]],
+    labels: list[str],
+    deployed_labels: list[str],
+    deployed_sha256: str,
+) -> FixedSplitResult:
+    """테스트를 배포 모델이 아는 음식과 새 음식으로 나눠 집계. 새 모델은 늘어난 음식 전체에서, 배포 모델은 자기 음식에서 고름"""
+    if missing := set(deployed_labels) - set(labels):
+        raise RuntimeError(f"배포 모델의 음식 {len(missing)}종이 새 음식 목록에 없어요")
+    known = set(deployed_labels)
+    existing = [i for i, truth in enumerate(truths) if truth in known]
+    new = [i for i, truth in enumerate(truths) if truth not in known]
+
+    def part(positions: list[int], top5: Sequence[list[str]]) -> MealMetrics:
+        return summarize([truths[i] for i in positions], [top5[i] for i in positions], labels)
+
+    return FixedSplitResult(
+        existing=part(existing, candidate_top5),
+        new=part(new, candidate_top5),
+        deployed=part(existing, deployed_top5),
+        deployed_sha256=deployed_sha256,
+    )
+
+
 def save_checkpoint(path: Path, head: HeadResult, labels: list[str], backbone: BackboneInfo) -> None:
     """서빙 load_checkpoint가 읽는 키 그대로 + backbone_revision (체크포인트와 백본 버전을 묶어 둠)"""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -284,17 +336,63 @@ def count_serving_mismatches(classifier: Classifier, paths: Sequence[Path], expe
     )
 
 
-def main() -> None:
-    settings = read_settings(os.environ)
-    revision = worker_config.MEAL_BACKBONE_REVISION
-    head_config = HeadConfig()
+def load_photos(settings: TrainSettings, seed: int) -> tuple[ImageScan, list[str], list[str]]:
+    """사진 목록, 비교 키, 분할. 고정 분할을 주면 그대로 쓰고(음식 개수도 그 파일 기준), 없으면 18종을 8:1:1로 나눔"""
+    if settings.fixed_split_path is not None:
+        saved = read_fixed_split(settings.fixed_split_path)
+        n_labels = len({label_of_key(key) for key in saved})
+        scan = scan_images(settings.image_dir, is_readable_image, n_labels=n_labels)
+        keys = [split_key(path, settings.image_dir) for path in scan.paths]
+        split = [saved.get(key, "") for key in keys]  # 파일에 없는 사진은 바로 아래 비교에서 멈춤
+        compare_split(dict(zip(keys, split, strict=True)), saved)
+        return scan, keys, split
 
     scan = scan_images(settings.image_dir, is_readable_image)
-    split = make_split(scan.label_ids, head_config.seed)
+    split = make_split(scan.label_ids, seed)
     keys = [split_key(path, settings.image_dir) for path in scan.paths]
     if settings.split_path is not None:
         compare_split(dict(zip(keys, split, strict=True)), read_split_csv(settings.split_path))
         logger.info("분할이 split.csv와 같아요 (%d장)", len(keys))
+    return scan, keys, split
+
+
+def log_result(
+    test: MealMetrics, deployed: MealMetrics | None, fixed_result: FixedSplitResult | None, run_id: str
+) -> None:
+    if fixed_result is not None:
+        parts = (
+            ("기존 음식", fixed_result.existing),
+            ("배포 모델", fixed_result.deployed),
+            ("새 음식", fixed_result.new),
+        )
+        for name, part in parts:
+            logger.info("%s %d장 top-1 %.4f, top-5 %.4f", name, part.n_images, part.top1, part.top5)
+        drops = dropped_foods(fixed_result.existing, fixed_result.deployed)
+        logger.info("배포 모델보다 많이 떨어진 음식: %s, MLflow run %s", drops or "없음", run_id)
+        return
+    baseline = (
+        f", 배포 체크포인트 top-1 {deployed.top1:.4f} (차이 {test.top1 - deployed.top1:+.4f})"
+        if deployed is not None
+        else ""
+    )
+    logger.info(
+        "test top-1 %.4f, top-5 %.4f (노트북 %.3f, %.3f)%s, 서빙 확인 1위 다른 사진 0장, MLflow run %s",
+        test.top1,
+        test.top5,
+        NOTEBOOK_TEST_TOP1,
+        NOTEBOOK_TEST_TOP5,
+        baseline,
+        run_id,
+    )
+
+
+def main() -> None:
+    settings = read_settings(os.environ)
+    check_fixed_split_settings(settings)
+    revision = worker_config.MEAL_BACKBONE_REVISION
+    head_config = HeadConfig()
+
+    scan, keys, split = load_photos(settings, head_config.seed)
     data_version = data_fingerprint(
         [(key, name, file_sha256(path)) for key, name, path in zip(keys, split, scan.paths, strict=True)]
     )
@@ -343,14 +441,25 @@ def main() -> None:
     test_metrics = summarize(test_truth, test_top5, scan.labels)
 
     deployed_metrics = None
+    fixed_result = None
     if settings.deployed_model_path is not None:
         deployed = load_checkpoint(settings.deployed_model_path)
-        if deployed.class_names != scan.labels:
+        if settings.fixed_split_path is None and deployed.class_names != scan.labels:
             raise RuntimeError("라벨 이름이나 순서가 배포 체크포인트와 달라요")
         if (deployed.model_id, deployed.img_size, deployed.num_register_tokens) != (MODEL_ID, IMG_SIZE, n_registers):
             raise RuntimeError("배포 체크포인트의 백본 설정이 달라 같은 특징으로 비교할 수 없어요")
         deployed_top5 = predict_top5(head_from_checkpoint(deployed), test_features, deployed.class_names)
-        deployed_metrics = summarize(test_truth, deployed_top5, scan.labels)
+        if settings.fixed_split_path is None:
+            deployed_metrics = summarize(test_truth, deployed_top5, scan.labels)
+        else:
+            fixed_result = compare_existing_foods(
+                test_truth,
+                test_top5,
+                deployed_top5,
+                scan.labels,
+                deployed.class_names,
+                file_sha256(settings.deployed_model_path),
+            )
 
     checkpoint_path = settings.out_dir / CHECKPOINT_NAME
     save_checkpoint(checkpoint_path, head, scan.labels, backbone_info)
@@ -378,28 +487,17 @@ def main() -> None:
             "pillow": PIL.__version__,
         },
     )
+    if fixed_result is not None:
+        record = fixed_split_record(record, fixed_result)
     setup_mlflow(EXPERIMENT)
-    with mlflow.start_run(run_name=CANDIDATE_VERSION) as run:
+    with mlflow.start_run(run_name=record.tags["model_version"]) as run:
         mlflow.log_params(record.params)
         mlflow.set_tags(record.tags)
         mlflow.log_metrics(record.metrics)
         mlflow.log_dict(record.summary, METRICS_ARTIFACT)
         mlflow.log_artifact(str(checkpoint_path))
 
-    baseline = (
-        f", 배포 체크포인트 top-1 {deployed_metrics.top1:.4f} (차이 {test_metrics.top1 - deployed_metrics.top1:+.4f})"
-        if deployed_metrics is not None
-        else ""
-    )
-    logger.info(
-        "test top-1 %.4f, top-5 %.4f (노트북 %.3f, %.3f)%s, 서빙 확인 1위 다른 사진 0장, MLflow run %s",
-        test_metrics.top1,
-        test_metrics.top5,
-        NOTEBOOK_TEST_TOP1,
-        NOTEBOOK_TEST_TOP5,
-        baseline,
-        run.info.run_id,
-    )
+    log_result(test_metrics, deployed_metrics, fixed_result, run.info.run_id)
 
 
 if __name__ == "__main__":

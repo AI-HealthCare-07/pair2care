@@ -12,15 +12,20 @@ pytest.importorskip("numpy")
 pytest.importorskip("sklearn")
 
 from ml.meal_data import (  # noqa: E402
+    FIXED_SPLIT_VERSION,
     N_LABELS,
     SPLIT_NAMES,
     BackboneInfo,
+    FixedSplitResult,
     HeadConfig,
     MealMetrics,
     RunRecord,
     compare_split,
     data_fingerprint,
+    dropped_foods,
+    fixed_split_record,
     make_split,
+    read_fixed_split,
     read_split_csv,
     run_record,
     scan_images,
@@ -93,6 +98,15 @@ def test_scan_images_rejects_wrong_label_count(tmp_path: Path) -> None:
         scan_images(tmp_path, is_readable=lambda path: True)
 
 
+def test_scan_images_accepts_given_label_count(tmp_path: Path) -> None:
+    _make_dataset(tmp_path)
+    _touch(tmp_path / "음식99" / "a.jpg")
+
+    scan = scan_images(tmp_path, is_readable=lambda path: True, n_labels=N_LABELS + 1)
+
+    assert len(scan.labels) == N_LABELS + 1
+
+
 def _label_ids(per_label: int) -> list[int]:
     return [label_id for label_id in range(N_LABELS) for _ in range(per_label)]
 
@@ -149,6 +163,34 @@ def test_read_split_csv_requires_columns(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="path, label, split"):
         read_split_csv(csv_path)
+
+
+FIXED_ROWS = [
+    (f"/images/{label}/{split}.jpg", label, split) for label in ("갈비탕", "김밥") for split in ("train", "val", "test")
+]
+
+
+def test_read_fixed_split_keeps_saved_names(tmp_path: Path) -> None:
+    split = read_fixed_split(_write_split_csv(tmp_path / "split.csv", FIXED_ROWS))
+
+    assert len(split) == 6
+    assert split["김밥/val.jpg"] == "val"
+
+
+@pytest.mark.parametrize(
+    ("rows", "message"),
+    [
+        ([*FIXED_ROWS, ("/images/김밥/test.jpg", "김밥", "train")], "두 번 적힌 사진 1장"),
+        ([*FIXED_ROWS, ("/images/김밥/x.jpg", "김밥", "tset")], "분할 이름이 잘못된 사진 1장"),
+        (FIXED_ROWS[:-1], "빈 분할이 있는 음식 1종"),
+        ([], "빈 분할이 있는 음식 0종"),
+    ],
+)
+def test_read_fixed_split_rejects_bad_file(tmp_path: Path, rows: list[tuple[str, str, str]], message: str) -> None:
+    with pytest.raises(ValueError, match=message) as error:
+        read_fixed_split(_write_split_csv(tmp_path / "split.csv", rows))
+
+    assert ".jpg" not in str(error.value)  # 파일 이름은 남기지 않음
 
 
 def test_compare_split_passes_when_same() -> None:
@@ -290,3 +332,43 @@ def test_run_record_has_no_paths_or_file_names() -> None:
     assert not any(".jpg" in str(value) for value in values)
     assert record.summary["per_label"]["갈비탕"]["n"] == 2
     assert record.summary["confused_pairs"] == [["냉면", "갈비탕", 1]]
+
+
+def _hits(per_label: dict[str, tuple[int, int]]) -> MealMetrics:
+    """음식 이름 → (맞힌 장수, 전체 장수)"""
+    truths: list[str] = []
+    top5: list[list[str]] = []
+    for label, (hits, n_images) in per_label.items():
+        truths += [label] * n_images
+        top5 += [[label]] * hits + [["다른 음식"]] * (n_images - hits)
+    return summarize(truths, top5, list(per_label))
+
+
+def test_dropped_foods_reports_four_or_more_fewer_hits() -> None:
+    deployed = _hits({"냉면": (28, 30), "짬뽕": (28, 30), "칼국수": (20, 30)})
+    candidate = _hits({"냉면": (24, 30), "짬뽕": (25, 30), "칼국수": (29, 30)})
+
+    assert dropped_foods(candidate, deployed) == {"냉면": 4}
+
+
+def test_fixed_split_record_compares_existing_foods_only() -> None:
+    result = FixedSplitResult(
+        existing=_hits({"냉면": (24, 30)}),
+        new=_hits({"김밥": (15, 30)}),
+        deployed=_hits({"냉면": (28, 30)}),
+        deployed_sha256="a" * 64,
+    )
+
+    record = fixed_split_record(_record(), result)
+
+    assert record.tags["model_version"] == FIXED_SPLIT_VERSION
+    assert record.tags["deployed_model_sha256"] == "a" * 64
+    assert (record.params["n_existing_test"], record.params["n_new_test"]) == (30, 30)
+    assert record.metrics["existing_test_top1"] == pytest.approx(0.8)
+    assert record.metrics["new_test_top1"] == pytest.approx(0.5)
+    assert record.metrics["deployed_existing_test_top1"] == pytest.approx(28 / 30)
+    assert record.metrics["existing_test_top1_minus_deployed"] == pytest.approx(-4 / 30)
+    # 18종 실행의 test_top1(539장)과 섞이지 않게 전체 점수는 다른 이름
+    assert "test_top1" not in record.metrics and record.metrics["all_test_top1"] == pytest.approx(0.75)
+    assert record.summary["dropped_foods"] == {"냉면": 4}
+    assert record.summary["deployed_per_label"]["냉면"]["n"] == 30

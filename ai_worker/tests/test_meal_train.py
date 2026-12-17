@@ -6,6 +6,7 @@
 
 import unicodedata
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -22,16 +23,20 @@ from PIL import Image  # noqa: E402
 
 from ai_worker.tasks.meal_candidates import Candidate  # noqa: E402
 from ai_worker.tasks.meal_classify import load_checkpoint  # noqa: E402
-from ml.meal_data import BackboneInfo, HeadConfig  # noqa: E402
+from ml.meal_data import N_LABELS, BackboneInfo, HeadConfig, make_split  # noqa: E402
 from ml.meal_train import (  # noqa: E402
     HeadResult,
     MissingSettingError,
     SplitFeatures,
+    TrainSettings,
+    check_fixed_split_settings,
+    compare_existing_foods,
     count_serving_mismatches,
     extract_split_features,
     fit_head,
     is_readable_image,
     kept_counts,
+    load_photos,
     predict_top5,
     read_settings,
     save_checkpoint,
@@ -223,3 +228,106 @@ def test_kept_counts_excludes_images_that_failed_to_decode() -> None:
     extracted = {"train": split_of([0, 2], 1), "val": split_of([0], 0), "test": split_of([0, 1], 0)}
 
     assert kept_counts(extracted) == {"train": 2, "val": 1, "test": 2}
+
+
+def _fixed_settings(tmp_path: Path, **changes: Path | None) -> TrainSettings:
+    values: dict[str, Path | None] = {
+        "image_dir": tmp_path,
+        "out_dir": tmp_path / "out",
+        "split_path": None,
+        "deployed_model_path": tmp_path / "v2" / "linear_head.pt",
+        "fixed_split_path": tmp_path / "split.csv",
+    }
+    return TrainSettings(**{**values, **changes})  # type: ignore[arg-type]
+
+
+def test_read_settings_reads_fixed_split_path(tmp_path: Path) -> None:
+    env = {"MEAL_IMAGE_DIR": str(tmp_path), "MEAL_TRAIN_OUT_DIR": str(tmp_path / "out")}
+
+    assert read_settings(env).fixed_split_path is None
+    assert (
+        read_settings({**env, "MEAL_FIXED_SPLIT_PATH": str(tmp_path / "s.csv")}).fixed_split_path == tmp_path / "s.csv"
+    )
+
+
+def _deployed_file(tmp_path: Path) -> Path:
+    path = tmp_path / "v2" / "linear_head.pt"
+    path.parent.mkdir()
+    path.write_bytes(b"v2")
+    return path
+
+
+def test_check_fixed_split_settings(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="MEAL_DEPLOYED_MODEL_PATH") as error:
+        check_fixed_split_settings(_fixed_settings(tmp_path))  # 파일이 없음
+    assert str(tmp_path) not in str(error.value)
+
+    _deployed_file(tmp_path)
+    check_fixed_split_settings(_fixed_settings(tmp_path))
+    # 고정 분할을 안 쓰면 예전 설정 그대로 통과
+    check_fixed_split_settings(_fixed_settings(tmp_path, fixed_split_path=None, deployed_model_path=None))
+
+    with pytest.raises(MissingSettingError, match="MEAL_DEPLOYED_MODEL_PATH"):
+        check_fixed_split_settings(_fixed_settings(tmp_path, deployed_model_path=None))
+    with pytest.raises(ValueError, match="MEAL_SPLIT_PATH"):
+        check_fixed_split_settings(_fixed_settings(tmp_path, split_path=tmp_path / "old.csv"))
+
+
+def test_check_fixed_split_settings_protects_deployed_model(tmp_path: Path) -> None:
+    deployed = _deployed_file(tmp_path)
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other" / "linear_head.pt").hardlink_to(deployed)  # 경로가 달라도 같은 파일이면 막음
+
+    for folder in ("v2", "other"):
+        with pytest.raises(ValueError, match="덮어"):
+            check_fixed_split_settings(_fixed_settings(tmp_path, out_dir=tmp_path / folder))
+
+
+def test_compare_existing_foods_uses_only_deployed_foods() -> None:
+    labels = ["갈비탕", "김밥", "냉면"]
+    truths = ["갈비탕", "김밥", "냉면"]
+    candidate = [["갈비탕"], ["김밥"], ["김밥", "냉면"]]  # 냉면을 새 음식으로 틀림
+    deployed = [["갈비탕"], ["냉면"], ["냉면"]]
+
+    result = compare_existing_foods(truths, candidate, deployed, labels, ["갈비탕", "냉면"], "a" * 64)
+
+    assert (result.existing.n_images, result.new.n_images, result.deployed.n_images) == (2, 1, 2)
+    assert (result.existing.top1, result.new.top1, result.deployed.top1) == (0.5, 1.0, 1.0)
+
+
+def test_compare_existing_foods_rejects_missing_food() -> None:
+    with pytest.raises(RuntimeError, match="1종"):
+        compare_existing_foods(["김밥"], [["김밥"]], [["냉면"]], ["김밥"], ["냉면"], "a" * 64)
+
+
+def test_load_photos_keeps_fixed_split(tmp_path: Path) -> None:
+    rows = [(label, split) for label in ("갈비탕", "김밥") for split in ("train", "val", "test")]
+    for label, split in rows:
+        _image_file(tmp_path / "images" / label / f"{split}.png", (255, 0, 0), (0, 0, 255))
+    lines = ["path,label,split", *(f"/images/{label}/{split}.png,{label},{split}" for label, split in rows)]
+    (tmp_path / "split.csv").write_text("\n".join(lines), encoding="utf-8-sig")
+    settings = _fixed_settings(tmp_path, image_dir=tmp_path / "images")
+
+    scan, keys, split = load_photos(settings, seed=42)
+
+    assert scan.labels == ["갈비탕", "김밥"]
+    assert all(key.endswith(f"/{name}.png") for key, name in zip(keys, split, strict=True))
+
+    _image_file(tmp_path / "images" / "김밥" / "extra.png", (255, 0, 0), (0, 0, 255))
+    with pytest.raises(ValueError, match="split.csv에 없는 사진 1장"):
+        load_photos(settings, seed=42)
+
+
+def test_load_photos_without_fixed_split_shuffles_like_before(tmp_path: Path) -> None:
+    for label in range(N_LABELS):
+        for number in range(10):
+            _image_file(tmp_path / "images" / f"음식{label:02d}" / f"{number}.png", (255, 0, 0), (0, 0, 255))
+    settings = _fixed_settings(tmp_path, image_dir=tmp_path / "images", fixed_split_path=None)
+
+    scan, keys, split = load_photos(settings, seed=42)
+
+    assert split == make_split(scan.label_ids, 42)
+
+    (tmp_path / "old.csv").write_text(f"path,label,split\n/{keys[0]},음식00,train\n", encoding="utf-8-sig")
+    with pytest.raises(ValueError, match="split.csv와 달라요"):
+        load_photos(replace(settings, split_path=tmp_path / "old.csv"), seed=42)
