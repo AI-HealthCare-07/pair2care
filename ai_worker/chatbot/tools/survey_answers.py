@@ -5,12 +5,15 @@
 최신 설문 날짜만 붙이면 그날 묻지 않은 답을 그날 답한 것처럼 말하게 됨 (12/15 멘토링 : 날짜는 메타데이터로).
 넘기는 것 = 설문마다 언제 어떤 설문인지(source)와 문항 이름, 답 글, 오늘 날짜
 안 넘기는 것 = 저장 코드(1, 2, 8, 9, 888), 설문 행 id, user_id, 관리 지수, 건강 나이(risk_explain 몫)
-진단 여부, 임신 여부는 LLM에 안 넘기고 서버 문장으로만 답함: 공통 금지어에 "진단"이 있어 LLM 답은 늘 막힘
+설문 전체, 진단, 임신 여부는 LLM 없이 서버 글로 답함 (12/16 운영 확인, 성은 확정): LLM은 공통 답 규칙("핵심만 2~3문장,
+다 읊지 마", 300자) 때문에 21문항 중 뒤쪽(전자담배)을 빼고 답함. 진단 여부는 공통 금지어에 "진단"이 있어 LLM 답이 늘 막힘
 """
 
 from collections.abc import Sequence
 from datetime import date
 from typing import Any, ClassVar, Final, Literal
+
+from pydantic import Field, field_validator
 
 from ai_worker.chatbot.tool_base import TOOLS, ToolArgs, ToolContext, ToolResult
 from app.models.health_profiles import HealthProfile, SurveyKind
@@ -29,9 +32,13 @@ from app.services.survey.questions import (
 )
 from app.services.survey.validation import find_skipping_field
 
+# v1.3(12/16) 전 주간 설문은 17, 18번도 직전 값을 복사했음 (#474 현영님 리뷰). 그 행은 survey_version으로 구분
+COPIED_BEFORE_V1_3: Final = ("heated_tobacco", "liquid_ecig")
+VERSIONS_BEFORE_V1_3: Final = ("v1.0", "v1.1", "v1.2")
+
 Topic = Literal["BODY", "FAMILY", "ALCOHOL", "SMOKING", "CONDITION"]
 
-# 마이 "내 건강 정보" 묶음과 짧은 이름 (profileSummary.ts GROUPS와 같은 순서, 같은 글). 질문 글은 안 씀:
+# 마이 "내 건강 정보" 묶음 이름, 문항 짧은 이름 (profileSummary.ts GROUPS와 같은 순서, 같은 글). 질문 글은 안 씀:
 # 가족력 질문에 공통 금지어 "진단", 13번에 facts 밖 숫자("7잔")가 있어서
 TOPIC_FIELDS: Final[dict[str, tuple[tuple[str, str], ...]]] = {
     "BODY": (("height_cm", "키"), ("weight_kg", "몸무게"), ("waist_cm", "허리둘레")),
@@ -56,13 +63,20 @@ TOPIC_FIELDS: Final[dict[str, tuple[tuple[str, str], ...]]] = {
         ("heated_tobacco", "궐련형 전자담배"),
         ("liquid_ecig", "액상형 전자담배"),
     ),
+    "CONDITION": (
+        ("is_hypertension_diagnosed", "고혈압 진단"),
+        ("is_diabetes_diagnosed", "당뇨 진단"),
+        ("is_pregnant", "임신 중"),
+    ),
 }
-LLM_TOPICS: Final = tuple(TOPIC_FIELDS)
-CONDITION_FIELDS: Final = (
-    ("is_hypertension_diagnosed", "고혈압 진단"),
-    ("is_diabetes_diagnosed", "당뇨 진단"),
-    ("is_pregnant", "임신 중"),
-)
+TOPIC_TITLE: Final = {
+    "BODY": "신체 정보",
+    "FAMILY": "가족력",
+    "ALCOHOL": "음주",
+    "SMOKING": "흡연",
+    "CONDITION": "진단받은 병",
+}
+SERVER_TOPIC: Final = "CONDITION"  # 이 묶음이 들어간 질문은 서버 글로 (공통 금지어 "진단")
 
 KIND_NAME: Final = {SurveyKind.ONBOARDING: "가입 설문", SurveyKind.WEEKLY: "주간 설문", SurveyKind.EDIT: "설문 고치기"}
 UNKNOWN_SOURCE: Final = (
@@ -77,8 +91,15 @@ ROW_LIMIT: Final = (
 
 
 class SurveyAnswersArgs(ToolArgs):
-    # 사용자는 ctx에서 받음 (IN-4). 없으면 진단, 임신 말고 전부 (필요한 묶음만 넘김, 계약 4절 9번)
-    topic: Topic | None = None
+    # 사용자는 ctx에서 받음 (IN-4). 물은 묶음만 (계약 4절 9번). 비우면 설문 전체
+    # 여러 개를 받는 이유: "담배랑 술 뭐라고 했지?"에 전체를 다 말하지 않게 (12/16 성은 확정)
+    topics: list[Topic] = Field(default_factory=list, max_length=len(TOPIC_FIELDS))
+
+    @field_validator("topics", mode="before")
+    @classmethod
+    def one_topic_as_list(cls, value: Any) -> Any:
+        """LLM이 "SMOKING"처럼 하나만 글자로 넣어도 받음 (허용 목록 검사는 그대로)."""
+        return [value] if isinstance(value, str) else value
 
 
 def was_asked(row: HealthProfile, previous: HealthProfile | None, field: str) -> bool | None:
@@ -93,6 +114,8 @@ def was_asked(row: HealthProfile, previous: HealthProfile | None, field: str) ->
     if previous is None:
         return None
     if field in WEEKLY_COPIED_FIELDS:
+        return False
+    if field in COPIED_BEFORE_V1_3 and row.survey_version in VERSIONS_BEFORE_V1_3:
         return False
     if is_settled_answer(field, getattr(previous, field)):
         return False
@@ -138,32 +161,65 @@ def _asks(field: str, latest: HealthProfile) -> bool:
 
 
 def surveys_facts(rows: Sequence[HealthProfile], topics: Sequence[str], today: date) -> list[dict[str, Any]]:
-    """설문(물은 날짜)마다 묶은 답. 최신 설문부터. 날짜를 다른 답에 잘못 붙이지 않게 날짜별로 묶음."""
+    """설문(물은 날짜)마다 묶은 답. 최신 설문부터. 날짜를 다른 답에 잘못 붙이지 않게 날짜별로 묶음.
+
+    answers 한 칸에 topic, quote도 담음 (서버 글이 묶음 이름, 따옴표를 정할 때 씀). LLM에는 name, value만 넘김
+    """
     latest = rows[0]
     groups: dict[int | None, dict[str, Any]] = {}
     for topic in topics:
         for field, name in TOPIC_FIELDS[topic]:
+            if not _asks(field, latest):
+                continue
             row = answered_on(rows, field)
             key = row.id if row is not None else None
             group = groups.setdefault(key, {"source": source_text(row, today), "answers": []})
-            group["answers"].append({"name": name, "value": survey_answer_text(field, getattr(latest, field))})
+            raw = getattr(latest, field)
+            quote = raw is not None and ("options" in QUESTION_BY_FIELD[field] or is_not_applicable_code(field, raw))
+            group["answers"].append(
+                {"topic": topic, "name": name, "value": survey_answer_text(field, raw), "quote": quote}
+            )
     order = [row.id for row in rows]
     return [groups[key] for key in sorted(groups, key=lambda key: order.index(key) if key in order else len(order))]
 
 
-def condition_line(latest: HealthProfile, today: date) -> str:
-    """진단 여부, 임신 여부 서버 문장. 19~21번은 주간 설문도 매번 물어서 최신 설문 날짜."""
-    answers = [
-        f"{name} '{survey_answer_text(field, getattr(latest, field))}'"
-        for field, name in CONDITION_FIELDS
-        if _asks(field, latest)
+def llm_surveys(surveys: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """LLM에 넘길 모양: 문항 이름과 답 글만 (topic, field 같은 내부 이름은 안 넘김)."""
+    return [
+        {"source": survey["source"], "answers": [{"name": a["name"], "value": a["value"]} for a in survey["answers"]]}
+        for survey in surveys
     ]
-    return f"{source_text(latest, today)}에서 {', '.join(answers)}로 답했어요."
+
+
+def answer_item(answer: dict[str, Any]) -> str:
+    """서버 글 한 칸. 보기 글, 비해당 글은 따옴표로(아버지 당뇨 '예'), 숫자 답과 빈칸은 그대로(키 170cm, 허리둘레 응답 없음)."""
+    return f"{answer['name']} '{answer['value']}'" if answer["quote"] else f"{answer['name']} {answer['value']}"
 
 
 def today_info(today: date) -> dict[str, str]:
     """LLM이 오늘을 알게 (record_review date_info와 같은 모양)."""
     return {"today": f"{day_text(today)} {WEEKDAY_NAMES[today.weekday()]}"}
+
+
+def server_lines(surveys: list[dict[str, Any]], topics: Sequence[str]) -> list[str]:
+    """LLM 없이 답하는 글 (설문 전체, 진단이 들어간 질문). 마이 "내 건강 정보"와 같은 묶음 순서.
+
+    설문 하나: 날짜를 한 번만 말하고 묶음마다 한 줄. 여러 설문: 설문마다 한 줄 (날짜를 다른 답에 붙이지 않게).
+    진단만 물으면 한 문장 ("12월 15일 가입 설문에서 고혈압 진단 '아니요', ...로 답하셨어요.")
+    """
+    if len(surveys) == 1:
+        survey = surveys[0]
+        if list(topics) == [SERVER_TOPIC]:
+            return [f"{survey['source']}에서 {', '.join(map(answer_item, survey['answers']))}로 답하셨어요."]
+        lines = [f"{survey['source']}에서 이렇게 답하셨어요."]
+        for topic in topics:
+            items = [answer_item(answer) for answer in survey["answers"] if answer["topic"] == topic]
+            if items:
+                lines.append(f"{TOPIC_TITLE[topic]}: {', '.join(items)}")
+        return lines
+    return ["설문마다 답하신 내용이에요."] + [
+        f"{survey['source']}: {', '.join(map(answer_item, survey['answers']))}" for survey in surveys
+    ]
 
 
 def answers_fallback(result: ToolResult) -> str:
@@ -181,8 +237,9 @@ class SurveyAnswersTool:
         "답한 날짜와 같이 돌려줘요. "
         "예 : '내가 설문에 뭐라고 답했지?', '나 담배 피운다고 했었나?', '내 키 몇으로 돼 있어?' "
         f"매일 잰 체중, 혈압 기록은 record_review, {INDEX_NAME}(위험도)와 건강 나이는 risk_explain으로 가요. "
-        "topic : BODY 키, 몸무게, 허리둘레 / FAMILY 가족력 / ALCOHOL 음주 / SMOKING 흡연, 전자담배 / "
-        "CONDITION 진단 여부, 임신 여부. 한 가지만 물으면 그 topic, 여러 가지면 topic 없이 한 번만 불러요. "
+        "topics : BODY 키, 몸무게, 허리둘레 / FAMILY 가족력 / ALCOHOL 음주 / SMOKING 흡연, 전자담배 / "
+        "CONDITION 진단 여부, 임신 여부. 물은 것만 골라 한 번에 넣어요(예 : 담배랑 술이면 [SMOKING, ALCOHOL]). "
+        "설문 전체를 물으면 비워요. "
         "surveys : 설문마다 source(언제 한 어떤 설문인지)와 answers(name 문항 이름, value 답). "
         "답을 말할 땐 그 답이 든 source를 꼭 같이 말하고, 다른 설문의 날짜를 붙이지 않아요. "
         "답이 좋다, 나쁘다는 말하지 않아요"
@@ -194,15 +251,15 @@ class SurveyAnswersTool:
         rows = await HealthProfileRepository().list_page(ctx.user_id, None, ROW_LIMIT, None)
         if not rows:
             return ToolResult(self.name, "no_data", reason="NO_SURVEY")
-        latest = rows[0]
-        if args.topic == "CONDITION":  # LLM 없이 서버 문장으로 (모듈 설명)
+        topics = [topic for topic in TOPIC_FIELDS if topic in args.topics] or list(TOPIC_FIELDS)  # 화면 묶음 순서
+        surveys = surveys_facts(rows, topics, ctx.today)
+        if SERVER_TOPIC in topics:  # 설문 전체, 진단이 들어간 질문은 LLM 없이 서버 글로 (모듈 설명)
             return ToolResult(
-                self.name, "no_data", {"lines": [condition_line(latest, ctx.today), NEXT_ACTION]}, reason="SERVER_ONLY"
+                self.name, "no_data", {"lines": [*server_lines(surveys, topics), NEXT_ACTION]}, reason="SERVER_ONLY"
             )
-        topics: list[str] = [args.topic] if args.topic else list(LLM_TOPICS)
-        facts: dict[str, Any] = {"date_info": today_info(ctx.today), "surveys": surveys_facts(rows, topics, ctx.today)}
+        facts: dict[str, Any] = {"date_info": today_info(ctx.today), "surveys": llm_surveys(surveys)}
         # 공통 틀이 LLM 검사 뒤 답 끝에 그대로 붙이는 줄 (LLM에 안 감, 숫자 대조, 금지어 검사 밖)
-        facts["not_counted"] = ([] if args.topic else [condition_line(latest, ctx.today)]) + [NEXT_ACTION]
+        facts["not_counted"] = [NEXT_ACTION]
         return ToolResult(self.name, "ok", facts)
 
     def fallback_text(self, result: ToolResult) -> str:

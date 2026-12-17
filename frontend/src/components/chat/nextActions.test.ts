@@ -43,6 +43,12 @@ describe('nextActions', () => {
     ])
   })
 
+  it('설문 답은 LLM 답이든 서버 글(설문 전체, 진단)이든 마이로', () => {
+    for (const holdReason of [null, 'no_evidence', 'answer_check_failed'] as const) {
+      expect(nextActions({ holdReason, tools: ['survey_answers'] }).links).toEqual([{ label: '마이에서 보기', to: '/my' }])
+    }
+  })
+
   it('기록을 한 종류만 봤으면(log_type) 그 기록 화면으로, 기록이 없으면 바로 입력 화면으로', () => {
     expect(nextActions({ holdReason: 'no_evidence', tools: ['record_review'], logType: 'BLOOD_PRESSURE' }).links).toEqual([
       { label: '기록하러 가기', to: '/records/blood-pressure/new' },

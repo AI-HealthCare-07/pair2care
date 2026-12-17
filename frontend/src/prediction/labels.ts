@@ -138,10 +138,29 @@ const LEGACY_AVERAGE_TEXT: Record<string, Record<Factor['direction'], string>> =
 
 const FAMILY_FEATURE = /^(father|mother|sibling)_(diabetes|hypertension)_history$/
 
-/** 요인 한 개의 문구. 모르는 feature(예: #107 전에 저장된 age, sex)는 null → 화면에서 건너뜀. years 유무로 평균 기준 문구를 고름 */
-export function factorText(factor: Factor): string | null {
+/**
+ * v1, v2 행은 일반담배만 흡연으로 셌음 → 궐련형만 쓰는 사람에게 "궐련형 포함 안 피워요"가 되지 않게 (#474 리뷰).
+ * 서버 display_text._CIGARETTE_ONLY_TEXT, features.smoking_includes_heated와 같은 기준
+ */
+const CIGARETTE_ONLY_TEXT: Record<Factor['direction'], string> = {
+  UP: '지금 일반담배를 피워요',
+  DOWN: '지금 일반담배를 피우지 않아요',
+}
+
+/** 그 모델 버전의 흡연에 궐련형 전자담배가 들어가는지 (v3, 12/16부터). 버전을 모르면 지금 모델로 봄 */
+export function smokingIncludesHeated(modelVersion: string | null | undefined): boolean {
+  const match = /:v(\d+)$/.exec(modelVersion ?? '')
+  return !match || Number(match[1]) >= 3
+}
+
+/**
+ * 요인 한 개의 문구. 모르는 feature(예: #107 전에 저장된 age, sex)는 null → 화면에서 건너뜀. years 유무로 평균 기준 문구를 고름.
+ * 흡연은 그 행 모델 버전 기준 (v1, v2는 일반담배만)
+ */
+export function factorText(factor: Factor, modelVersion?: string | null): string | null {
   const family = FAMILY_FEATURE.exec(factor.feature)
   const key = family ? family[1] : factor.feature
+  if (key === 'smoking_current' && !smokingIncludesHeated(modelVersion)) return CIGARETTE_ONLY_TEXT[factor.direction]
   const sameSexBasis = typeof factor.years === 'number'
   if (!sameSexBasis && LEGACY_AVERAGE_TEXT[key]) return LEGACY_AVERAGE_TEXT[key][factor.direction]
   return FACTOR_TEXT[key]?.[factor.direction] ?? null

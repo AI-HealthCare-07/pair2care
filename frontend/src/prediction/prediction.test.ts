@@ -307,6 +307,15 @@ describe('가감 나이 years (#114·#121)', () => {
     expect(factorText({ feature: 'smoking_current', direction: 'UP', years: null })).toBe('지금 담배(궐련형 전자담배 포함)를 피워요')
   })
 
+  it('흡연은 그 행 모델 버전 기준: v1, v2는 일반담배만, v3부터 궐련형 포함 (#474 리뷰)', () => {
+    expect(factorText({ feature: 'smoking_current', direction: 'DOWN', years: -1 }, 'diabetes_risk:v2')).toBe('지금 일반담배를 피우지 않아요')
+    expect(factorText({ feature: 'smoking_current', direction: 'UP', years: 1 }, 'hypertension_risk:v1')).toBe('지금 일반담배를 피워요')
+    expect(factorText({ feature: 'smoking_current', direction: 'DOWN', years: -1 }, 'diabetes_risk:v3')).toBe('지금 담배(궐련형 전자담배 포함)를 피우지 않아요')
+    expect(factorText({ feature: 'smoking_current', direction: 'UP', years: 1 }, null)).toBe('지금 담배(궐련형 전자담배 포함)를 피워요')
+    const lines = factorLines([{ feature: 'smoking_current', direction: 'UP', years: 2 }], 'diabetes_risk:v2')
+    expect(lines.map((l) => l.text)).toEqual(['지금 일반담배를 피워요'])
+  })
+
   it('factorLines가 years를 붙이고, null·키 없음(예전 응답)이면 숫자 없이', () => {
     const lines = factorLines([
       { feature: 'father_diabetes_history', direction: 'UP', years: 5 },

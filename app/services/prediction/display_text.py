@@ -11,8 +11,8 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any, Final
 
-from app.services.prediction.features import NOT_APPLICABLE
-from app.services.survey.questions import QUESTIONS
+from app.services.prediction.features import NOT_APPLICABLE, smoking_includes_heated
+from app.services.survey.questions import QUESTIONS, is_not_applicable_code
 
 DISEASE_LABEL: Final = {"DIABETES": "당뇨", "HYPERTENSION": "고혈압"}
 
@@ -55,6 +55,8 @@ _FACTOR_TEXT: Final = {
         "DOWN": "지금 담배(궐련형 전자담배 포함)를 피우지 않아요",
     },
 }
+# v1, v2 행은 일반담배만 흡연으로 셌음 → 궐련형만 쓰는 사람에게 "궐련형 포함 안 피워요"가 되지 않게 (labels.ts CIGARETTE_ONLY_TEXT)
+_CIGARETTE_ONLY_TEXT: Final = {"UP": "지금 일반담배를 피워요", "DOWN": "지금 일반담배를 피우지 않아요"}
 # years가 null인 요인(같은 성별 평균을 못 쓴 옛 행)은 체중, 음주 3개만 옛 평균 기준 문장 (labels.ts LEGACY_AVERAGE_TEXT)
 _LEGACY_AVERAGE_TEXT: Final = {
     "bmi": {"UP": "체중(BMI)이 평균보다 높아요", "DOWN": "체중(BMI)이 평균보다 낮아요"},
@@ -108,7 +110,6 @@ _NOT_APPLICABLE_LABEL: Final = {
 # 마이 "내 건강 정보"에서 보기에도, 비해당 글에도 없는 건너뛴 값 (profileSummary.ts answerText)
 NOT_APPLICABLE_DEFAULT_TEXT: Final = "해당 없음"
 NO_ANSWER_TEXT: Final = "응답 없음"
-_NOT_APPLICABLE_NUMBER: Final = 888  # 건너뛴 숫자 문항 (16번 하루 개비)
 _QUESTION_UNIT: Final[dict[str, str]] = {question["field"]: question.get("unit", "") for question in QUESTIONS}
 
 # 검진 줄 (labels.ts BLOOD_PRESSURE_BAND_TEXT, GLUCOSE_BAND_TEXT, api.md 5-1)
@@ -156,10 +157,15 @@ _NOT_SHOWN_TEXT: Final = {
 CHECKUP_ADVICE: Final = LEVEL_MESSAGE["HIGH"]
 
 
-def factor_text(feature: str, direction: str, years: int | None) -> str | None:
-    """요인 한 개의 문장. years가 None이면 옛 평균 기준 문장(체중, 음주만). 모르는 feature는 None."""
+def factor_text(feature: str, direction: str, years: int | None, model_version: str | None = None) -> str | None:
+    """요인 한 개의 문장. years가 None이면 옛 평균 기준 문장(체중, 음주만). 모르는 feature는 None.
+
+    흡연은 그 행 모델 버전 기준: v1, v2는 일반담배만, v3부터 궐련형 전자담배 포함 (#474 리뷰).
+    """
     family = _FAMILY_FEATURE.fullmatch(feature)
     key = family.group(1) if family else feature
+    if key == "smoking_current" and not smoking_includes_heated(model_version):
+        return _CIGARETTE_ONLY_TEXT.get(direction)
     if years is None and key in _LEGACY_AVERAGE_TEXT:
         return _LEGACY_AVERAGE_TEXT[key].get(direction)
     return _FACTOR_TEXT.get(key, {}).get(direction)
@@ -296,7 +302,7 @@ def survey_answer_text(field: str, value: Any) -> str:
     options = _OPTION_LABEL.get(field)
     if options is not None and value in options:
         return options[value]
-    if value == (NOT_APPLICABLE if options is not None else _NOT_APPLICABLE_NUMBER):
+    if is_not_applicable_code(field, value):  # 건너뛴 코드는 questions.py 한 곳에서 (보기 문항 8, 16번 888)
         return _NOT_APPLICABLE_LABEL.get(field, NOT_APPLICABLE_DEFAULT_TEXT)
     number = float(value) if isinstance(value, Decimal) else value
     return f"{_number_text(number)}{_QUESTION_UNIT.get(field, '')}"

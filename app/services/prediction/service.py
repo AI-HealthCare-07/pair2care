@@ -220,7 +220,7 @@ def model_of(row: RiskPrediction) -> LogisticModel | None:
 def used_fields_of(row: RiskPrediction) -> frozenset[str] | None:
     """5-3 changed_inputs용: 이 행을 계산한 모델이 쓰는 설문 값. 모델을 못 찾으면 None(전부)."""
     model = model_of(row)
-    return used_survey_fields(model.coefficients) if model is not None else None
+    return used_survey_fields(model.coefficients, model.model_version) if model is not None else None
 
 
 def to_checkup_values(checkup: CheckupRecord | None) -> CheckupValues | None:

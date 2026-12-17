@@ -11,7 +11,7 @@
   - 그 질환 모델이 안 쓰는 입력(계수 0, 예: 당뇨 모델의 고혈압 가족력)은 판단 칸을 "모델 미사용"으로 둠 (#249 성은 리뷰)
   - 예전 모델 버전(v1, v2) 행도 같이 비교함: 저장된 model_inputs 대신 inputs를 지금 변환으로 다시 계산해서 지금 means와 같은 뜻으로 맞춤.
     v3(12/16)에서 현재 흡연에 궐련형 전자담배가 들어가 means의 smoking_current가 바뀜 (v1, v2 means는 서로 같았음, #254).
-    예전 행의 inputs에 heated_tobacco가 없으면 KeyError로 멈춤 (마이그레이션 15번이 채움)
+    예전 행의 inputs에 heated_tobacco가 없으면 그 설문 행의 17번 답으로 채우고, 그래도 없으면 그 사람만 빼고 개수를 로그에 남김 (#486)
 두 번째 표: 재학습 쌍에 들어간 사람 vs 전체 사용자 (12/7 Talos 특강 후속 "재학습 이탈 편향")
   - 쌍은 export_feedback과 같은 함수로 셈 (모델 개선 동의 + 설문 앞뒤 30일 안 검진). 동의 안 한 사람,
     떠나서 검진을 안 넣은 사람이 빠지면서 남은 사람 쪽으로 얼마나 치우치는지를 입력 평균 차이로 봄
@@ -69,7 +69,7 @@ from app.models.users import User
 from app.services.health_log_rules import KST
 from app.services.prediction.features import FEATURE_NAMES, to_model_inputs
 from app.services.prediction.model import read_model_file
-from scripts.export_feedback import consent_times_by_user, pairs_for_user
+from scripts.export_feedback import consent_times_by_user, fill_missing_heated_tobacco, pairs_for_user
 from shared.atomic_file import write_text_atomically  # export_feedback을 거치지 않고 바로 (#383 리뷰)
 
 TEST_EMAIL_DOMAIN: Final = "@example.com"
@@ -283,8 +283,11 @@ async def latest_model_inputs_by_user(disease: Disease, user_ids: Sequence[int])
         current = latest.get(user_id)
         if current is None or (row.created_at, row.id) > (current.created_at, current.id):
             latest[user_id] = row
+    kept = {row.id for row in await fill_missing_heated_tobacco(list(latest.values()))}  # 17번 답을 못 찾은 사람은 빠짐
     inputs: dict[int, Mapping[str, float]] = {}
     for user_id, row in latest.items():
+        if row.id not in kept:
+            continue
         snapshot: Any = row.input_snapshot
         if isinstance(snapshot, dict) and isinstance(snapshot.get("inputs"), dict):
             inputs[user_id] = current_model_inputs(snapshot["inputs"])

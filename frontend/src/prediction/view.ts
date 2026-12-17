@@ -303,10 +303,10 @@ export interface FactorLine {
 }
 
 /** 요인 → 화면 줄. 모르는 feature는 건너뜀, 최대 3개 (빈 배열이면 화면에서 요인 부분 숨김) */
-export function factorLines(factors: Factor[] | null): FactorLine[] {
+export function factorLines(factors: Factor[] | null, modelVersion?: string | null): FactorLine[] {
   const lines: FactorLine[] = []
   for (const factor of factors ?? []) {
-    const text = factorText(factor)
+    const text = factorText(factor, modelVersion)
     if (text) lines.push({ feature: factor.feature, direction: factor.direction, text, years: yearsText(factor.years), yearsSpoken: yearsSpoken(factor.years) })
   }
   return lines.slice(0, 3)

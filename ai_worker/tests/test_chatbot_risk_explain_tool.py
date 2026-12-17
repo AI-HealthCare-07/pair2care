@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from ai_worker.chatbot.tool_base import ToolContext, ToolResult
-from ai_worker.chatbot.tools.risk_explain import RiskExplainArgs, RiskExplainTool
+from ai_worker.chatbot.tools.risk_explain import RiskExplainArgs, RiskExplainTool, disease_facts
 from app.services.prediction.display_text import (
     CHECKUP_ADVICE,
     HIGH_MESSAGE_WITH_NORMAL_CHECKUP,
@@ -77,6 +77,15 @@ def detail(row_id: int, level: str = "CAUTION", **overrides: Any) -> dict[str, A
     }
     body.update(overrides)
     return body
+
+
+def test_smoking_factor_follows_the_row_model_version() -> None:
+    # v2 행은 일반담배만 흡연으로 셌음 → 챗봇도 화면처럼 "일반담배" 문장 (#474 리뷰)
+    smoking = [{"feature": "smoking_current", "direction": "DOWN", "years": -1}]
+    old = disease_facts("DIABETES", detail(51, factors=smoking, model_version="diabetes_risk:v2"), None, None)
+    new = disease_facts("DIABETES", detail(51, factors=smoking, model_version="diabetes_risk:v3"), None, None)
+    assert old["factors"][0]["text"] == "지금 일반담배를 피우지 않아요"
+    assert new["factors"][0]["text"] == "지금 담배(궐련형 전자담배 포함)를 피우지 않아요"
 
 
 class RiskExplainToolTests(IsolatedAsyncioTestCase):

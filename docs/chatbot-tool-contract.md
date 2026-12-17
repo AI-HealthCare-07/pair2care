@@ -263,7 +263,7 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 > 12/16 추가. 실제 코드는 `ai_worker/chatbot/tools/survey_answers.py`. 12/15 멘토링 "Tool을 최대한 많이 만들어 붙여 보기, '내 키가 몇이더라?'가 범위 밖으로 감"
 
 - 무엇 : "내가 설문에 뭐라고 답했지?", "나 담배 피운다고 했었나?"에 최근 설문 답을 답한 날짜와 같이 돌려줌. 읽기만 함
-- 인자 : `topic: Literal["BODY", "FAMILY", "ALCOHOL", "SMOKING", "CONDITION"] | None`. 없으면 진단 여부, 임신 여부를 뺀 전부
+- 인자 : `topics: list[Literal["BODY", "FAMILY", "ALCOHOL", "SMOKING", "CONDITION"]]`. 물은 묶음만 ("담배랑 술"이면 둘). 비우면 설문 전체. 순서는 마이 화면 묶음 순서로 맞춤
 - 조회 : 내 설문 행을 최신순으로 최대 50행 (3-3과 같은 `HealthProfileRepository.list_page`). 사용자는 `ToolContext`에서만
 - 글 : 문항 이름과 답은 마이 "내 건강 정보"(`frontend/src/survey/profileSummary.ts`)와 같은 글 (`display_text.py` `survey_answer_text`). 저장 코드(1, 2, 8, 9, 888)는 안 넘김. 건너뛴 값은 화면처럼 "마셔 본 적 없음", "해당 없음", 빈칸은 "응답 없음"
 - 날짜 : 문항마다 그 값을 실제로 물은 설문 날짜(KST). 주간 설문은 키, 가족력을 안 묻고 직전 값을 복사해서(`validation.py` resolve_answers), 최신 설문 날짜만 붙이면 그날 묻지 않은 답을 그날 답한 것처럼 말하게 됨. 50행 안에서 물은 설문을 못 찾으면 날짜를 지어내지 않고 "이전 설문"
@@ -273,12 +273,14 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 | 경우 | status, reason | facts | 답 |
 | --- | --- | --- | --- |
 | 설문 없음 | `no_data`, `NO_SURVEY` | 없음 | `fallback_text` : "아직 설문 기록이 없어요. 설문을 하면 답한 내용을 같이 볼 수 있어요." |
-| `topic`이 `CONDITION` | `no_data`, `SERVER_ONLY` | `lines` : 진단, 임신 서버 문장 + 다음 행동 | `fallback_text` : `lines` 그대로 (LLM 안 부름) |
-| 그 밖 | `ok` | `date_info.today`, `surveys[]`, `not_counted` | LLM 답. 검사에 걸리면 `fallback_text` |
+| `topics`가 비었거나 `CONDITION`이 들어 있음 | `no_data`, `SERVER_ONLY` | `lines` : 서버 글 + 다음 행동 | `fallback_text` : `lines` 그대로 (LLM 안 부름) |
+| 그 밖 (진단 없이 묶음 1~4개) | `ok` | `date_info.today`, `surveys[]`, `not_counted` | LLM 답. 검사에 걸리면 `fallback_text` |
 
 - `surveys[]` 한 칸 : `{"source": "12월 10일 주간 설문", "answers": [{"name": "몸무게", "value": "78.2kg"}]}`. 날짜를 다른 답에 잘못 붙이지 않게 물은 설문마다 묶음 (날짜 숫자는 숫자 대조에서 빠짐)
-- `not_counted` : `topic`이 없으면 진단, 임신 서버 문장("12월 10일 주간 설문에서 고혈압 진단 '아니요', 당뇨 진단 '아니요'로 답했어요."), 끝에 늘 다음 행동("바뀐 내용은 마이의 '건강 설문 수정'에서 고칠 수 있어요.")
-- 진단 여부, 임신 여부를 LLM에 안 넘기는 이유 : 공통 금지어(7절)에 "진단"이 있어 LLM이 옮겨 쓰면 늘 막힘. 위험도 Tool도 진단, 임신 이유는 LLM 없이 서버 문장. 대신 `CONDITION`만 물은 턴은 가드레일 로그에 "근거 없음"(`G-CB-IN-6`)으로 집계됨
+- `not_counted` : 다음 행동 한 줄("바뀐 내용은 마이의 '건강 설문 수정'에서 고칠 수 있어요.")
+- 서버 글 : 설문 하나면 "12월 15일 가입 설문에서 이렇게 답하셨어요." 뒤에 묶음마다 한 줄("흡연: 일반담배 피운 양 '피운 적 없음', ..."), 여러 설문이면 설문마다 한 줄. 진단만 물으면 "12월 15일 가입 설문에서 고혈압 진단 '아니요', 당뇨 진단 '아니요'로 답하셨어요." 보기 글은 따옴표, 숫자 답과 "응답 없음"은 그대로
+- 설문 전체를 서버 글로 하는 이유 (12/16 운영 확인) : 공통 답 규칙("핵심만 2~3문장, 다 읊지 마", 300자) 때문에 LLM이 21문항 중 뒤쪽(전자담배)을 빼고 답함
+- 진단 여부, 임신 여부를 LLM에 안 넘기는 이유 : 공통 금지어(7절)에 "진단"이 있어 LLM이 옮겨 쓰면 늘 막힘. 위험도 Tool도 진단, 임신 이유는 LLM 없이 서버 문장. 대신 서버 글로 답한 턴(설문 전체, 진단이 들어간 질문)은 가드레일 로그에 "근거 없음"(`G-CB-IN-6`)으로 집계되고, 다음 행동 링크는 `EMPTY_LINKS`(마이에서 보기)로 붙음
 - **넣지 않는 것** : 저장 코드, 국건영 변수 이름, 설문 행 id, `user_id`, 관리 지수, 건강 나이(위험도 Tool 몫)
 - `forbidden_phrases` : 없음 (공통 금지어로 충분)
 

@@ -61,6 +61,7 @@ SMOKING_CURRENT_CODES: Final = frozenset({1, 2, 3, 8})
 HEATED_TOBACCO_CODES: Final = frozenset({1, 2, 3, 8})  # 매일 1 / 가끔 2 / 과거 3 / 사용한 적 없음 8
 CURRENT_USE_CODES: Final = frozenset({1, 2})  # 일반담배 BS3_1, 궐련형 전자담배 BS12_47 둘 다 매일 1, 가끔 2
 NOT_APPLICABLE: Final = 8
+HEATED_IN_SMOKING_SINCE: Final = 3  # 모델 v3(12/16)부터 궐련형 전자담배가 흡연에 들어감
 
 
 def calculate_age(birthday: date, surveyed_on: date) -> int:
@@ -119,6 +120,17 @@ def to_smoking_flag(smoking_code: int, heated_code: int) -> int:
     check_code("smoking_current", smoking_code, SMOKING_CURRENT_CODES)
     check_code("heated_tobacco", heated_code, HEATED_TOBACCO_CODES)
     return 1 if smoking_code in CURRENT_USE_CODES or heated_code in CURRENT_USE_CODES else 0
+
+
+def smoking_includes_heated(model_version: str | None) -> bool:
+    """그 모델 버전의 흡연에 궐련형 전자담배(17번)가 들어가는지. v1, v2는 일반담배(15번)만 (#474 리뷰).
+
+    예전 행을 보관 모델로 설명할 때 쓰는 기준. 버전을 모르면(None, 형식이 다름) 지금 모델로 봄.
+    """
+    if model_version is None:
+        return True
+    _, _, number = model_version.rpartition(":v")
+    return not number.isdigit() or int(number) >= HEATED_IN_SMOKING_SINCE
 
 
 def check_code(name: str, code: int, allowed: frozenset[int]) -> None:

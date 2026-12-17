@@ -25,6 +25,8 @@ const EMPTY_LINKS: Record<string, NextLink> = {
   meal_record: { label: '식단 화면 가기', to: '/records/meals' },
   challenge_progress: { label: '챌린지 만들러 가기', to: '/challenges/new' },
   risk_explain: { label: '결과 화면 가기', to: '/prediction' },
+  // 설문 답은 설문 전체, 진단 여부를 LLM 없이 서버 글로 답해서 no_evidence로 옴 (12/16). 설문이 없는 사람은 가입 설문 가드가 먼저 보냄
+  survey_answers: { label: '마이에서 보기', to: '/my' },
 }
 
 // 답이 있을 때 : 숫자의 근거 화면으로
@@ -34,6 +36,7 @@ const SOURCE_LINKS: Record<string, NextLink> = {
   challenge_progress: { label: '챌린지 보기', to: '/challenges' },
   risk_explain: { label: '결과 화면에서 보기', to: '/prediction' },
   daily_action: { label: '홈 카드에서 보기', to: '/home' },
+  survey_answers: { label: '마이에서 보기', to: '/my' }, // 마이 "내 건강 정보"와 같은 글 (#448 후속)
 }
 
 // 기록을 본 뒤 "그럼 뭘 하면 좋아?"로 잇는 Tool
