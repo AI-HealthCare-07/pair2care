@@ -143,6 +143,7 @@ export default function AdminMealCard({
             list={`${listId}-foods`}
             placeholder="예: 쫀득이"
             hint="18종에 없는 음식도 이름 그대로 써 주세요"
+            error={name.trim() ? (problem ?? undefined) : undefined}
             onChange={(e) => {
               setName(e.target.value);
               setSaved(false);
