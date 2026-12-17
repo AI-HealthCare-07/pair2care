@@ -1,6 +1,7 @@
 """결과지 인식 파이프라인 (ai_worker/ocr). 실제 CLOVA, LLM 없이 가상 결과지 글자와 스텁으로 확인함 (가상 데이터만)."""
 
 import os
+import sys
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -413,7 +414,10 @@ class ReviewFixTests(IsolatedAsyncioTestCase):
 
 
 class FakeAnthropic:
-    """AsyncAnthropic 대신. messages.create에 넘긴 인자를 기억하고 정해 둔 답을 돌려줌 (실제 호출 없음)."""
+    """AsyncAnthropic 대신. messages.create에 넘긴 인자를 기억하고 정해 둔 답을 돌려줌 (실제 호출 없음).
+
+    CI엔 anthropic 패키지가 없어서 sys.modules에 끼워 넣음 (test_llm_recommendation.py와 같은 방식, #497 지연 리뷰)
+    """
 
     def __init__(self, message: Any) -> None:
         self.message = message
@@ -449,7 +453,10 @@ class HaikuExtractTests(IsolatedAsyncioTestCase):
         from ai_worker.ocr.llm_extract import AnthropicExtractor
 
         fake = FakeAnthropic(message)
-        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"}), patch("anthropic.AsyncAnthropic", fake):
+        with (
+            patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"}),
+            patch.dict(sys.modules, {"anthropic": SimpleNamespace(AsyncAnthropic=fake)}),
+        ):
             try:
                 return fake, await AnthropicExtractor().extract(["공복혈당 108 mg/dL"])
             except ExtractError as exc:
