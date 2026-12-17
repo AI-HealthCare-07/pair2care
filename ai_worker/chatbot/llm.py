@@ -29,6 +29,7 @@ class ChatFormatError(RuntimeError):
     """답 모양이 틀림 (빈 답, max_tokens로 잘림, JSON 아님). 다시 불러도 같을 수 있어 재시도 없이 llm_error."""
 
     usage: "Usage | None" = None  # 호출은 했으니 사용량은 기록함
+    reason: str = "format"  # 가드레일 로그 이름. max_tokens로 잘린 건 따로 보이게 "max_tokens" (12/17 현영)
 
 
 @dataclass
@@ -135,6 +136,11 @@ class AnthropicChat:
             messages=[*history_messages(history), {"role": "user", "content": question}],
         )
         calls = [ToolCall(block.name, dict(block.input)) for block in message.content if block.type == "tool_use"]
+        if message.stop_reason == "max_tokens" and not calls:
+            # 잘려서 고르지 못한 걸 "고를 Tool 없음"(범위 밖)으로 숨기지 않음
+            error = ChatFormatError("도구 고르기가 max_tokens로 잘림")
+            error.usage, error.reason = _usage_of(message), "max_tokens"
+            raise error
         return calls[:MAX_TOOLS], _usage_of(message)
 
     async def write_answer(
@@ -143,13 +149,18 @@ class AnthropicChat:
         prompt = json.dumps({"question": question, "facts": facts}, ensure_ascii=False, default=str)
         message = await self._create(
             max_tokens=1024,  # 한국어는 토큰이 많아 300자 + JSON이 600을 넘기도 함 (12/12 실제 혈압 질문에서 잘림)
+            # 하이쿠 5.5는 생각이 기본으로 켜져 답 글자 전에 800~1000토큰을 써서 1024에 잘림 (12/17 운영 혈압 질문 FAILED).
+            # facts를 문장으로 옮기는 단계라 생각 없이 씀 (끄면 140토큰쯤)
+            thinking={"type": "disabled"},
             system=_system(ANSWER_PROMPT),
             messages=[*history_messages(history), {"role": "user", "content": prompt}],
         )
         usage = _usage_of(message)
         try:
             if message.stop_reason == "max_tokens":
-                raise ChatFormatError("max_tokens로 잘림")
+                error = ChatFormatError("max_tokens로 잘림")
+                error.reason = "max_tokens"
+                raise error
             text = "".join(block.text for block in message.content if block.type == "text")
             return parse_answer(text), usage
         except ChatFormatError as exc:

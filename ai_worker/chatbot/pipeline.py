@@ -177,6 +177,24 @@ async def _input_gate(question: str, llm: ChatLLM, out: ChatAnswer, *, has_histo
     return "medical" if intent == "MEDICAL" else "out_of_scope"
 
 
+async def _pick_tools(
+    question: str, history: list[dict[str, str]], llm: ChatLLM, out: ChatAnswer
+) -> tuple[list[ToolCall], HoldReason | None]:
+    """도구 고르기 (LLM 1회차). 안 고르면 범위 밖, 잘려서 못 고르면 llm_error (범위 밖으로 숨기지 않음, 12/17 현영)."""
+    try:
+        calls, usage = await llm.pick_tools(question, history, list(TOOLS.values()))
+    except ChatFormatError as exc:
+        out.usages.append(exc.usage or Usage())
+        out.guardrails.append(GuardrailCheck(G_CB_IN_3, "input", "blocked", ("NO_TOOL", exc.reason)))
+        return [], "llm_error"
+    out.usages.append(usage)
+    calls = [call for call in calls if call.name in TOOLS]
+    if not calls:
+        out.guardrails.append(GuardrailCheck(G_CB_IN_3, "input", "blocked", ("NO_TOOL",)))
+        return [], "out_of_scope"
+    return calls, None
+
+
 async def answer_question(ctx: ToolContext, question: str, history: list[dict[str, str]], llm: ChatLLM) -> ChatAnswer:
     out = ChatAnswer(answer="")
     try:
@@ -210,13 +228,10 @@ async def _answer(
         return hold(reason)
 
     # 4. 툴 콜링 (LLM 1회차). 안 고르면 범위 밖
-    calls, usage = await llm.pick_tools(question, history, list(TOOLS.values()))
-    out.usages.append(usage)
+    calls, reason = await _pick_tools(question, history, llm, out)
     lap("pick_tools")
-    calls = [call for call in calls if call.name in TOOLS]
-    if not calls:
-        out.guardrails.append(GuardrailCheck(G_CB_IN_3, "input", "blocked", ("NO_TOOL",)))
-        return hold("out_of_scope")
+    if reason:
+        return hold(reason)
 
     # 5, 6. 인자 검증 (IN-4) 뒤 실행. 사용자, 날짜는 ctx로만 들어감
     results = await _run_tools(ctx, calls, out)
@@ -239,7 +254,7 @@ async def _answer(
         answer, usage = await llm.write_answer(question, history, answer_facts(ok, empty))
     except ChatFormatError as exc:
         out.usages.append(exc.usage or Usage())
-        out.guardrails.append(GuardrailCheck(G_CB_OUT_1, "output", "blocked", ("format",)))
+        out.guardrails.append(GuardrailCheck(G_CB_OUT_1, "output", "blocked", (exc.reason,)))
         return hold("llm_error")
     out.usages.append(usage)
     lap("write_answer")
