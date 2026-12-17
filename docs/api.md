@@ -2070,6 +2070,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - 어떤 사진 : 모델 개선(`MODEL_IMPROVEMENT`) 동의를 **지금** 켠 사람의 식단 중 분석이 끝난 것(`COMPLETED`, `FAILED`)만. 동의를 끄면 다음 조회부터 빠짐
 - 응답에 회원 id, 닉네임, 이메일은 없음 (사진과 식단 id만). 사진 주소는 10-3과 같은 10분 서명 URL
 - 18종(`foods`)에 없는 음식도 쌓이게 정답은 이름 글자로, 18종에 있으면 `food_id`도 같이 저장
+- 응답의 음식 `name`은 `foods.model_label`(화면에 보이는 이름, 10-8 직접 검색과 같음)
 
 ### 14-1. 라벨링할 사진 목록 `GET /api/v1/admin/meals?labeled=unlabeled&before_id=` → 200 / 403
 

@@ -113,11 +113,11 @@ class TestAdminMealAPI(TestCase):
         assert item["image_url"]
         assert item["model_version"] == "food-cls-v2"
         assert item["candidates"] == [
-            {"food_id": yukgaejang.id, "name": "육개장_가짜", "score": 0.6},
-            {"food_id": kimbap.id, "name": "김밥_가짜", "score": 0.2},
-            {"food_id": ramen.id, "name": "라면_가짜", "score": 0.1},
+            {"food_id": yukgaejang.id, "name": "육개장", "score": 0.6},
+            {"food_id": kimbap.id, "name": "김밥", "score": 0.2},
+            {"food_id": ramen.id, "name": "라면", "score": 0.1},
         ]
-        assert item["chosen_food"] == {"id": kimbap.id, "name": "김밥_가짜"}
+        assert item["chosen_food"] == {"id": kimbap.id, "name": "김밥"}
         assert item["mismatch"] is True  # 사용자는 김밥, 모델 1위는 육개장
         assert item["label"] is None
         assert body["items"][0]["candidates"] == []
@@ -140,7 +140,7 @@ class TestAdminMealAPI(TestCase):
         assert first.status_code == status.HTTP_200_OK
         assert first.json()["name"] == "쫀득이"  # 앞뒤 공백 뺌, 18종에 없어도 됨
         assert first.json()["food"] is None
-        assert second.json()["food"] == {"id": kimbap.id, "name": "김밥_가짜"}
+        assert second.json()["food"] == {"id": kimbap.id, "name": "김밥"}
         label = await MealLabel.get(meal_id=jjondeugi_photo.id)  # 한 행만 (덮어씀)
         assert (label.name, label.food_id, label.labeled_by_id) == ("김밥", kimbap.id, admin.id)
         assert [i["meal_id"] for i in unlabeled] == [other_photo.id]

@@ -1,0 +1,77 @@
+// frontend/src/api/admin.mock.ts
+// 백엔드 없이 백오피스 화면을 볼 때 쓰는 가짜 데이터 (admin.ts와 함수 이름, 시그니처가 같음).
+// 사진은 실제 사용자 사진을 쓰지 않으려고 음식 이름을 적은 색 그림으로 대신함. 음식 id는 meals.mock.ts 18종과 같음.
+import type { AdminMealItem, AdminMealLabel, AdminMealList, LabeledFilter, MealLabelBody } from './admin'
+import { MealApiError } from './meals'
+
+const PAGE_SIZE = 4
+const wait = (ms = 250) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+function picture(text: string, color: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="327" height="190"><rect width="100%" height="100%" fill="${color}"/><text x="50%" y="50%" font-size="22" font-family="sans-serif" fill="#fff" text-anchor="middle" dominant-baseline="middle">${text}</text></svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+const at = (day: number, hhmm: string) => `2026-12-${String(day).padStart(2, '0')}T${hhmm}:00+09:00`
+
+let items: AdminMealItem[] = [
+  {
+    meal_id: 48, image_url: picture('쫀득이 사진', '#a0522d'), eaten_at: at(16, '15:10'), status: 'COMPLETED',
+    model_version: 'food-cls-v2',
+    candidates: [{ food_id: 14, name: '육개장', score: 0.41 }, { food_id: 6, name: '닭개장', score: 0.22 }, { food_id: 4, name: '김치찌개', score: 0.09 }],
+    chosen_food: null, mismatch: false, label: null,
+  },
+  {
+    meal_id: 47, image_url: picture('짬뽕 사진', '#b83b2e'), eaten_at: at(16, '12:20'), status: 'COMPLETED',
+    model_version: 'food-cls-v2',
+    candidates: [{ food_id: 14, name: '육개장', score: 0.48 }, { food_id: 16, name: '짬뽕', score: 0.37 }, { food_id: 4, name: '김치찌개', score: 0.05 }],
+    chosen_food: { id: 16, name: '짬뽕' }, mismatch: true, label: null,
+  },
+  {
+    meal_id: 45, image_url: picture('흐린 사진', '#7a7f99'), eaten_at: at(15, '19:00'), status: 'FAILED',
+    model_version: null, candidates: [], chosen_food: null, mismatch: false, label: null,
+  },
+  {
+    meal_id: 44, image_url: picture('냉면 사진', '#4a6fd1'), eaten_at: at(15, '13:00'), status: 'COMPLETED',
+    model_version: 'food-cls-v2',
+    candidates: [{ food_id: 5, name: '냉면', score: 0.91 }, { food_id: 15, name: '잔치국수', score: 0.04 }, { food_id: 17, name: '칼국수', score: 0.01 }],
+    chosen_food: { id: 5, name: '냉면' }, mismatch: false, label: null,
+  },
+  {
+    meal_id: 40, image_url: picture('떡볶이 사진', '#c0392b'), eaten_at: at(14, '18:30'), status: 'COMPLETED',
+    model_version: 'food-cls-v2',
+    candidates: [{ food_id: 4, name: '김치찌개', score: 0.33 }, { food_id: 16, name: '짬뽕', score: 0.21 }, { food_id: 14, name: '육개장', score: 0.18 }],
+    chosen_food: null, mismatch: false,
+    label: { name: '떡볶이', food: null, labeled_at: at(15, '10:00') },
+  },
+]
+
+function matches(item: AdminMealItem, labeled: LabeledFilter): boolean {
+  if (labeled === 'all') return true
+  return labeled === 'labeled' ? item.label !== null : item.label === null
+}
+
+export async function listAdminMeals(labeled: LabeledFilter, beforeId?: number | null): Promise<AdminMealList> {
+  await wait()
+  const rows = items.filter((item) => matches(item, labeled) && (!beforeId || item.meal_id < beforeId))
+  const page = rows.slice(0, PAGE_SIZE)
+  return {
+    items: JSON.parse(JSON.stringify(page)) as AdminMealItem[],
+    next_before_id: rows.length > PAGE_SIZE ? page[page.length - 1].meal_id : null,
+  }
+}
+
+export async function putMealLabel(mealId: number, body: MealLabelBody, foodName?: string): Promise<AdminMealLabel> {
+  await wait()
+  const name = body.name.trim()
+  if (!name || name.length > 50) throw new MealApiError(422, '요청을 처리하지 못했어요.')
+  const item = items.find((row) => row.meal_id === mealId)
+  if (!item) throw new MealApiError(404, '식단 기록을 찾을 수 없어요.')
+  const label: AdminMealLabel = {
+    name,
+    food: body.food_id === null ? null : { id: body.food_id, name: foodName ?? name },
+    labeled_at: new Date().toISOString(),
+  }
+  items = items.map((row) => (row.meal_id === mealId ? { ...row, label } : row))
+  return label
+}
