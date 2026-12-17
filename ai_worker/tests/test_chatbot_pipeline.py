@@ -457,6 +457,21 @@ class HaikuWriteAnswerTests(IsolatedAsyncioTestCase):
         assert create.call_args.kwargs["thinking"] == {"type": "disabled"}
         assert answer == "이번 주 혈압은 6번 기록했어요."
 
+    async def test_answer_repeats_json_format_after_history(self) -> None:
+        # 앞 답이 문장이면 생각 없는 하이쿠가 따라서 JSON을 빼먹음 (12/17 운영 "그럼 지난주는?" format 오류)
+        message = SimpleNamespace(
+            stop_reason="end_turn",
+            content=[SimpleNamespace(type="text", text='{"answer": "지난주 혈압은 5번 기록했어요."}')],
+            usage=SimpleNamespace(input_tokens=5, output_tokens=40),
+        )
+        history = [{"question": "이번 주 혈압 어땠어?", "answer": "이번 주 혈압은 6번 기록했어요."}]
+        llm = AnthropicChat()
+        with patch.object(llm, "_create", return_value=message) as create:
+            await llm.write_answer("그럼 지난주는?", history, {"record_review": []})
+        sent = create.call_args.kwargs["messages"]
+        assert sent[1] == {"role": "assistant", "content": "이번 주 혈압은 6번 기록했어요."}
+        assert sent[-1]["content"].endswith('{"answer": "답 문장"} 하나만 반환해.')
+
 
 class HaikuPickToolsTests(IsolatedAsyncioTestCase):
     """도구 고르기가 max_tokens로 잘렸을 때 (#493 현영 리뷰 후속)."""

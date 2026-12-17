@@ -21,6 +21,9 @@ TOOLS_PROMPT = PROMPT_DIR / "chatbot_tools.txt"
 ANSWER_PROMPT = PROMPT_DIR / "chatbot_answer.txt"
 INTENT_PROMPT = PROMPT_DIR / "chatbot_intent.txt"
 INTENTS: tuple[Intent, ...] = ("HEALTH_RECORD", "MEDICAL", "OUT_OF_SCOPE")
+# 앞 대화의 답이 문장이라 생각 없는 하이쿠가 그 모양을 따라 JSON을 빼먹음 (12/17 운영 "그럼 지난주는?" format 오류).
+# 시스템 프롬프트만으론 안 지켜져서 마지막 질문 끝에 한 번 더 붙임
+ANSWER_FORMAT_REMINDER = '\n\n답은 JSON 객체 {"answer": "답 문장"} 하나만 반환해.'
 MAX_TOOLS = 2  # 공통 틀 6절
 _SEMAPHORE = asyncio.Semaphore(3)  # 추천과 같은 방식으로 동시 호출 수 제한 (프로세스별)
 
@@ -153,7 +156,7 @@ class AnthropicChat:
             # facts를 문장으로 옮기는 단계라 생각 없이 씀 (끄면 140토큰쯤)
             thinking={"type": "disabled"},
             system=_system(ANSWER_PROMPT),
-            messages=[*history_messages(history), {"role": "user", "content": prompt}],
+            messages=[*history_messages(history), {"role": "user", "content": prompt + ANSWER_FORMAT_REMINDER}],
         )
         usage = _usage_of(message)
         try:
