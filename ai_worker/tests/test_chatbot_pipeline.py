@@ -456,3 +456,26 @@ class HaikuWriteAnswerTests(IsolatedAsyncioTestCase):
             answer, _ = await llm.write_answer("이번 주 혈압 어땠어?", [], {"record_review": []})
         assert create.call_args.kwargs["thinking"] == {"type": "disabled"}
         assert answer == "이번 주 혈압은 6번 기록했어요."
+
+
+class HaikuPickToolsTests(IsolatedAsyncioTestCase):
+    """도구 고르기가 max_tokens로 잘렸을 때 (#493 현영 리뷰 후속)."""
+
+    async def pick(self, content: list[SimpleNamespace]) -> tuple[list[ToolCall], Usage]:
+        message = SimpleNamespace(
+            stop_reason="max_tokens", content=content, usage=SimpleNamespace(input_tokens=5, output_tokens=512)
+        )
+        llm = AnthropicChat()
+        with patch.object(llm, "_create", return_value=message):
+            return await llm.pick_tools("이번 주 혈압 어땠어?", [], [])
+
+    async def test_cut_without_tool_is_max_tokens_error_not_empty(self) -> None:
+        # 잘려서 못 고른 걸 "고를 Tool 없음"(범위 밖)으로 숨기지 않음
+        with self.assertRaises(ChatFormatError) as caught:
+            await self.pick([SimpleNamespace(type="text", text="음")])
+        assert caught.exception.reason == "max_tokens"
+        assert caught.exception.usage is not None and caught.exception.usage.output_tokens == 512
+
+    async def test_cut_after_tool_keeps_the_tool(self) -> None:
+        calls, _ = await self.pick([SimpleNamespace(type="tool_use", name="record_review", input={"log_type": "bp"})])
+        assert calls == [ToolCall("record_review", {"log_type": "bp"})]
