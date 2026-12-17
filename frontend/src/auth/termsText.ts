@@ -25,9 +25,6 @@ export type TermDocument = {
 /** 삭제 요청을 받을 연락처. 팀이 정하면 여기 한 곳만 바꿈 (operations.md 1-1) */
 export const DELETION_CONTACT = 'pairncare@gmail.com'
 
-/** 운영 설정(콘솔)에서 확인해야 채울 수 있는 칸. 레포 코드와 설정 예시로는 확인되지 않음 */
-const TO_CONFIRM = '[확인 후 기입]'
-
 const DELETION_GUIDE = `탈퇴 버튼은 아직 없어요. 계정과 정보를 지우고 싶으면 ${DELETION_CONTACT}로 가입한 이메일을 알려 주세요. 운영진이 확인한 뒤 지우고, 지운 날짜와 범위를 알려 드려요.`
 
 export const TERMS_TEXT: Record<Agreement, TermDocument> = {
@@ -195,10 +192,10 @@ export const TERMS_TEXT: Record<Agreement, TermDocument> = {
           '언제, 어떻게: 그 기능을 쓸 때마다 암호화된 연결(HTTPS)로 보내요.',
           '보유 기간: 받은 날로부터 30일 안에 자동 삭제돼요. 이용 정책 위반이 의심되면 최대 2년, 법에 따라 더 보관될 수 있어요. 모델 학습에는 쓰지 않아요.',
           '거부 방법과 결과: 챗봇, "오늘의 한 가지", 결과지 사진 입력을 쓰지 않으면 보내지 않아요. 검진 수치 직접 입력, 기록, 관리 지수, 챌린지는 그대로 쓸 수 있어요.',
-          `Cloudflare, Inc. R2 (아시아 태평양 지역, 특정 국가 보장 안 됨, 연락처 ${TO_CONFIRM})`,
+          'Cloudflare, Inc. R2 (아시아 태평양 지역, 특정 국가 보장 안 됨, 연락처 privacyquestions@cloudflare.com)',
           '보내는 것: 식단 사진. 목적: 사진 보관과 식단 화면에 사진 보여 주기',
           '언제, 어떻게: 식단 사진을 올릴 때 암호화된 연결(HTTPS)로 보내요.',
-          `보유 기간: ${TO_CONFIRM}`,
+          '보유 기간: 삭제를 요청할 때까지 보관해요',
           '거부 방법과 결과: 식단 사진을 올리지 않으면 보내지 않아요. 음식을 직접 검색해서 식단을 기록할 수 있어요.',
         ],
       },
