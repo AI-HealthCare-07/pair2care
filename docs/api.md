@@ -1982,7 +1982,7 @@ S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatb
 }
 ```
 - `question` : 1~300자 (앞뒤 공백 뗀 뒤). 넘거나 비면 422
-- `history` : 최근 3턴까지, 오래된 것부터. `question` 300자, `answer` 500자까지 (받은 `answer`를 그대로 넣음. LLM 답 300자 뒤에 `not_counted` 문장이 붙을 수 있어서 넉넉히). 없으면 `[]` (생략 가능)
+- `history` : 최근 3턴까지, 오래된 것부터. `question` 300자, `answer` 500자까지 (13-2 `answer`가 아니라 `history_answer`를 넣음, #498. 500자는 예전 답을 그대로 넣던 때 정한 한도). 없으면 `[]` (생략 가능)
   - **[제안] 최근 3턴은 화면이 보냄** (공통 틀 8절 "화면이 보내기 vs Redis TTL" 중 화면). 워커가 여러 대라도 상태를 안 나눠 가져도 되고, 새로 고침하면 대화가 비는 것도 "저장 안 함"과 맞음
   - `history`는 LLM 문맥으로만 씀: 4단계(Tool 고르기)와 8단계(답 쓰기)에 넣음. "그럼 어제는?" 같은 이어 묻기를 처리하려는 것. 3단계 의도 분류는 이번 질문만 봄 (짧은 이어 묻기가 범위 밖으로 걸리는지는 의도 분류 재측정 질문에 넣어 확인, 현지 리뷰)
   - 숫자 대조는 **이번 턴 Tool의 facts만** 봄 (공통 틀 4절 1번) → 화면이 `answer`를 바꿔 보내도 그 숫자는 답에 못 씀. 단 4절 3번의 안 보는 숫자(날짜, 시각, "2끼"처럼 단위가 붙은 숫자)는 이력에서 옮겨 와도 대조로 못 막음 (CodeRabbit 리뷰)
@@ -2001,7 +2001,7 @@ S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatb
 
 **응답 200 (위기 표현)** — 13-2의 `COMPLETED` 본문과 같은 모양, `task_id`는 `null`
 ```json
-{ "task_id": null, "status": "COMPLETED", "answer": "<CRISIS_NOTICE 문구>", "hold_reason": "crisis", "tools": [], "log_type": null }
+{ "task_id": null, "status": "COMPLETED", "answer": "<CRISIS_NOTICE 문구>", "hold_reason": "crisis", "tools": [], "log_type": null, "history_answer": null }
 ```
 
 ### 13-2. 답 받기 `GET /api/v1/chat/answers/{task_id}` → 200 / 404 ⚕️
@@ -2021,7 +2021,8 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
   "answer": "12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.\n분석 중인 1끼는 합계에 안 들어갔어요.",
   "hold_reason": null,
   "tools": ["meal_record"],
-  "log_type": null
+  "log_type": null,
+  "history_answer": "12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요."
 }
 ```
 | 필드 | 값 |
@@ -2031,6 +2032,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | `hold_reason` | 통과면 `null`. 멈추면 공통 틀 7절의 7가지 중 하나 (`crisis`, `prompt_attack`, `out_of_scope`, `medical`, `no_evidence`, `answer_check_failed`, `llm_error`). 화면은 `crisis`일 때만 109 카드 모양으로 바꾸고, 나머지는 `answer`를 그대로 보여 줌 |
 | `tools` | 이번 턴에 부른 Tool 이름 (0~2개). 화면에 글자로 보여 주지는 않고, 마지막 답 아래 다음 행동 버튼(근거 화면, 기록하러 가기, 꼬리 질문)을 고르는 데 씀 (12/16, `frontend/src/components/chat/nextActions.ts`). 디버깅과 화면 테스트에도 씀 |
 | `log_type` | 기록 Tool(`record_review`)을 한 종류로 불렀으면 그 종류(`BLOOD_PRESSURE`, `BLOOD_GLUCOSE`, `STEPS`, `WEIGHT`, `ALCOHOL`, `EXERCISE`, `CONDITION`), 아니면 `null`. 기록이 없어 `no_evidence`여도 내려 줌. 화면이 "기록하러 가기", "기록 탭에서 보기"를 그 기록 화면으로 바로 보내는 데 씀 (12/17, #448 후속). 값은 서버 기록 종류 그대로이고, 화면이 기록 화면 주소(`/records/blood-pressure`처럼 소문자 하이픈)로 바꿔서 씀. `CONDITION`은 기록 화면이 없어서 화면이 정함. 여러 종류를 한 번에 봤거나 다른 Tool만 불렀으면 `null`. 한 턴에 `record_review`를 다른 종류로 두 번 부르면 **첫 종류만** 들어감. 배포 전에 저장된 답도 `null` |
+| `history_answer` | 다음 질문 13-1 `history`에 `answer` 대신 넣을 답 (#498). 통과면 LLM이 쓴 답만(뒤에 붙은 `not_counted`, 기록 없음 문장, 설문 진단 같은 서버 글은 뺌). `out_of_scope`, `medical`은 고정 문장 그대로. `no_evidence`, `answer_check_failed`는 서버가 DB 값으로 쓴 글이라 `"(앱이 저장된 값으로 바로 보여 준 답이라 내용은 넣지 않았어요)"` 한 줄(질문은 남겨 이어 묻기 문맥 유지). `crisis`, `prompt_attack`, `llm_error`, `PENDING`, `FAILED`, 배포 전 답은 `null`이고 화면은 그 턴을 history에서 뺌. 이유 : 설문 전체, 진단, 임신 여부(설문 Tool 서버 글)처럼 LLM에 보내지 않은 건강 정보가 다음 턴 툴 콜링, 답 쓰기로 외부 LLM에 넘어가지 않게 |
 
 - `FAILED` : 워커 오류(재시도 3번 실패). `answer`는 `null`, 화면은 "지금은 답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요."를 직접 보여 줌. 다시 묻기는 13-1을 새로 부름 (`FAILED`는 하루 횟수에서 빠짐)
 - 응답에 Tool facts, 숫자 대조 결과, 근거 글은 넣지 않음
