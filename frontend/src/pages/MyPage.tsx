@@ -211,30 +211,6 @@ export default function MyPage() {
           검진 수치 입력하기
         </Link>
       </section>
-      <section className="home-card" aria-labelledby="my-data-title">
-        <h2 id="my-data-title" className="home-section-title">
-          데이터 활용
-        </h2>
-        <Checkbox
-          checked={modelImprovement === true}
-          disabled={modelImprovement === null || consentSaving}
-          onChange={() => void toggleModelImprovement()}
-        >
-          예측 모델 개선에 내 데이터 활용
-        </Checkbox>
-        <p className="home-muted">
-          동의한 뒤의 설문과 검진만 이름 없이 학습에 사용해요. 체크를 해제하면 다음 학습부터 사용하지 않아요.
-        </p>
-        {/* status 문단은 항상 두고 글자만 바꿈: 문단이 글자와 같이 새로 생기면 VoiceOver가 안 읽을 때가 있음 (#193 현지 리뷰) */}
-        <p className="home-muted home-live" role="status">
-          {consentSaved === null ? '' : `✓ ${consentSaved ? '저장했어요. 이제부터 학습에 사용해요.' : '저장했어요. 다음 학습부터 사용하지 않아요.'}`}
-        </p>
-        {consentError && (
-          <p className="ui-field__note is-error" role="alert">
-            {consentError}
-          </p>
-        )}
-      </section>
       <section className="home-card" aria-labelledby="my-notify-title">
         <h2 id="my-notify-title" className="home-section-title">
           알림
@@ -263,6 +239,30 @@ export default function MyPage() {
               홈 화면에 앱 설치
             </Button>
           </>
+        )}
+      </section>
+      <section className="home-card" aria-labelledby="my-data-title">
+        <h2 id="my-data-title" className="home-section-title">
+          데이터 활용
+        </h2>
+        <Checkbox
+          checked={modelImprovement === true}
+          disabled={modelImprovement === null || consentSaving}
+          onChange={() => void toggleModelImprovement()}
+        >
+          예측 모델 개선에 내 데이터 활용
+        </Checkbox>
+        <p className="home-muted">
+          동의한 뒤의 설문과 검진만 이름 없이 학습에 사용해요. 체크를 해제하면 다음 학습부터 사용하지 않아요.
+        </p>
+        {/* status 문단은 항상 두고 글자만 바꿈: 문단이 글자와 같이 새로 생기면 VoiceOver가 안 읽을 때가 있음 (#193 현지 리뷰) */}
+        <p className="home-muted home-live" role="status">
+          {consentSaved === null ? '' : `✓ ${consentSaved ? '저장했어요. 이제부터 학습에 사용해요.' : '저장했어요. 다음 학습부터 사용하지 않아요.'}`}
+        </p>
+        {consentError && (
+          <p className="ui-field__note is-error" role="alert">
+            {consentError}
+          </p>
         )}
       </section>
       {/* 가입 때 동의한 약관 전문을 다시 보기 (12/17) */}
