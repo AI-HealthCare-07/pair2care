@@ -1,8 +1,9 @@
-"""음식 값 Tool (여현지). 내 기록 없이 18종 음식의 1인분 값, 순위, 하루 기준치를 돌려줌.
+"""음식 값 Tool (여현지). 내 기록 없이 음식의 1인분 값, 순위, 하루 기준치를 돌려줌.
 
 숫자는 app/services/meal_chat_rules.py가 만들고(10-5 저장값, 10-9 기준치와 같은 규칙), 여기서는 읽어서 감싸기만 함.
-음식 이름만 str로 받음 (#318 2절 예외): Literal이면 18종 밖 음식을 LLM이 못 넘겨서 "18가지만 알아요" 안내를 못 함.
-서버가 18종 이름과 정확히 맞춰 보고 안 맞으면 NOT_IN_CATALOG. 넘긴 이름은 facts와 문장에 다시 넣지 않음 (#318 4장 5번).
+음식 이름만 str로 받음 (#318 2절 예외): Literal이면 모르는 음식을 LLM이 못 넘겨서 "아직 영양 정보가 없어요" 안내를 못 함.
+서버가 foods 이름과 정확히 맞춰 보고 안 맞으면 NOT_IN_CATALOG. 넘긴 이름은 facts와 문장에 다시 넣지 않음 (#318 4장 5번).
+값은 foods 전부에서 찾고, 순위는 사진으로 알아보는 음식(model_label이 있는 음식)만 셈.
 """
 
 from decimal import Decimal
@@ -55,10 +56,10 @@ class FoodFactsArgs(ToolArgs):
 class FoodFactsTool:
     name: ClassVar[str] = "food_facts"
     description: ClassVar[str] = (
-        "18가지 음식의 1인분 나트륨, 당류, 탄수화물 값과 순위, 하루 기준치와 그 근거를 돌려줘요. 내 기록은 읽지 않아요. "
+        "음식의 1인분 나트륨, 당류, 탄수화물 값과 순위, 하루 기준치와 그 근거를 돌려줘요. 내 기록은 읽지 않아요. "
         "예 : '짬뽕이랑 칼국수 중에 뭐가 덜 짜?', '나트륨 하루 기준이 왜 2,000mg이야?' "
-        "내가 먹은 양, 남은 양, 방금 먹은 끼니는 meal_record로 가요. 18가지 밖 음식도 foods에 그대로 넣으면 서버가 안내해요. "
-        "ask : values 음식 값(foods 1~3개, portion 인분), rank 18가지 중 1인분 기준 상위 3개(order low 적은 순, high 많은 순), "
+        "내가 먹은 양, 남은 양, 방금 먹은 끼니는 meal_record로 가요. 모르는 음식도 foods에 그대로 넣으면 서버가 안내해요. "
+        "ask : values 음식 값(foods 1~3개, portion 인분), rank 사진으로 알아보는 음식 중 1인분 기준 상위 3개(order low 적은 순, high 많은 순), "
         "reference 하루 기준치. percent : 하루 기준치 대비 %"
     )
     args_model: ClassVar[type[ToolArgs]] = FoodFactsArgs

@@ -49,7 +49,9 @@ RankOrder = Literal["low", "high"]
 # 식단 Tool이 쓰는 no_data 이유. 공통 틀 NoDataReason(ai_worker/chatbot/tool_base.py)의 일부라 그대로 넘김
 MealNoDataReason = Literal["NO_RECORD", "MEAL_ANALYZING", "FOOD_NOT_SELECTED", "NOT_IN_CATALOG"]
 RANK_LIMIT: Final = 3
-# 18종 이름과 표기만 다른 말 → 18종 이름 (공백 지운 뒤 비교). 사이시옷 표준어 "떡만둣국" (운영 확인 12/14)
+# 순위는 model_label이 있는 음식만 셈. 검색용 음식까지 세면 나트륨 적은 음식이 쌀밥, 흑미밥, 식혜가 되어 쓸모가 없음 (12/17)
+RANK_SCOPE_TEXT: Final = "순위는 사진으로 알아보는 음식 중에서 골랐어요."
+# 표기만 다른 말 → foods 이름 (공백 지운 뒤 비교). 사이시옷 표준어 "떡만둣국" (운영 확인 12/14)
 FOOD_NAME_ALIASES: Final[dict[str, str]] = {"떡만둣국": "떡만두국"}
 ORDER_TEXTS: Final[dict[str, str]] = {"low": "적은 순", "high": "많은 순"}
 
@@ -62,6 +64,8 @@ NUTRIENT_LABELS: Final[dict[str, tuple[str, str]]] = {
 NO_DATA_TEXTS: Final[dict[str, str]] = {
     "MEAL_ANALYZING": "사진을 분석하고 있어요. 잠시 후 다시 물어봐 주세요.",
     "FOOD_NOT_SELECTED": "음식을 고르면 영양을 알려 드릴 수 있어요.",
+    # 아는 음식 이름은 나열하지 않음 (검색용 음식까지 268개). 물어본 이름도 다시 쓰지 않음
+    "NOT_IN_CATALOG": "물어본 음식 중에 아직 영양 정보가 없는 음식이 있어요. 다른 음식 이름으로 물어봐 주세요.",
 }
 
 # 식단 Tool 답에만 더 막는 말 (Tool 문서 "막는 말" 표). 공통 금지(진단, 원인 단정 등)는 공통 틀이 따로 검사
@@ -313,27 +317,37 @@ def day_item(key: str, total: Decimal) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class CatalogFood:
-    """foods 18종 한 줄. nutrients는 1인분 값, 키는 foods 컬럼명 (NUTRIENT_KEYS).
+    """foods 한 줄. nutrients는 1인분 값, 키는 foods 컬럼명 (NUTRIENT_KEYS).
 
-    name은 식약처 행 이름(게장_간장 등), model_label은 화면과 답에 쓰는 이름(간장게장 등). 이름 맞추기는 둘 다 받음.
+    name은 식약처 행 이름(게장_간장 등), model_label은 사진 분류 모델 이름(간장게장 등). 이름 맞추기는 둘 다 받음.
+    검색으로만 고르는 음식은 model_label이 None. 답에 쓰는 이름은 display_name.
     """
 
     name: str
-    model_label: str
+    model_label: str | None
     nutrients: Mapping[str, NutrientValue]
 
 
-class FoodRow(Protocol):
-    """foods 한 줄에서 챗봇이 쓰는 칸 (Food 모델이 맞춤). 영양 칸 이름은 NUTRIENT_KEYS와 같음."""
-
-    @property
-    def id(self) -> int: ...
+class NamedFood(Protocol):
+    """이름 두 개를 가진 음식 (foods 행, CatalogFood)."""
 
     @property
     def name(self) -> str: ...
 
     @property
-    def model_label(self) -> str: ...
+    def model_label(self) -> str | None: ...
+
+
+class FoodRow(NamedFood, Protocol):
+    """foods 한 줄에서 챗봇이 쓰는 칸 (Food 모델이 맞춤). 영양 칸 이름은 NUTRIENT_KEYS와 같음."""
+
+    @property
+    def id(self) -> int: ...
+
+
+def display_name(food: NamedFood) -> str:
+    """답에 쓰는 이름. 사진으로 알아보는 음식은 분류 모델 이름, 검색으로만 고르는 음식(model_label이 빔)은 foods.name."""
+    return food.model_label or food.name
 
 
 def catalog_from_foods(foods: Iterable[FoodRow]) -> list[CatalogFood]:
@@ -349,8 +363,8 @@ def catalog_from_foods(foods: Iterable[FoodRow]) -> list[CatalogFood]:
 
 
 def food_names_by_id(foods: Iterable[FoodRow]) -> dict[int, str]:
-    """끼니의 food_id → 화면 이름. 화면(10장)과 같이 분류 모델 이름 (name은 식약처 행 이름이라 4종이 다름)."""
-    return {food.id: food.model_label for food in foods}
+    """끼니의 food_id → 답에 쓰는 이름 (display_name). 검색으로 고른 음식도 내 기록이라 빠짐없이 넣음."""
+    return {food.id: display_name(food) for food in foods}
 
 
 def food_values(
@@ -358,26 +372,28 @@ def food_values(
 ) -> ChatFacts:
     """이름으로 고른 음식의 영양 값 × portion과 하루 기준치 퍼센트. nutrient가 없으면 3개 다.
 
-    이름이 하나라도 18종에 없으면 NOT_IN_CATALOG. 이때 facts에는 18종 이름만 넣고
-    LLM이 넘긴 이름은 다시 넣지 않음 (자유 입력 금지, #318 4장 5번).
+    이름이 하나라도 foods에 없으면 NOT_IN_CATALOG. LLM이 넘긴 이름은 facts에 다시 넣지 않음 (자유 입력 금지, #318 4장 5번).
     """
     foods = [find_food(name, catalog) for name in names]
     matched = [food for food in foods if food is not None]
     if not matched or len(matched) != len(foods):
-        return ChatFacts("no_data", {"catalog": sorted(food.model_label for food in catalog)}, "NOT_IN_CATALOG")
+        return ChatFacts("no_data", reason="NOT_IN_CATALOG")
 
     keys = (nutrient,) if nutrient else FEEDBACK_KEYS
     entries = []
-    unique = {food.model_label: food for food in matched}  # 같은 음식을 두 번 넘겨도 한 번만 (넘긴 순서 유지)
+    unique = {display_name(food): food for food in matched}  # 같은 음식을 두 번 넘겨도 한 번만 (넘긴 순서 유지)
     for food in unique.values():
         snapshot = nutrient_snapshot(food.nutrients, portion)
-        entries.append({"food": food.model_label, "items": [value_item(key, snapshot[key]) for key in keys]})
+        entries.append({"food": display_name(food), "items": [value_item(key, snapshot[key]) for key in keys]})
     return ChatFacts("ok", {"portion": f"{portion.normalize()}인분", "foods": entries})
 
 
 def food_rank(nutrient: FeedbackKey, order: RankOrder, catalog: Sequence[CatalogFood]) -> ChatFacts:
-    """18종 1인분 기준 상위 3개. 값이 없는 음식은 빼고, 값이 같으면 이름 순."""
-    valued = [(to_amount(food.nutrients.get(nutrient)), food.model_label) for food in catalog]
+    """사진으로 알아보는 음식의 1인분 기준 상위 3개. 값이 없는 음식은 빼고, 값이 같으면 이름 순.
+
+    범위 문장은 not_counted에 넣음: 공통 틀이 LLM 답에도 기본 문장에도 끝에 한 번 붙여 줌.
+    """
+    valued = [(to_amount(food.nutrients.get(nutrient)), food.model_label) for food in catalog if food.model_label]
     ranked = sorted(
         ((value, name) for value, name in valued if value is not None),
         key=lambda pair: (pair[0] if order == "low" else -pair[0], pair[1]),
@@ -389,7 +405,14 @@ def food_rank(nutrient: FeedbackKey, order: RankOrder, catalog: Sequence[Catalog
         for rank, (value, name) in enumerate(rounded, start=1)
     ]
     # 순위는 늘 1인분 기준 (LLM이 넘긴 portion은 안 씀). 기준을 facts에 같이 넣어서 다른 양으로 말하지 않게
-    return ChatFacts("ok", {"nutrient": nutrient, "order": ORDER_TEXTS[order], "portion": "1인분", "foods": foods})
+    facts = {
+        "nutrient": nutrient,
+        "order": ORDER_TEXTS[order],
+        "portion": "1인분",
+        "foods": foods,
+        "not_counted": [RANK_SCOPE_TEXT],
+    }
+    return ChatFacts("ok", facts)
 
 
 def food_reference() -> ChatFacts:
@@ -402,11 +425,11 @@ def food_reference() -> ChatFacts:
 def find_food(name: str, catalog: Sequence[CatalogFood]) -> CatalogFood | None:
     """공백을 모두 지우고 식약처 이름(name) 또는 분류 모델 이름(model_label)과 정확히 같으면 그 음식.
 
-    표기만 다른 이름(FOOD_NAME_ALIASES)은 18종 이름으로 바꿔서 맞춤.
+    표기만 다른 이름(FOOD_NAME_ALIASES)은 foods 이름으로 바꿔서 맞춤.
     """
     wanted = squash(name)
     wanted = FOOD_NAME_ALIASES.get(wanted, wanted)
-    return next((food for food in catalog if wanted in (squash(food.name), squash(food.model_label))), None)
+    return next((food for food in catalog if wanted in (squash(food.name), squash(display_name(food)))), None)
 
 
 def squash(text: str) -> str:
@@ -451,8 +474,7 @@ def food_facts_fallback(result: FactsResult) -> str:
     """food_facts 기본 문장."""
     facts = result.facts
     if result.status == "no_data":
-        catalog = facts["catalog"]
-        return f"지금은 {len(catalog)}가지 음식만 알 수 있어요. {', '.join(catalog)} 중에서 물어봐 주세요."
+        return NO_DATA_TEXTS[str(result.reason)]
     if "order" in facts:  # rank (values와 rank 둘 다 foods, portion이 있어서 order로 가름)
         label, unit = NUTRIENT_LABELS[facts["nutrient"]]
         ranked = ", ".join(f"{food['food']} {number(food['value'])}{unit}" for food in facts["foods"])

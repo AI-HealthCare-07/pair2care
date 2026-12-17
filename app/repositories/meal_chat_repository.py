@@ -19,5 +19,5 @@ class MealChatRepository:
         return await Meal.filter(user_id=user_id, eaten_at__gte=start, eaten_at__lt=end).order_by("eaten_at", "id")
 
     async def list_foods(self) -> list[Food]:
-        """foods 전부 (18종). 이름 맞추기, 순위, 끼니의 음식 이름에 씀."""
+        """foods 전부 (검색용 음식도). 이름 맞추기, 순위, 끼니의 음식 이름에 씀. 순위 범위는 food_rank가 좁힘."""
         return await Food.all().order_by("id")
