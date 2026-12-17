@@ -15,6 +15,14 @@ const form = (overrides: Partial<ChallengeForm> = {}): ChallengeForm => ({
 })
 
 describe('챌린지 만들기 요청 (api.md 8-7)', () => {
+  it('직접 만들기 : 습관 id 없이 이름을 써서 보냄, 이름이 비면 보내기 전에 막음 (12/16)', () => {
+    const custom = form({ templateId: null, templateTitle: '', isCustom: true, title: ' 단 음료 대신 보리차 ' })
+    expect(formErrors(custom, TODAY)).toEqual({})
+    expect(toCreateRequest(custom)).toMatchObject({ challenge_template_id: null, title: '단 음료 대신 보리차' })
+    expect(formErrors({ ...custom, title: '  ' }, TODAY)).toEqual({ title: '챌린지 이름을 써 주세요.' })
+    expect(formErrors(form({ templateId: null }), TODAY).template).toBe('어떤 습관으로 할지 골라 주세요.')
+  })
+
   it('기본은 혼자 하기', () => {
     expect(toCreateRequest(form())).toEqual({
       challenge_template_id: 1,
