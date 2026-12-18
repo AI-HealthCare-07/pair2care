@@ -142,6 +142,7 @@ class TestAdminFoodCandidateAPI(TestCase):
             ]
 
         assert in_foods.status_code == status.HTTP_409_CONFLICT
+        assert in_foods.json()["detail"] == "이미 사진으로 알아보는 음식이에요."  # 분류 음식 수가 바뀌어도 맞는 말
         assert unknown.status_code == status.HTTP_404_NOT_FOUND
         assert all(r.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT for r in bad)
         assert not await FoodCandidate.exists()

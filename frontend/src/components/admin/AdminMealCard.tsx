@@ -77,7 +77,7 @@ export default function AdminMealCard({ item, foods, onSaved, onPhotoExpired }: 
           <dd>{item.chosen_food?.name ?? '안 고름'}</dd>
           <dt>지금 정답</dt>
           <dd>
-            {item.label ? `${item.label.name}${item.label.food ? '' : ' (18종 밖)'}` : '없음'}
+            {item.label ? `${item.label.name}${item.label.food ? '' : ' (분류 음식 밖)'}` : '없음'}
           </dd>
         </dl>
 
@@ -102,7 +102,7 @@ export default function AdminMealCard({ item, foods, onSaved, onPhotoExpired }: 
             maxLength={NAME_MAX}
             list={`${listId}-foods`}
             placeholder="예: 쫀득이"
-            hint="18종에 없는 음식도 이름 그대로 써 주세요"
+            hint="모델이 모르는 음식도 이름 그대로 써 주세요"
             error={name.trim() ? (problem ?? undefined) : undefined}
             onChange={(e) => {
               setName(e.target.value)
@@ -110,7 +110,7 @@ export default function AdminMealCard({ item, foods, onSaved, onPhotoExpired }: 
             }}
           />
           <datalist id={`${listId}-foods`}>
-            {/* 18종만 추천. 검색용 음식(model_label이 null)은 이름이 같아도 연결되지 않음 (api.md 14장) */}
+            {/* 분류 음식(model_label)만 추천. 검색용 음식(model_label이 null)은 이름이 같아도 연결되지 않음 (api.md 14장) */}
             {foods.flatMap((f) => (f.model_label ? [<option key={f.id} value={f.model_label} />] : []))}
           </datalist>
         </fieldset>
