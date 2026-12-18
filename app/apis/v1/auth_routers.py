@@ -1,8 +1,9 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, status
 from fastapi import Response as EmptyResponse
 from fastapi.responses import JSONResponse as Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core import config
 from app.core.config import Env
@@ -11,8 +12,10 @@ from app.dtos.auth import LoginRequest, LoginResponse, SignUpRequest, SignUpResp
 from app.dtos.users import UserInfoResponse
 from app.services.auth import AuthService
 from app.services.jwt import JwtService
+from app.services.push_subscriptions import PushSubscriptionService
 
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
+optional_bearer = HTTPBearer(auto_error=False)  # 로그아웃은 토큰 없이도 204라 없어도 막지 않음
 
 
 def set_refresh_cookie(resp: Response, tokens: dict[str, AccessToken | RefreshToken]) -> None:
@@ -82,11 +85,22 @@ async def token_refresh(
 
 
 @auth_router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout() -> EmptyResponse:
+async def logout(
+    jwt_service: Annotated[JwtService, Depends(JwtService)],
+    push_service: Annotated[PushSubscriptionService, Depends(PushSubscriptionService)],
+    credential: Annotated[HTTPAuthorizationCredentials | None, Depends(optional_bearer)] = None,
+    push_endpoint: Annotated[str | None, Body(embed=True, max_length=512)] = None,
+) -> EmptyResponse:
     # 로그인 없이 항상 204: access 토큰(30분)이 만료된 뒤에도 refresh 쿠키를 지울 수 있어야 함 (api.md 2-4)
     # access 토큰은 서버에서 막지 않음(블랙리스트 없음) → refresh 쿠키만 지움 (정할 것 23번)
-    # shortcut: push_endpoint 구독 삭제는 push_subscriptions 모델이 생기면 추가.
-    #           그때는 토큰이 있으면 그 사용자의 구독만 지움 (인증 없이 지우면 endpoint만 알면 남의 구독도 지워짐)
+    # 이 기기 푸시 구독은 토큰이 살아 있을 때만 그 사용자 것만 지움 (endpoint만 알면 남의 구독을 지울 수 있어서)
+    if push_endpoint and credential:
+        try:
+            user_id = jwt_service.verify_jwt(token=credential.credentials, token_type="access").payload["user_id"]
+        except HTTPException:
+            user_id = None  # 만료된 토큰이면 구독은 두고 쿠키만 지움
+        if user_id is not None:
+            await push_service.unsubscribe(user_id, push_endpoint)
     resp = EmptyResponse(status_code=status.HTTP_204_NO_CONTENT)
     # 지우려면 set_refresh_cookie와 domain·secure가 같아야 브라우저가 같은 쿠키로 봄
     resp.delete_cookie(

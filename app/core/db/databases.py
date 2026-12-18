@@ -25,6 +25,7 @@ TORTOISE_APP_MODELS = [
     "app.models.meal_labels",
     "app.models.food_candidates",
     "app.models.chat_messages",
+    "app.models.push_subscriptions",
 ]
 
 TORTOISE_ORM = {

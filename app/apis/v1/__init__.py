@@ -13,6 +13,7 @@ from app.apis.v1.health_log_routers import health_log_router
 from app.apis.v1.health_profile_routers import health_profile_router
 from app.apis.v1.meal_routers import meal_router
 from app.apis.v1.pair_routers import pair_router
+from app.apis.v1.push_subscription_routers import push_subscription_router
 from app.apis.v1.recommendation_routers import recommendation_router
 from app.apis.v1.risk_prediction_routers import risk_prediction_router
 from app.apis.v1.user_routers import user_router
@@ -34,3 +35,4 @@ v1_routers.include_router(food_router)
 v1_routers.include_router(pair_router)
 v1_routers.include_router(chat_router)
 v1_routers.include_router(admin_router)
+v1_routers.include_router(push_subscription_router)
