@@ -23,6 +23,7 @@ import MealPickPage from './pages/MealPickPage'
 import MealResultPage from './pages/MealResultPage'
 import MyPage from './pages/MyPage'
 import NotFoundPage from './pages/NotFoundPage'
+import TermsPage from './pages/TermsPage'
 import AdminHomePage from './pages/AdminHomePage'
 import AdminMealsPage from './pages/AdminMealsPage'
 import AdminFoodsPage from './pages/AdminFoodsPage'
@@ -83,6 +84,7 @@ export const router = createBrowserRouter([
           { path: '/admin/foods', element: <AdminFoodsPage /> },   // 백오피스 새 음식 후보 (api.md 14-3, 14-4)
         ],
       },
+      { path: '/terms/:kind', element: <TermsPage /> },   // 약관 전문 (로그인 없이도, 마이 화면 링크, 12/17)
       { path: '*', element: <NotFoundPage /> },   // 위에 없는 "모든 주소"
     ],
   },
