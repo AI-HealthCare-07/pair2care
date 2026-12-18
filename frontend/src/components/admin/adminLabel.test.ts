@@ -3,7 +3,7 @@ import type { AdminMealItem } from '../../api/admin'
 import { labelBody, nameProblem, percent, quickNames } from './adminLabel'
 
 describe('labelBody', () => {
-  it('앞뒤 공백만 빼고 이름만 보냄 (18종 음식은 서버가 정함)', () => {
+  it('앞뒤 공백만 빼고 이름만 보냄 (분류 음식은 서버가 정함)', () => {
     expect(labelBody('  김밥 ')).toEqual({ name: '김밥' })
   })
 })

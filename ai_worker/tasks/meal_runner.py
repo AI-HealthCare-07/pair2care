@@ -18,7 +18,7 @@ from tortoise.transactions import in_transaction
 
 from ai_worker.core import config
 from ai_worker.core import default_logger as logger
-from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, MealImageError, MealModelError
+from ai_worker.tasks.meal_candidates import MODEL_CLASS_COUNT, MODEL_VERSION, Candidate, MealImageError, MealModelError
 from app.core.db.databases import TORTOISE_ORM
 from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
@@ -44,6 +44,8 @@ UNRETRYABLE_ERRORS: tuple[type[Exception], ...] = (
 
 
 class MealClassifier(Protocol):
+    labels: list[str]
+
     def classify(self, image_bytes: bytes) -> list[Candidate]: ...
 
 
@@ -63,6 +65,14 @@ read_image: Callable[[str], bytes] = read_from_storage
 _classifier: MealClassifier | None = None
 
 
+def check_label_count(classifier: MealClassifier) -> None:
+    """서버 파일이 MODEL_VERSION의 체크포인트인지 라벨 수로 확인. 다르면 MealModelError (버전이 틀린 기록을 남기지 않게)"""
+    if len(classifier.labels) != MODEL_CLASS_COUNT:
+        raise MealModelError(
+            f"체크포인트 라벨 {len(classifier.labels)}개, {MODEL_VERSION}은 {MODEL_CLASS_COUNT}개 (서버 모델 파일 확인)"
+        )
+
+
 def get_classifier() -> MealClassifier:
     """첫 식단 작업 때 한 번만 모델을 불러 둠 (모델 로드는 몇 초 걸리고 메모리를 크게 씀)"""
     global _classifier
@@ -73,6 +83,7 @@ def get_classifier() -> MealClassifier:
 
         try:
             classifier = load_classifier(config.MEAL_MODEL_PATH, config.MEAL_BACKBONE_REVISION)
+            check_label_count(classifier)
         except MealModelError:
             # _classifier는 None으로 남음 → 워커는 멈추지 않고(추천 작업은 계속) 다음 식단 작업 때 다시 불러 봄
             logger.exception("식단 모델 로드 실패, 다음 식단 작업 때 다시 시도")

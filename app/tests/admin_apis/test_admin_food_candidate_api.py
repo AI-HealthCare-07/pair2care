@@ -59,7 +59,7 @@ class TestAdminFoodCandidateAPI(TestCase):
             email="owner-food@example.com", hashed_password="!", nickname="주인", gender="MALE", birthday="1970-01-01"
         )
 
-    async def test_list_groups_names_outside_18_by_photo_count(self) -> None:
+    async def test_list_groups_names_outside_model_foods_by_photo_count(self) -> None:
         """18종 밖 이름만 사진 수로 묶음 (18종 라벨, 18종 이름은 빠짐). 영양 정보 없으면 null, 사진 많은 순."""
         owner = await self.make_owner()
         kimchi = await Food.create(name="김치찌개", mfds_code="FAKE-KC", model_label="김치찌개")
@@ -128,7 +128,7 @@ class TestAdminFoodCandidateAPI(TestCase):
         )
         assert listed[0]["nutrition"]["kcal"] == 100.0
 
-    async def test_put_rejects_18_names_unknown_names_and_bad_values(self) -> None:
+    async def test_put_rejects_model_food_names_unknown_names_and_bad_values(self) -> None:
         owner = await self.make_owner()
         await Food.create(name="육개장", mfds_code="FAKE-YG", model_label="육개장")
         await self.label(owner, "쫀득이")
@@ -143,7 +143,9 @@ class TestAdminFoodCandidateAPI(TestCase):
             ]
 
         assert in_foods.status_code == status.HTTP_409_CONFLICT
-        assert in_foods.json()["detail"] == IN_FOODS_DETAIL
+        assert (
+            in_foods.json()["detail"] == IN_FOODS_DETAIL == "이미 사진으로 알아보는 음식이에요."
+        )  # 분류 음식 수가 바뀌어도 맞는 말
         assert unknown.status_code == status.HTTP_404_NOT_FOUND
         assert all(r.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT for r in bad)
         assert not await FoodCandidate.exists()

@@ -71,14 +71,14 @@ def test_list_out_of_catalog_rejects_catalog_food_and_empty_folder(tmp_path: Pat
         list_out_of_catalog(tmp_path, LABELS)
 
     _photo(tmp_path / unicodedata.normalize("NFD", "냉면") / "a.jpg")
-    with pytest.raises(ValueError, match="18종에 있는 음식"):
+    with pytest.raises(ValueError, match="분류 음식 폴더가 섞여"):
         list_out_of_catalog(tmp_path, LABELS)
 
 
 def test_list_out_of_catalog_rejects_catalog_food_in_nested_folder(tmp_path: Path) -> None:
     _photo(tmp_path / "면 요리" / unicodedata.normalize("NFD", "냉면") / "a.jpg")
 
-    with pytest.raises(ValueError, match="18종에 있는 음식"):
+    with pytest.raises(ValueError, match="분류 음식 폴더가 섞여"):
         list_out_of_catalog(tmp_path, LABELS)
 
 

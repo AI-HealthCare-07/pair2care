@@ -33,9 +33,9 @@ def test_top_candidates_rejects_length_mismatch() -> None:
         top_candidates([0.5, 0.5], ["가"])
 
 
-def test_model_version_is_v2() -> None:
-    # 12/8 결정: 서빙 전처리로 다시 학습한 체크포인트(#300 학습 스크립트)로 바꿈 → 새 기록은 v2
-    assert MODEL_VERSION == "food-cls-v2"
+def test_model_version_is_v3() -> None:
+    # 12/17 결정: 새 9종을 더한 27종 체크포인트(#490)로 바꿈 → 새 기록은 v3
+    assert MODEL_VERSION == "food-cls-v3"
 
 
 def test_meal_errors_import_without_torch() -> None:
