@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from app.models.push_subscriptions import PushSubscription
 
 
@@ -13,3 +15,16 @@ class PushSubscriptionRepository:
     async def delete(self, user_id: int, endpoint: str) -> None:
         """내 구독만 지움. 남의 endpoint나 없는 endpoint는 조용히 넘어감."""
         await PushSubscription.filter(user_id=user_id, endpoint=endpoint).delete()
+
+    async def list_for_user(self, user_id: int) -> list[PushSubscription]:
+        return await PushSubscription.filter(user_id=user_id)
+
+    async def list_user_ids(self) -> list[int]:
+        """푸시를 켠 기기가 하나라도 있는 사용자 (리마인더 대상 후보)."""
+        return sorted({row[0] for row in await PushSubscription.all().values_list("user_id")})
+
+    async def touch(self, subscription_id: int, used_at: datetime) -> None:
+        await PushSubscription.filter(id=subscription_id).update(last_used_at=used_at)
+
+    async def delete_by_id(self, subscription_id: int) -> None:
+        await PushSubscription.filter(id=subscription_id).delete()

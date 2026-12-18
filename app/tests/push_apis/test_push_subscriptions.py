@@ -83,3 +83,19 @@ class TestPushSubscriptionAPI(TestCase):
         assert anonymous.status_code == status.HTTP_204_NO_CONTENT
         assert logged_in.status_code == status.HTTP_204_NO_CONTENT
         assert not await PushSubscription.filter(endpoint=ENDPOINT).exists()
+
+
+class TestPushSubscriptionGuards(TestCase):
+    async def test_rejects_non_push_service_endpoint(self):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers = await signup(client, "push-ssrf@example.com")
+            bad = await client.post(URL, json=subscription("https://evil.example/fcm/send/x"), headers=headers)
+        assert bad.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    async def test_logout_clears_cookie_even_if_unsubscribe_fails(self):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers = await signup(client, "push-logout-err@example.com")
+            with patch("app.services.push_subscriptions.PushSubscriptionService.unsubscribe", side_effect=RuntimeError):
+                response = await client.post("/api/v1/auth/logout", json={"push_endpoint": ENDPOINT}, headers=headers)
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert "refresh_token" in response.headers.get("set-cookie", "")

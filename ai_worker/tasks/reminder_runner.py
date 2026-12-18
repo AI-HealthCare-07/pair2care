@@ -3,7 +3,7 @@
 워커 main 루프가 슬롯(10분)이 바뀔 때마다 부름. 워커가 여러 개여도 Redis 키로 한 번만 보냄
 - 슬롯 키 `reminder:slot:{YYYYmmddHHMM}` : 먼저 잡은 워커만 이 슬롯을 처리
 - 사용자 키 `reminder:sent:{user_id}:{YYYY-mm-dd}` : 같은 날 두 번 안 감 (시각을 바꿔도)
-워커가 꺼져 있던 슬롯은 건너뜀 (늦게 보내지 않음).
+워커가 꺼져 있던 슬롯은 건너뜀. 슬롯 안에서 켜지면(19:05) 그 슬롯(19:00)은 보냄, 그 앞 슬롯은 안 보냄.
 """
 
 from datetime import datetime
@@ -41,12 +41,18 @@ async def send_due_reminders(redis: Redis, now: datetime) -> int:
     await _init_db()
     sent = 0
     for user_id in await due_user_ids(slot.time()):
-        if not await has_unchecked_today(user_id, slot.date()):
-            continue
-        if not await redis.set(f"reminder:sent:{user_id}:{slot:%Y-%m-%d}", "1", nx=True, ex=SENT_KEY_TTL_SEC):
-            continue
-        if await send_push(user_id, REMINDER_TITLE, REMINDER_BODY, REMINDER_URL):
-            sent += 1
+        sent_key = f"reminder:sent:{user_id}:{slot:%Y-%m-%d}"
+        try:
+            if not await has_unchecked_today(user_id, slot.date()):
+                continue
+            if not await redis.set(sent_key, "1", nx=True, ex=SENT_KEY_TTL_SEC):
+                continue
+            if await send_push(user_id, REMINDER_TITLE, REMINDER_BODY, REMINDER_URL):
+                sent += 1
+            else:
+                await redis.delete(sent_key)  # 한 기기도 못 받았으면 오늘 다른 시각으로 바꿨을 때 다시 보낼 수 있게
+        except Exception:  # 한 사람이 실패해도 나머지는 보냄
+            logger.exception("챌린지 리마인더 실패 user_id=%s", user_id)
     return sent
 
 

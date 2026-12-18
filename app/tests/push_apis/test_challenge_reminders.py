@@ -12,7 +12,7 @@ from app.models.challenges import Challenge, ChallengeStatus
 from app.models.notification_settings import NotificationSetting, NotificationType
 from app.models.push_subscriptions import PushSubscription
 from app.models.users import Gender, User
-from app.services.challenge_reminders import slot_of
+from app.services.challenge_reminders import needs_reminder, slot_of
 from shared.tasks import KST
 
 TODAY = date(2026, 12, 18)
@@ -31,13 +31,18 @@ class FakeRedis:
         self.keys.add(key)
         return True
 
+    async def delete(self, key: str) -> None:
+        self.keys.discard(key)
+
 
 async def make_user(email: str, *, is_subscribed: bool = True) -> User:
     user = await User.create(
         email=email, hashed_password="x", nickname="민수", gender=Gender.MALE, birthday=date(1980, 1, 1)
     )
     if is_subscribed:
-        await PushSubscription.create(user=user, endpoint=f"https://push.example/{email}", p256dh="p", auth="a")
+        await PushSubscription.create(
+            user=user, endpoint=f"https://fcm.googleapis.com/fcm/send/{email}", p256dh="p", auth="a"
+        )
     return user
 
 
@@ -89,3 +94,38 @@ class TestReminders(TestCase):
 
         assert first == 1 and same_slot == 0 and again == 0  # 같은 날 두 번 안 감
         assert [call.args[0] for call in send.await_args_list] == [due.id]
+
+
+def test_needs_reminder_skips_week_goal_met() -> None:
+    monday = TODAY - timedelta(days=TODAY.weekday())
+    # 1번 : 이번 주 3회 목표를 이미 채움 → 오늘 안 해도 됨. 2번 : 오늘 함
+    checks = [(1, monday), (1, monday + timedelta(days=1)), (1, monday + timedelta(days=2)), (2, TODAY)]
+    assert not needs_reminder({1: 3, 2: 3}, checks, TODAY)
+    assert needs_reminder({1: 3, 2: 3, 3: 1}, checks, TODAY)  # 3번은 아직
+    assert needs_reminder({1: 4}, checks, TODAY)  # 목표 4회면 1번도 아직
+    assert needs_reminder(
+        {1: 1}, [(1, monday - timedelta(days=1))], monday + timedelta(days=6)
+    )  # 지난주 체크는 이번 주 횟수가 아님
+
+
+class TestReminderFailures(TestCase):
+    async def test_one_user_error_does_not_stop_others_and_zero_sent_releases_key(self) -> None:
+        broken = await make_user("rem-broken@example.com")
+        await join_challenge(broken)
+        unreachable = await make_user("rem-unreachable@example.com")
+        await join_challenge(unreachable)
+        ok = await make_user("rem-ok@example.com")
+        await join_challenge(ok)
+
+        async def fake_send(user_id: int, *args: object) -> int:
+            if user_id == broken.id:
+                raise RuntimeError("db down")
+            return 0 if user_id == unreachable.id else 1
+
+        redis = FakeRedis()
+        with patch("ai_worker.tasks.reminder_runner.send_push", side_effect=fake_send):
+            sent = await send_due_reminders(redis, AT_19)
+
+        assert sent == 1  # broken에서 멈추지 않고 ok까지 감
+        assert f"reminder:sent:{ok.id}:2026-12-18" in redis.keys
+        assert f"reminder:sent:{unreachable.id}:2026-12-18" not in redis.keys  # 한 기기도 못 받았으면 풂

@@ -8,6 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.core import config
 from app.core.config import Env
 from app.core.jwt.tokens import AccessToken, RefreshToken
+from app.core.logger import default_logger as logger
 from app.dtos.auth import LoginRequest, LoginResponse, SignUpRequest, SignUpResponse, TokenRefreshResponse
 from app.dtos.users import UserInfoResponse
 from app.services.auth import AuthService
@@ -100,7 +101,10 @@ async def logout(
         except HTTPException:
             user_id = None  # 만료된 토큰이면 구독은 두고 쿠키만 지움
         if user_id is not None:
-            await push_service.unsubscribe(user_id, push_endpoint)
+            try:
+                await push_service.unsubscribe(user_id, push_endpoint)
+            except Exception:  # 구독 정리가 실패해도 refresh 쿠키는 꼭 지움 (#531 코드래빗)
+                logger.exception("logout push unsubscribe failed user_id=%s", user_id)
     resp = EmptyResponse(status_code=status.HTTP_204_NO_CONTENT)
     # 지우려면 set_refresh_cookie와 domain·secure가 같아야 브라우저가 같은 쿠키로 봄
     resp.delete_cookie(

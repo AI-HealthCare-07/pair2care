@@ -1,7 +1,7 @@
 // 마이 알림 카드 안 "챌린지 리마인더" (api.md 12-2, 12-3). 알림을 켠 기기에서만 보임
 // 정한 시각에 오늘 아직 체크 안 한 챌린지가 있으면 알림이 옴. 요일 없이 매일 (12/18 결정)
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Checkbox from '../components/common/Checkbox'
 import Select from '../components/common/Select'
 import {
@@ -10,7 +10,7 @@ import {
   type NotificationSettingItem,
   type NotificationSettings,
 } from '../api/notificationSettings'
-import { REMINDER_TIMES } from './reminderTimes'
+import { reminderTimeOptions } from './reminderTimes'
 
 function reminderOf(data: NotificationSettings): NotificationSettingItem | undefined {
   return data.settings.find((item) => item.noti_type === 'CHALLENGE_REMINDER')
@@ -20,6 +20,7 @@ export default function ReminderSetting() {
   const [reminder, setReminder] = useState<NotificationSettingItem | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const [message, setMessage] = useState('')
+  const savingRef = useRef(false) // 저장이 겹치면 늦게 온 응답이 화면을 되돌림 (#531 코드래빗). 상태보다 먼저 바뀌게 ref로
 
   useEffect(() => {
     let alive = true
@@ -36,6 +37,8 @@ export default function ReminderSetting() {
   }, [])
 
   async function save(change: Partial<NotificationSettingItem>) {
+    if (savingRef.current) return
+    savingRef.current = true
     setIsSaving(true)
     setMessage('')
     try {
@@ -46,6 +49,7 @@ export default function ReminderSetting() {
     } catch {
       setMessage('저장하지 못했어요. 다시 시도해 주세요.')
     } finally {
+      savingRef.current = false
       setIsSaving(false)
     }
   }
@@ -61,7 +65,7 @@ export default function ReminderSetting() {
         <Select
           aria-label="리마인더 시각"
           placeholder="시각"
-          options={REMINDER_TIMES.map((value) => ({ value, label: value }))}
+          options={reminderTimeOptions(reminder.notify_at).map((value) => ({ value, label: value }))}
           value={reminder.notify_at ?? ''}
           onChange={(value) => void save({ notify_at: value })}
         />

@@ -32,13 +32,20 @@ export async function enablePush(): Promise<EnableResult> {
   if (permission !== 'granted') return 'denied'
   const publicKey = await getVapidPublicKey()
   const registration = await navigator.serviceWorker.ready
+  const existing = await registration.pushManager.getSubscription()
   const subscription =
-    (await registration.pushManager.getSubscription()) ??
+    existing ??
     (await registration.pushManager.subscribe({
       userVisibleOnly: true, // 사파리, 크롬 모두 조용한 푸시는 허용 안 함
       applicationServerKey: urlBase64ToUint8Array(publicKey),
     }))
-  await saveSubscription(subscription.toJSON())
+  try {
+    await saveSubscription(subscription.toJSON())
+  } catch (error) {
+    // 이번에 새로 만든 구독만 끊음 : 서버에 없는데 브라우저엔 남아 "알림 끄기"로 보이던 것 (#531 코드래빗)
+    if (!existing) await subscription.unsubscribe().catch(() => undefined)
+    throw error
+  }
   return 'enabled'
 }
 

@@ -1,6 +1,6 @@
 from datetime import time
 
-from pydantic import BaseModel, field_serializer, model_validator
+from pydantic import BaseModel, field_serializer, field_validator, model_validator
 
 from app.models.notification_settings import NotificationType
 
@@ -37,8 +37,15 @@ class NotificationSettingsUpdateResponse(NotificationSettingsResponse):
 
 class NotificationSettingUpdate(BaseModel):
     noti_type: NotificationType
-    is_enabled: bool | None = None
+    is_enabled: bool | None = None  # 안 보내면 그대로, null은 422 (#531 코드래빗)
     notify_at: time | None = None
+
+    @field_validator("is_enabled")
+    @classmethod
+    def reject_null_enabled(cls, value: bool | None) -> bool:
+        if value is None:
+            raise ValueError("is_enabled는 true나 false로 보내 주세요.")
+        return value
 
     @model_validator(mode="after")
     def check_notify_at(self) -> "NotificationSettingUpdate":

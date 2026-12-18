@@ -4,6 +4,7 @@ from datetime import time
 from typing import Annotated
 
 from fastapi import Depends
+from tortoise.transactions import in_transaction
 
 from app.dtos.notification_settings import (
     NotificationSettingItem,
@@ -56,11 +57,13 @@ class NotificationSettingService:
         )
 
     async def update(self, user: User, data: NotificationSettingsUpdateRequest) -> NotificationSettingsUpdateResponse:
-        for item in data.settings:
-            values = item.model_dump(include=item.model_fields_set - {"noti_type"})
-            await self.repository.upsert(user.id, item.noti_type, values)
+        async with in_transaction():  # 여러 줄과 방해 금지 시간은 다 되거나 다 안 되게 (#531 코드래빗)
+            for item in data.settings:
+                values = item.model_dump(include=item.model_fields_set - {"noti_type"})
+                await self.repository.upsert(user.id, item.noti_type, values)
+            if "quiet_start" in data.model_fields_set:
+                await self.repository.update_quiet(user.id, data.quiet_start, data.quiet_end)
         if "quiet_start" in data.model_fields_set:
-            await self.repository.update_quiet(user.id, data.quiet_start, data.quiet_end)
             await user.refresh_from_db(fields=["quiet_start", "quiet_end"])
         current = await self.get(user)
         is_any_quiet = any(

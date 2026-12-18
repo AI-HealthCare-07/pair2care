@@ -66,3 +66,14 @@ class TestNotificationSettingsAPI(TestCase):
         assert event_time.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert not_ten.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert half_quiet.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+class TestNotificationSettingsNull(TestCase):
+    async def test_null_is_enabled_is_422(self):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            signup = await client.post("/api/v1/auth/signup", json=make_signup_data("noti-null@example.com"))
+            headers = {"Authorization": f"Bearer {signup.json()['access_token']}"}
+            response = await client.put(
+                URL, json={"settings": [{"noti_type": "CHALLENGE_REMINDER", "is_enabled": None}]}, headers=headers
+            )
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
