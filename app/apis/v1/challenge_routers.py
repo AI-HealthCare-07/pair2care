@@ -122,7 +122,15 @@ async def check_challenge(
         challenge_id,
         data.checked_on,
     )
-    background_tasks.add_task(notify_after_check, user.id, user.nickname, challenge_id, body["this_week"], created)
+    background_tasks.add_task(
+        notify_after_check,
+        user.id,
+        user.nickname,
+        challenge_id,
+        date.fromisoformat(body["checked_on"]),
+        body["this_week"],
+        created,
+    )
 
     return ORJSONResponse(
         content=body,

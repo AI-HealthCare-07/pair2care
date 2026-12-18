@@ -28,17 +28,25 @@ export type EnableResult = 'enabled' | 'denied'
 
 /** 권한 요청 → 구독 → 서버 저장. 사용자가 거절하면 'denied' (다시 물을 수 없어 설정 안내) */
 export async function enablePush(): Promise<EnableResult> {
+  // 공개키를 먼저 받음 : 서버에 키가 없으면(503) 권한 창을 띄우기 전에 멈춤 (#527 현지 리뷰)
+  const publicKey = await getVapidPublicKey()
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') return 'denied'
-  const publicKey = await getVapidPublicKey()
   const registration = await navigator.serviceWorker.ready
+  const existing = await registration.pushManager.getSubscription()
   const subscription =
-    (await registration.pushManager.getSubscription()) ??
+    existing ??
     (await registration.pushManager.subscribe({
       userVisibleOnly: true, // 사파리, 크롬 모두 조용한 푸시는 허용 안 함
       applicationServerKey: urlBase64ToUint8Array(publicKey),
     }))
-  await saveSubscription(subscription.toJSON())
+  try {
+    await saveSubscription(subscription.toJSON())
+  } catch (error) {
+    // 이번에 새로 만든 구독만 끊음 : 서버에 없는데 브라우저엔 남아 "알림 끄기"로 보이던 것 (#531 코드래빗)
+    if (!existing) await subscription.unsubscribe().catch(() => undefined)
+    throw error
+  }
   return 'enabled'
 }
 

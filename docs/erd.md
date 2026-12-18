@@ -107,7 +107,7 @@
 ### 알림 — 김지연
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
 |---|---|---|---|
-| `notification_settings` | 알림 종류별 켜기·요일·시간. 방해 금지 시간은 `users`에 둠 | user_id, noti_type, is_enabled, days(쉼표 구분 문자열, API는 배열), notify_at ((user_id, noti_type) 유니크) | NOTI-001 |
+| `notification_settings` | 알림 종류별 켜기와 시각. 요일 없이 매일 (12/18 결정, `days` 컬럼 뺌). 방해 금지 시간은 `users`에 둠 | user_id, noti_type, is_enabled, notify_at ((user_id, noti_type) 유니크) | NOTI-001 |
 | `push_subscriptions` | 웹 푸시 구독 정보 (기기마다 1행) | user_id, endpoint(unique), p256dh, auth, user_agent, last_used_at | NOTI-003 |
 | `custom_reminders` | 사용자가 직접 만든 리마인더 (영양제·혈압 재기 등). 약 정보는 저장 안 함, `title`은 짝꿍에게 비공개 | user_id, title, days(쉼표 구분 문자열, API는 배열), remind_at, is_enabled | NOTI-009 |
 | `notifications` | 보낸 알림 기록 (앱 안 알림 목록·읽음 표시) | user_id, noti_type, title, body, link(바로 이동할 화면), is_read, read_at, is_push_sent, created_at(보낸 시각) | NOTI-002, NOTI-004~007 |

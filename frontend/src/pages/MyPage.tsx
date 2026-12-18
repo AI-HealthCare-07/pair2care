@@ -19,6 +19,7 @@ import HomeScreenGuide from '../components/common/HomeScreenGuide'
 import { checkupValueTexts } from '../checkup/checkupFields'
 import { needsHomeScreenHere, needsSafariFirst } from '../notifications/homeScreen'
 import { currentSubscription, disablePush, enablePush, isPushSupported } from '../notifications/push'
+import ReminderSetting from '../notifications/ReminderSetting'
 import { canInstall, promptInstall, subscribeInstall } from '../notifications/install'
 import { profileAnswers, profileSummary } from '../survey/profileSummary'
 import '../components/home/home.css'
@@ -292,6 +293,7 @@ export default function MyPage() {
         <p className="home-muted home-live" role="status">
           {pushNotice && pushNotice !== 'guide' ? PUSH_NOTICE_TEXT[pushNotice] : ''}
         </p>
+        {isPushOn && <ReminderSetting />}
         {installable && (
           <>
             <p className="home-muted">홈 화면에 앱으로 설치하면 바로 열 수 있어요.</p>
