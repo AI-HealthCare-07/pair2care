@@ -15,6 +15,13 @@ from app.models.challenges import Challenge, ChallengeStatus
 from app.models.pairs import Pair, PairStatus
 from app.models.users import Gender, User
 from app.repositories.challenge_repository import ChallengeRepository
+from app.services.challenge_rules import (
+    INVITE_DUPLICATE_DETAIL,
+    INVITE_GROUP_COUNT_DETAIL,
+    INVITE_PAIR_COUNT_DETAIL,
+    INVITE_SELF_DETAIL,
+    INVITE_SOLO_DETAIL,
+)
 from app.services.challenges import KST, ChallengeService
 from app.tests.challenge_apis.race_helpers import Gate, race
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
@@ -156,6 +163,15 @@ class TestCreateSharedChallenge(TestCase):
             ]
 
         assert [response.status_code for response in responses] == [status.HTTP_422_UNPROCESSABLE_CONTENT] * 7
+        assert [response.json()["detail"] for response in responses] == [
+            INVITE_PAIR_COUNT_DETAIL,
+            INVITE_PAIR_COUNT_DETAIL,
+            INVITE_GROUP_COUNT_DETAIL,
+            INVITE_GROUP_COUNT_DETAIL,
+            INVITE_SOLO_DETAIL,
+            INVITE_DUPLICATE_DETAIL,
+            INVITE_SELF_DETAIL,
+        ]
         assert await Challenge.all().count() == 0
 
     async def test_shared_crisis_title_is_still_checked_first(self) -> None:
