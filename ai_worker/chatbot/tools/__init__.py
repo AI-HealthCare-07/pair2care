@@ -5,6 +5,7 @@ from ai_worker.chatbot.tools import (  # noqa: F401
     food_facts,
     health_criteria,
     meal_record,
+    national_stats,
     nutrient_guide,
     record_review,
     risk_explain,

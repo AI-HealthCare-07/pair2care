@@ -1247,8 +1247,8 @@ S-17 · 11/19 결정 "함께 채운 칸 ÷ 전체 칸"
 S-21(식단 기록), S-22(음식 고르기), S-23(영양 결과) · REQ-FOOD-001~003, NFR-005 · **P2** (식단이 없어도 핵심 흐름은 돌아가야 함, NFR-009)
 
 - 사진 분류는 몇 초 걸려서 **`202 + task_id` → AI 워커 → SSE** (공통 규칙). 나머지는 동기 처리
-- 음식 목록은 `foods` (한 음식에 한 행) : 사진 분류 모델이 아는 18종(냉면 = 물냉면, 순두부찌개 = 해물) + 직접 검색으로만 고르는 **검색용 음식**(250종 예정, 12/17). 영양값은 모두 식약처 자료로 미리 받아 둔 **1인분 값**
-- 1차 모델은 18종 중 하나로만 답함. 목록에 없는 음식은 직접 검색(10-8)으로 고름
+- 음식 목록은 `foods` (한 음식에 한 행) : 사진 분류 모델이 아는 27종(`food-cls-v3`, 냉면 = 물냉면, 순두부찌개 = 해물, 피자 = 콤비네이션피자 영양값) + 직접 검색으로만 고르는 **검색용 음식**(250종 예정, 12/17). 영양값은 모두 식약처 자료로 미리 받아 둔 **1인분 값**
+- 모델은 27종 중 하나로만 답함 (12/18 서버 반영 예정, 그 전까지 서버는 18종 `food-cls-v2`). 목록에 없는 음식은 직접 검색(10-8)으로 고름
 - **`model_label`은 null일 수 있음** (12/17, 10-3·10-4의 `food`와 10-8) : 검색용 음식은 분류 모델 클래스가 없어 null. 화면 이름은 `model_label`이 있으면 그것, 없으면 `name`. 둘은 다를 수 있음 (`닭개장` / `육개장_간편조리세트_닭개장`). 10-4 `candidates`는 모델이 답한 음식이라 늘 있음
 
 ### 10-1. 사진 올리기 `POST /api/v1/meals` → 202 / 503
@@ -1485,7 +1485,7 @@ S-22, S-23 · REQ-FOOD-001~003
   "category": "MEAL",
   "status": "COMPLETED",
   "retry_count": 0,
-  "model_version": "food-cls-v2",
+  "model_version": "food-cls-v3",
   "candidates": [
     { "food_id": 14, "model_label": "육개장", "name": "육개장", "score": 0.887 },
     { "food_id": 6, "model_label": "닭개장", "name": "육개장_간편조리세트_닭개장", "score": 0.061 },
@@ -1547,7 +1547,7 @@ C-02 · REQ-FOOD-001, NFR-005
 
 ### 10-8. 음식 목록·검색 `GET /api/v1/foods?q=국수`
 S-22 "목록에 없어요" · REQ-FOOD-001·002
-- `q` 없으면 `foods` 전부, 있으면 `name`·`model_label` 부분 일치. 수백 행이라 커서 없이 전부 줌 (18종 + 검색용 음식, 12/17)
+- `q` 없으면 `foods` 전부, 있으면 `name`·`model_label` 부분 일치. 수백 행이라 커서 없이 전부 줌 (분류 27종 + 검색용 음식, 12/17)
 - 검색용 음식은 `model_label`이 null이라 `name`으로만 찾음. 예: `{ "id": 19, "name": "콤비네이션피자", "model_label": null, ... }`
 - 영양값은 **1인분 기준**, `serving_unit`은 `G` / `ML`
 
@@ -2048,7 +2048,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | `status` | `PENDING`(워커 처리 중) / `COMPLETED` / `FAILED` |
 | `answer` | 화면에 그대로 보여 줄 문장. LLM 답, 또는 멈출 때 문장(공통 틀 7절): `crisis`, `prompt_attack`, `out_of_scope`, `medical`, `llm_error`는 고정 문장, `no_evidence`, `answer_check_failed`는 Tool의 `fallback_text`로 만든 영역별 문장(고정 문구로 비교하지 않음, 성은 리뷰). `PENDING`, `FAILED`면 `null` |
 | `hold_reason` | 통과면 `null`. 멈추면 공통 틀 7절의 7가지 중 하나 (`crisis`, `prompt_attack`, `out_of_scope`, `medical`, `no_evidence`, `answer_check_failed`, `llm_error`). 화면은 `crisis`일 때만 109 카드 모양으로 바꾸고, 나머지는 `answer`를 그대로 보여 줌 |
-| `tools` | 이번 턴에 부른 Tool 이름 (0~2개). 화면에 글자로 보여 주지는 않고, 마지막 답 아래 다음 행동 버튼(근거 화면, 기록하러 가기, 꼬리 질문)을 고르는 데 씀 (12/16, `frontend/src/components/chat/nextActions.ts`). 디버깅과 화면 테스트에도 씀 |
+| `tools` | 이번 턴에 부른 Tool 이름 (0~2개). 이름은 `meal_record`, `food_facts`, `nutrient_guide`, `record_review`, `risk_explain`, `daily_action`, `challenge_progress`, `survey_answers`, `health_criteria`, `national_stats`(전국 건강통계, 12/18, `docs/chatbot-tool-contract.md` 12절). 화면에 글자로 보여 주지는 않고, 마지막 답 아래 다음 행동 버튼(근거 화면, 기록하러 가기, 꼬리 질문)을 고르는 데 씀 (12/16, `frontend/src/components/chat/nextActions.ts`). 디버깅과 화면 테스트에도 씀 |
 | `log_type` | 기록 Tool(`record_review`)을 한 종류로 불렀으면 그 종류(`BLOOD_PRESSURE`, `BLOOD_GLUCOSE`, `STEPS`, `WEIGHT`, `ALCOHOL`, `EXERCISE`, `CONDITION`), 아니면 `null`. 기록이 없어 `no_evidence`여도 내려 줌. 화면이 "기록하러 가기", "기록 탭에서 보기"를 그 기록 화면으로 바로 보내는 데 씀 (12/17, #448 후속). 값은 서버 기록 종류 그대로이고, 화면이 기록 화면 주소(`/records/blood-pressure`처럼 소문자 하이픈)로 바꿔서 씀. `CONDITION`은 기록 화면이 없어서 화면이 정함. 여러 종류를 한 번에 봤거나 다른 Tool만 불렀으면 `null`. 한 턴에 `record_review`를 다른 종류로 두 번 부르면 **첫 종류만** 들어감. 배포 전에 저장된 답도 `null` |
 | `history_answer` | 다음 질문 13-1 `history`에 `answer` 대신 넣을 답 (#498). 통과면 LLM이 쓴 답만(뒤에 붙은 `not_counted`, 기록 없음 문장, 설문 진단 같은 서버 글은 뺌). `out_of_scope`, `medical`은 고정 문장 그대로. `no_evidence`, `answer_check_failed`는 서버가 DB 값으로 쓴 글이라 `"(앱이 저장된 값으로 바로 보여 준 답이라 내용은 넣지 않았어요)"` 한 줄(질문은 남겨 이어 묻기 문맥 유지). `crisis`, `prompt_attack`, `llm_error`, `PENDING`, `FAILED`, 배포 전 답은 `null`이고 화면은 그 턴을 history에서 뺌. 이유 : 설문 전체, 진단, 임신 여부(설문 Tool 서버 글)처럼 LLM에 보내지 않은 건강 정보가 다음 턴 툴 콜링, 답 쓰기로 외부 LLM에 넘어가지 않게 |
 
@@ -2103,7 +2103,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
   - 세 역할 모두 건강정보 원본(설문, 검진, 예측)은 보지 않음
 - 어떤 사진 : **팀 테스트 계정**(이메일이 `@example.com`으로 끝남, 대소문자 무관, `scripts/export_feedback.py`와 같은 기준)의 식단 중 분석이 끝난 것(`COMPLETED`, `FAILED`)만. 12/17 결정 : 가입 동의 문구가 설문과 검진까지라 실제 회원 식단 사진은 동의 범위 밖. 가입 동의 개편 뒤 실제 회원 사진을 넣을지 다시 정함
 - 응답에 회원 id, 닉네임, 이메일은 없음 (사진과 식단 id만). 사진 주소는 10-3과 같은 10분 서명 URL
-- 18종에 없는 음식도 쌓이게 정답은 이름 글자로 받음. 이름이 18종 `model_label`과 같으면 서버가 그 `food_id`도 같이 저장 (화면이 따로 보내지 않음, 이름과 음식이 어긋나지 않게). 검색용 음식(`model_label` null)은 이름이 같아도 연결하지 않음
+- 분류 음식이 아닌 것도 쌓이게 정답은 이름 글자로 받음. 이름이 분류 음식 `model_label`과 같으면 서버가 그 `food_id`도 같이 저장 (화면이 따로 보내지 않음, 이름과 음식이 어긋나지 않게). 검색용 음식(`model_label` null)은 이름이 같아도 연결하지 않음
 - 응답의 음식 `name`은 화면에 보이는 이름 : `foods.model_label`, 검색용 음식이면 `foods.name` (10장과 같음)
 
 ### 14-0. 백오피스 요약 `GET /api/v1/admin/summary` → 200 / 403
@@ -2130,7 +2130,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
       "image_url": "https://...",
       "eaten_at": "2026-12-16T12:00:00+09:00",
       "status": "COMPLETED",
-      "model_version": "food-cls-v2",
+      "model_version": "food-cls-v3",
       "candidates": [{"food_id": 7, "name": "육개장", "score": 0.61}],
       "chosen_food": {"id": 3, "name": "김밥"},
       "mismatch": true,
@@ -2159,7 +2159,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 ### 14-3. 새 음식 후보 목록 `GET /api/v1/admin/food-candidates` → 200 / 403
 
 - 12/17 결정 : 영양 정보는 사진마다가 아니라 **음식마다 한 번**, 식약처 식품코드로 출처를 남김 (`food_candidates`)
-- 사진 라벨 중 18종 밖 이름(`food_id`가 null, 18종 `model_label`과 같은 이름은 뺌, 검색용 음식 이름은 18종이 아니라 후보에 나옴)을 이름마다 묶어 사진 수와 영양 정보를 줌. 사진 많은 순, 같으면 이름 순. 개수만 주므로 회원 정보 없음
+- 사진 라벨 중 분류 음식 밖 이름(`food_id`가 null, 분류 음식 `model_label`과 같은 이름은 뺌, 검색용 음식 이름은 분류 음식이 아니라 후보에 나옴)을 이름마다 묶어 사진 수와 영양 정보를 줌. 사진 많은 순, 같으면 이름 순. 개수만 주므로 회원 정보 없음
 
 ```json
 {"items": [
@@ -2179,8 +2179,8 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 
 - `mfds_code` 필수 (식약처 통합식품영양성분DB(음식) 식품코드, 값의 출처). 1인분 값은 운영자가 그 행에서 옮겨 적음 (서버에 식약처 API 키가 없어 자동으로 못 가져옴)
 - `serving_size` > 0, 영양값 6개는 0 이상 소수 둘째 자리까지, 식약처에 값이 없으면 null (foods와 같은 칸). 틀리면 422
-- 다시 보내면 덮어씀 (`updated_by` = 로그인한 관리자). 18종 이름이면 409 `이미 18종에 있는 음식이에요.`, 그 이름의 라벨도 후보도 없으면 404
-- 서비스 화면(10장)에는 쓰지 않음. 18종(`foods`)에 실제로 넣는 건 분류 모델을 다시 학습할 때 `seed_foods.py` 흐름으로 (여현지 확인)
+- 다시 보내면 덮어씀 (`updated_by` = 로그인한 관리자). 사진으로 알아보는 음식(`model_label`) 이름이면 409 `이미 사진으로 알아보는 음식이에요.`, 그 이름의 라벨도 후보도 없으면 404
+- 서비스 화면(10장)에는 쓰지 않음. 분류 음식(`foods.model_label`)으로 실제로 넣는 건 분류 모델을 다시 학습할 때 `seed_foods.py` 흐름으로 (여현지 확인)
 
 ### 14-5. 나중에 (이번 범위 밖)
 

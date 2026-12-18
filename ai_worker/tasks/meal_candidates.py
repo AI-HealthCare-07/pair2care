@@ -6,7 +6,9 @@ torch 없이 도는 부분만 모아 둠 → 서버(app) 그룹만 깔린 CI에�
 
 from dataclasses import dataclass
 
-MODEL_VERSION = "food-cls-v2"  # meals.model_version (10-2). v1·v2 차이는 docs/erd.md
+MODEL_VERSION = "food-cls-v3"  # meals.model_version (10-2). 버전마다 차이는 docs/erd.md
+# MODEL_VERSION 체크포인트의 라벨 수. 버전은 파일에 없어서, 서버 파일과 코드가 어긋나는지는 이 수로 알아봄
+MODEL_CLASS_COUNT = 27
 TOP_K = 5  # meals.candidates는 상위 5개 (ERD, 10-4)
 SCORE_DIGITS = 3  # candidates[].score는 소수 셋째 자리 (10-4)
 
@@ -22,7 +24,7 @@ class MealImageError(Exception):
 
 @dataclass(frozen=True)
 class Candidate:
-    model_label: str  # foods.model_label (18종 이름)
+    model_label: str  # foods.model_label (분류 음식 이름, 체크포인트 class_names)
     score: float  # softmax 확률, 소수 셋째 자리
 
 

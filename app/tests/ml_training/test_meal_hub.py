@@ -118,7 +118,7 @@ def test_release_matches_evaluation_document() -> None:
     """평가 문서에 적은 모델 파일과 백본 버전을 올림"""
     document = (Path(__file__).parents[3] / "docs" / "meal-model-evaluation.md").read_text(encoding="utf-8")
 
-    assert meal_hub.RELEASE.version == "food-cls-v2"
+    assert meal_hub.RELEASE.version == "food-cls-v3"
     assert meal_hub.RELEASE.model_sha256 in document
     assert meal_hub.RELEASE.backbone_revision in document
 

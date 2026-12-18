@@ -62,10 +62,10 @@ class Release:
 
 
 RELEASE: Final = Release(
-    version="food-cls-v2",
-    model_sha256="5e085d79e0155b21d97c467d065b839dc6d2c4ac9ee97ae5714963d6c5b02ef6",
+    version="food-cls-v3",
+    model_sha256="54dd1ad87fc25f99191a8eefc8c7d319ca91c0c62c9553b2211a68baddd47111",
     backbone_revision="114c1379950215c8b35dfcd4e90a5c251dde0d32",
-    card_path=Path(__file__).parent / "model_cards" / "food-cls-v2.md",
+    card_path=Path(__file__).parent / "model_cards" / "food-cls-v3.md",
 )
 
 

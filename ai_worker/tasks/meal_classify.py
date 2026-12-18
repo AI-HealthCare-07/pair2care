@@ -1,7 +1,8 @@
-"""식단 사진 분류 (MEAL_CLASSIFY, api.md 10-2): 사진 바이트 → 18종 top-5 후보.
+"""식단 사진 분류 (MEAL_CLASSIFY, api.md 10-2): 사진 바이트 → 분류 음식(27종) top-5 후보.
 
-모델 food-cls-v2 = DINOv3 ViT-S/16(고정) + 선형 헤드 (근거와 성능은 docs/api.md 10장, 정할 것 19·21, v1·v2 차이는 docs/erd.md)
-  - v2는 ml/meal_train.py가 아래 decode_image·extract_features 그대로 학습한 헤드 (테스트 539장 top-1 0.857, 12/8 결정)
+모델 food-cls-v3 = DINOv3 ViT-S/16(고정) + 선형 헤드 (근거와 성능은 docs/meal-model-evaluation.md, 버전마다 차이는 docs/erd.md)
+  - v2(18종, 12/8)와 v3(27종, 12/18)는 ml/meal_train.py가 아래 decode_image·extract_features 그대로 학습한 헤드
+    (v3 테스트 809장 top-1 0.852, 기존 18종 539장 0.853)
   - 체크포인트 하나(MEAL_MODEL_PATH, 보통 /app/ml_models/meal/linear_head.pt)에 다 들어 있음:
     head(선형 헤드 weight·bias) · mu/sd(특징 표준화) · class_names(라벨 순서) · model_id · img_size · num_register_tokens
     → 백본 이름, 입력 크기, 라벨 순서를 코드에 박지 않고 파일 값을 씀 (label_map.json 필요 없음)
@@ -16,7 +17,8 @@
     JPEG는 draft()로 img_size의 4배 근처까지만 풀어서 메모리를 아낌 (어차피 224로 줄임)
 
 이 모듈이 하지 않는 것 (워커 연결 단계에서)
-  - 사진 읽기(meal_storage.get), model_label → foods.id 바꾸기(시작 때 foods를 한 번 읽고 18종 확인),
+  - 사진 읽기(meal_storage.get), model_label → foods.id 바꾸기(식단마다, foods에 없는 라벨이 있으면 그 식단 실패),
+    체크포인트 라벨 수와 MODEL_VERSION 맞추기(meal_runner.check_label_count),
     meals.candidates·status 저장. 여기서는 이름과 확률만 돌려줌
   - 후보 모양(Candidate)과 top-5 고르기는 torch 없이 도는 meal_candidates.py에 따로 둠
     (서버 그룹만 깔린 CI에서도 테스트되게, 이 파일 테스트는 torch가 없으면 통째로 건너뜀)

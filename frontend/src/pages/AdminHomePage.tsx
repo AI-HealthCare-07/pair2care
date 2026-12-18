@@ -55,7 +55,7 @@ export default function AdminHomePage() {
       value: summary.candidates_without_nutrition,
       unit: '개',
       label: '영양 정보가 없는 음식',
-      note: `18종 밖 음식 ${summary.food_candidates}개 중`,
+      note: `모델이 모르는 음식 ${summary.food_candidates}개 중`,
       to: '/admin/foods',
       action: '영양 정보 넣으러 가기',
     },
@@ -67,7 +67,7 @@ export default function AdminHomePage() {
       <main className="meal-page admin-page">
         <AdminTabs />
         <p className="admin-page__intro">
-          팀 테스트 계정의 식단 사진 기준이에요. 모델이 틀린 사진에 정답을 달고, 18종 밖 음식의 영양 정보를 모아요.
+          팀 테스트 계정의 식단 사진 기준이에요. 모델이 틀린 사진에 정답을 달고, 모델이 모르는 음식의 영양 정보를 모아요.
         </p>
         {error && (
           <p className="meal-status meal-status--error" role="alert">
