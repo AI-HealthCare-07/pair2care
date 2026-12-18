@@ -3,7 +3,15 @@
 
 import { describe, expect, it } from 'vitest'
 import type { LatestPrediction, LatestPredictionsResponse } from '../api/predictions'
-import { EMPTY_CHALLENGE_ACTION, homeDateLabel, homeSevereBloodPressure, pickHomeHealthAge, usedSources } from './homeView'
+import {
+  applyCheck,
+  EMPTY_CHALLENGE_ACTION,
+  homeDateLabel,
+  homeSevereBloodPressure,
+  pickHomeHealthAge,
+  showsChallengeSkeleton,
+  usedSources,
+} from './homeView'
 
 function row(overrides: Partial<LatestPrediction>): LatestPrediction {
   return {
@@ -133,5 +141,31 @@ describe('homeSevereBloodPressure (홈 혈압 매우 높음 한 줄)', () => {
 describe('EMPTY_CHALLENGE_ACTION (화면 개선안 M05)', () => {
   it('챌린지가 없으면 목록이 아니라 만들기 화면으로', () => {
     expect(EMPTY_CHALLENGE_ACTION).toEqual({ label: '챌린지 만들기', to: '/challenges/new' })
+  })
+})
+
+describe('showsChallengeSkeleton (체크 뒤 화면 밀림, 12/18)', () => {
+  it('처음 불러올 때(보이는 목록 없음)만 로딩 칸', () => {
+    expect(showsChallengeSkeleton(true, 0)).toBe(true)
+  })
+
+  it('체크 뒤 다시 불러올 땐 보이던 목록을 두고 로딩 칸을 안 끼움', () => {
+    expect(showsChallengeSkeleton(true, 1)).toBe(false)
+  })
+
+  it('다 불러오면 없음', () => {
+    expect(showsChallengeSkeleton(false, 0)).toBe(false)
+  })
+})
+
+describe('applyCheck (#533 현지 리뷰 : 저장 뒤 다시 불러오는 사이 체크 전 상태가 보이지 않게)', () => {
+  const row = (id: number, checked_today: boolean, checked: number) => ({ id, checked_today, this_week: { checked, target: 3 } })
+
+  it('체크하면 그 줄만 체크 상태와 횟수가 오름', () => {
+    expect(applyCheck([row(1, false, 1), row(2, false, 0)], 1)).toEqual([row(1, true, 2), row(2, false, 0)])
+  })
+
+  it('취소하면 횟수가 내려감', () => {
+    expect(applyCheck([row(1, true, 2)], 1)).toEqual([row(1, false, 1)])
   })
 })
