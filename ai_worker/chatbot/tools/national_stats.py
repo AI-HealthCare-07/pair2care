@@ -61,6 +61,7 @@ class NationalStatsTool:
     description: ClassVar[str] = (
         "질병관리청 지역사회건강조사(2015~2024년)의 전국, 시도 건강통계(성인 %)를 돌려줘요. 내 기록은 읽지 않아요. "
         "예 : '한국 성인 흡연율은?', '우울감 경험률 몇 %야?', '서울 비만율은?', '2020년 고위험음주율은?' "
+        "'나 우울해', '스트레스 받아'처럼 기분을 말하는 문장에는 고르지 않아요. "
         "내 흡연, 음주를 전국과 비교해 달라면 survey_answers와 같이 골라요(예 : 흡연이면 SMOKING과 current_smoking). "
         "indicator : current_smoking 현재흡연율 / tobacco_product_use 담배제품(전자담배 포함) 현재사용률 / "
         "monthly_drinking 월간음주율 / high_risk_drinking 고위험음주율 / moderate_physical_activity 중강도 이상 "
