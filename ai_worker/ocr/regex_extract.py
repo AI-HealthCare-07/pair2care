@@ -7,7 +7,7 @@ import re
 from datetime import date
 from typing import Final
 
-from ai_worker.ocr.fields import FIELDS, Values, to_value
+from ai_worker.ocr.fields import FIELDS, Values, in_range, to_value
 
 # 칸 → 항목 이름 (공백 없이 적음, 찾을 땐 글자 사이 공백 허용)
 LABELS: Final[dict[str, tuple[str, ...]]] = {
@@ -85,8 +85,19 @@ def _date(rest: str) -> date | None:
         return None
 
 
+def _in_range_count(field: str, raws: list[str]) -> int:
+    return sum(in_range({field: to_value(field, raw)}, date.max)[field] is not None for raw in raws)
+
+
 def extract(lines: list[str]) -> Values:
+    return extract_with_doubts(lines)[0]
+
+
+def extract_with_doubts(lines: list[str]) -> tuple[Values, set[str]]:
+    """정규식 값 + 값을 읽은 조각에 범위 안 후보 숫자가 2개 이상인 칸 (정정 발급의 취소값, 최종값 등).
+    어느 쪽이 맞는지 정하지 않고 확인 필요로만 넘김."""
     found: Values = dict.fromkeys(FIELDS)
+    doubts: set[str] = set()
     for line in lines:
         for kind, rest in segments(_AFTER_MEAL.sub("식후혈당", line)):
             if kind != "date":
@@ -96,6 +107,12 @@ def extract(lines: list[str]) -> Values:
             elif kind == "bp" and found["systolic_bp"] is None and (match := _BP.search(rest)):
                 found["systolic_bp"] = to_value("systolic_bp", match.group(1))
                 found["diastolic_bp"] = to_value("diastolic_bp", match.group(2))
+                # 수축기/이완기 한 쌍이 혈압 후보 하나라서 숫자가 아니라 "134/86" 쌍 개수로 셈
+                pairs = _BP.findall(rest)
+                if _in_range_count("systolic_bp", [s for s, _ in pairs]) >= 2:
+                    doubts |= {"systolic_bp", "diastolic_bp"}
             elif kind in LABELS and found[kind] is None and (number := _NUMBER.search(rest)):
                 found[kind] = to_value(kind, number.group(1))
-    return found
+                if _in_range_count(kind, _NUMBER.findall(rest)) >= 2:
+                    doubts.add(kind)
+    return found, doubts
