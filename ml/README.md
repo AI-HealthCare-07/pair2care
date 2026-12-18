@@ -242,6 +242,8 @@ HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --grou
 ## 식단 분류 평가
 배포한 모델 파일로 [평가 문서](../docs/meal-model-evaluation.md)의 표를 다시 계산함. 학습은 하지 않음.
 
+- **지금은 18종(`food-cls-v2`) 모델만 평가할 수 있음.** 스캔이 `ml/meal_data.py`의 `N_LABELS`(18)로 폴더 수를 확인하고, 분할도 다시 만들어서 27종(`food-cls-v3`) 파일과 사진 폴더로는 멈춤. v3 평가(상위 2, 3개, 정밀도, 27종 밖 사진)는 후속 (#538)
+
 - 나오는 값: 상위 1·2·3·5개 정확도(95% 신뢰구간), 음식별 재현율과 정밀도, 확률 기준별 결과, 18종 밖 음식 결과, AUROC
 - 필요한 env: `MEAL_IMAGE_DIR`, `MEAL_OUT_OF_CATALOG_DIR`(18종 밖 음식 사진, `<음식 이름>/` 폴더), `MEAL_DEPLOYED_MODEL_PATH`(평가할 `linear_head.pt`). `MEAL_SPLIT_PATH`를 주면 분할이 같은지도 확인
 ```
