@@ -1085,7 +1085,7 @@ S-14, S-10 "이걸로 챌린지 만들기"
 **저장 (한 트랜잭션)**
 1. `challenges` 1행, `status = ACTIVE`, `created_by = 나`
 2. `challenge_participants`: **만든 사람(= 호스트)은 `JOINED` + `joined_at = 지금`**, 초대한 사람은 `INVITED`
-3. 초대 알림 생성 (알림 담당과 맞춤) — **아직 없음 (12/15)** : 알림 저장 모델·API가 아직 없어서 후속. 그 전까지 초대받은 사람은 8-9 목록(INVITED도 보임)에서 확인
+3. 초대 알림 — **12/18 웹 푸시만** : 1:1(PAIR)을 만들면 응답 뒤에 초대받은 짝꿍에게 웹 푸시 (12장 "12/18 구현 범위"). GROUP 초대와 알림 목록(12-1)은 후속, 그 전까진 8-9 목록(INVITED도 보임)에서 확인
 
 **응답 201** (12/16 정리, 모드마다 다름)
 - `SOLO` : `{ id, title, mode: "SOLO", times_per_week, starts_on, ends_on, status: "ACTIVE", participants: [나 1명 (user_id, nickname, status: JOINED, times_per_week, is_me: true)], my_checks: [], crisis_notice }`. 8-9 상세의 `challenge_template_id`·`my_started_on`·`ended_at`·`is_owner`·`decision_required`는 **넣지 않음** (필요하면 8-9 상세를 다시 조회)
@@ -1861,6 +1861,14 @@ S-24~S-26, C-03 · REQ-NOTI-001~007, 009
 - 알림 제목·본문·리마인더 이름은 **서버 로그에 남기지 않음**, 짝꿍 알림엔 수치를 넣지 않음 (REQ-PAIR-003, NFR-006)
 - 방해 금지 시간(`users.quiet_start`~`quiet_end`)에는 **웹 푸시를 보내지 않고** `notifications` 행만 쌓음 (앱을 열면 목록에서 보임)
 - 보관 30일 (ERD Note), 지난 행은 매일 정리
+
+**12/18 구현 범위 (동결 전 최소안)**
+- `notifications`, `notification_settings` 표는 아직 없음 → 목록(12-1), 설정(12-2) 없이 **웹 푸시만** 보냄. 모든 종류를 켜짐으로 봄
+- 보내는 곳은 `app/services/push.py`의 `send_push` 하나. 서버 `.env`에 VAPID 키가 없으면 조용히 건너뜀, 방해 금지 시간이면 안 보냄(쌓아 두지 않음)
+- 이벤트 알림은 라우터가 `BackgroundTasks`로 응답 뒤에 보냄 → 푸시가 실패해도 체크, 만들기는 성공
+  - 짝꿍 체크 : 8-10 새 체크(201)일 때 1:1 챌린지의 다른 JOINED에게 "○○님이 오늘 챌린지를 완료했어요" (수치 없음)
+  - 1:1 초대 : 8-7 PAIR 만들기 뒤 INVITED에게
+  - 이번 주 목표 : 8-10 새 체크로 이번 주 체크 수가 목표와 같아질 때 본인에게 "이번 주 목표를 달성했어요!" (체크 취소 뒤 다시 누르면 한 번 더 갈 수 있음, 알림 표가 생기면 중복 확인)
 
 ### 12-0. 알림 종류 (`notification_type`)
 | 종류 | 언제 | 설정 | 누르면 |

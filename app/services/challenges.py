@@ -459,7 +459,7 @@ class ChallengeService:
         user: User, data: ChallengeCreateRequest, *, template_id: int | None, title: str, starts_on: date
     ) -> int:
         """8-7 PAIR·GROUP 저장 (한 트랜잭션) : 초대 대상과의 ACCEPTED 짝꿍 행 잠금 → 하나라도 없으면 409 →
-        챌린지(PAIR면 pair_id) + 호스트 JOINED + 초대 대상 INVITED. 초대 알림은 알림 기능이 생기면 (api.md 8-7 저장 3)
+        챌린지(PAIR면 pair_id) + 호스트 JOINED + 초대 대상 INVITED. 초대 알림은 라우터가 응답 뒤에 보냄 (challenge_notifications.py, 1:1만)
         """
         repo = ChallengeRepository()
         pair_keys = [make_pair_key(user.id, invited_id) for invited_id in data.invite_user_ids]

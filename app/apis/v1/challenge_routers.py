@@ -3,13 +3,14 @@
 from datetime import date
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response, status
 from fastapi.responses import ORJSONResponse
 
 from app.dependencies.security import get_request_user
 from app.dtos.challenges import ChallengeCheckRequest, ChallengeCreateRequest, ChallengeJoinRequest, ChallengeView
 from app.models.challenges import ChallengeStatus
 from app.models.users import User
+from app.services.challenge_notifications import notify_after_check, notify_invites
 from app.services.challenges import ChallengeService
 
 challenge_router = APIRouter(
@@ -23,9 +24,13 @@ async def create_challenge(
     data: ChallengeCreateRequest,
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[ChallengeService, Depends(ChallengeService)],
+    background_tasks: BackgroundTasks,
 ) -> dict[str, Any]:
     """8-7. 챌린지 생성 (SOLO, PAIR·GROUP은 나와 ACCEPTED 짝꿍만 초대)."""
-    return await service.create(user, data)
+    created = await service.create(user, data)
+    if data.mode == "PAIR":  # 1:1 초대받은 짝꿍에게 푸시 (12-0 PARTNER_ACTIVITY), 응답 뒤에 보냄
+        background_tasks.add_task(notify_invites, user.nickname, created["id"], data.invite_user_ids)
+    return created
 
 
 @challenge_router.get("")
@@ -109,13 +114,15 @@ async def check_challenge(
     data: ChallengeCheckRequest,
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[ChallengeService, Depends(ChallengeService)],
+    background_tasks: BackgroundTasks,
 ) -> ORJSONResponse:
-    """8-10. 챌린지 완료 체크."""
+    """8-10. 챌린지 완료 체크. 짝꿍 체크, 이번 주 목표 알림은 응답 뒤에 보냄 (실패해도 체크는 저장됨)."""
     body, created = await service.check(
         user,
         challenge_id,
         data.checked_on,
     )
+    background_tasks.add_task(notify_after_check, user.id, user.nickname, challenge_id, body["this_week"], created)
 
     return ORJSONResponse(
         content=body,
