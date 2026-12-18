@@ -24,14 +24,39 @@ import WeeklySurveyCard from '../components/record/WeeklySurveyCard'
 import '../components/record/record.css'
 import { DEFAULT_RECORD_KIND, formatLogValue, isUnusualValue, recordTypeOf, type RecordType } from '../records/recordTypes'
 import { compareQuestion, weekCells } from '../records/weekSummary'
-import { dayPosition, logTimeLabel, RECORD_CARD_ID, recentRange, unusualLogsByDay } from '../records/recordView'
+import { TODAY } from '../records/labels'
+import { dayPosition, isTodayKst, logTimeLabel, RECORD_CARD_ID, recentRange, seoulDate, unusualLogsByDay } from '../records/recordView'
 import Skeleton from '../components/common/Skeleton'
 
 const LIST_LIMIT = 7 // 목록엔 최근 7개만 (그래프는 2주 전부)
 
 type Load = { logs: HealthLog[]; days: DayPoint[]; from: string } | { error: string }
 
+function useSeoulDay() {
+  const [today, setToday] = useState(() => seoulDate(new Date()))
+
+  useEffect(() => {
+    let timer: number
+    function refresh() {
+      window.clearTimeout(timer)
+      const day = seoulDate(new Date())
+      setToday(day)
+      const nextMidnight = Date.parse(day + 'T00:00:00+09:00') + 86_400_000
+      timer = window.setTimeout(refresh, Math.max(1, nextMidnight - Date.now()))
+    }
+    refresh()
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [])
+
+  return today
+}
+
 export default function RecordsPage() {
+  const today = useSeoulDay()
   const { kind } = useParams()
   const [searchParams] = useSearchParams()
   const mockScenario = searchParams.get('mock')
@@ -54,7 +79,7 @@ export default function RecordsPage() {
         // 보조 카드들이라 실패하면 숨김 (WeeklySurveyCard 예전 동작과 같음)
       })
     return () => controller.abort()
-  }, [mockScenario])
+  }, [mockScenario, today])
 
   const type = recordTypeOf(kind)
   if (!type) return <Navigate to={`/records/${DEFAULT_RECORD_KIND}`} replace />
@@ -66,7 +91,7 @@ export default function RecordsPage() {
       <ChallengeRateCard />
       <RecordTabs />
       {/* key: 탭을 바꾸면 카드 상태(불러오는 중·오류)를 새로 시작 */}
-      <RecordCard key={type.kind} type={type} week={summary?.logs[type.logType]} />
+      <RecordCard key={type.kind + today} today={today} type={type} week={summary?.logs[type.logType]} />
       {type.trendDisease && <RiskTrendCard key={`trend-${type.kind}`} disease={type.trendDisease} />}
       <MedicalNotice />
     </main>
@@ -97,13 +122,13 @@ function useStayOnRecordCard(pageRef: RefObject<HTMLElement | null>) {
   }, [pageRef, hash, key, isBack])
 }
 
-function RecordCard({ type, week }: { type: RecordType; week?: SummaryLog }) {
+function RecordCard({ type, week, today }: { today: string; type: RecordType; week?: SummaryLog }) {
   const [load, setLoad] = useState<Load | null>(null)
   const [retryKey, setRetryKey] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
-    const { from, to } = recentRange()
+    const { from, to } = recentRange(today)
     // 목록은 원래 기록(6-2), 그래프는 하루 평균(7-2) → 둘 다 같은 2주
     Promise.all([listHealthLogs(type.logType, from, to, controller.signal), getDailyPoints(type.logType, from, to, controller.signal)])
       .then(([logs, days]) => setLoad({ logs, days, from }))
@@ -112,7 +137,7 @@ function RecordCard({ type, week }: { type: RecordType; week?: SummaryLog }) {
         setLoad({ error: error instanceof ApiError ? error.message : '기록을 불러오지 못했어요.' })
       })
     return () => controller.abort()
-  }, [type, retryKey])
+  }, [type, retryKey, today])
 
   const titleId = `record-${type.kind}-title`
   return (
@@ -135,7 +160,7 @@ function RecordCard({ type, week }: { type: RecordType; week?: SummaryLog }) {
         </div>
       )}
       {load && 'logs' in load && <WeekSummary type={type} log={week} />}
-      {load && 'logs' in load && <RecordHistory type={type} logs={load.logs} days={load.days} from={load.from} />}
+      {load && 'logs' in load && <RecordHistory today={today} type={type} logs={load.logs} days={load.days} from={load.from} />}
       {/* 챗봇을 꺼 두면 /chat이 /home으로 보내서 칩도 숨김 (#426 CodeRabbit) */}
       {isChatEnabled && load && 'logs' in load && week && (
         <Link className="ui-chip record-chip" to={`/chat?q=${encodeURIComponent(compareQuestion(type))}`}>
@@ -167,7 +192,7 @@ function WeekSummary({ type, log }: { type: RecordType; log?: SummaryLog }) {
   )
 }
 
-function RecordHistory({ type, logs, days, from }: { type: RecordType; logs: HealthLog[]; days: DayPoint[]; from: string }) {
+function RecordHistory({ type, logs, days, from, today }: { today: string; type: RecordType; logs: HealthLog[]; days: DayPoint[]; from: string }) {
   if (logs.length === 0) return <p className="record-muted">최근 2주 동안 기록이 없어요. 오늘 처음 기록해 볼까요?</p>
 
   const last = logs[logs.length - 1]
@@ -176,7 +201,12 @@ function RecordHistory({ type, logs, days, from }: { type: RecordType; logs: Hea
   const point = (day: DayPoint, key: 'value' | 'value2', y: number) => {
     const raw = unusual.get(day.date)?.[key]
     // 이완기 값이 없는 날은 수축기 값으로 그리지만 판정은 원래 기록으로만 (#349 성은 리뷰)
-    return { x: at(day), y, flag: raw != null && isUnusualValue(type.logType, key, raw) ? raw : undefined }
+    return {
+      x: at(day),
+      y,
+      isToday: isTodayKst(day.date, today),
+      flag: raw != null && isUnusualValue(type.logType, key, raw) ? raw : undefined,
+    }
   }
   const series =
     type.logType === 'BLOOD_PRESSURE'
@@ -185,12 +215,14 @@ function RecordHistory({ type, logs, days, from }: { type: RecordType; logs: Hea
           { label: '이완기', points: days.map((day) => point(day, 'value2', day.value2 ?? day.value)) },
         ]
       : [{ label: type.title, points: days.map((day) => point(day, 'value', day.value)) }]
+  const average = days.find((day) => isTodayKst(day.date, today))
   const recent = logs.slice(-LIST_LIMIT).reverse() // 최신이 위로
 
   return (
     <>
       <RecordChart
         series={series}
+        todayAverage={average && formatLogValue(type, average.value, average.value2)}
         summary={`최근 2주 ${type.title} 기록 ${logs.length}개, 마지막 ${formatLogValue(type, last.value, last.value2)}`}
         unusualNote={
           unusual.size > 0
@@ -201,12 +233,18 @@ function RecordHistory({ type, logs, days, from }: { type: RecordType; logs: Hea
         }
       />
       <ul className="record-list" aria-label={`최근 ${type.title} 기록`}>
-        {recent.map((log) => (
-          <li key={log.id} className="record-list__row">
-            <span className="record-muted">{logTimeLabel(log.measured_at)}</span>
-            <strong>{formatLogValue(type, log.value, log.value2)}</strong>
-          </li>
-        ))}
+        {recent.map((log) => {
+          const isToday = isTodayKst(log.measured_at, today)
+          const label = logTimeLabel(log.measured_at)
+          return (
+            <li key={log.id} className={isToday ? 'record-list__row is-today' : 'record-list__row'}>
+              <time className="record-muted" dateTime={log.measured_at}>
+                {isToday ? <><span className="record-list__today">{TODAY}</span> {label.slice(-5)}</> : label}
+              </time>
+              <strong>{formatLogValue(type, log.value, log.value2)}</strong>
+            </li>
+          )
+        })}
       </ul>
     </>
   )

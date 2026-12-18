@@ -1,21 +1,23 @@
 // frontend/src/records/recordView.ts
 // 기록 탭 화면 규칙 (DB·화면 없이 테스트하는 순수 함수): 조회 기간, 그래프 좌표, 날짜 문구, 입력 기본 시각
 
-import { dateInSeoul } from '../api/challenges'
 import type { DailyLogType, HealthLog } from '../api/healthLogs'
 import { unusualDistance } from './recordTypes'
 
+const seoulDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' })
 export const CHART_DAYS = 14 // Figma M07 "최근 2주"
 
 /** 그래프·목록 조회 기간: 오늘 포함 최근 14일 (KST 날짜, 양끝 포함 → api.md 6-2) */
-export function recentRange(): { from: string; to: string } {
-  return { from: dateInSeoul(-(CHART_DAYS - 1)), to: dateInSeoul() }
+export function recentRange(today: string): { from: string; to: string } {
+  const start = Date.parse(today + 'T00:00:00+09:00') - (CHART_DAYS - 1) * 86_400_000
+  return { from: seoulDate(new Date(start)), to: today }
 }
 
 /** 그래프 점 하나: x는 0~1 (기간 안의 위치), y는 값 */
 export interface ChartPoint {
   x: number
   y: number
+  isToday?: boolean
   flag?: number // 그날 원래 기록 중 평소 범위를 크게 벗어난 값 → 빨간 점과 이 값 (점 y는 하루 평균이라 따로)
 }
 
@@ -86,8 +88,13 @@ export function nowInSeoulInput(now = new Date()): string {
 }
 
 /** "2026-11-19T07:40:00+09:00" → "2026-11-19" (서울 날짜, 7-2 bucket=day의 date와 같은 기준) */
-function seoulDate(measuredAt: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(measuredAt))
+export function seoulDate(measuredAt: string | Date): string {
+  return seoulDay.format(new Date(measuredAt))
+}
+
+/** 일평균은 서울 날짜이고 개별 측정 시각은 서울 날짜로 변환해 비교함 */
+export function isTodayKst(value: string, today: string): boolean {
+  return (value.length === 10 ? value : seoulDate(value)) === today
 }
 
 /**
