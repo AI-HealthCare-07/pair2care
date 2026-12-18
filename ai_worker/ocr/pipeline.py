@@ -13,7 +13,7 @@ from ai_worker.ocr.fields import FIELDS, Values, in_range, to_value
 from ai_worker.ocr.layout import group_lines
 from ai_worker.ocr.llm_extract import ExtractError, Extractor
 from ai_worker.ocr.masking import mask_lines
-from ai_worker.ocr.regex_extract import extract
+from ai_worker.ocr.regex_extract import extract_with_doubts
 
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _DATE = re.compile(r"(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})")
@@ -104,7 +104,7 @@ async def read_checkup(image: bytes, today: date, reader: OcrReader, extractor: 
     lap("ocr")
     if read.has_garbled_pages and not lines:  # 모든 쪽이 깨짐 → LLM 부를 필요 없음
         return OcrResult(dict.fromkeys(FIELDS), [], reason="PDF_UNREADABLE")
-    regex_values = extract(lines)
+    regex_values, doubts = extract_with_doubts(lines)
     usages: list[dict[str, int]] = []
     llm_error: str | None = None
     try:
@@ -122,6 +122,8 @@ async def read_checkup(image: bytes, today: date, reader: OcrReader, extractor: 
         llm_values = dict.fromkeys(FIELDS)
     lap("llm")
     merged, needs_check = merge(regex_values, llm_values)
+    # 한 줄에 범위 안 후보가 둘 이상이면 둘이 같은 값을 골라도 확인 필요 (같은 취소값을 고를 수 있음)
+    needs_check = [name for name in FIELDS if name in needs_check or name in doubts]
     values = in_range(merged, today)
     needs_check = [name for name in needs_check if values[name] is not None]  # 범위 검사로 비운 칸은 강조 안 함
     lap("total")

@@ -155,6 +155,22 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert result.needs_check == [] and result.found_count == 8
         assert not any("홍길동" in line for line in extractor.seen)  # LLM엔 마스킹된 줄만
 
+    async def test_two_candidates_in_one_line_need_check_even_if_both_agree(self) -> None:
+        # 정정 발급 결과지 : 한 줄에 취소값 139와 최종값 116. 정규식과 LLM이 같은 139를 골라도 확인 필요
+        rows = [*ROWS[:5], ["수축기혈압", "139", "116", "mmHg"], ["이완기혈압", "86", "mmHg"], *ROWS[6:]]
+        llm = dict(EXPECTED, checked_on="2026-11-20", systolic_bp=139)
+        result = await read_checkup(b"jpg", TODAY, FakeReader(rows), FakeExtractor(llm))
+        assert result.values["systolic_bp"] == 139
+        assert result.needs_check == ["systolic_bp"]
+
+    async def test_one_number_line_and_normal_blood_pressure_need_no_check(self) -> None:
+        # 숫자 하나뿐인 줄, "134/86"처럼 수축기와 이완기가 한 줄인 혈압은 후보 하나로 봄
+        rows = [*ROWS[:5], ["수축기혈압", "134", "mmHg"], ["이완기혈압", "86", "mmHg"], *ROWS[6:]]
+        llm = dict(EXPECTED, checked_on="2026-11-20")
+        for table in (ROWS, rows):
+            result = await read_checkup(b"jpg", TODAY, FakeReader(table), FakeExtractor(llm))
+            assert result.values == EXPECTED and result.needs_check == []
+
     async def test_llm_number_not_in_text_is_dropped(self) -> None:
         # LLM이 원문에 없는 숫자(110)를 내면 버리고 정규식 값을 쓰되 확인 필요로 표시
         llm = dict(EXPECTED, checked_on="2026-11-20", fasting_glucose=110)
