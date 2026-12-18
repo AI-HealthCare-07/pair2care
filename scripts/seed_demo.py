@@ -297,7 +297,7 @@ async def seed(now: datetime, password: str) -> SeedSummary:
 
 
 # 페르소나(흡연·음주 잦음·아버지 고혈압)에 맞춘 기본 챌린지 2개: (템플릿, 시작 확률, 4주 뒤 확률)
-# 하루마다 확률로 체크 → 처음엔 목표에 못 미치다가 점점 채움 (기록·위험도 추이와 같은 "4주 동안 좋아짐")
+# 하루마다 확률로 체크 → 처음엔 목표에 못 미치다가 점점 채움 (기록·관리 지수 추이와 같은 "4주 동안 좋아짐")
 DEMO_CHALLENGES: Final = (
     (ChallengeCategory.WALK, 0.25, 0.75),
     (ChallengeCategory.LESS_ALCOHOL, 0.30, 0.80),
