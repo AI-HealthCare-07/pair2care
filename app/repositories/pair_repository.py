@@ -51,27 +51,93 @@ class PairRepository:
             requester_id=requester_id, invite_code=invite_code, status=PairStatus.PENDING, using_db=using_db
         )
 
+    async def count_email_invites_since(
+        self, requester_id: int, created_from: datetime, using_db: BaseDBAsyncClient
+    ) -> int:
+        """8-2 하루 상한: created_from 이후 만든 이메일 초대 수 (상태 무관, 취소한 것도 셈. 공유 링크는 안 셈)."""
+        return (
+            await self._model.filter(requester_id=requester_id, is_email_invite=True, created_at__gte=created_from)
+            .using_db(using_db)
+            .count()
+        )
+
+    async def create_email_invite(
+        self,
+        requester_id: int,
+        placeholder_code: str,
+        token_hash: str,
+        invitee_user_id: int | None,
+        using_db: BaseDBAsyncClient,
+    ) -> Pair:
+        """8-2 이메일 초대 1행. 토큰 원문은 받지 않음 (해시만 저장)."""
+        return await self._model.create(
+            requester_id=requester_id,
+            invite_code=placeholder_code,
+            token_hash=token_hash,
+            invitee_user_id=invitee_user_id,
+            is_email_invite=True,
+            status=PairStatus.PENDING,
+            using_db=using_db,
+        )
+
+    async def find_active_user_id_by_email(self, email: str) -> int | None:
+        """8-2 받는 사람: 가입한 활성 회원의 id만 (다른 정보는 안 가져옴). users.email 콜레이션대로 대소문자 무시."""
+        row = await User.filter(email=email, is_active=True).first().values("id")
+        return None if row is None else row["id"]
+
+    async def get_email(self, user_id: int) -> str | None:
+        """초대 메일 받는 주소 (저장된 주소 그대로)."""
+        row = await User.filter(id=user_id).first().values("email")
+        return None if row is None else row["email"]
+
     async def find_invite_preview(self, invite_code: str) -> dict[str, Any] | None:
-        """8-3 미리보기에 필요한 값만 (보낸 사람은 닉네임만 가져옴, REQ-PAIR-003). 없는 코드면 None."""
-        return await (
+        """8-3 미리보기에 필요한 값만 (보낸 사람은 닉네임만 가져옴, REQ-PAIR-003). 없는 코드·이메일 초대면 None.
+
+        이메일 초대는 SQL이 아니라 여기서 거름: `exclude(is_email_invite=True)`는 NULL인 기존 행까지 빼 버림.
+        """
+        invite = await (
             self._model.filter(invite_code=invite_code)
             .first()
-            .values("status", "created_at", requester_nickname="requester__nickname")
+            .values("status", "created_at", "is_email_invite", requester_nickname="requester__nickname")
+        )
+        if invite is None or invite.pop("is_email_invite") is True:
+            return None
+        return invite
+
+    async def find_email_invite_preview(self, token_hash: str) -> dict[str, Any] | None:
+        """8-3b 이메일 초대 미리보기 값 + 대상 확인용 invitee_user_id. 없으면 None."""
+        return await (
+            self._model.filter(token_hash=token_hash, is_email_invite=True)
+            .first()
+            .values("status", "created_at", "invitee_user_id", requester_nickname="requester__nickname")
         )
 
     async def lock_invite(self, invite_code: str, using_db: BaseDBAsyncClient) -> dict[str, Any] | None:
-        """8-4 초대 행을 잠그고(select_for_update) 수락 판단에 필요한 값만. 없는 코드면 None.
+        """8-4 초대 행을 잠그고(select_for_update) 수락 판단에 필요한 값만. 없는 코드·이메일 초대면 None.
 
         `.values()`에는 FOR UPDATE가 안 붙어서 모델로 잠근 뒤 같은 트랜잭션에서 값을 읽음.
         """
         pair = await self._model.filter(invite_code=invite_code).using_db(using_db).select_for_update().first()
-        if pair is None:
+        if pair is None or pair.is_email_invite is True:  # NULL인 기존 행은 공유 링크
             return None
+        return await self._read_locked(pair.id, using_db)
+
+    async def lock_email_invite(self, token_hash: str, using_db: BaseDBAsyncClient) -> dict[str, Any] | None:
+        """8-4b 이메일 초대 행을 잠그고 수락 판단 값 + invitee_user_id. 없으면 None."""
+        pair = (
+            await self._model.filter(token_hash=token_hash, is_email_invite=True)
+            .using_db(using_db)
+            .select_for_update()
+            .first()
+        )
+        return None if pair is None else await self._read_locked(pair.id, using_db)
+
+    async def _read_locked(self, pair_id: int, using_db: BaseDBAsyncClient) -> dict[str, Any] | None:
         return await (
-            self._model.filter(id=pair.id)
+            self._model.filter(id=pair_id)
             .using_db(using_db)
             .first()
-            .values("id", "requester_id", "status", "created_at")
+            .values("id", "requester_id", "invitee_user_id", "status", "created_at")
         )
 
     async def accept_invite(
@@ -116,7 +182,7 @@ class PairRepository:
         return await (
             self._model.filter(requester_id=requester_id, status=PairStatus.PENDING, created_at__gt=created_after)
             .order_by("-created_at", "-id")
-            .values("id", "invite_code", "created_at")
+            .values("id", "invite_code", "is_email_invite", "created_at")
         )
 
     async def lock_pair(self, pair_id: int, using_db: BaseDBAsyncClient) -> dict[str, Any] | None:
