@@ -1,6 +1,6 @@
 // frontend/src/components/record/RiskTrendCard.tsx
 // 기록 탭 아래 "혈압(혈당) 관리 지수 추이" 카드 (Figma M07) · api.md 7-1, 5-3
-//  - 최근 4주 칸을 늘 4개, 주마다 마지막 예측 1개를 막대로, 막대 위에 단계 글자 (예측 없는 주는 점선 빈 칸, 12/18)
+//  - 최근 4주 칸을 늘 4개, 주마다 마지막 예측 1개를 막대로, 막대 위에 단계 글자 (예측 없는 주는 점선 빈 칸과 "설문 없음", 12/18)
 //  - 마지막 점이 직전 막대보다, 그리고 5-3 previous보다도 낮을 때만 "낮아졌어요" + 달라진 응답 (REQ-NFR-003)
 //  - 5-3 상세를 못 불러오면 문구만 빼고 막대는 보여 줌
 //  - 막대 아래 건강 나이 첫 점 → 마지막 점 한 줄 (7-1 health_age, #214). 사실만, 평가 말 없음
@@ -94,7 +94,7 @@ export default function RiskTrendCard({ disease }: { disease: Disease }) {
         {trendSlots(trend.points).map(({ weekStart, point }) => (
           <li key={weekStart} className="trend-bars__item">
             <span className={`trend-bars__level trend-bars__level--${point?.level ?? 'NONE'}`}>
-              {point ? LEVEL_LABEL[point.level] : '예측 없음'}
+              {point ? LEVEL_LABEL[point.level] : '설문 없음'}
             </span>
             <span className={`trend-bars__track${point ? '' : ' trend-bars__track--empty'}`} aria-hidden="true">
               {point && <span className={`trend-bars__bar trend-bars__bar--${point.level}`} style={{ height: `${barPercent(point.score)}%` }} />}
