@@ -1,5 +1,6 @@
 """10-8 음식 목록·검색 API `GET /api/v1/foods?q=` (api.md 10-8)."""
 
+import unicodedata
 from decimal import Decimal
 from typing import Any
 from unittest.mock import patch
@@ -151,6 +152,87 @@ class TestFoodSearchAPI(TestCase):
         assert percent == []
         assert [item["id"] for item in underscore] == [underscored.id]
 
+    async def test_q_ignores_spaces_on_both_sides(self) -> None:
+        """띄어쓰기가 달라도 찾음 : 검색어에 공백이 있어도, 이름에 공백이 있어도. 전각·NBSP 공백, 여러 칸도."""
+        spaced = await make_food("크림 스파게티", None)
+        joined = await make_food("토마토스파게티", None)
+        async with new_client() as client:
+            await login(client, "food-space@example.com")
+            no_space = await search(client, "크림스파게티")
+            with_space = await search(client, "토마토 스파게티")
+            many_spaces = await search(client, "크림  스 파게티")
+            odd_spaces = await search(client, "크림\u3000스\u00a0파게티")
+
+        assert [item["id"] for item in no_space] == [spaced.id]
+        assert [item["id"] for item in with_space] == [joined.id]
+        assert [item["id"] for item in many_spaces] == [spaced.id]
+        assert [item["id"] for item in odd_spaces] == [spaced.id]
+
+    async def test_q_matches_alternate_spellings(self) -> None:
+        """식단 챗봇과 같은 표기 규칙 : 계란→달걀, 까스→가스, 자장→짜장. 이름 일부여도 찾고, model_label도 봄."""
+        rolled = await make_food("달걀말이", None)
+        pork = await make_food("돈가스", None)
+        cheese = await make_food("치즈돈가스", None)
+        noodle = await make_food("짜장면", None)
+        labeled = await make_food("등심돈가스_가짜", "등심가스")
+        async with new_client() as client:
+            await login(client, "food-spelling@example.com")
+            egg = await search(client, "계란")
+            katsu = await search(client, "돈까스")
+            jajang = await search(client, "자장면")
+            label = await search(client, "등심 까스")
+
+        assert [item["id"] for item in egg] == [rolled.id]
+        assert [item["id"] for item in katsu] == [pork.id, cheese.id, labeled.id]
+        assert [item["id"] for item in jajang] == [noodle.id]
+        assert [item["id"] for item in label] == [labeled.id]
+
+    async def test_shortening_spelling_matches_whole_name_only(self) -> None:
+        """글자를 지우기만 하는 규칙(물냉면 → 냉면)은 이름 전체가 같을 때만 : 물냉면이 비빔냉면까지 넓어지지 않음."""
+        cold = await make_food("냉면_가짜", "냉면")
+        await make_food("비빔냉면", None)
+        async with new_client() as client:
+            await login(client, "food-naengmyeon@example.com")
+            water = await search(client, "물냉면")
+            plain = await search(client, "냉면")
+
+        assert [item["id"] for item in water] == [cold.id]
+        assert len(plain) == 2  # "냉면" 그대로는 기존처럼 부분 일치
+
+    async def test_q_ignores_case_and_unicode_composition(self) -> None:
+        """대소문자를 무시하고(그 전 DB 비교와 같음), 자모가 풀린(NFD) 검색어도 NFC 이름을 찾음."""
+        chicken = await make_food("BBQ치킨", None)
+        async with new_client() as client:
+            await login(client, "food-case@example.com")
+            lower = await search(client, "bbq")
+            decomposed = await search(client, unicodedata.normalize("NFD", "치킨"))
+
+        assert [item["id"] for item in lower] == [chicken.id]
+        assert [item["id"] for item in decomposed] == [chicken.id]
+
+    async def test_q_composes_jamo_split_by_spaces(self) -> None:
+        """공백을 먼저 지우고 NFC로 맞춤: 풀린 자모 사이에 공백이 끼어도(ㅊ ㅣ킨) 이름을 찾음."""
+        chicken = await make_food("BBQ치킨", None)
+        split_jamo = "\u110e \u1175\ud0a8"  # 초성 ㅊ, 공백, 중성 ㅣ, 킨
+        async with new_client() as client:
+            await login(client, "food-split-jamo@example.com")
+            found = await search(client, split_jamo)
+
+        assert [item["id"] for item in found] == [chicken.id]
+
+    async def test_food_matching_both_names_is_listed_once_in_id_order(self) -> None:
+        """name·model_label이 둘 다 맞아도 한 번, id 순 (27종 라벨이 검색용 음식에 붙은 모양). 한 글자 검색도 그대로."""
+        pizza = await make_food("콤비네이션피자", "피자")
+        rice = await make_food("쌀밥", None)
+        bibim = await make_food("비빔밥", None)
+        async with new_client() as client:
+            await login(client, "food-once@example.com")
+            pizzas = await search(client, "피 자")
+            rices = await search(client, "밥")
+
+        assert [item["id"] for item in pizzas] == [pizza.id]
+        assert [item["id"] for item in rices] == [rice.id, bibim.id]
+
     async def test_requires_login(self) -> None:
         async with new_client() as client:
             response = await client.get(URL)
@@ -158,7 +240,7 @@ class TestFoodSearchAPI(TestCase):
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
     async def test_food_lookup_is_one_query_regardless_of_rows(self) -> None:
-        """음식 조회는 행 수와 상관없이 1번. 인증(사용자 조회) 쿼리와 나눠서 셈."""
+        """음식 조회는 행 수와 상관없이 1번 (검색어가 없을 때도, 띄어쓰기가 다른 검색어일 때도). 인증(사용자 조회) 쿼리와 나눠서 셈."""
         async with new_client() as client:
             await login(client, "food-n1@example.com")
             counts = []
@@ -166,16 +248,17 @@ class TestFoodSearchAPI(TestCase):
                 for index in range(rows - len(await Food.all())):
                     await make_food(f"음식{rows}-{index}", f"라벨{rows}-{index}")
                 connection = connections.get("models")
-                with patch.object(
-                    type(connection), "execute_query", autospec=True, side_effect=type(connection).execute_query
-                ) as spy:
-                    items = await search(client)
-                assert len(items) == rows
-                sqls = [str(call.args[1]) for call in spy.call_args_list]
-                food_sqls = [sql for sql in sqls if "`foods`" in sql]
-                user_sqls = [sql for sql in sqls if "`users`" in sql]
-                assert len(food_sqls) + len(user_sqls) == len(sqls)  # 다른 쿼리 없음
-                counts.append((len(food_sqls), len(user_sqls)))
+                for q in (None, "음 식"):
+                    with patch.object(
+                        type(connection), "execute_query", autospec=True, side_effect=type(connection).execute_query
+                    ) as spy:
+                        items = await search(client, q)
+                    assert len(items) == rows
+                    sqls = [str(call.args[1]) for call in spy.call_args_list]
+                    food_sqls = [sql for sql in sqls if "`foods`" in sql]
+                    user_sqls = [sql for sql in sqls if "`users`" in sql]
+                    assert len(food_sqls) + len(user_sqls) == len(sqls)  # 다른 쿼리 없음
+                    counts.append((len(food_sqls), len(user_sqls)))
 
         assert counts[0][1] > 0  # 인증 쿼리를 실제로 세고 있는지
-        assert counts == [(1, counts[0][1]), (1, counts[0][1])]
+        assert counts == [(1, counts[0][1])] * 4
