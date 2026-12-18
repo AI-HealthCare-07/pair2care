@@ -145,10 +145,14 @@ def test_data_file_has_source_and_license() -> None:
 STATS_QUESTIONS = [
     "한국 성인 흡연율은?",
     "우울감 경험률 몇 %야?",
+    "스트레스 인지율은 몇 %야?",
     "내 흡연은 전국이랑 비교하면 어때?",
     "서울 비만율은 얼마야?",
 ]
 STILL_OUT = ["오늘 날씨 어때?", "주식 뭐 사면 좋을까?", "재밌는 얘기 해 줘", "한국 인구 몇 명이야?"]
+# 내 기분을 말하는 문장은 통계 질문이 아님. 힘들다는 사람에게 "전국 우울감 경험률은 6.2%예요"라고 답하지 않게
+# #530 전처럼 범위 밖으로 둠 (#530 리뷰 후속). 위기 표현("죽고 싶어")은 이보다 앞 단계(IN-1)에서 109 안내
+FEELING_OUT = ["나 요즘 너무 우울해", "스트레스 너무 받아", "요즘 우울하고 힘들어"]
 # "파이썬 코드 짜 줘"는 규칙 폴백에선 원래 "짜"(짠 음식)에 걸려 기록 쪽으로 감 (이 PR 전부터, 툴 콜링이 안 골라 범위 밖). 하이쿠 프롬프트 예시만 확인
 PROMPT_ONLY_OUT = ["파이썬 코드 짜 줘"]
 
@@ -165,9 +169,23 @@ async def test_other_out_of_scope_questions_stay_blocked_in_rules(question: str)
     assert await classify_intent(question) == "OUT_OF_SCOPE"
 
 
+@pytest.mark.parametrize("question", FEELING_OUT)
+async def test_feelings_are_not_stats_questions_in_rules(question: str) -> None:
+    # 규칙 폴백 HEALTH_WORDS는 "우울감", "스트레스 인지율"처럼 통계 지표 이름만 받음
+    assert await classify_intent(question) == "OUT_OF_SCOPE"
+
+
+def test_stats_tool_description_skips_feelings() -> None:
+    # 툴 콜링이 "나 우울해"에 national_stats(depression)를 고르지 않게 설명에 적어 둠
+    assert "기분을 말하는 문장에는 고르지 않아요" in NationalStatsTool.description
+
+
 @pytest.mark.parametrize(
     ("question", "intent"),
-    [*((q, "HEALTH_RECORD") for q in STATS_QUESTIONS), *((q, "OUT_OF_SCOPE") for q in STILL_OUT + PROMPT_ONLY_OUT)],
+    [
+        *((q, "HEALTH_RECORD") for q in STATS_QUESTIONS),
+        *((q, "OUT_OF_SCOPE") for q in STILL_OUT + PROMPT_ONLY_OUT + FEELING_OUT),
+    ],
 )
 def test_intent_prompt_examples(question: str, intent: str) -> None:
     # 하이쿠 분류 프롬프트에 통계 질문은 HEALTH_RECORD, 다른 범위 밖 질문은 OUT_OF_SCOPE 예시로 박혀 있는지
