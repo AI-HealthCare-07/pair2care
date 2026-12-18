@@ -151,6 +151,43 @@ class TestDashboardAPI(TestCase):
         assert unknown.json() == {"detail": "알 수 없는 기록 종류예요."}
         assert bad_bucket.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
+    async def test_logs_date_range_rules(self) -> None:
+        # 7-2 기간 규칙 : 시작 > 끝, 366일 넘음은 422. 딱 366일은 됨 (6-2와 같은 한도)
+        today = today_kst()
+        async with new_client() as client:
+            await self.login(client, "db-logs-range@example.com")
+            reversed_ = await client.get(
+                f"{URL}/logs", params={"log_type": "WEIGHT", "from": str(today), "to": str(today - timedelta(days=1))}
+            )
+            too_long = await client.get(
+                f"{URL}/logs", params={"log_type": "WEIGHT", "from": str(today - timedelta(days=366)), "to": str(today)}
+            )
+            longest = await client.get(
+                f"{URL}/logs", params={"log_type": "WEIGHT", "from": str(today - timedelta(days=365)), "to": str(today)}
+            )
+
+        assert reversed_.status_code == too_long.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert reversed_.json() == {"detail": "시작 날짜가 끝 날짜보다 늦어요."}
+        assert too_long.json() == {"detail": "한 번에 366일까지 조회할 수 있어요."}
+        assert longest.status_code == status.HTTP_200_OK
+
+    async def test_logs_too_many_raw_points_is_422(self) -> None:
+        # raw는 점 한도를 넘으면 422 (day·week로 묶으라는 안내). 한도를 2로 줄여 3개로 확인
+        today = today_kst()
+        params = {"log_type": "WEIGHT", "from": str(today - timedelta(days=3)), "to": str(today)}
+        async with new_client() as client:
+            await self.login(client, "db-logs-many@example.com")
+            for days_ago in (1, 2, 3):
+                day = today - timedelta(days=days_ago)
+                await client.post(LOGS_URL, json={"log_type": "WEIGHT", "value": 70, "measured_at": at(day, 8)})
+            with patch("app.services.dashboard.MAX_RAW_POINTS", 2):
+                raw = await client.get(f"{URL}/logs", params={**params, "bucket": "raw"})
+                day_bucket = await client.get(f"{URL}/logs", params={**params, "bucket": "day"})
+
+        assert raw.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert raw.json() == {"detail": "기록이 너무 많아요. 기간을 줄이거나 day나 week로 묶어 주세요."}
+        assert day_bucket.status_code == status.HTTP_200_OK  # 묶을 때는 다른 한도
+
     # ---------- 7-3 ----------
 
     async def test_summary_this_week(self) -> None:
