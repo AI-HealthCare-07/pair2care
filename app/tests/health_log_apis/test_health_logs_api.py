@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, timedelta
 from typing import Any
+from unittest.mock import patch
 
 from httpx import ASGITransport, AsyncClient
 from starlette import status
@@ -189,7 +190,43 @@ class TestHealthLogsAPI(TestCase):
         assert too_long.json() == {"detail": "한 번에 366일까지 조회할 수 있어요."}
         assert missing.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
+    async def test_list_empty_type_list_is_422(self) -> None:
+        # 쉼표만 보내면 종류가 하나도 없음 → 모르는 종류와 같은 422
+        today = str(kst_now().date())
+        async with new_client() as client:
+            await self.login(client, "hl-list-empty@example.com")
+            response = await client.get(URL, params={"log_type": " , ", "from": today, "to": today})
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert response.json() == {"detail": "알 수 없는 기록 종류예요."}
+
+    async def test_list_too_many_is_422(self) -> None:
+        # 한도(1000건)를 넘으면 422. 한도를 2로 줄여 3건으로 확인
+        today = kst_now().date()
+        params = {"log_type": "WEIGHT", "from": str(today - timedelta(days=3)), "to": str(today)}
+        async with new_client() as client:
+            await self.login(client, "hl-list-many@example.com")
+            for days_ago in (1, 2, 3):
+                await self.post(client, log_type="WEIGHT", value=70, measured_at=at(days_ago))
+            with patch("app.services.health_logs.MAX_ITEMS", 2):
+                response = await client.get(URL, params=params)
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert response.json() == {"detail": "기록이 너무 많아요. 기간을 줄여 주세요."}
+
     # ---------- 6-3 ----------
+
+    async def test_update_value_null_is_422(self) -> None:
+        # 값을 null로 보내면 422 (기록을 지우려면 같은 6-3의 DELETE). 원래 값은 그대로
+        async with new_client() as client:
+            await self.login(client, "hl-update-null@example.com")
+            created = await self.post(client, log_type="BLOOD_PRESSURE", value=130, value2=85, measured_at=at(1, 7))
+            log_id = created.json()["id"]
+            response = await client.patch(f"{URL}/{log_id}", json={"value": None})
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert response.json() == {"detail": "수축기 혈압을 입력해 주세요."}
+        assert (await HealthLog.get(id=log_id)).value == 130
 
     async def test_update_and_delete(self) -> None:
         async with new_client() as client:
