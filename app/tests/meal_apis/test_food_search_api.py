@@ -210,6 +210,16 @@ class TestFoodSearchAPI(TestCase):
         assert [item["id"] for item in lower] == [chicken.id]
         assert [item["id"] for item in decomposed] == [chicken.id]
 
+    async def test_q_composes_jamo_split_by_spaces(self) -> None:
+        """공백을 먼저 지우고 NFC로 맞춤: 풀린 자모 사이에 공백이 끼어도(ㅊ ㅣ킨) 이름을 찾음."""
+        chicken = await make_food("BBQ치킨", None)
+        split_jamo = "\u110e \u1175\ud0a8"  # 초성 ㅊ, 공백, 중성 ㅣ, 킨
+        async with new_client() as client:
+            await login(client, "food-split-jamo@example.com")
+            found = await search(client, split_jamo)
+
+        assert [item["id"] for item in found] == [chicken.id]
+
     async def test_food_matching_both_names_is_listed_once_in_id_order(self) -> None:
         """name·model_label이 둘 다 맞아도 한 번, id 순 (27종 라벨이 검색용 음식에 붙은 모양). 한 글자 검색도 그대로."""
         pizza = await make_food("콤비네이션피자", "피자")

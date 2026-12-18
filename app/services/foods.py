@@ -23,8 +23,8 @@ class FoodService:
 
 
 def search_key(text: str) -> str:
-    """비교용 글자: NFC로 맞추고, 공백(전각·NBSP 포함)을 모두 지우고, 대소문자를 무시함 (그 전 DB 비교도 대소문자 무시)."""
-    return squash(unicodedata.normalize("NFC", text)).casefold()
+    """비교용 글자: 공백(전각·NBSP 포함)을 모두 지운 뒤 NFC로 맞추고(공백에 끊긴 자모도 합쳐짐), 대소문자를 무시함 (그 전 DB 비교도 대소문자 무시)."""
+    return unicodedata.normalize("NFC", squash(text)).casefold()
 
 
 def is_food_matched(wanted: str, food: Food) -> bool:
