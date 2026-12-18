@@ -56,6 +56,8 @@
 - 실패하면 Actions 로그의 ❌ 줄을 봄
 - **롤백** : 옛 버전(예 v1.5.4)을 넣고 다시 실행. 그 태그가 Docker Hub에 있으면 빌드를 건너뛰고 그 이미지로 배포함
   - 식단 모델을 바꾼 버전을 되돌릴 때는 서버 `ml_models/meal/linear_head.pt`도 그 버전의 파일로 같이 되돌림. 새 워커는 체크포인트 라벨 수가 코드의 `MODEL_CLASS_COUNT`와 다르면 모델을 쓰지 않아서 파일만 되돌리면 식단 분류가 모두 실패하고, 이미지만 되돌리면 옛 워커가 새 파일을 옛 버전 이름(`meals.model_version`)으로 기록함 (#538)
+    - 모델 파일을 바꿀 때는 옛 파일을 `linear_head.pt.bak-<옛 버전>-<날짜>`로 백업해 둠 (예: `linear_head.pt.bak-v2-20261218`). 되돌릴 때 이 파일을 `linear_head.pt`로 되돌림
+    - 모델을 되돌려도 foods에 새로 붙인 분류 라벨(v3의 9종)은 그대로 둬도 됨. 옛 모델은 옛 라벨만 내놓아서 남은 라벨이 문제 되지 않음
 - **같은 버전 번호로 고친 코드를 다시 올릴 수 없음** (이미 있으면 건너뛰므로). 새 코드는 항상 새 버전 번호로
 - nginx 설정은 매번 다시 씀. `SERVER_NAME` 인증서와 TLS 설정 파일 두 개(options-ssl-nginx.conf, ssl-dhparams.pem)가 모두 비어 있지 않으면 https, 하나라도 없으면 http. 인증서는 `scripts/certbot.sh`로 받음 (kro.kr는 Let's Encrypt 주 50장 한도에 걸려서 ZeroSSL, #463)
 - 화면은 빌드 결과를 그대로 복사, `aerich upgrade`는 매번 돌아도 안전함
