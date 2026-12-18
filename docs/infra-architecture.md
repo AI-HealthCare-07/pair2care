@@ -1,4 +1,6 @@
-# 인프라 아키텍처 (12/16, 배포 뒤 고침)
+# 인프라 아키텍처
+
+**EC2 한 대, 컨테이너 6개, 무거운 일만 워커로**
 
 > 작성 김지연, 12/16. 5주차 멘토링 할 일 "인프라 아키텍처 그림" (모델 서빙, 메모리, 부하 질문에 바로 답하려고).  
 > 실제 배포 설정 기준 : `infra/docker/docker-compose.prod.yml`, `infra/nginx/default.conf`, `.github/workflows/deploy.yml`, `scripts/remote_deploy.sh`. 배포 방법은 [cd-deploy.md](cd-deploy.md).  
