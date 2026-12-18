@@ -1,10 +1,16 @@
 """8-7 SOLO 챌린지 생성 API 테스트."""
 
+from datetime import datetime
+from unittest.mock import patch
+
 from httpx import ASGITransport, AsyncClient
 from starlette import status
 from tortoise.contrib.test import TestCase
 
 from app.main import app
+from app.models.challenges import Challenge
+from app.services.challenges import KST
+from app.tests.challenge_apis.test_challenge_end_api import FakeClock
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 
 URL = "/api/v1/challenges"
@@ -56,6 +62,34 @@ class TestChallengeCreateAPI(TestCase):
         assert body["id"] > 0
         assert body["title"] == "10분 걷기"
         assert body["mode"] == "SOLO"
+
+    async def test_custom_title_length_boundary(self) -> None:
+        async with new_client() as client:
+            await login(client, "title-boundary@example.com")
+            body = {"times_per_week": 3, "mode": "SOLO"}
+            title = "가" * 100
+            created = await client.post(URL, json={**body, "title": title})
+            assert created.status_code == status.HTTP_201_CREATED
+            assert created.json()["title"] == title
+            for invalid in ("", title + "가"):
+                response = await client.post(URL, json={**body, "title": invalid})
+                assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+            assert await Challenge.all().count() == 1
+
+    async def test_same_day_challenge_and_missing_template(self) -> None:
+        clock = FakeClock(datetime(2026, 12, 18, 0, 0, tzinfo=KST))
+        today = clock.current.date().isoformat()
+        body = {"times_per_week": 3, "mode": "SOLO", "starts_on": today, "ends_on": today}
+        async with new_client() as client:
+            await login(client, "same-day@example.com")
+            with patch("app.services.challenges.datetime", clock.datetime_class()):
+                missing = await client.post(URL, json={**body, "challenge_template_id": 999999})
+                assert missing.status_code == status.HTTP_404_NOT_FOUND
+                created = await client.post(URL, json={**body, "title": "산책"})
+                assert created.status_code == status.HTTP_201_CREATED
+            challenge = await Challenge.get(id=created.json()["id"])
+            assert challenge.starts_on == challenge.ends_on == clock.current.date()
+            assert await Challenge.all().count() == 1
 
     async def test_invalid_times_per_week(self) -> None:
         """주간 목표 횟수가 1~7을 벗어나면 거부한다."""

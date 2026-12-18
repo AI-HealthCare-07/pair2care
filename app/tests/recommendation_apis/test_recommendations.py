@@ -1,7 +1,9 @@
 import asyncio
 import json
+import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from httpx import ASGITransport, AsyncClient
@@ -28,6 +30,16 @@ from shared.tasks import GROUP_NAME, KST, RESULT_CHANNEL, STREAM_KEY, TaskMessag
 
 DAILY = "/api/v1/recommendations/daily"
 EMAIL = "recommendation@example.com"
+
+
+def documented_detail(section: str, rule: str, status_code: int) -> str:
+    """서비스 상수가 없는 추천 오류만 명세의 해당 절과 규칙에서 읽음."""
+    spec = (Path(__file__).resolve().parents[3] / "docs/api.md").read_text(encoding="utf-8")
+    text = spec.split(f"### {section}. ", 1)[1].split("\n### ", 1)[0]
+    pattern = rf'\*\*{status_code}\*\*\s+`"([^"]+)"`'
+    matches = [msg for line in text.splitlines() if rule in line for msg in re.findall(pattern, line)]
+    assert len(matches) == 1, (section, rule, status_code)
+    return matches[0]
 
 
 async def read_task(redis: Redis) -> tuple[str, dict[str, str]]:
@@ -95,6 +107,7 @@ class TestRecommendations(TruncationTestCase):
         assert saved["content"] != NO_EVIDENCE
         assert saved["sources"][0]["url"].endswith("cntnts_sn=5293")
         selector.assert_awaited_once()
+        assert selector.await_args is not None
         prompt, _ = selector.await_args.args
         assert "private memo" not in prompt
         assert "has_zero_walk_days" not in prompt
@@ -203,7 +216,9 @@ class TestRecommendations(TruncationTestCase):
             assert saved["retry_count"] == attempt
             assert saved["id"] == response.json()["recommendation_id"]
             previous = message_id, fields
-        assert (await client.post(DAILY)).status_code == 429
+        limited = await client.post(DAILY)
+        assert limited.status_code == 429
+        assert limited.json()["detail"] == documented_detail("11-5", "retry_count >= 3", 429)
         assert await LlmUsageLog.filter(recommendation_id=saved["id"], is_success=False).count() == 3
 
     async def test_meal_ownership_selection_and_usage(self) -> None:
@@ -237,7 +252,9 @@ class TestRecommendations(TruncationTestCase):
         assert (await client.get(f"/api/v1/meals/{other_meal.id}/recommendation")).status_code == 404
         no_rec = await client.get(f"/api/v1/meals/{meal.id}/recommendation")
         assert (no_rec.status_code, no_rec.json()) == (200, None)  # 내 식단에 추천만 없으면 200 null
-        assert (await client.post(f"/api/v1/meals/{meal.id}/recommendation")).status_code == 409
+        unselected = await client.post(f"/api/v1/meals/{meal.id}/recommendation")
+        assert unselected.status_code == 409
+        assert unselected.json()["detail"] == documented_detail("11-3", "food_id = null", 409)
         await Meal.filter(id=meal.id).update(food_id=food.id)
         assert (await client.post(f"/api/v1/meals/{other_meal.id}/recommendation")).status_code == 404
 
@@ -268,6 +285,7 @@ class TestRecommendations(TruncationTestCase):
                 finish.set()
         await process_message(redis, message_id, fields)
         selector.assert_awaited_once()
+        assert selector.await_args is not None
         prompt, _ = selector.await_args.args
         assert json.loads(prompt)["meal_facts"] == {"sodium_mg": 900, "portion": 1.5}
         assert "육개장_간편조리세트_닭개장" not in prompt
@@ -295,6 +313,7 @@ class TestRecommendations(TruncationTestCase):
         non_broth = (await client.get(f"/api/v1/meals/{non_broth_meal.id}/recommendation")).json()
         assert non_broth["status"] == "COMPLETED"
         assert "연하게" in non_broth["content"]
+        assert selector.await_args is not None
         prompt, ids = selector.await_args.args
         assert ids == ["meal_less_salty_seasoning"]
         assert "게장_간장" not in prompt

@@ -14,6 +14,7 @@ from app.models.foods import Food
 from app.models.meal_labels import MealLabel
 from app.models.meals import Meal, MealStatus
 from app.models.users import AdminRole, User
+from app.services.admin_foods import IN_FOODS_DETAIL
 from app.services.health_log_rules import KST
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 
@@ -142,6 +143,7 @@ class TestAdminFoodCandidateAPI(TestCase):
             ]
 
         assert in_foods.status_code == status.HTTP_409_CONFLICT
+        assert in_foods.json()["detail"] == IN_FOODS_DETAIL
         assert unknown.status_code == status.HTTP_404_NOT_FOUND
         assert all(r.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT for r in bad)
         assert not await FoodCandidate.exists()
