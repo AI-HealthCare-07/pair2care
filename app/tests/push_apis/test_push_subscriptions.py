@@ -56,7 +56,7 @@ class TestPushSubscriptionAPI(TestCase):
             no_login = await client.post(URL, json=subscription())
 
         assert bad.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-        assert no_login.status_code in (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN)
+        assert no_login.status_code == status.HTTP_401_UNAUTHORIZED  # api.md 공통 : 인증 없으면 401
 
     async def test_delete_only_mine(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

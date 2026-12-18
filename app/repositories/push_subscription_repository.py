@@ -6,10 +6,10 @@ from app.models.push_subscriptions import PushSubscription
 class PushSubscriptionRepository:
     async def upsert(self, user_id: int, endpoint: str, p256dh: str, auth: str, user_agent: str | None) -> bool:
         """같은 endpoint가 있으면 주인과 키를 갱신 (다른 계정으로 다시 로그인한 기기). 새로 만들었으면 True."""
-        _, is_created = await PushSubscription.update_or_create(
-            endpoint=endpoint,
-            defaults={"user_id": user_id, "p256dh": p256dh, "auth": auth, "user_agent": user_agent},
-        )
+        values = {"user_id": user_id, "p256dh": p256dh, "auth": auth, "user_agent": user_agent}
+        row, is_created = await PushSubscription.get_or_create(endpoint=endpoint, defaults=values)
+        if not is_created:  # 동시에 만들다 부딪혀 남의 행을 받은 경우에도 이 요청 값으로 갱신 (#526 코드래빗)
+            await PushSubscription.filter(id=row.id).update(**values)
         return is_created
 
     async def delete(self, user_id: int, endpoint: str) -> None:
