@@ -358,6 +358,7 @@ button.ui-row__body:focus-visible {
 .home-screen-guide { display: flex; flex-direction: column; gap: 8px; padding: 18px; border-radius: 16px; background: #eef0fd; }
 .home-screen-guide__title { margin: 0; word-break: keep-all; font-size: 17px; font-weight: 700; line-height: 24px; color: var(--color-text); }
 .home-screen-guide__why { margin: 0; word-break: keep-all; font-size: 15px; line-height: 21px; color: var(--color-muted); }
+.home-screen-guide__hint { display: block; word-break: keep-all; font-size: 14px; line-height: 20px; color: var(--color-muted); }
 .home-screen-guide__steps { margin: 0 0 8px; padding-left: 20px; font-size: 15px; line-height: 21px; color: var(--color-text); }
 
 /* UiIcons (화면 이모지 대신 쓰는 선 아이콘, 12/3) */

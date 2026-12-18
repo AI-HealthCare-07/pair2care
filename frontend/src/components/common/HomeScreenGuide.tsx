@@ -16,7 +16,11 @@ export default function HomeScreenGuide({ openInSafariFirst, onClose }: Props) {
       <ol className="home-screen-guide__steps">
         {openInSafariFirst && <li>메뉴에서 "Safari로 열기" 누르기</li>}
         {/* 공유 버튼 위치는 iOS 버전·탭 막대 설정마다 달라서 "아래" 같은 위치는 안 씀 (#184 리뷰) */}
-        <li>사파리의 공유 버튼(□↑) 누르기</li>
+        <li>
+          사파리의 공유 버튼(□↑) 누르기
+          {/* 화면을 내리면 사파리가 도구 막대를 숨겨서 공유 버튼이 안 보임 (12/18 지연 아이폰 확인) */}
+          <span className="home-screen-guide__hint">안 보이면 주소창을 한 번 눌러 주세요</span>
+        </li>
         <li>"홈 화면에 추가" 고르기</li>
         <li>홈 화면의 Pair n Care로 열고 알림 켜기</li>
       </ol>
