@@ -236,7 +236,7 @@ HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --grou
   ```
   - MLflow run 이름은 `food-cls-v3-candidate`
 - MLflow 화면은 위 [실행](#실행) 절의 `mlflow ui` 명령 그대로, 실험 `pair2care-meal`에서 run 이름 `food-cls-v2-candidate`(18종), `food-cls-v3-candidate`(27종)
-- 체크포인트는 `MEAL_TRAIN_OUT_DIR/linear_head.pt`와 MLflow artifacts. 서버 `ml_models/meal/`은 12/8 `food-cls-v2`, 12/18 `food-cls-v3`(반영 예정) 체크포인트로 바꿈. 버전마다 라벨 수가 `ai_worker/tasks/meal_candidates.py`의 `MODEL_CLASS_COUNT`와 같아야 워커가 씀 (바꿀 때 `MEAL_BACKBONE_REVISION`도 체크포인트의 `backbone_revision`과 맞추기)
+- 체크포인트는 `MEAL_TRAIN_OUT_DIR/linear_head.pt`와 MLflow artifacts. 서버 `ml_models/meal/`은 12/8 `food-cls-v2`, 12/18 `food-cls-v3` 체크포인트로 바꿈. 버전마다 라벨 수가 `ai_worker/tasks/meal_candidates.py`의 `MODEL_CLASS_COUNT`와 같아야 워커가 씀 (바꿀 때 `MEAL_BACKBONE_REVISION`도 체크포인트의 `backbone_revision`과 맞추기)
 - 테스트: `app/tests/ml_training/test_meal_data.py`(torch 없음, CI), `ai_worker/tests/test_meal_train.py`(torch, 맥에서 `--noconftest`)
 
 ## 식단 분류 평가
@@ -255,7 +255,7 @@ HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --grou
 - 테스트: `app/tests/ml_training/test_meal_metrics.py`(torch 없음, CI), `ai_worker/tests/test_meal_evaluate.py`(torch, 맥에서 `--noconftest`)
 
 ## 식단 모델 보관
-`linear_head.pt`를 [모델 설명서](model_cards/food-cls-v3.md)와 함께 허깅페이스 **비공개** 저장소에 올리고 버전 태그(`food-cls-v2` 등, 올릴 버전은 `ml/meal_hub.py`의 `RELEASE`)를 붙임. `food-cls-v3`는 서버 반영과 운영 확인 뒤 올림 (그 전까지 아래 받는 법은 v2). 원본 보관과 버전 확인용이고, 서비스는 이 저장소를 읽지 않음 (서버 파일은 지금처럼 `ml_models/meal/`에 따로 둠).
+`linear_head.pt`를 [모델 설명서](model_cards/food-cls-v3.md)와 함께 허깅페이스 **비공개** 저장소에 올리고 버전 태그(`food-cls-v2` 등, 올릴 버전은 `ml/meal_hub.py`의 `RELEASE`)를 붙임. `food-cls-v3`는 12/18 서버 반영과 운영 확인 뒤 올림. 원본 보관과 버전 확인용이고, 서비스는 이 저장소를 읽지 않음 (서버 파일은 지금처럼 `ml_models/meal/`에 따로 둠).
 
 ### 받는 법 (팀원)
 로컬에서 식단 분류를 돌릴 때 필요함. 명령은 레포 루트에서 실행.
@@ -270,10 +270,9 @@ HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --grou
    ```
 3. 받기
    ```
-   uv run --group ml hf download pair2care/meal-food-cls linear_head.pt --revision food-cls-v2 --local-dir ml_models/meal
+   uv run --group ml hf download pair2care/meal-food-cls linear_head.pt --revision food-cls-v3 --local-dir ml_models/meal
    ```
-   - **`food-cls-v3`를 올리기 전까지 주의**: 워커는 라벨 수가 27이 아닌 파일을 쓰지 않아서(`MODEL_CLASS_COUNT`), v2 파일로는 로컬 식단 분류가 모두 실패함. v3 파일은 담당자(여현지)에게 받고, 올린 뒤에는 위 명령의 `--revision`을 `food-cls-v3`로, 아래 해시를 `54dd1ad8…`로 확인
-4. 해시 확인: 아래 값이 [평가 문서](../docs/meal-model-evaluation.md#기록-위치와-다시-재는-방법)의 모델 파일 SHA-256(`5e085d79…`)과 같아야 함
+4. 해시 확인: 아래 값이 [평가 문서 v3 절](../docs/meal-model-evaluation.md#v3-27종-1217-학습-1218-서버-반영)의 모델 파일 SHA-256(`54dd1ad87fc25f99191a8eefc8c7d319ca91c0c62c9553b2211a68baddd47111`)과 같아야 함. 옛 18종 파일(`food-cls-v2`, `5e085d79…`)은 워커가 라벨 수 확인에서 쓰지 않음
    ```
    shasum -a 256 ml_models/meal/linear_head.pt
    ```
