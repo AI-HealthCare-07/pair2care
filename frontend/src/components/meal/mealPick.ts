@@ -1,7 +1,8 @@
 // frontend/src/components/meal/mealPick.ts
 // 음식 고르기(S-22) 저장 버튼 상태. 사용자가 직접 누른 음식만 저장함 (첫 후보를 미리 선택하지 않음, 12/16)
 
-import type { MealCandidate, MealDetail, ServingUnit } from '../../api/meals'
+import type { Food, MealCandidate, MealDetail, ServingUnit } from '../../api/meals'
+import { foodName } from './mealFormat'
 
 export const PICK_FIRST_HINT = '맞는 음식을 먼저 눌러 주세요'
 export const PICK_FROM_LIST_HINT = '목록에서 음식을 골라야 계산할 수 있어요'
@@ -50,6 +51,14 @@ export const fromCandidate = (c: MealCandidate): Choice => ({
   kcal: c.kcal,
 })
 
+export const fromFood = (f: Food): Choice => ({
+  food_id: f.id,
+  label: foodName(f),
+  serving_size: f.serving_size,
+  serving_unit: f.serving_unit,
+  kcal: f.kcal,
+})
+
 /**
  * 화면에 선택돼 보이고 저장될 음식: 직접 누른 음식 > 이미 저장한 음식, 둘 다 없으면 null.
  * 후보를 미리 선택하지 않음 (1순위가 틀려도 확인 없이 저장되지 않게, api.md 10-4)
@@ -63,5 +72,5 @@ export function selectedChoice(
   if (!food) return null
   const hit = meal.candidates?.find((c) => c.food_id === food.id)
   if (hit) return fromCandidate(hit)
-  return { food_id: food.id, label: food.model_label, serving_size: food.serving_size, serving_unit: food.serving_unit, kcal: null }
+  return { food_id: food.id, label: foodName(food), serving_size: food.serving_size, serving_unit: food.serving_unit, kcal: null }
 }

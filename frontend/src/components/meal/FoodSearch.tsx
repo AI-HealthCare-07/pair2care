@@ -1,12 +1,12 @@
 // frontend/src/components/meal/FoodSearch.tsx
 // "목록에 없어요 → 직접 검색하기" 패널 (api.md 10-8 GET /foods?q=)
-// 1차는 foods 18행 안에서만 고름. 식약처 실시간 검색은 범위 밖(정할 것 19번)
+// foods(분류 18종 + 검색용 음식) 안에서 고름. 식약처 실시간 검색은 범위 밖(정할 것 19번)
 
 import { useEffect, useState } from 'react'
 import { mealsApi } from '../../api/mealsApi'
 import { isMealFeatureMissing, MealApiError, type Food } from '../../api/meals'
 import Input from '../common/Input'
-import { servingText } from './mealFormat'
+import { foodName, servingText } from './mealFormat'
 
 interface Props {
   onSelect: (food: Food) => void
@@ -67,7 +67,7 @@ export default function FoodSearch({ onSelect, onClose, onUnavailable }: Props) 
           {foods.map((f) => (
             <li key={f.id}>
               <button type="button" className="meal-search__item" onClick={() => onSelect(f)}>
-                <span className="meal-search__name">{f.model_label}</span>
+                <span className="meal-search__name">{foodName(f)}</span>
                 <span className="meal-search__detail">{servingText(f.serving_size, f.serving_unit, f.kcal)}</span>
               </button>
             </li>

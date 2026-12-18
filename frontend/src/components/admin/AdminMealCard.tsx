@@ -110,9 +110,8 @@ export default function AdminMealCard({ item, foods, onSaved, onPhotoExpired }: 
             }}
           />
           <datalist id={`${listId}-foods`}>
-            {foods.map((f) => (
-              <option key={f.id} value={f.model_label} />
-            ))}
+            {/* 18종만 추천. 검색용 음식(model_label이 null)은 이름이 같아도 연결되지 않음 (api.md 14장) */}
+            {foods.flatMap((f) => (f.model_label ? [<option key={f.id} value={f.model_label} />] : []))}
           </datalist>
         </fieldset>
 

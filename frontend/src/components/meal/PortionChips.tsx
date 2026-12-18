@@ -1,9 +1,9 @@
 // frontend/src/components/meal/PortionChips.tsx
-// 0.5 / 1 / 1.5인분 선택. 공통 Chip을 라디오처럼 사용
+// 0.5 / 1 / 1.5 / 2 / 3인분 선택. 공통 Chip을 라디오처럼 사용
 
-import type { Portion } from '../../api/meals'
+import { PORTIONS, type Portion } from '../../api/meals'
 import Chip from '../common/Chip'
-import { PORTIONS, portionLabel } from './mealFormat'
+import { portionLabel } from './mealFormat'
 
 interface Props {
   value: number

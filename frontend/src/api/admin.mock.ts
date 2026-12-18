@@ -78,7 +78,7 @@ export async function putMealLabel(mealId: number, body: MealLabelBody, food?: F
   if (!item) throw new MealApiError(404, '식단 기록을 찾을 수 없어요.')
   const label: AdminMealLabel = {
     name,
-    food: food ? { id: food.id, name: food.model_label } : null,
+    food: food ? { id: food.id, name: food.model_label ?? food.name } : null,
     labeled_at: new Date().toISOString(),
   }
   items = items.map((row) => (row.meal_id === mealId ? { ...row, label } : row))
