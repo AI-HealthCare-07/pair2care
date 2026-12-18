@@ -1,5 +1,5 @@
 // frontend/src/components/common/Icons.tsx
-// 앱 아이콘 53종 (12/14, 피그마 "00 디자인 가이드, 아이콘" 페이지와 같은 모양)
+// 앱 아이콘 54종 (12/14, 피그마 "00 디자인 가이드, 아이콘" 페이지와 같은 모양. Shield는 12/17 백오피스 입구로 추가)
 // 24 격자, 선 1.75, 끝과 모서리 둥글게, 색은 currentColor라 글자색을 따라감. 글자 옆 장식이라 aria-hidden
 // 기존 NavIcons 5개, UiIcons 16개 이름은 그대로 두고 새 이름만 더함
 type Props = {size?:number; className?:string; accent?:string}
@@ -152,6 +152,10 @@ const paths = {
     "M6 10H18Q20 10 20 12V19Q20 21 18 21H6Q4 21 4 19V12Q4 10 6 10ZM7 10V7A5 5 0 1 1 17 7V10",
     "M12 14V17"
   ],
+  "Shield": [
+    "M12 3L19 6V11Q19 17 12 21Q5 17 5 11V6Z",
+    "M9 12L11 14L15 10"
+  ],
   "Retry": [
     "M4 10A8.5 8.5 0 1 1 5 17M3 5V11H9",
     "M9 13L12 16L16 10"
@@ -273,6 +277,7 @@ export function HourglassIcon(props: Props){return <CareIcon name="Hourglass" {.
 export function SproutIcon(props: Props){return <CareIcon name="Sprout" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function CheckIcon(props: Props){return <CareIcon name="Check" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function LockIcon(props: Props){return <CareIcon name="Lock" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
+export function ShieldIcon(props: Props){return <CareIcon name="Shield" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function RetryIcon(props: Props){return <CareIcon name="Retry" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function CalendarIcon(props: Props){return <CareIcon name="Calendar" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function NoteIcon(props: Props){return <CareIcon name="Note" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}

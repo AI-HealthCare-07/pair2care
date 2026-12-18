@@ -11,6 +11,7 @@ from redis.asyncio import Redis
 from tortoise.contrib.test import TruncationTestCase
 
 from ai_worker.chatbot.llm import ToolCall, Usage
+from ai_worker.chatbot.pipeline import HISTORY_SERVER_ANSWER
 from ai_worker.chatbot.tool_base import ToolResult
 from ai_worker.main import ensure_group, process_message
 from ai_worker.tasks.chatbot_runner import purge_due, purge_old_messages
@@ -92,6 +93,7 @@ class TestChatWorker(TruncationTestCase):
             "hold_reason": None,
             "tools": ["meal_record"],
             "log_type": None,
+            "history_answer": "오늘 나트륨은 1,820mg이에요.",  # 뒤에 붙은 서버 문장은 다음 턴 history에 안 감 (#498)
         }
         assert await self.redis.exists(question_key(task_id)) == 0  # 끝나면 질문은 지움
         logs = await LlmUsageLog.filter(user_id=self.user.id).order_by("id")
@@ -122,6 +124,7 @@ class TestChatWorker(TruncationTestCase):
             "no_evidence",
             "BLOOD_PRESSURE",
         )
+        assert answer["history_answer"] == HISTORY_SERVER_ANSWER  # 서버 문장 대신 한 줄 (#498)
 
     async def test_retry_overwrites_row_left_by_earlier_attempt(self) -> None:
         # 저장 뒤 chat:a 쓰기가 실패해 다시 처리하면 새 답으로 덮어씀 → DB와 13-2가 같음 (CodeRabbit #447)

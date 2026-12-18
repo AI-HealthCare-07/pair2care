@@ -5,7 +5,8 @@ import { hasPreviousEntry, withoutRouteState } from '../navigation/historyState'
 import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
-import { checkChallenge, dateInSeoul, deleteChallenge, endChallenge, readChallenge, readChallengeProgress, undoChallengeCheck, type ChallengeProgress } from '../api/challenges'
+import { useConfirm } from '../components/common/useConfirm'
+import { checkChallenge, continueSolo, dateInSeoul, declineChallenge, deleteChallenge, endChallenge, joinChallenge, readChallenge, readChallengeProgress, undoChallengeCheck, type ChallengeProgress } from '../api/challenges'
 import { isPairChallengeEnabled } from '../api/pairs'
 import { WEEKDAYS, WEEKDAY_LABEL, memberSummary, slots, weekStartOf, withToday } from '../challenges/progress'
 import { useSeoulToday } from '../challenges/seoulToday'
@@ -16,6 +17,7 @@ import '../components/challenge/challenge.css'
 import '../components/pair/pair.css'
 
 export default function ChallengeDetailPage() {
+  const [ask, confirmDialog] = useConfirm()
   const { id } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
@@ -47,7 +49,7 @@ export default function ChallengeDetailPage() {
   const [progressState, setProgress] = useState<{ forId: number; forWeek: string; value: ChallengeProgress } | null>(null)
   const progress = progressState?.forId === challengeId && progressState.forWeek === thisWeek ? progressState.value : null
   const [progressKey, setProgressKey] = useState(0) // 체크를 바꾸면 늘려서 다시 부름
-  const [managing, setManaging] = useState<'end' | 'delete' | null>(null)
+  const [managing, setManaging] = useState<'end' | 'delete' | 'join' | 'decline' | 'solo' | null>(null)
   const [manageError, setManageError] = useState('')
   // 끝내기, 삭제 응답이 왔을 때 아직 이 챌린지 화면인지 (떠난 뒤 이동, 상태 갱신이 일어나지 않게, #410 CodeRabbit)
   const activeId = useRef(challengeId)
@@ -89,7 +91,8 @@ export default function ChallengeDetailPage() {
   const detail = result && result.id === challengeId ? withToday(result, today) : undefined
 
   async function toggleCheck() {
-    if (!detail?.canCheck || saving) return
+    // 새 체크는 canCheck, 오늘 체크 취소는 canUndo (고르는 중에도 취소는 됨, #514 CodeRabbit)
+    if (!detail || saving || !(detail.myChecks.includes(dateInSeoul()) ? canUndo : detail.canCheck)) return
     // 요청에 쓴 날짜로 달력도 고침 (자정 넘어 응답이 와도 같은 날, CodeRabbit #353)
     const day = dateInSeoul()
     // 화면을 그린 뒤 자정이 지났으면 쓰지 않고 오늘 기준으로 다시 그림 (어제 버튼으로 오늘 체크가 생기지 않게, CodeRabbit #353)
@@ -123,7 +126,9 @@ export default function ChallengeDetailPage() {
   // 끝내기 : 기록은 지난 챌린지로 남고, 이 화면은 끝난 챌린지로 다시 그림 (다시 도전하기가 보임)
   // 삭제 : 되돌릴 수 없어서 확인을 받고, 지운 뒤엔 목록으로 (뒤로 가기로 지운 화면에 오지 않게 replace)
   async function manage(action: 'end' | 'delete') {
-    if (managing || !window.confirm(action === 'end' ? END_CONFIRM : DELETE_CONFIRM)) return
+    if (managing) return
+    const ok = await ask(action === 'end' ? { message: END_CONFIRM, confirmLabel: '끝내기' } : { message: DELETE_CONFIRM, confirmLabel: '지우기' })
+    if (!ok) return
     const startedFor = challengeId
     setManaging(action)
     setManageError('')
@@ -143,6 +148,34 @@ export default function ChallengeDetailPage() {
     }
   }
 
+  // 초대 수락, 거절 (8-8 join, decline), 짝꿍이 나갔을 때 혼자 계속 (continue-solo). 끝내기는 manage('end')와 같음
+  async function answer(action: 'join' | 'decline' | 'solo') {
+    if (managing) return
+    if (action === 'decline' && !(await ask({ message: '초대를 거절할까요? 거절하면 이 챌린지가 내 목록에서 사라져요.', confirmLabel: '거절' }))) return
+    const startedFor = challengeId
+    setManaging(action)
+    setManageError('')
+    try {
+      if (action === 'decline') {
+        await declineChallenge(startedFor)
+        if (activeId.current === startedFor) navigate('/challenges', { replace: true })
+        return
+      }
+      const updated = action === 'join' ? await joinChallenge(startedFor) : await continueSolo(startedFor)
+      if (activeId.current === startedFor) {
+        setResult(updated)
+        setProgressKey((key) => key + 1) // 수락하면 함께 채운 칸을 새로 부름
+      }
+    } catch (problem) {
+      if (activeId.current === startedFor) setManageError(problem instanceof Error ? problem.message : '처리하지 못했어요. 잠시 후 다시 시도해 주세요.')
+    } finally {
+      setManaging(null)
+    }
+  }
+
+  // 취소는 withToday가 다시 계산한 종료 여부까지 봄 (끝난 챌린지는 고칠 수 없음)
+  const canUndo = Boolean(detail?.canUndo && !detail.isOver)
+
   const validId = Number.isSafeInteger(challengeId) && challengeId > 0
   // 버튼과 완료 안내는 기록과 지금 한국 날짜로 판단 (달력과 같은 기준, 지희 #353)
   const checkedToday = detail ? detail.myChecks.includes(today) : false
@@ -161,7 +194,38 @@ export default function ChallengeDetailPage() {
               <h1 className="challenge-detail__title">{result.title}</h1>
               <p className="challenge-muted">{detail && periodText(detail.startsOn, detail.endsOn, today, detail.isOver).where}</p>
               {checkedToday && <p role="status">오늘 완료했어요.</p>}
-              {detail?.canCheck && (
+              {detail?.myStatus === 'INVITED' && !detail.isOver && (
+                <>
+                  <p>짝꿍이 함께하자고 초대했어요. 함께하면 오늘부터 체크할 수 있어요.</p>
+                  <div className="challenge-invite__actions">
+                    <Button loading={managing === 'join'} disabled={managing !== null} onClick={() => void answer('join')}>
+                      함께하기
+                    </Button>
+                    <Button variant="secondary" loading={managing === 'decline'} disabled={managing !== null} onClick={() => void answer('decline')}>
+                      거절
+                    </Button>
+                  </div>
+                </>
+              )}
+              {detail?.decisionRequired && (
+                <>
+                  <p>짝꿍이 챌린지에서 나갔어요. 혼자 계속할지, 여기서 끝낼지 골라 주세요. 그동안 한 기록은 그대로 남아요.</p>
+                  <div className="challenge-invite__actions">
+                    <Button loading={managing === 'solo'} disabled={managing !== null} onClick={() => void answer('solo')}>
+                      혼자 계속하기
+                    </Button>
+                    <Button variant="secondary" loading={managing === 'end'} disabled={managing !== null} onClick={() => void manage('end')}>
+                      끝내기
+                    </Button>
+                  </div>
+                </>
+              )}
+              {(detail?.myStatus === 'INVITED' || detail?.decisionRequired) && manageError && (
+                <p className="challenge-alert" role="alert">
+                  {manageError}
+                </p>
+              )}
+              {(detail?.canCheck || (checkedToday && canUndo)) && (
                 <Button
                   variant={checkedToday ? 'secondary' : 'primary'}
                   fullWidth
@@ -222,7 +286,8 @@ export default function ChallengeDetailPage() {
           </section>
         )}
         {detail && <ChallengeRecord challenge={detail} today={today} />}
-        {detail && (
+        {/* 초대 수락 전, 계속할지 고르는 중엔 위 카드의 버튼만 (끝내기가 두 번 보이지 않게) */}
+        {detail && detail.myStatus === 'JOINED' && !detail.decisionRequired && (
           <ChallengeManage
             actions={manageActions({ isOwner: detail.isOwner, hasOthers: detail.hasOthers, isOver: detail.isOver, checkCount: detail.myChecks.length })}
             busy={managing}
@@ -232,6 +297,7 @@ export default function ChallengeDetailPage() {
           />
         )}
       </div>
+      {confirmDialog}
     </div>
   )
 }
@@ -270,7 +336,7 @@ function ChallengeSettings({ challenge, today }: { challenge: Detail; today: str
 /** 끝내기, 삭제 (api.md 8-8). 할 수 있는 게 없으면 카드째 뺌 */
 function ChallengeManage({ actions, busy, error, onEnd, onDelete }: {
   actions: { canEnd: boolean; canDelete: boolean }
-  busy: 'end' | 'delete' | null
+  busy: 'end' | 'delete' | 'join' | 'decline' | 'solo' | null
   error: string
   onEnd: () => void
   onDelete: () => void

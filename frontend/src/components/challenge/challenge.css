@@ -85,3 +85,9 @@
 .create-summary p { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin: 0; word-break: keep-all; overflow-wrap: anywhere; }
 .create-summary strong { font-size: 16px; color: var(--color-text); }
 .create-summary span { font-size: 14px; color: var(--color-muted); }
+
+/* 초대받은 챌린지 (8-8 join, decline), 계속할지 고르기 (continue-solo) 버튼 두 개 (12/17) */
+.challenge-invite { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-surface); }
+.challenge-invite p { margin: 0; }
+.challenge-invite__title { font-size: 17px; font-weight: 700; }
+.challenge-invite__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

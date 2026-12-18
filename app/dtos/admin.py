@@ -18,10 +18,12 @@ class LabeledFilter(StrEnum):
 
 
 class MealLabelRequest(BaseModel):
-    """14-2 정답 라벨. name은 앞뒤 공백을 빼고 1~50자, food_id는 18종에 있을 때만 (없으면 null)."""
+    """14-2 정답 라벨. name은 앞뒤 공백을 빼고 1~50자, `/` 없이 (14-4 주소에 이름이 들어감).
 
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
-    food_id: int | None = None
+    18종 음식(food_id)은 서버가 name으로 정함 (이름과 food_id를 따로 받으면 서로 다르게 저장될 수 있음, #484 CodeRabbit).
+    """
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50, pattern=r"^[^/]+$")]
 
 
 # foods와 같은 칸 (decimal 10,2). 음수는 받지 않음

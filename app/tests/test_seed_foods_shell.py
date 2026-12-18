@@ -1097,6 +1097,11 @@ def test_invalid_run_dir_stops_before_lock_and_deletes_nothing(shell_env: ShellE
         (VALID_CSV_NAME, "0" * 63, "64자리 소문자 16진수"),
         (VALID_CSV_NAME, "g" * 64, "64자리 소문자 16진수"),
         ("foods_seed_20261127.csv", VALID_SHA256, "필요한 파일이 없거나 링크예요"),
+        # 검색용 파일 이름도 형식·날짜 검사는 통과해서 파일 확인까지 감
+        ("foods_search_20261217_v2.csv", VALID_SHA256, "필요한 파일이 없거나 링크예요"),
+        ("foods_search_20260230_v2.csv", VALID_SHA256, "날짜가 달력에 없어요"),
+        ("foods_search_20261217_v.csv", VALID_SHA256, "형식이어야 해요"),
+        ("foods_other_20261217.csv", VALID_SHA256, "형식이어야 해요"),
     ],
 )
 def test_invalid_csv_or_sha256_stops_without_docker_and_cleans_only_own_files(
@@ -1179,6 +1184,18 @@ def test_summary_warns_each_override_env_with_credentials_masked(shell_env: Shel
         assert leaked not in result.stdout + result.stderr
     # 경고만 하고 막지 않음 (요약은 끝까지 출력)
     assert result.stdout.rstrip().endswith("==================================")
+
+
+@pytest.mark.parametrize(
+    ("csv_name", "file_version"),
+    [(VALID_CSV_NAME, "2026-11-26"), ("foods_search_20261217_v2.csv", "2026-12-17")],
+)
+def test_summary_shows_file_date_from_csv_name(shell_env: ShellEnv, csv_name: str, file_version: str) -> None:
+    result = source_and_run(
+        shell_env, SUMMARY_SETUP + "show_summary", extra_env={**SUMMARY_ENV, "TEST_CSV_NAME": csv_name}
+    )
+
+    assert f"파일 버전(파일명): {file_version}\n" in result.stdout
 
 
 def test_summary_has_no_env_warning_when_override_env_unset(shell_env: ShellEnv) -> None:

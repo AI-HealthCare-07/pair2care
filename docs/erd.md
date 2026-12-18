@@ -54,7 +54,7 @@
 ### 식단 — 이지희 (여현지 확인)
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
 |---|---|---|---|
-| `foods` | 식약처 영양 DB에서 가져온 음식. 1차 학습 한식 18종과 1:1, 18종 값을 한 번 조회해서 넣음 (API 매번 호출 안 함) | name, serving_size, serving_unit(G/ML), kcal, carbs_g, sugar_g, sodium_mg, protein_g, fat_g(영양값은 null 허용), mfds_code(출처, not null·unique), model_label(모델 클래스명, not null·unique) | FOOD-002 |
+| `foods` | 식약처 영양 DB에서 가져온 음식. 1차 학습 한식 18종(`model_label` 있음) + 검색으로만 고르는 음식(`model_label` null, 12/17). 값은 미리 넣어 둠 (API 매번 호출 안 함) | name, serving_size, serving_unit(G/ML), kcal, carbs_g, sugar_g, sodium_mg, protein_g, fat_g(영양값은 null 허용), mfds_code(출처, not null·unique), model_label(모델 클래스명, null 허용·unique) | FOOD-002 |
 | `meals` | 식단 사진 기록. 분류는 워커가 비동기로 채움 | user_id, image_url, eaten_at, category, status, retry_count, task_id(UUID, null 가능, 현재 Redis 작업 ID), candidates(JSON), food_id(사용자 선택, null 가능), portion, nutrients(JSON), model_version | FOOD-001~003 |
 | `meal_labels` | 백오피스 식단 사진 정답 라벨 (12/17, api.md 14장). 모델이 틀린 사진에 관리자가 정답을 달아 평가, 재학습에 씀. 지금은 팀 테스트 계정 사진만 받음 | meal_id(FK, 유니크, 식단 삭제 시 함께 삭제), name(50자, 18종 밖 음식도), food_id(FK, null 가능, 음식 삭제 시 null), labeled_by_id(FK users, null 가능), created_at, updated_at | ADMIN-001 |
 | `food_candidates` | 새 음식 후보 (12/17, api.md 14-3, 14-4). 18종 밖 라벨 이름마다 식약처 식품코드와 1인분 영양값을 한 번. 서비스 화면에는 안 씀, 재학습 때 foods로 옮김 | name(50자, 유니크), mfds_code(필수, 출처), serving_size, serving_unit, kcal, carbs_g, sugar_g, sodium_mg, protein_g, fat_g(없으면 null), updated_by_id(FK users, null 가능), created_at, updated_at | ADMIN-002 |
@@ -65,9 +65,10 @@
 > - `meals.model_version`: `food-cls-v1` 형식, 재학습하면 `v2`로 올림. v1 = DINOv3 ViT-S/16(`facebook/dinov3-vits16-pretrain-lvd1689m`) 백본 고정 + 선형 헤드, 입력 224px, 한식 18종 5,383장(학습·검증·테스트 8:1:1, seed 42), 테스트 top-1 0.853 · top-5 0.981 (11/19). 학습 데이터: Kaggle "Korean Food Categories"(moimaa)에서 18종을 골라 씀, 라이선스 Unknown·원 출처 설명 없음 → 데모·학습 목적으로만 쓰고 이미지는 저장소·공개 위치에 올리지 않음, 실서비스 전 출처가 분명한 데이터로 교체 검토  
 > - v2 = v1과 같은 백본, 입력, 분할(4,306/538/539장)에 선형 헤드만 `ml/meal_train.py`로 다시 학습. 서빙 전처리(`decode_image`, `extract_features`)를 그대로 써서 학습과 서빙이 같음, CPU float32, 백본 revision 고정(`MEAL_BACKBONE_REVISION`), 학습 기록은 MLflow 실험 `pair2care-meal`. 테스트 top-1 0.857 · top-5 0.983 (같은 특징으로 잰 v1 0.853). 12/8 팀 결정으로 v2로 바꾸기로 함, 서버 예전 파일은 `linear_head_v1.pt`로 남김  
 > - `foods.model_label` 18종 (학습 폴더 이름과 같음, `label_map.json`과 대조 완료 11/19): 간장게장, 갈비탕, 감자탕, 김치찌개, 냉면, 닭개장, 닭볶음탕, 된장찌개, 떡만두국, 삼계탕, 설렁탕, 수제비, 순두부찌개, 육개장, 잔치국수, 짬뽕, 칼국수, 콩나물국  
+> - 검색용 음식 (12/17): 분류 모델 클래스가 없어 `model_label`이 null (MySQL UNIQUE는 null 여러 개 허용). `name`과 `model_label`은 달라도 됨 → 나중에 모델이 배우면 그 행에 라벨만 붙임 (예: `콤비네이션피자` 행에 `피자`). `seed_foods.py`의 18종 검증은 라벨이 있는 행에만 적용하고, 라벨이 있던 행을 빈 라벨로 덮는 것은 막음  
 > - `meals.candidates`: `[{"food_id": 3, "score": 0.82}, ...]` softmax 확률 내림차순 상위 5개  
 > - `meals.task_id`: 지금 걸려 있는 Redis 작업 ID (`recommendations.task_id`와 같은 방식, `CHAR(36)`, 12/10 여현지 승인). 10-1·10-6이 커밋 전에 채우고, 큐 등록 실패면 null. 워커가 실패로 끝내도 그대로 둠. 워커가 이 값으로 지난 메시지를 거르는 규칙은 후속 작업
-> - `meals.portion`: `decimal(2,1)`, 0.5 / 1.0 / 1.5, 기본값 1.0  
+> - `meals.portion`: `decimal(2,1)`, 0.5 / 1.0 / 1.5 / 2.0 / 3.0 (2.0·3.0은 12/17 추가), 기본값 1.0  
 > - `meals.nutrients`: `foods` 기준값 × `portion` 스냅샷. 키는 `foods` 컬럼명과 같게 (나중에 `foods`가 바뀌어도 과거 기록 유지)
 > - `foods` 영양값 출처 (11/19 여현지): 식약처 식품영양성분DB OpenAPI `FoodNtrCpntDbInfo03`. `kcal`=AMT_NUM1, `protein_g`=AMT_NUM3, `fat_g`=AMT_NUM4, `carbs_g`=AMT_NUM6, `sugar_g`=AMT_NUM7, `sodium_mg`=AMT_NUM13, 1인분 중량=Z10500, 기준량=SERVING_SIZE. `foods`에는 1인분으로 환산한 값을 넣음 (기준량당 값 × 1인분 중량 ÷ 기준량)
 > - 18종 ↔ 식약처 행 매칭: 이름이 정확히 같은 음식(D) 행, 여러 개면 식품기원 우선순위(외식 분석 → 외식 → 가정식 → 산업체 → 중고등 → 초등). 점심 외식 사진 기준이라 한 음식에 한 행만 둠. 이름이 다른 4종은 대체 행 사용 — 간장게장→`게장_간장`, 닭개장→`육개장_간편조리세트_닭개장`, 냉면→`냉면_물냉면`(외식 재료량), 순두부찌개→`김치순두부_해물`(외식 재료량, `순두부찌개_해물`은 초등급식 행뿐). 외식 행이 없는 설렁탕은 산업체급식 행(성인 1인분, 간한 값). 결과 18행으로 `model_label`과 1:1, `mfds_code` 중복 없음
@@ -205,4 +206,4 @@ erDiagram
 - [x] 1인분 단위 — `serving_size_g` → `serving_size decimal(10,2)` + `serving_unit` enum(`G`/`ML`). S-22에 g·mL를 표시해야 해서 단위를 저장함
 - [x] 닭개장 — 일반 음식 행이 없어 간편조리세트 제품 행 사용. 탄수화물·지방은 null → S-23에서 "정보 없음"으로 표시. 1인분은 육개장 외식(재료량) 3행 중앙값 420g (11/20, 임시값 440g 대체)
 - [x] 순두부찌개 1인분 — 초등학교급식 `순두부찌개_해물`(190mL) 대신 외식 `김치순두부_해물` 270mL로 영양값·1인분을 같은 행에서 가져옴 (11/20, 노트북 v0.7)
-- [ ] `foods.mfds_code`·`model_label` NOT NULL + UNIQUE, `meals.food_id` 삭제 정책 ON DELETE RESTRICT (11/30 이지희 백엔드 제안, 여현지 리뷰 예정) — 18행 모두 두 값이 있고 매칭 1:1이라 NOT NULL. 고른 기록이 있는 음식은 지우지 못하게 해서 스냅샷과 음식 이름 연결을 지킴. 직접 검색(정할 것 19)으로 모델 클래스 없는 음식을 넣게 되면 `model_label` null 허용을 다시 검토
+- [ ] `foods.mfds_code`·`model_label` NOT NULL + UNIQUE, `meals.food_id` 삭제 정책 ON DELETE RESTRICT (11/30 이지희 백엔드 제안, 여현지 리뷰 예정) — 18행 모두 두 값이 있고 매칭 1:1이라 NOT NULL. 고른 기록이 있는 음식은 지우지 못하게 해서 스냅샷과 음식 이름 연결을 지킴. 직접 검색(정할 것 19)으로 모델 클래스 없는 음식을 넣게 되면 `model_label` null 허용을 다시 검토 → 12/17 검색용 음식을 넣기로 해서 `model_label`은 null 허용으로 바꿈 (마이그레이션 17, UNIQUE는 그대로). `mfds_code`는 NOT NULL 유지

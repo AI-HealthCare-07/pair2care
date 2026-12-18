@@ -15,6 +15,10 @@ class FoodRepository:
         """없는 id면 None → 404."""
         return await self._model.get_or_none(id=food_id)
 
+    async def get_by_model_label(self, model_label: str) -> Food | None:
+        """18종 이름(model_label)이 같은 음식, 없으면 None."""
+        return await self._model.get_or_none(model_label=model_label)
+
     async def get_many(self, food_ids: Iterable[int]) -> dict[int, Food]:
         """여러 id를 한 번에 조회해 {id: Food}. 순서는 부르는 쪽(candidates 순서)에서 맞춤."""
         unique_ids = set(food_ids)

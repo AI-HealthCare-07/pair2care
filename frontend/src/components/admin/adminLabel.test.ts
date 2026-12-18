@@ -1,18 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { AdminMealItem } from '../../api/admin'
-import type { Food } from '../../api/meals'
 import { labelBody, nameProblem, percent, quickNames } from './adminLabel'
 
-const food = (id: number, model_label: string) => ({ id, model_label, name: `${model_label}_식약처` }) as Food
-const FOODS = [food(5, '김밥'), food(14, '육개장')]
-
 describe('labelBody', () => {
-  it('18종 이름과 같으면 food_id를 붙이고 앞뒤 공백을 뺌', () => {
-    expect(labelBody('  김밥 ', FOODS)).toEqual({ name: '김밥', food_id: 5 })
-  })
-
-  it('18종에 없는 음식은 이름만 보냄', () => {
-    expect(labelBody('쫀득이', FOODS)).toEqual({ name: '쫀득이', food_id: null })
+  it('앞뒤 공백만 빼고 이름만 보냄 (18종 음식은 서버가 정함)', () => {
+    expect(labelBody('  김밥 ')).toEqual({ name: '김밥' })
   })
 })
 
@@ -21,6 +13,10 @@ describe('nameProblem', () => {
     expect(nameProblem('   ')).toBe('정답 음식 이름을 써 주세요.')
     expect(nameProblem('가'.repeat(51))).toBe('이름은 50자까지 쓸 수 있어요.')
     expect(nameProblem('가'.repeat(50))).toBeNull()
+  })
+
+  it('/ 가 들어가면 막음 (14-4 주소)', () => {
+    expect(nameProblem('김밥/라면')).toBe('이름에 / 는 쓸 수 없어요.')
   })
 })
 

@@ -56,6 +56,7 @@ DRUG_NAMES: Final = (
 HEALTH_WORDS: Final = (
     "혈압",
     "혈당",
+    "당화혈색소",
     "걸음",
     "걸었",
     "운동",

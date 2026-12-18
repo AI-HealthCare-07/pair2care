@@ -1,6 +1,6 @@
 // frontend/src/components/record/RecordTabs.tsx
-// 기록 화면 맨 위 항목 탭 (혈압·혈당·체중·걸음·운동·음주·식단, Figma M07·M07-b)
-// 가로 스크롤 탭. 화면을 열면 선택된 탭이 보이게 자동으로 스크롤함 (식단 탭으로 들어오면 맨 끝이 보임, M07 메모)
+// 기록 화면 맨 위 항목 탭 (식단·혈압·혈당·체중·걸음·운동·음주, Figma M07·M07-b)
+// 가로 스크롤 탭. 화면을 열면 선택된 탭이 보이게 자동으로 스크롤함 (12/17부터 식단이 맨 앞)
 // 옆에 탭이 더 있으면 그쪽 끝을 흐리게 하고 › 버튼 : 더 있다는 걸 알기 어렵다는 멘토링 의견 (12/10)
 // 왼쪽에도 ‹ 버튼 : 오른쪽으로 넘긴 뒤 돌아오기 편하게 (12/15 팀 의견)
 
@@ -10,7 +10,8 @@ import { MEALS_TAB, RECORD_TYPES } from '../../records/recordTypes'
 import { tabScrollStep } from '../../records/recordView'
 import './record.css'
 
-const TABS = [...RECORD_TYPES.map((type) => ({ kind: type.kind, tab: type.tab, path: `/records/${type.kind}` })), MEALS_TAB]
+// 식단이 맨 앞 : 매일 기록하는 항목이라 (12/17 멘토 피드백)
+const TABS = [MEALS_TAB, ...RECORD_TYPES.map((type) => ({ kind: type.kind, tab: type.tab, path: `/records/${type.kind}` }))]
 
 export default function RecordTabs() {
   const listRef = useRef<HTMLElement>(null)

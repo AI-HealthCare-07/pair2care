@@ -161,6 +161,7 @@ class TestChallengeListDetailAPI(TestCase):
             assert item["mode"] == detail["mode"] == "SOLO"
             assert item["challenge_template_id"] == detail["challenge_template_id"]
             assert item["status"] == detail["status"]
+            assert item["is_owner"] is detail["is_owner"] is True
             assert item["my_times_per_week"] == detail["participants"][0]["times_per_week"]
             assert item["total_checked"] == len(detail["my_checks"])
             assert item["my_status"] == detail["participants"][0]["status"] == "JOINED"

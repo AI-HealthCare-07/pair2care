@@ -196,3 +196,14 @@ class TestMealImageUrl(TestCase):
         joined = "\n".join(logs.output + failed_logs.output)
         assert str(bad.id) in joined and str(good.id) in joined
         assert bad_key not in joined and photo_key(me, 2) not in joined and "r2 down" not in joined
+
+    async def test_meal_without_photo_gives_empty_url_without_warning(self) -> None:
+        """사진 없이 넣은 식단(데모 시드, 12/17)은 빈 주소로 답하고 경고 로그를 남기지 않음 (조회마다 경고가 쌓이지 않게)."""
+        async with new_client() as client:
+            me = await self.login(client, "meal-no-photo@example.com")
+            meal = await Meal.create(user=me, image_url="", eaten_at=datetime(2026, 11, 19, 12, 0, tzinfo=KST))
+            with self.assertNoLogs(default_logger, level="WARNING"):
+                listed = await client.get(URL, params={"date": "2026-11-19"})
+                detail = await client.get(f"{URL}/{meal.id}")
+
+        assert listed.json()["items"][0]["image_url"] == "" and detail.json()["image_url"] == ""

@@ -5,7 +5,7 @@
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -16,6 +16,8 @@ from app.models.meals import MealStatus
 from app.services.health_log_rules import KST
 from app.services.meal_chat_rules import (
     CatalogFood,
+    FeedbackKey,
+    RankOrder,
     catalog_from_foods,
     day_window,
     food_facts_fallback,
@@ -342,6 +344,11 @@ def catalog_food(
     return CatalogFood(name=mfds_name or label, model_label=label, nutrients=nutrients)
 
 
+def search_food(name: str, sodium: float | None, sugar: float | None, carbs: float | None) -> CatalogFood:
+    """검색으로만 고르는 음식. 사진으로 못 알아봐서 model_label이 비어 있음."""
+    return replace(catalog_food(name, sodium, sugar, carbs), model_label=None)
+
+
 CATALOG = [
     catalog_food("짬뽕", 1950.0, 9.6, 149.2),
     catalog_food("칼국수", 947.2, 1.1, 103.1),
@@ -349,6 +356,13 @@ CATALOG = [
     catalog_food("순두부찌개", 515.7, 1.9, 4.5, mfds_name="김치순두부_해물"),
     catalog_food("갈비탕", 518.1, 1.0, 18.0),
     catalog_food("닭개장", 1503.6, 2.9, None, mfds_name="육개장_간편조리세트_닭개장"),
+]
+# 순위에 끼면 바로 드러나게 가장 낮은 값, 가장 높은 값, 빈 값을 섞음
+MIXED_CATALOG = [
+    search_food("흰쌀밥", 0.0, 0.0, 0.0),
+    *CATALOG,
+    search_food("뼈다귀해장국", 2472.0, 120.0, 400.0),
+    search_food("부대찌개", 1700.0, None, None),
 ]
 
 
@@ -397,22 +411,60 @@ def test_food_values_match_ignores_spaces_and_accepts_mfds_name(name: str) -> No
     assert result.status == "ok"
 
 
-def test_food_values_accepts_saisiot_spelling() -> None:
-    """사이시옷을 넣은 표준어 "떡만둣국"도 18종의 떡만두국으로 찾고, 답에는 화면 이름을 넣는다 (운영 확인 12/14)."""
-    catalog = [catalog_food("떡만두국", 1306.5, 2.0, 80.4)]
+@pytest.mark.parametrize(
+    ("asked", "found"),
+    [
+        ("돈까스", "돈가스"),
+        ("치즈 돈까스", "치즈돈가스"),
+        ("자장면", "짜장면"),
+        ("간자장", "간짜장"),
+        ("순댓국밥", "순대국밥"),
+        ("떡만둣국", "떡만두국"),
+        ("북엇국", "북어국"),
+        ("쭈꾸미볶음", "주꾸미볶음"),
+        ("계란말이", "달걀말이"),
+        ("물냉면", "냉면"),
+        ("계란후라이", "달걀프라이"),
+        ("쇠고기국밥", "소고기국밥"),
+        ("김치찌게", "김치찌개"),
+        ("떡볶기", "떡볶이"),
+    ],
+)
+def test_food_values_accepts_other_spellings(asked: str, found: str) -> None:
+    """표기만 다른 이름도 찾고, 답에는 foods 이름을 넣는다 ("떡만둣국"은 운영 확인 12/14)."""
+    names = ["돈가스", "치즈돈가스", "짜장면", "간짜장", "순대국밥", "북어국", "주꾸미볶음", "달걀말이"]
+    names += ["달걀프라이", "소고기국밥", "김치찌개", "떡볶이"]
+    catalog = [search_food(name, 100.0, 1.0, 1.0) for name in names]
+    catalog += [catalog_food("떡만두국", 1306.5, 2.0, 80.4), catalog_food("냉면", 1000.0, 1.0, 1.0, "냉면_물냉면")]
 
-    result = food_values(["떡만둣국"], Decimal("1.0"), "sodium_mg", catalog)
+    result = food_values([asked], Decimal("1.0"), "sodium_mg", catalog)
 
     assert result.status == "ok"
-    assert result.facts["foods"][0]["food"] == "떡만두국"
+    assert result.facts["foods"][0]["food"] == found
+
+
+def test_food_values_prefers_exact_name_over_other_spelling() -> None:
+    """쓴 이름 그대로 있는 음식이 먼저. 표기를 바꾼 이름은 없을 때만 본다."""
+    catalog = [search_food("달걀빵", 100.0, 1.0, 1.0), search_food("계란빵", 200.0, 1.0, 1.0)]
+
+    result = food_values(["계란빵"], Decimal("1.0"), "sodium_mg", catalog)
+
+    assert result.facts["foods"][0]["food"] == "계란빵"
+
+
+def test_food_values_other_spelling_still_needs_whole_name() -> None:
+    """표기를 바꾼 뒤에도 이름이 똑같아야 한다. 일부만 같은 다른 음식 값으로 답하지 않는다."""
+    result = food_values(["계란찜"], Decimal("1.0"), None, [search_food("달걀말이", 100.0, 1.0, 1.0)])
+
+    assert (result.status, result.reason) == ("no_data", "NOT_IN_CATALOG")
 
 
 def test_food_values_unknown_name_is_not_in_catalog_without_echoing_input() -> None:
-    """18종 밖 이름이 하나라도 있으면 NOT_IN_CATALOG. 입력 이름은 facts에 다시 넣지 않음 (#318 4장 5번)."""
-    result = food_values(["짬뽕", "짬뽕밥 010-1234"], Decimal("1.0"), None, CATALOG)
+    """모르는 이름이 하나라도 있으면 NOT_IN_CATALOG. 입력 이름은 facts에 다시 넣지 않음 (#318 4장 5번)."""
+    result = food_values(["짬뽕", "마라탕 010-1234"], Decimal("1.0"), None, CATALOG)
 
     assert (result.status, result.reason) == ("no_data", "NOT_IN_CATALOG")
-    assert result.facts == {"catalog": ["갈비탕", "닭개장", "순두부찌개", "짬뽕", "칼국수", "콩나물국"]}
+    assert result.facts == {}
 
 
 def test_food_rank_top_three_skipping_null_and_ties_by_name() -> None:
@@ -424,6 +476,21 @@ def test_food_rank_top_three_skipping_null_and_ties_by_name() -> None:
     assert low.facts["order"] == "적은 순"
     assert high.facts["foods"][0] == {"rank": 1, "food": "짬뽕", "value": 1950.0, "percent": 97.5}
     assert [food["food"] for food in high.facts["foods"]] == ["짬뽕", "닭개장", "칼국수"]
+
+
+@pytest.mark.parametrize("nutrient", ["sodium_mg", "sugar_g", "carbs_g"])
+@pytest.mark.parametrize("order", ["low", "high"])
+def test_food_rank_counts_only_foods_with_model_label(nutrient: FeedbackKey, order: RankOrder) -> None:
+    """검색용 음식이 섞여도 사진으로 알아보는 음식만 셀 때와 순위가 똑같다."""
+    assert food_rank(nutrient, order, MIXED_CATALOG) == food_rank(nutrient, order, CATALOG)
+
+
+def test_food_rank_tells_scope_in_not_counted_only() -> None:
+    """범위 문장은 not_counted에만 넣는다. 공통 틀이 답 끝에 붙여서 기본 문장에도 넣으면 두 번 나간다."""
+    result = food_rank("sodium_mg", "low", MIXED_CATALOG)
+
+    assert result.facts["not_counted"] == ["순위는 사진으로 알아보는 음식 중에서 골랐어요."]
+    assert "사진으로" not in food_facts_fallback(result)
 
 
 def test_food_rank_rounds_value_like_values() -> None:
@@ -449,6 +516,18 @@ def test_food_values_answer_with_model_label_not_mfds_name() -> None:
     result = food_values(["김치순두부_해물", "닭개장"], Decimal("1.0"), "sodium_mg", CATALOG)
 
     assert [entry["food"] for entry in result.facts["foods"]] == ["순두부찌개", "닭개장"]
+
+
+def test_food_values_finds_food_without_model_label_by_name() -> None:
+    """검색용 음식도 name으로 값을 물을 수 있고, 둘을 비교해도 하나로 합쳐지지 않는다."""
+    result = food_values(["뼈다귀 해장국", "부대찌개", "짬뽕"], Decimal("1.0"), "sodium_mg", MIXED_CATALOG)
+
+    assert result.status == "ok"
+    assert [(entry["food"], entry["items"][0]["value"]) for entry in result.facts["foods"]] == [
+        ("뼈다귀해장국", 2472.0),
+        ("부대찌개", 1700.0),
+        ("짬뽕", 1950.0),
+    ]
 
 
 def test_food_values_same_food_twice_is_listed_once() -> None:
@@ -496,13 +575,71 @@ def test_meal_record_no_data_fallback_by_reason() -> None:
     assert meal_record_fallback(not_selected) == "음식을 고르면 영양을 알려 드릴 수 있어요."
 
 
-def test_food_facts_not_in_catalog_fallback_lists_catalog() -> None:
-    """18종 밖이면 아는 음식 목록을 같이 보여 줌."""
-    result = food_values(["짬뽕밥"], Decimal("1.0"), None, CATALOG)
+@pytest.mark.parametrize("names", [["마라탕"], ["짬뽕", "마라탕"], ["마라탕", "뼈다귀해장국"]])
+def test_food_facts_not_in_catalog_fallback_does_not_list_foods(names: list[str]) -> None:
+    """모르는 음식이 하나라도 있으면 음식 이름을 나열하지 않는다 (268개면 1,600자가 넘음)."""
+    result = food_values(names, Decimal("1.0"), None, MIXED_CATALOG)
 
     assert food_facts_fallback(result) == (
-        "지금은 6가지 음식만 알 수 있어요. 갈비탕, 닭개장, 순두부찌개, 짬뽕, 칼국수, 콩나물국 중에서 물어봐 주세요."
+        "물어본 음식 중에 아직 영양 정보가 없는 음식이 있어요. 다른 음식 이름으로 물어봐 주세요."
     )
+
+
+SIMILAR_CATALOG = [
+    catalog_food("짬뽕", 1950.0, 9.6, 149.2),
+    *[search_food(f"{kind}국밥", 900.0, 1.0, 60.0) for kind in ("순대", "돼지", "콩나물", "소고기", "굴", "황태")],
+    search_food("치즈돈가스", 900.0, 1.0, 60.0),
+]
+
+
+def test_food_facts_not_in_catalog_tells_similar_names() -> None:
+    """모르는 이름이 다른 음식 이름에 들어 있으면 그 이름을 최대 5개까지 알려 준다. 값은 말하지 않는다."""
+    result = food_values(["국밥"], Decimal("1.0"), None, SIMILAR_CATALOG)
+
+    assert (result.status, result.reason) == ("no_data", "NOT_IN_CATALOG")
+    assert result.facts == {"similar_foods": ["순대국밥", "돼지국밥", "콩나물국밥", "소고기국밥", "굴국밥"]}
+    assert food_facts_fallback(result) == (
+        "물어본 음식 중에 아직 영양 정보가 없는 음식이 있어요. "
+        "순대국밥, 돼지국밥, 콩나물국밥, 소고기국밥, 굴국밥 같은 이름으로 물어봐 주세요."
+    )
+
+
+@pytest.mark.parametrize(
+    ("names", "similar"),
+    [
+        (["돈까스"], ["치즈돈가스"]),  # 표기를 바꾼 뒤에 찾음
+        (["짬뽕", "돈가스"], ["치즈돈가스"]),  # 아는 음식은 빼고 모르는 이름만 봄
+        (["국밥", "돈가스"], ["순대국밥", "치즈돈가스", "돼지국밥", "콩나물국밥", "소고기국밥"]),  # 이름마다 하나씩
+        (["국밥", "국 밥"], ["순대국밥", "돼지국밥", "콩나물국밥", "소고기국밥", "굴국밥"]),  # 같은 이름은 한 번만
+    ],
+)
+def test_food_values_similar_names_by_unknown_name(names: list[str], similar: list[str]) -> None:
+    """표기를 바꿔서 찾고, 모르는 이름이 여럿이면 한 이름이 5개를 다 차지하지 않게 번갈아 넣는다."""
+    result = food_values(names, Decimal("1.0"), None, SIMILAR_CATALOG)
+
+    assert result.facts == {"similar_foods": similar}
+
+
+def test_food_values_similar_names_put_same_kind_first() -> None:
+    """물어본 말로 끝나는 이름이 같은 종류라 먼저 나온다 (김치 → 김치찌개보다 배추김치)."""
+    catalog = [search_food(name, 100.0, 1.0, 1.0) for name in ("김치찌개", "김치만두", "배추김치", "파김치")]
+
+    result = food_values(["김치"], Decimal("1.0"), None, catalog)
+
+    assert result.facts == {"similar_foods": ["배추김치", "파김치", "김치찌개", "김치만두"]}
+
+
+def test_food_values_similar_names_check_name_as_asked_too() -> None:
+    """foods 이름이 바꾸기 전 표기여도 찾는다."""
+    result = food_values(["계란"], Decimal("1.0"), None, [search_food("계란빵", 100.0, 1.0, 1.0)])
+
+    assert result.facts == {"similar_foods": ["계란빵"]}
+
+
+@pytest.mark.parametrize("name", ["밥", "마라탕", " "])
+def test_food_values_no_similar_names_for_short_or_unrelated_name(name: str) -> None:
+    """한 글자는 너무 많이 걸려서 보지 않는다. 비슷한 이름이 없으면 지금 문장 그대로."""
+    assert food_values([name], Decimal("1.0"), None, SIMILAR_CATALOG).facts == {}
 
 
 def test_meal_record_ok_fallback_reads_day_totals() -> None:
@@ -578,7 +715,7 @@ def test_ok_fallback_numbers_all_come_from_facts(index: int) -> None:
 class FakeFood:
     id: int
     name: str
-    model_label: str
+    model_label: str | None
     kcal: Decimal | None = None
     carbs_g: Decimal | None = None
     sugar_g: Decimal | None = None
@@ -601,3 +738,14 @@ def test_catalog_from_foods_keeps_names_and_one_serving_nutrients() -> None:
     assert catalog[0].nutrients["carbs_g"] is None
     assert set(catalog[0].nutrients) == {"kcal", "carbs_g", "sugar_g", "sodium_mg", "protein_g", "fat_g"}
     assert food_names_by_id(foods) == {1: "갈비탕", 2: "간장게장"}
+
+
+def test_food_names_by_id_uses_name_when_model_label_is_empty() -> None:
+    """검색으로 고른 음식은 분류 모델 이름이 없어서 foods.name이 끼니 이름으로 나온다."""
+    foods = [FakeFood(2, "게장_간장", "간장게장"), FakeFood(30, "뼈다귀해장국", None)]
+    meals = [FakeMeal(1, at(12, 30), 30, {"sodium_mg": 2472.0, "sugar_g": 1.0, "carbs_g": 10.0})]
+
+    result = meal_record_last_meal(meals, food_names_by_id(foods), DAY)
+
+    assert food_names_by_id(foods) == {2: "간장게장", 30: "뼈다귀해장국"}
+    assert meal_record_fallback(result).startswith("12월 9일 12:30 뼈다귀해장국 한 끼는")

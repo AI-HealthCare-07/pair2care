@@ -27,7 +27,8 @@
 
 - `user_id`를 LLM 인자로 열면 "다른 사람 기록 보여 줘" 같은 공격이 통하게 되므로 절대 `ToolArgs`에 넣지 않음
 - `ToolArgs`는 pydantic 모델로, 값은 `Literal`로 허용 목록을 박아 둠. 모르는 키는 거절(`extra="forbid"`)
-  - 예외 : 식단 `food_facts`의 음식 이름만 `str`로 받음. `Literal`이면 18종 밖 음식("짬뽕밥")을 LLM이 못 넘겨서 "18가지만 알아요" 안내(`NOT_IN_CATALOG`) 대신 범위 밖 문장이 나감. 서버가 foods 18종 이름과 정확히 맞춰 보고, 안 맞으면 `NOT_IN_CATALOG` (12/9 현지)
+  - 예외 : 식단 `food_facts`의 음식 이름만 `str`로 받음. `Literal`이면 모르는 음식("마라탕")을 LLM이 못 넘겨서 "물어본 음식 중에 아직 영양 정보가 없는 음식이 있어요. 다른 음식 이름으로 물어봐 주세요." 안내(`NOT_IN_CATALOG`) 대신 범위 밖 문장이 나감. 서버가 foods 이름과 정확히 맞춰 보고("돈까스"처럼 표기만 다른 이름은 바꿔서 한 번 더), 안 맞으면 `NOT_IN_CATALOG`. 두 글자 이상인 이름이 다른 음식 이름에 들어 있으면("국밥") 그 foods 이름을 최대 5개 알려 줌 (12/9, 12/17 현지)
+    - 범위 (12/17 현지) : 음식 값과 끼니 이름은 foods 전부(`model_label`이 비면 `name`), 순위는 사진으로 알아보는 음식(`model_label`이 있는 음식)만. 순위 범위 문장은 `not_counted`로 답 끝에 붙음. 비슷한 이름이 없으면 아는 음식 이름을 나열하지 않음
 - pydantic 모델이면 `model_json_schema()`로 Claude Tool 정의(input_schema)가 바로 나옴. 멘토링 Q2 답대로 LLM이 Tool을 직접 고르는 구조라 이 스키마를 그대로 넘김
 - LLM이 고른 값이 허용 목록 밖이면 pydantic이 거절하고 공통 틀이 다시 묻거나 고정 문장으로 답함
 
@@ -59,7 +60,7 @@ class ToolArgs(BaseModel):
 
 NoDataReason = Literal[
     "NO_RECORD",          # 그 기간에 기록이 없음
-    "NOT_IN_CATALOG",     # 식단 : 18종 밖 음식
+    "NOT_IN_CATALOG",     # 식단 : foods에 없는 음식
     "RECOMMENDATION_HELD",  # 오늘의 한 가지 : 가드레일로 추천 보류
     "NO_SURVEY",          # 위험도 : 설문 없음 (5-2 404)
     "MANAGED_DISEASE",    # 위험도 : 이미 진단받은 질환 (managed_diseases)
@@ -297,3 +298,16 @@ TOOLS[RecordReviewTool.name] = RecordReviewTool()
 - 의도 분류 : `chatbot_intent.txt` HEALTH_RECORD에 "왜 조심해야 하는지, 어떻게 줄이는지 묻는 건강 정보 질문" 한 줄과 예시 3개, 규칙 폴백 `HEALTH_WORDS`에 "소금", "설탕", "염분"
 - `forbidden_phrases` : 식단 Tool과 같은 `MEAL_FORBIDDEN_PHRASES` (음식 판정 말 막기)와 "오늘의 한 가지". 가이드 action을 홈 추천 이름으로 부르면 내 맞춤 추천처럼 들려서 (12/17 실제 하이쿠 답에서 나옴). 가이드에 없는 병 이름 "뇌졸중", "심장병", "심혈관", "비만"도 막음 (하이쿠가 "왜 안 좋아?"를 아는 내용으로 채우지 않게, #485 현지 리뷰. "당뇨"는 출처 이름에 있어서 못 넣음)
 - description : 이유가 guides에 없으면 공식 자료가 권하는 내용만, 탄수화물은 어떻게 먹으면 좋은지(식이섬유)만 (#485 현지 리뷰)
+
+## 11. 혈압, 혈당 기준 Tool은 이렇게 (지연)
+
+> 12/17 추가. 실제 코드는 `ai_worker/chatbot/tools/health_criteria.py`. 12/17 현영 운영 버그 : "고혈압 기준이 뭐야?"가 약 상담 답으로 나감 (규칙 분류는 정상, 하이쿠가 MEDICAL로 보냄). 분류만 고치면 답할 Tool이 없어서 같이 만듦
+
+- 무엇 : "고혈압 기준이 뭐야?", "공복혈당 정상 범위가 얼마야?"처럼 기록이 아닌 기준 질문에 공식 기준표를 돌려줌. 내 기록은 안 읽음
+- 인자 : `measure: Literal["blood_pressure", "fasting_glucose", "hba1c"]`
+- 근거 : 새 기준을 만들지 않음. 검진 화면 구간 `app/services/prediction/checkup_bands.py`와 같은 값 (질병관리청 국가건강정보포털, 고혈압 진료지침 분류, 12/1 성은 원문 확인). 테스트가 경계값을 `checkup_bands` 함수와 대조하고, 범위 글 속 숫자도 모두 실제 경계값인지 봐서 한쪽만 바뀌거나 글에 오타가 나면 깨짐. 공복혈당 낮은 편은 "(검진 기준, 기록 알림은 70 미만)"을 붙임 (#500 현영 리뷰)
+- facts : `measure`(한국어 이름), `unit`, `bands[]` = `{band, range}`(구간 이름은 검진 화면 문구와 같게), `basis`, `note`("한 번 잰 값으로 정하지 않고 여러 번 잰 값과 의료진 확인이 필요해요")
+- 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "혈압 기준(mmHg)은 (구간 범위, ...)예요. (note). 출처 : (basis)"
+- 내 값이 어느 구간인지는 `record_review`(현영), `risk_explain`(성은)으로 감. description에 적어 둠
+- 의도 분류 : `chatbot_intent.txt` HEALTH_RECORD에 "기준, 정상 범위 질문은 병 이름이 있어도 약 질문이 아님" 한 줄과 예시 4개, 규칙 폴백 `HEALTH_WORDS`에 "당화혈색소"
+- `forbidden_phrases` : 없음 (공통 금지어 진단, 치료 등으로 충분)

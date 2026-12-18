@@ -7,7 +7,7 @@
 import asyncio
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Final
 
 from pydantic import ValidationError
 
@@ -36,6 +36,13 @@ G_CB_OUT_2 = "G-CB-OUT-2"  # 숫자 대조
 G_CB_OUT_4 = "G-CB-OUT-4"  # 금지 표현
 RECORD_REVIEW = "record_review"  # log_type을 내려 주는 Tool
 
+# 다음 턴 history(13-1)에 넣을 답 (#498). LLM이 쓴 답과 정해 둔 문장만 넣고, 서버가 DB 값으로 쓴 글은 넣지 않음:
+# 설문 전체, 진단, 임신 여부(survey_answers SERVER_ONLY)처럼 LLM에 안 보낸 건강 정보가 다음 턴 툴 콜링, 답 쓰기로 넘어가지 않게.
+# 서버 글 턴은 질문은 남기고 답만 이 문장으로 바꿈 : 질문이 있어야 "그럼 술은?" 같은 이어 묻기가 문맥을 앎
+HISTORY_SERVER_ANSWER: Final = "(앱이 저장된 값으로 바로 보여 준 답이라 내용은 넣지 않았어요)"
+HISTORY_FIXED_HOLDS: Final = frozenset({"out_of_scope", "medical"})  # 정해 둔 문장이라 그대로 넣음
+HISTORY_SERVER_HOLDS: Final = frozenset({"no_evidence", "answer_check_failed"})  # Tool 문장(DB 값)
+
 
 @dataclass
 class ChatAnswer:
@@ -44,9 +51,20 @@ class ChatAnswer:
     tools: list[str] = field(default_factory=list)
     # 기록 Tool(record_review)을 한 종류로 불렀으면 그 종류 (13-2 log_type, #448 후속). 전체를 봤거나 다른 Tool이면 None
     log_type: str | None = None
+    # 다음 턴 history에 넣을 답 (13-2 history_answer, #498). None이면 그 턴은 history에서 뺌 (위기, 공격, 답 못 만든 턴)
+    history_answer: str | None = None
     guardrails: list[GuardrailCheck] = field(default_factory=list)
     usages: list[Usage] = field(default_factory=list)  # LLM 호출마다 하나 (llm_usage_logs)
     timings_ms: dict[str, int] = field(default_factory=dict)
+
+
+def history_answer_of(reason: HoldReason, answer: str) -> str | None:
+    """멈춘 턴의 history_answer (#498). 정해 둔 문장은 그대로, Tool 문장(DB 값)은 한 줄로, 나머지는 None(history에서 뺌)."""
+    if reason in HISTORY_FIXED_HOLDS:
+        return answer
+    if reason in HISTORY_SERVER_HOLDS:
+        return HISTORY_SERVER_ANSWER
+    return None
 
 
 def clean_history(history: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -217,6 +235,7 @@ async def _answer(
     def hold(reason: HoldReason, answer: str | None = None) -> ChatAnswer:
         out.hold_reason = reason
         out.answer = answer if answer is not None else FIXED_ANSWERS[reason]
+        out.history_answer = history_answer_of(reason, out.answer)
         lap("total")
         return out
 
@@ -269,5 +288,7 @@ async def _answer(
 
     # 통과 : 빠진 기록 문장, no_data 쪽 고정 문장을 뒤에 한 줄씩
     out.answer = _join(answer, not_counted_lines(answer, ok), empty_lines)
+    # history엔 LLM이 쓴 답만 : 뒤에 붙은 not_counted 문장, no_data Tool 문장(설문 SERVER_ONLY 글 포함)은 빼고 (#498)
+    out.history_answer = answer
     lap("total")
     return out

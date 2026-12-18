@@ -23,6 +23,7 @@ import {
 } from '../components/meal/mealSlots'
 import '../components/meal/meal.css'
 import { CameraIcon } from '../components/common/UiIcons'
+import Skeleton from '../components/common/Skeleton'
 
 // api.md 10-1: jpg / png / webp, 최대 10MB (정할 것 16번 제안값)
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -170,7 +171,7 @@ export default function MealsPage() {
           <div className="meal-bar__fill" style={{ width: `${percent}%` }} />
         </div>
 
-        {loading && <p className="meal-status">불러오는 중이에요.</p>}
+        {loading && <Skeleton label="식단 기록을 불러오고 있어요." lines={[70, 50]} />}
 
         {loadError && (
           <p className="meal-status meal-status--error" role="alert">

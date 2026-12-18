@@ -296,6 +296,7 @@ class ChallengeService:
             "my_checks": [check.checked_on.isoformat() for check in checks],
             "my_started_on": started_on.isoformat() if started_on else None,
             "ended_at": kst_iso(challenge.ended_at),  # 8-8 end로 일찍 끝낸 시각만 (기간 만료는 null)
+            "is_owner": challenge.created_by_id == user.id,  # 목록과 같은 값
             # 8-8 1:1에서 짝꿍이 빠져 "종료 / 혼자 계속"을 골라야 함 (목록과 같은 값, 명세 "목록·상세 응답에")
             "decision_required": deciding,
         }

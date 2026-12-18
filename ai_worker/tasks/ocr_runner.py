@@ -52,11 +52,12 @@ async def run_checkup_ocr(
         image, datetime.now(KST).date(), reader or ClovaReader(), extractor or mock_extractor() or AnthropicExtractor()
     )
     default_logger.info(
-        "결과지 인식 task_id=%s found=%s needs_check=%s llm_ok=%s reason=%s ms=%s",
+        "결과지 인식 task_id=%s found=%s needs_check=%s llm_ok=%s llm_error=%s reason=%s ms=%s",
         task.task_id,
         result.found_count,
         ",".join(result.needs_check),
         result.is_llm_ok,
+        result.llm_error,
         result.reason,
         result.timings_ms,
     )

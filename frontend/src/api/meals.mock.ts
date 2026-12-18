@@ -1,11 +1,12 @@
 // frontend/src/api/meals.mock.ts
 // 백엔드가 없을 때 쓰는 가짜 식단 API. meals.ts와 함수 이름·시그니처가 같음.
-// 음식 18행과 영양값은 foods_seed.csv(식약처 식품영양성분DB 1인분 값) 그대로입니다.
+// 음식 18행과 영양값은 foods_seed.csv(식약처 식품영양성분DB 1인분 값) 그대로이고, 검색용 음식은 2개만 넣었습니다.
 // 닭개장은 간편조리세트 행이라 탄수화물·지방이 null (실제와 같음 → 화면 "정보 없음" 확인용).
 // 식단 기록(5건)·분류 후보 점수는 화면 확인용 가짜입니다.
 
 import {
   MealApiError,
+  PORTIONS,
   type Food,
   type FeedbackItem,
   type FeedbackKey,
@@ -51,7 +52,7 @@ export function setMockProfile(p: Partial<typeof mockProfile>) {
 }
 
 // ─────────────────────────────────────────────
-// foods (실제 18행: foods_seed.csv, id는 행 순서 = 서버 foods.id)
+// foods (분류 18행: foods_seed.csv, id는 행 순서 = 서버 foods.id. 검색용 음식은 model_label이 null)
 // ─────────────────────────────────────────────
 
 const FOODS: Food[] = [
@@ -73,6 +74,8 @@ const FOODS: Food[] = [
   { id: 16, name: '짬뽕', model_label: '짬뽕', serving_size: 1000.0, serving_unit: 'ML', kcal: 860.0, carbs_g: 149.2, sugar_g: 9.6, sodium_mg: 1950.0, protein_g: 43.0, fat_g: 12.9 },
   { id: 17, name: '칼국수', model_label: '칼국수', serving_size: 514.8, serving_unit: 'ML', kcal: 499.4, carbs_g: 103.1, sugar_g: 1.1, sodium_mg: 947.2, protein_g: 13.9, fat_g: 1.5 },
   { id: 18, name: '콩나물국', model_label: '콩나물국', serving_size: 250.0, serving_unit: 'ML', kcal: 12.5, carbs_g: 1.2, sugar_g: 0.2, sodium_mg: 230.0, protein_g: 1.8, fat_g: 0.4 },
+  { id: 19, name: '콤비네이션피자', model_label: null, serving_size: 200.0, serving_unit: 'G', kcal: 548.0, carbs_g: 51.1, sugar_g: 9.7, sodium_mg: 882.0, protein_g: 21.4, fat_g: 28.7 },
+  { id: 20, name: '떡볶이', model_label: null, serving_size: 200.0, serving_unit: 'G', kcal: 288.0, carbs_g: 51.9, sugar_g: 8.8, sodium_mg: 782.0, protein_g: 7.0, fat_g: 5.9 },
 ]
 
 const CANDIDATE_ORDER = [14, 6, 4, 13, 3] // 육개장 후보 5개 (api.md 10-4 예시)
@@ -83,7 +86,7 @@ function buildCandidates(order: number[] = CANDIDATE_ORDER): MealCandidate[] {
     const f = FOODS.find((x) => x.id === foodId)!
     return {
       food_id: f.id,
-      model_label: f.model_label,
+      model_label: f.model_label ?? f.name, // 후보는 분류 음식이라 늘 있음
       name: f.name,
       score: CANDIDATE_SCORES[i],
       serving_size: f.serving_size,
@@ -295,8 +298,8 @@ export async function updateMeal(id: number, body: UpdateMealBody): Promise<Meal
   if (m.status === 'PENDING' || m.status === 'PROCESSING') {
     throw new MealApiError(409, '사진을 분석하고 있어요. 잠시 후 골라 주세요.')
   }
-  if (body.portion !== undefined && ![0.5, 1.0, 1.5].includes(body.portion)) {
-    throw new MealApiError(422, 'portion은 0.5 / 1.0 / 1.5만 가능해요.')
+  if (body.portion !== undefined && !PORTIONS.includes(body.portion)) {
+    throw new MealApiError(422, 'portion은 0.5, 1.0, 1.5, 2.0, 3.0 중 하나여야 해요.')
   }
   if (body.eaten_at && new Date(body.eaten_at).getTime() > Date.now()) {
     throw new MealApiError(422, '먹은 시간은 지금 이후로 할 수 없어요.')
@@ -323,6 +326,6 @@ export async function deleteMeal(id: number): Promise<void> {
 export async function listFoods(q?: string): Promise<Food[]> {
   await wait()
   const keyword = q?.trim()
-  const items = keyword ? FOODS.filter((f) => f.name.includes(keyword) || f.model_label.includes(keyword)) : FOODS
+  const items = keyword ? FOODS.filter((f) => f.name.includes(keyword) || f.model_label?.includes(keyword)) : FOODS
   return clone(items)
 }

@@ -24,6 +24,7 @@ import MealResultPage from './pages/MealResultPage'
 import MyPage from './pages/MyPage'
 import NotFoundPage from './pages/NotFoundPage'
 import TermsPage from './pages/TermsPage'
+import AdminHomePage from './pages/AdminHomePage'
 import AdminMealsPage from './pages/AdminMealsPage'
 import AdminFoodsPage from './pages/AdminFoodsPage'
 import RequireAuth from './auth/RequireAuth'
@@ -78,6 +79,7 @@ export const router = createBrowserRouter([
           { path: '/records/meals/:id', element: <MealPickPage /> },
           { path: '/records/meals/:id/result', element: <MealResultPage /> },   // S-23 영양 결과 (M11, 하단 탭 없음)
           { path: '/records/:kind/new', element: <RecordFormPage /> },   // 기록 입력 (M07-c, 하단 탭 없음)
+          { path: '/admin', element: <AdminHomePage /> },   // 백오피스 메인 (api.md 14-0, 관리자만, 일반 회원은 홈으로)
           { path: '/admin/meals', element: <AdminMealsPage /> },   // 백오피스 사진 라벨링 (api.md 14장, 관리자만, 하단 탭 없음)
           { path: '/admin/foods', element: <AdminFoodsPage /> },   // 백오피스 새 음식 후보 (api.md 14-3, 14-4)
         ],

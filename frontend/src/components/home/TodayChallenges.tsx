@@ -19,6 +19,7 @@ import ChallengeRow from '../common/ChallengeRow'
 import { ChallengeIcon } from '../common/NavIcons'
 import '../challenge/challenge.css'
 import { EMPTY_CHALLENGE_ACTION } from '../../home/homeView'
+import Skeleton from '../common/Skeleton'
 
 const remaining = (challenge: Challenge) => challenge.this_week.target - challenge.this_week.checked
 
@@ -118,7 +119,7 @@ export default function TodayChallenges() {
         </div>
       )}
 
-      {loading && <p role="status">챌린지를 불러오고 있어요.</p>}
+      {loading && <Skeleton card label="챌린지를 불러오고 있어요." lines={[55, 35]} />}
       {error != null && (
         <div className="home-card">
           <p role="alert">

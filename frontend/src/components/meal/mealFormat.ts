@@ -1,10 +1,12 @@
 // frontend/src/components/meal/mealFormat.ts
 // S-22·S-23에서 같이 쓰는 표시용 포맷 함수
 
-import type { Portion, ServingUnit } from '../../api/meals'
+import type { FoodRef, ServingUnit } from '../../api/meals'
 
-/** 인분 선택지 (api.md 10-5: 0.5 / 1.0 / 1.5만 허용) */
-export const PORTIONS: Portion[] = [0.5, 1.0, 1.5]
+/** 화면에 보여 줄 음식 이름. 분류 모델 이름이 있으면 그것, 검색용 음식(null)은 name (api.md 10장) */
+export function foodName(food: Pick<FoodRef, 'name' | 'model_label'>): string {
+  return food.model_label ?? food.name
+}
 
 /** 0.5 → '0.5인분', 1 → '1인분' */
 export function portionLabel(p: number): string {

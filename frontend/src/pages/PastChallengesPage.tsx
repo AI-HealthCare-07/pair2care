@@ -9,6 +9,7 @@ import TopBar from '../components/common/TopBar'
 import PastChallengeRow from '../components/challenge/PastChallengeRow'
 import { hasPreviousEntry } from '../navigation/historyState'
 import '../components/challenge/challenge.css'
+import Skeleton from '../components/common/Skeleton'
 
 type View = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; items: PastChallenge[] }
 
@@ -34,7 +35,7 @@ export default function PastChallengesPage() {
     <div className="challenge-detail">
       <TopBar title="지난 챌린지" onBack={back} />
       <section className="challenge-page" aria-label="지난 챌린지 목록">
-        {view.kind === 'loading' && <p role="status">지난 챌린지를 불러오고 있어요.</p>}
+        {view.kind === 'loading' && <Skeleton card label="지난 챌린지를 불러오고 있어요." lines={[55, 40]} />}
         {view.kind === 'error' && (
           <p className="challenge-alert" role="alert">
             {view.message}

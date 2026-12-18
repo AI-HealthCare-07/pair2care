@@ -20,6 +20,7 @@ import { usedSources } from '../../home/homeView'
 import Button from '../common/Button'
 import DailyFeedback from './DailyFeedback'
 import { BulbIcon } from '../common/UiIcons'
+import Skeleton from '../common/Skeleton'
 
 const RECHECK_MS = 10_000 // SSE 알림을 못 받았을 때 직접 다시 확인하는 간격
 const MAX_WAITS = 6 // 10초 × 6 = 1분
@@ -99,7 +100,7 @@ export default function DailyActionCard() {
           오늘의 한 가지
         </span>
       </h2>
-      {view.kind === 'loading' && <p role="status">오늘의 한 가지를 불러오고 있어요.</p>}
+      {view.kind === 'loading' && <Skeleton label="오늘의 한 가지를 불러오고 있어요." lines={[90, 65, 40]} />}
       {view.kind === 'waiting' && (
         <>
           <p role="status">{view.slow ? '조금 오래 걸리고 있어요.' : '오늘에 맞는 한 가지를 고르고 있어요.'}</p>

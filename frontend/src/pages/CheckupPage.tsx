@@ -20,6 +20,7 @@ import { ApiError, DEFAULT_ERROR_DETAIL, hasServerDetail } from '../api/client'
 import Button from '../components/common/Button'
 import Input from '../components/common/Input'
 import TopBar from '../components/common/TopBar'
+import { useConfirm } from '../components/common/useConfirm'
 import { AlertIcon, CameraIcon, LockIcon } from '../components/common/UiIcons'
 import '../components/record/record.css'
 import { CHECKUP_FIELDS, checkCheckup, isCheckupKey, type CheckupField, type CheckupKey } from '../checkup/checkupFields'
@@ -52,6 +53,7 @@ function photoNote(foundCount: number, newCount: number, hasEmpty: boolean) {
 }
 
 export default function CheckupPage() {
+  const [ask, confirmDialog] = useConfirm()
   const navigate = useNavigate()
   const location = useLocation()
   const [params] = useSearchParams()
@@ -169,7 +171,7 @@ export default function CheckupPage() {
     }
     // 확인 안 한 칸이 남으면 막지 않고 한 번 더 물음. 아니오면 첫 칸으로 (화면 개선안 M03, 현영 제안)
     const toCheck = firstToCheck(needsCheck)
-    if (toCheck && !window.confirm(uncheckedConfirmText(needsCheck.size))) {
+    if (toCheck && !(await ask({ message: uncheckedConfirmText(needsCheck.size), confirmLabel: '이대로 저장', cancelLabel: '다시 볼게요' }))) {
       focusField(toCheck)
       return
     }
@@ -244,7 +246,8 @@ export default function CheckupPage() {
           </Button>
           <p className="checkup-photo__hint">
             <LockIcon size={14} />
-            사진은 글자만 읽고 저장하지 않아요. 읽는 데 몇 초 걸려요
+            {/* span : flex 안 맨글자는 text-wrap이 안 먹어서 "몇 초 / 걸려요"처럼 끊김 (12/17) */}
+            <span>사진은 글자만 읽고 저장하지 않아요. 읽는 데 몇 초 걸려요</span>
           </p>
         </section>
         {photoMessage && (
@@ -304,6 +307,7 @@ export default function CheckupPage() {
           취소
         </Button>
       </form>
+      {confirmDialog}
     </div>
   )
 }

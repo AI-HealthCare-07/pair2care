@@ -13,7 +13,7 @@ from ai_worker.chatbot.answer_check import allowed_numbers, forbidden_hits, unkn
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, input_hold
 from ai_worker.chatbot.intent import classify_intent
 from ai_worker.chatbot.llm import AnthropicChat, ChatFormatError, ToolCall, Usage, parse_answer
-from ai_worker.chatbot.pipeline import answer_facts, answer_question, clean_history
+from ai_worker.chatbot.pipeline import HISTORY_SERVER_ANSWER, answer_facts, answer_question, clean_history
 from ai_worker.chatbot.tool_base import ToolArgs, ToolContext, ToolResult
 from ai_worker.chatbot.tools.daily_action import DailyActionTool
 from ai_worker.tasks.guardrails import format_guardrail_log
@@ -265,6 +265,27 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert result.hold_reason is None
         assert llm.seen_history == [[history[1]]]
 
+    # 13-2 history_answer : 다음 턴 history에 넣을 답 (#498). LLM이 쓴 답과 정해 둔 문장만
+    async def test_pass_keeps_only_llm_text(self) -> None:
+        llm = StubLLM([ToolCall("meal_record"), ToolCall("record_review")], "나트륨은 1820mg이에요.")
+        result = await self.ask("오늘 나트륨이랑 혈압은?", llm)
+        assert result.answer.count("\n") == 2  # not_counted, no_data 문장이 화면 답에 붙음
+        assert result.history_answer == "나트륨은 1820mg이에요."
+
+    async def test_server_written_answers_become_one_line(self) -> None:
+        no_evidence = await self.ask("혈압은?", StubLLM([ToolCall("record_review")]))
+        failed = await self.ask("나트륨은?", StubLLM([ToolCall("meal_record")], "나트륨은 999mg이에요."))
+        assert (no_evidence.hold_reason, failed.hold_reason) == ("no_evidence", "answer_check_failed")
+        assert no_evidence.history_answer == failed.history_answer == HISTORY_SERVER_ANSWER
+
+    async def test_fixed_answers_stay_and_failed_turns_are_dropped(self) -> None:
+        out_of_scope = await self.ask("날씨 어때?", StubLLM())
+        assert out_of_scope.history_answer == FIXED_ANSWERS["out_of_scope"]  # 이어 묻기 문맥 (전과 같음)
+        crisis = await self.ask("죽고 싶어", StubLLM())
+        llm_error = await self.ask("나트륨은?", StubLLM([ToolCall("meal_record")], ""))
+        assert (crisis.hold_reason, llm_error.hold_reason) == ("crisis", "llm_error")
+        assert crisis.history_answer is None and llm_error.history_answer is None
+
 
 class AnswerCheckTests(TestCase):
     def test_numbers(self) -> None:
@@ -435,3 +456,26 @@ class HaikuWriteAnswerTests(IsolatedAsyncioTestCase):
             answer, _ = await llm.write_answer("이번 주 혈압 어땠어?", [], {"record_review": []})
         assert create.call_args.kwargs["thinking"] == {"type": "disabled"}
         assert answer == "이번 주 혈압은 6번 기록했어요."
+
+
+class HaikuPickToolsTests(IsolatedAsyncioTestCase):
+    """도구 고르기가 max_tokens로 잘렸을 때 (#493 현영 리뷰 후속)."""
+
+    async def pick(self, content: list[SimpleNamespace]) -> tuple[list[ToolCall], Usage]:
+        message = SimpleNamespace(
+            stop_reason="max_tokens", content=content, usage=SimpleNamespace(input_tokens=5, output_tokens=512)
+        )
+        llm = AnthropicChat()
+        with patch.object(llm, "_create", return_value=message):
+            return await llm.pick_tools("이번 주 혈압 어땠어?", [], [])
+
+    async def test_cut_without_tool_is_max_tokens_error_not_empty(self) -> None:
+        # 잘려서 못 고른 걸 "고를 Tool 없음"(범위 밖)으로 숨기지 않음
+        with self.assertRaises(ChatFormatError) as caught:
+            await self.pick([SimpleNamespace(type="text", text="음")])
+        assert caught.exception.reason == "max_tokens"
+        assert caught.exception.usage is not None and caught.exception.usage.output_tokens == 512
+
+    async def test_cut_after_tool_keeps_the_tool(self) -> None:
+        calls, _ = await self.pick([SimpleNamespace(type="tool_use", name="record_review", input={"log_type": "bp"})])
+        assert calls == [ToolCall("record_review", {"log_type": "bp"})]

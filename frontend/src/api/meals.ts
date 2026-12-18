@@ -9,7 +9,9 @@ import { apiFetch } from './client'
 export type MealStatus = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
 export type MealCategory = 'MEAL' // 1차는 식사만
 export type ServingUnit = 'G' | 'ML'
-export type Portion = 0.5 | 1.0 | 1.5
+/** 먹은 양 선택지 (10-5: 이 값만 허용, 2·3인분은 12/17 추가) */
+export const PORTIONS = [0.5, 1.0, 1.5, 2.0, 3.0] as const
+export type Portion = (typeof PORTIONS)[number]
 
 /** 영양값. 식약처 값이 없는 항목은 null → 화면은 "정보 없음" (예: 닭개장 탄수화물·지방) */
 export interface Nutrients {
@@ -123,8 +125,8 @@ export interface MealTaskEvent {
 
 export interface FoodRef {
   id: number
-  name: string // DB 이름 (예: 순두부찌개_해물)
-  model_label: string // 화면에 보여 줄 이름 (예: 순두부찌개)
+  name: string // DB 이름 (예: 김치순두부_해물)
+  model_label: string | null // 분류 모델 이름 (예: 순두부찌개). 검색용 음식은 null → 화면 이름은 foodName()
 }
 
 export interface MealListItem {
@@ -167,7 +169,7 @@ export interface MealCandidate {
 export interface MealFood {
   id: number
   name: string
-  model_label: string
+  model_label: string | null
   serving_size: number
   serving_unit: ServingUnit
 }
@@ -247,7 +249,7 @@ export async function deleteMeal(id: number): Promise<void> {
 export interface Food {
   id: number
   name: string
-  model_label: string
+  model_label: string | null // 검색으로만 고르는 음식은 null
   serving_size: number
   serving_unit: ServingUnit
   kcal: number | null
@@ -258,7 +260,7 @@ export interface Food {
   fat_g: number | null
 }
 
-/** 10-8 GET /foods?q=. q 없으면 18행 전부, 있으면 name·model_label 부분 일치 */
+/** 10-8 GET /foods?q=. q 없으면 전부(분류 18종 + 검색용 음식), 있으면 name·model_label 부분 일치 */
 export async function listFoods(q?: string): Promise<Food[]> {
   const query = q ? `?q=${encodeURIComponent(q)}` : ''
   const data = await request<{ items: Food[] }>(`/foods${query}`)

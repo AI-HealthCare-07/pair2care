@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from ai_worker.chatbot.answer_check import COMMON_FORBIDDEN, RISK_ONLY_PHRASES, allowed_numbers, forbidden_hits
 from ai_worker.chatbot.intent import classify_intent
 from ai_worker.chatbot.llm import ToolCall, Usage
-from ai_worker.chatbot.pipeline import answer_question
+from ai_worker.chatbot.pipeline import HISTORY_SERVER_ANSWER, answer_question
 from ai_worker.chatbot.tool_base import TOOLS, ToolContext, ToolResult
 from ai_worker.chatbot.tools.survey_answers import (
     NEXT_ACTION,
@@ -25,6 +25,7 @@ from ai_worker.chatbot.tools.survey_answers import (
     SurveyAnswersTool,
 )
 from ai_worker.tasks.guardrails import format_guardrail_log
+from ai_worker.tests.test_chatbot_pipeline import MEAL_OK, FakeTool
 from app.models.health_profiles import HealthProfile, SurveyKind
 from app.services.health_log_rules import KST
 from app.services.prediction.display_text import survey_answer_text
@@ -384,6 +385,90 @@ class SurveyAnswersLogTests(IsolatedAsyncioTestCase):
             result = await answer_question(CTX, "내가 설문에 뭐라고 답했지?", [], llm)  # type: ignore[arg-type]
             line = format_guardrail_log(tuple(result.guardrails))
             assert not [word for word in self.HEALTH_WORDS if word in line], line
+
+
+class HistoryLLM:
+    """툴 콜링, 답 쓰기에 들어온 history를 모두 남김 (#498). calls 순서대로 Tool을 고름."""
+
+    def __init__(self, calls: list[ToolCall], answer: str) -> None:
+        self.calls, self.answer = calls, answer
+        self.seen: list[list[dict[str, str]]] = []
+
+    async def classify(self, question: str) -> tuple[str, Usage]:
+        return "HEALTH_RECORD", Usage()
+
+    async def pick_tools(
+        self, question: str, history: list[dict[str, str]], tools: list[Any]
+    ) -> tuple[list[ToolCall], Usage]:
+        self.seen.append(history)
+        return self.calls, Usage()
+
+    async def write_answer(
+        self, question: str, history: list[dict[str, str]], facts: dict[str, Any]
+    ) -> tuple[str, Usage]:
+        self.seen.append(history)
+        return self.answer, Usage()
+
+
+def next_history(question: str, history_answer: str | None) -> list[dict[str, str]]:
+    """화면(chat.ts historyOf)이 다음 질문에 붙이는 history : 답 대신 13-2 history_answer, null이면 뺌."""
+    return [] if history_answer is None else [{"question": question, "answer": history_answer}]
+
+
+class ServerAnswerHistoryTests(IsolatedAsyncioTestCase):
+    """서버 글 답(설문 전체, 진단)이 다음 턴 history로 외부 LLM에 가지 않음 (#498)."""
+
+    # 서버 글에만 있고 LLM에는 한 번도 안 보낸 건강 정보
+    SERVER_ONLY_WORDS = ("고혈압 진단", "당뇨 진단", "임신 중")
+
+    def setUp(self) -> None:
+        female = row(1, SurveyKind.ONBOARDING, datetime(2026, 12, 1, 9, tzinfo=KST), is_pregnant=False)
+        item = patch(f"{MODULE}.HealthProfileRepository.list_page", AsyncMock(return_value=[female]))
+        item.start()
+        self.addCleanup(item.stop)
+
+    def assert_no_server_words(self, llm: HistoryLLM) -> None:
+        text = str(llm.seen)
+        assert llm.seen and not [word for word in self.SERVER_ONLY_WORDS if word in text], text
+
+    async def follow_up(self, question: str, history_answer: str | None) -> HistoryLLM:
+        llm = HistoryLLM(
+            [ToolCall("survey_answers", {"topics": ["SMOKING"]})], "흡연은 '5갑(100개비) 이상'이라고 답하셨어요."
+        )
+        await answer_question(CTX, "그럼 담배는?", next_history(question, history_answer), llm)  # type: ignore[arg-type]
+        return llm
+
+    async def test_whole_survey_answer_is_shown_but_not_sent_next_turn(self) -> None:
+        question = "내가 설문에 뭐라고 답했지?"
+        first = await answer_question(CTX, question, [], HistoryLLM([ToolCall("survey_answers", {})], ""))  # type: ignore[arg-type]
+
+        assert first.hold_reason == "no_evidence"
+        assert "고혈압 진단 '아니요'" in first.answer and "임신 중 '아니요'" in first.answer  # 화면엔 그대로
+        assert first.history_answer == HISTORY_SERVER_ANSWER
+        llm = await self.follow_up(question, first.history_answer)
+        assert llm.seen[0] == [{"question": question, "answer": HISTORY_SERVER_ANSWER}]  # 질문은 남아 이어 묻기 문맥
+        self.assert_no_server_words(llm)
+
+    async def test_condition_only_answer_is_not_sent_next_turn(self) -> None:
+        question = "나 진단 뭐라고 답했어?"
+        llm = HistoryLLM([ToolCall("survey_answers", {"topics": ["CONDITION"]})], "")
+        first = await answer_question(CTX, question, [], llm)  # type: ignore[arg-type]
+
+        assert first.answer.startswith("12월 1일 가입 설문에서 고혈압 진단 '아니요'")
+        self.assert_no_server_words(await self.follow_up(question, first.history_answer))
+
+    async def test_server_lines_after_other_tools_llm_answer_stay_out(self) -> None:
+        # 식단 Tool은 LLM 답, 설문 진단은 서버 글이 뒤에 붙음 → history엔 LLM이 쓴 답만
+        tools = {"survey_answers": TOOLS["survey_answers"], "meal_record": FakeTool("meal_record", MEAL_OK)}
+        self.enterContext(patch.dict("ai_worker.chatbot.pipeline.TOOLS", tools, clear=True))
+        question = "오늘 나트륨이랑 내 진단 답 알려 줘"
+        calls = [ToolCall("meal_record", {}), ToolCall("survey_answers", {"topics": ["CONDITION"]})]
+        first = await answer_question(CTX, question, [], HistoryLLM(calls, "오늘 나트륨은 1,820mg이에요."))  # type: ignore[arg-type]
+
+        assert first.hold_reason is None
+        assert "고혈압 진단 '아니요'" in first.answer  # 화면엔 서버 글도 보임
+        assert first.history_answer == "오늘 나트륨은 1,820mg이에요."
+        self.assert_no_server_words(await self.follow_up(question, first.history_answer))
 
 
 @pytest.mark.parametrize(

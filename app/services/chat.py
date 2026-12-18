@@ -66,6 +66,7 @@ class ChatService:
                 "hold_reason": "crisis",
                 "tools": [],
                 "log_type": None,
+                "history_answer": None,  # 위기 턴은 history에 안 넣음
             }
 
         task_id = str(uuid4())
@@ -139,4 +140,6 @@ class ChatService:
             "hold_reason": stored.get("hold_reason"),
             "tools": stored.get("tools", []),
             "log_type": stored.get("log_type"),  # 배포 전에 저장된 답엔 없음 → null
+            # 다음 질문 history(13-1)에 넣을 답 (#498). 서버 글 답은 내용 대신 한 줄. null이면 화면이 history에서 뺌 (배포 전 답 포함)
+            "history_answer": stored.get("history_answer"),
         }

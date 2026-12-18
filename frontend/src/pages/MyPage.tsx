@@ -12,6 +12,7 @@ import { healthProfilesApi } from '../api/healthProfilesApi'
 import { termsPath } from '../auth/termsRoute'
 import { TERMS_TEXT } from '../auth/termsText'
 import { useAuth } from '../auth/useAuth'
+import { ShieldIcon } from '../components/common/Icons'
 import Button from '../components/common/Button'
 import Checkbox from '../components/common/Checkbox'
 import HomeScreenGuide from '../components/common/HomeScreenGuide'
@@ -107,9 +108,17 @@ export default function MyPage() {
 
   return (
     <section className="home-page" aria-labelledby="my-title">
-      <h1 id="my-title" className="home-header__title">
-        마이
-      </h1>
+      <div className="my-header">
+        <h1 id="my-title" className="home-header__title">
+          마이
+        </h1>
+        {me?.admin_role && (
+          // 관리자만 보임 (api.md 2-5 admin_role). 막는 건 서버(14장 403)라 입구만 숨김
+          <Link className="my-header__admin" to="/admin" aria-label="백오피스" title="백오피스">
+            <ShieldIcon size={30} />
+          </Link>
+        )}
+      </div>
       <section className="home-card" aria-labelledby="my-profile-title">
         <div className="my-profile__head">
           <h2 id="my-profile-title" className="home-section-title">

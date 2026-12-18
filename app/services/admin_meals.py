@@ -18,7 +18,7 @@ from app.models.meal_labels import MealLabel
 from app.models.meals import Meal, MealStatus
 from app.models.users import User
 from app.repositories.food_repository import FoodRepository
-from app.services.meals import FOOD_NOT_FOUND_DETAIL, MEAL_NOT_FOUND_DETAIL, photo_urls
+from app.services.meals import MEAL_NOT_FOUND_DETAIL, photo_urls
 
 PAGE_SIZE: Final = 30
 TOP_CANDIDATES: Final = 3  # 카드에 보여 줄 모델 후보 수
@@ -57,26 +57,43 @@ class AdminMealService:
             "next_before_id": meals[-1].id if has_next else None,
         }
 
+    async def summary(self) -> dict[str, int]:
+        """14-0 숫자 카드용 개수 (14-1과 같은 대상)."""
+        labeled_ids = Subquery(MealLabel.all().values("meal_id"))
+        unlabeled = await labelable_meals().filter(id__not_in=labeled_ids).values("food_id", "status", "candidates")
+        # shortcut: 라벨 안 단 사진을 다 읽어 파이썬에서 셈, 테스트 계정 사진만이라 적음. 실제 회원 사진을 넣으면 DB에서 세기
+        mismatch = sum(
+            1
+            for row in unlabeled
+            if row["food_id"] is not None
+            and row["status"] == MealStatus.COMPLETED
+            and row["candidates"]
+            and row["candidates"][0]["food_id"] != row["food_id"]
+        )
+        return {
+            "unlabeled_meals": len(unlabeled),
+            "mismatch_meals": mismatch,
+            "labeled_meals": await labelable_meals().filter(id__in=labeled_ids).count(),
+        }
+
     async def put_label(self, meal_id: int, data: MealLabelRequest, admin: User) -> dict[str, Any]:
         """14-2 라벨을 달거나 고침 (사진 하나에 라벨 하나). 테스트 계정 사진이 아니면 없는 식단처럼 404."""
         meal = await labelable_meals().get_or_none(id=meal_id)
         if meal is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MEAL_NOT_FOUND_DETAIL)
-        food = None
-        if data.food_id is not None:
-            food = await self._foods.get(data.food_id)
-            if food is None:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=FOOD_NOT_FOUND_DETAIL)
+        # 이름이 18종과 같으면 그 음식 (서버가 정해서 이름과 음식이 어긋나게 저장되지 않음)
+        food = await self._foods.get_by_model_label(data.name)
         # 두 사람이 동시에 달아도 한 행 (update_or_create가 잠그고 고름)
         label, _ = await MealLabel.update_or_create(
-            defaults={"name": data.name, "food_id": data.food_id, "labeled_by_id": admin.id}, meal_id=meal_id
+            defaults={"name": data.name, "food_id": food.id if food else None, "labeled_by_id": admin.id},
+            meal_id=meal_id,
         )
         return label_body(label, food)
 
 
 def labelable_meals() -> QuerySet[Meal]:
-    """라벨링 대상 : 테스트 계정의 분석 끝난 식단."""
-    return Meal.filter(user__email__iendswith=TEST_EMAIL_DOMAIN, status__in=LABELABLE_STATUSES)
+    """라벨링 대상 : 테스트 계정의 분석 끝난 식단. 사진 없는 행(데모 시드 등)은 볼 게 없어서 뺌."""
+    return Meal.filter(user__email__iendswith=TEST_EMAIL_DOMAIN, status__in=LABELABLE_STATUSES).exclude(image_url="")
 
 
 def top_candidates(meal: Meal) -> list[dict[str, Any]]:
@@ -88,7 +105,7 @@ def top_candidates(meal: Meal) -> list[dict[str, Any]]:
 
 def meal_item(meal: Meal, image_url: str, foods: dict[int, Food], label: MealLabel | None) -> dict[str, Any]:
     candidates = [
-        {"food_id": c["food_id"], "name": foods[c["food_id"]].model_label, "score": c["score"]}
+        {"food_id": c["food_id"], "name": foods[c["food_id"]].display_name, "score": c["score"]}
         for c in top_candidates(meal)
         if c["food_id"] in foods  # foods에서 빠진 후보는 건너뜀 (10-4와 같음)
     ]
@@ -100,7 +117,7 @@ def meal_item(meal: Meal, image_url: str, foods: dict[int, Food], label: MealLab
         "status": meal.status,
         "model_version": meal.model_version,
         "candidates": candidates,
-        "chosen_food": None if chosen is None else {"id": chosen.id, "name": chosen.model_label},
+        "chosen_food": None if chosen is None else {"id": chosen.id, "name": chosen.display_name},
         # 사용자가 고른 음식이 모델 1위와 다르면 모델이 틀렸을 가능성이 큼 → 먼저 볼 사진
         "mismatch": chosen is not None and bool(candidates) and candidates[0]["food_id"] != chosen.id,
         "label": None if label is None else label_body(label, foods.get(label.food_id) if label.food_id else None),
@@ -110,6 +127,6 @@ def meal_item(meal: Meal, image_url: str, foods: dict[int, Food], label: MealLab
 def label_body(label: MealLabel, food: Food | None) -> dict[str, Any]:
     return {
         "name": label.name,
-        "food": None if food is None else {"id": food.id, "name": food.model_label},
+        "food": None if food is None else {"id": food.id, "name": food.display_name},
         "labeled_at": label.updated_at,
     }

@@ -1,12 +1,12 @@
 #!/bin/bash
-# 운영 서버(EC2)에 음식 18종 시드(foods)를 넣는 맥 쪽 스크립트 (scripts/seed_foods.py, REQ-FOOD-002)
+# 운영 서버(EC2)에 음식 시드(foods, 분류 모델 18종·검색용 음식)를 넣는 맥 쪽 스크립트 (scripts/seed_foods.py, REQ-FOOD-002)
 #
 # 이 스크립트는 파일을 올리고 서버 스크립트를 부르는 얇은 전달 역할만 함.
 # 검증·dry-run·요약·APPLY 승인·저장·정리는 모두 서버 쪽 seed_foods_on_server.sh가 맡음.
 #
 # 실행 (레포 루트, 맥 터미널에서 직접. PyCharm 실행 창·파이프·stdin 실행은 막힘):
 #   ./scripts/seed_foods_remote.sh
-#   - 질문: SSH 키 파일명(~/.ssh/ 아래 파일 이름만), EC2 IP(IPv4), CSV 경로(foods_seed_YYYYMMDD.csv)
+#   - 질문: SSH 키 파일명(~/.ssh/ 아래 파일 이름만), EC2 IP(IPv4), CSV 경로(foods_seed_YYYYMMDD.csv 또는 foods_search_YYYYMMDD.csv, 뒤에 _v2 가능)
 #   - 비밀번호는 묻지 않음. DB 접속은 서버 컨테이너 설정을 그대로 씀
 #
 # 준비물:
@@ -47,7 +47,9 @@ readonly REMOTE_PROJECT_DIR="~/project"
 readonly RUN_DIR_PREFIX="seed_foods_run_"
 readonly KEY_NAME_REGEX='^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$'
 readonly IPV4_REGEX='^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$'
-readonly CSV_NAME_REGEX='^foods_seed_([0-9]{8})\.csv$'
+# 서버 스크립트(seed_foods_on_server.sh)의 CSV_NAME_REGEX와 같게 유지 (날짜는 2번째 괄호)
+readonly CSV_NAME_REGEX='^foods_(seed|search)_([0-9]{8})(_v[0-9]+)?\.csv$'
+readonly CSV_NAME_FORMAT_TEXT="foods_seed_YYYYMMDD.csv 또는 foods_search_YYYYMMDD.csv (뒤에 _v2처럼 버전 가능)"
 readonly RUN_ID_REGEX='^[0-9]{8}_[0-9]{6}_[0-9a-f]{6}$'
 readonly SHA256_REGEX='^[0-9a-f]{64}$'
 readonly COMMIT_REGEX='^[0-9a-f]{40}$'
@@ -205,9 +207,9 @@ validate_csv() {
   fi
   csv_name=$(basename -- "$csv_input")
   if [[ ! "$csv_name" =~ $CSV_NAME_REGEX ]]; then
-    fail "$EXIT_PRECHECK_FAILED" "CSV 파일명은 foods_seed_YYYYMMDD.csv 형식이어야 해요: $csv_name"
+    fail "$EXIT_PRECHECK_FAILED" "CSV 파일명은 $CSV_NAME_FORMAT_TEXT 형식이어야 해요: $csv_name"
   fi
-  if ! is_real_yyyymmdd "${BASH_REMATCH[1]}"; then
+  if ! is_real_yyyymmdd "${BASH_REMATCH[2]}"; then
     fail "$EXIT_PRECHECK_FAILED" "CSV 파일명의 날짜가 달력에 없어요: $csv_name"
   fi
   # scp가 'a:b'를 원격 주소로 읽지 않게 절대 경로로 바꿈

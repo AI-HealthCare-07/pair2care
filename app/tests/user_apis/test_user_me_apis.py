@@ -27,6 +27,7 @@ class TestUserMeApis(TestCase):
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["email"] == email
         assert response.json()["nickname"] == "내정보테스터"
+        assert response.json()["admin_role"] is None  # 일반 회원 (api.md 2-5, 백오피스 링크용)
 
     async def test_update_user_me_success(self):
         # 사용자 등록 및 로그인

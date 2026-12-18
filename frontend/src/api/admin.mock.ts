@@ -5,12 +5,13 @@ import type {
   AdminMealItem,
   AdminMealLabel,
   AdminMealList,
+  AdminSummary,
   FoodCandidateItem,
   FoodNutrition,
   LabeledFilter,
   MealLabelBody,
 } from './admin'
-import { MealApiError } from './meals'
+import { MealApiError, type Food } from './meals'
 
 const PAGE_SIZE = 4
 const wait = (ms = 250) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -69,15 +70,15 @@ export async function listAdminMeals(labeled: LabeledFilter, beforeId?: number |
   }
 }
 
-export async function putMealLabel(mealId: number, body: MealLabelBody, foodName?: string): Promise<AdminMealLabel> {
+export async function putMealLabel(mealId: number, body: MealLabelBody, food?: Food): Promise<AdminMealLabel> {
   await wait()
   const name = body.name.trim()
-  if (!name || name.length > 50) throw new MealApiError(422, '요청을 처리하지 못했어요.')
+  if (!name || name.length > 50 || name.includes('/')) throw new MealApiError(422, '요청을 처리하지 못했어요.')
   const item = items.find((row) => row.meal_id === mealId)
   if (!item) throw new MealApiError(404, '식단 기록을 찾을 수 없어요.')
   const label: AdminMealLabel = {
     name,
-    food: body.food_id === null ? null : { id: body.food_id, name: foodName ?? name },
+    food: food ? { id: food.id, name: food.model_label ?? food.name } : null,
     labeled_at: new Date().toISOString(),
   }
   items = items.map((row) => (row.meal_id === mealId ? { ...row, label } : row))
@@ -98,6 +99,18 @@ let candidates: FoodCandidateItem[] = [
     },
   },
 ]
+
+export async function getAdminSummary(): Promise<AdminSummary> {
+  await wait()
+  const unlabeled = items.filter((item) => item.label === null)
+  return {
+    unlabeled_meals: unlabeled.length,
+    mismatch_meals: unlabeled.filter((item) => item.mismatch).length,
+    labeled_meals: items.length - unlabeled.length,
+    food_candidates: candidates.length,
+    candidates_without_nutrition: candidates.filter((c) => c.nutrition === null).length,
+  }
+}
 
 export async function listFoodCandidates(): Promise<FoodCandidateItem[]> {
   await wait()

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { MealCandidate, MealDetail } from '../../api/meals'
-import { fromCandidate, PICK_FIRST_HINT, PICK_FROM_LIST_HINT, saveState, searchMissingText, selectedChoice, showSaveArea } from './mealPick'
+import type { Food, MealCandidate, MealDetail } from '../../api/meals'
+import { fromCandidate, fromFood, PICK_FIRST_HINT, PICK_FROM_LIST_HINT, saveState, searchMissingText, selectedChoice, showSaveArea } from './mealPick'
 
 describe('saveState', () => {
   it('고른 음식이 없으면 저장을 막고 먼저 누르라고 안내함', () => {
@@ -57,8 +57,29 @@ describe('selectedChoice', () => {
     expect(selectedChoice(null, { food: food(9, '짬뽕'), candidates })).toMatchObject({ food_id: 9, label: '짬뽕', kcal: null })
   })
 
+  it('저장한 검색용 음식(model_label이 null)을 다시 열어도 이름이 나옴', () => {
+    const pizza = { id: 19, name: '콤비네이션피자', model_label: null, serving_size: 200, serving_unit: 'G' } as MealDetail['food']
+    expect(selectedChoice(null, { food: pizza, candidates })).toMatchObject({ food_id: 19, label: '콤비네이션피자' })
+  })
+
   it('직접 누른 음식이 저장한 음식보다 먼저', () => {
     const picked = fromCandidate(candidates[0])
     expect(selectedChoice(picked, { food: food(2, '닭개장'), candidates })).toBe(picked)
+  })
+})
+
+describe('fromFood (검색해서 고른 음식)', () => {
+  const food = (name: string, model_label: string | null) =>
+    ({ id: 19, name, model_label, serving_size: 200, serving_unit: 'G', kcal: 548 }) as Food
+
+  it('검색용 음식은 name, 분류 음식은 model_label이 카드 이름', () => {
+    expect(fromFood(food('콤비네이션피자', null))).toEqual({
+      food_id: 19,
+      label: '콤비네이션피자',
+      serving_size: 200,
+      serving_unit: 'G',
+      kcal: 548,
+    })
+    expect(fromFood(food('게장_간장', '간장게장')).label).toBe('간장게장')
   })
 })

@@ -120,14 +120,6 @@
   text-decoration: none;
 }
 
-/* 불러오는 동안 자리만 잡는 회색 줄 */
-.home-placeholder {
-  display: block;
-  width: 40%;
-  border-radius: 8px;
-  background: var(--color-line);
-}
-
 /* 항상 두는 알림 문단(role=status)이 비어 있을 때: 화면·카드 간격에서는 빠지고 스크린리더 트리에는 남음 (display:none이면 안 읽힘) */
 .home-live:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
@@ -141,6 +133,11 @@
 .home-feedback__edit:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 4px; }
 
 /* S-27 마이 내 건강 정보 (최근 설문 답, 12/10) : 날짜는 제목 아래, 숫자 타일, 구분선 있는 표 줄, 카드 폭 접기 줄, 맨 아래 수정 줄 */
+/* 마이 제목 줄 : 관리자면 오른쪽에 백오피스 아이콘 */
+.my-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.my-header__admin { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--color-line); border-radius: 50%; background: var(--color-surface); color: var(--color-primary); }
+.my-header__admin:hover { border-color: var(--color-primary); }
+.my-header__admin:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .my-profile__head { display: grid; gap: 2px; }
 .my-profile__head .home-muted { margin: 0; font-size: 14px; }
 .my-profile__tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }

@@ -53,47 +53,50 @@ export default function FoodCandidateCard({ item, onSaved }: Props) {
         </span>
       </div>
 
-      <Input
-        label="식약처 식품코드"
-        value={form.mfds_code}
-        maxLength={100}
-        hint="식약처 통합식품영양성분DB(음식)의 식품코드. 값의 출처라 꼭 써 주세요"
-        onChange={(e) => change({ mfds_code: e.target.value })}
-      />
-
-      <div className="admin-food__serving">
+      {/* 저장 중에는 입력을 막음 : 응답 전에 바꾼 값에 "저장했어요"가 붙지 않게 (#484 CodeRabbit) */}
+      <fieldset className="admin-fieldset" disabled={busy}>
         <Input
-          label="1인분 양"
-          inputMode="decimal"
-          value={form.serving_size}
-          onChange={(e) => change({ serving_size: e.target.value })}
+          label="식약처 식품코드"
+          value={form.mfds_code}
+          maxLength={100}
+          hint="식약처 통합식품영양성분DB(음식)의 식품코드. 값의 출처라 꼭 써 주세요"
+          onChange={(e) => change({ mfds_code: e.target.value })}
         />
-        <div className="admin-food__unit" role="radiogroup" aria-label="1인분 단위">
-          {(['G', 'ML'] as const).map((unit) => (
-            <Chip
-              key={unit}
-              mode="radio"
-              className="admin-chip"
-              selected={form.serving_unit === unit}
-              onClick={() => change({ serving_unit: unit })}
-            >
-              {unit === 'G' ? 'g' : 'mL'}
-            </Chip>
-          ))}
-        </div>
-      </div>
 
-      <fieldset className="admin-food__nutrients">
-        <legend>1인분 영양값 (식약처에 값이 없으면 비워 두기)</legend>
-        {NUTRIENT_FIELDS.map((f) => (
+        <div className="admin-food__serving">
           <Input
-            key={f.key}
-            label={`${f.text} (${f.unit})`}
+            label="1인분 양"
             inputMode="decimal"
-            value={form.nutrients[f.key]}
-            onChange={(e) => change({ nutrients: { ...form.nutrients, [f.key]: e.target.value } })}
+            value={form.serving_size}
+            onChange={(e) => change({ serving_size: e.target.value })}
           />
-        ))}
+          <div className="admin-food__unit" role="radiogroup" aria-label="1인분 단위">
+            {(['G', 'ML'] as const).map((unit) => (
+              <Chip
+                key={unit}
+                mode="radio"
+                className="admin-chip"
+                selected={form.serving_unit === unit}
+                onClick={() => change({ serving_unit: unit })}
+              >
+                {unit === 'G' ? 'g' : 'mL'}
+              </Chip>
+            ))}
+          </div>
+        </div>
+
+        <fieldset className="admin-food__nutrients">
+          <legend>1인분 영양값 (식약처에 값이 없으면 비워 두기)</legend>
+          {NUTRIENT_FIELDS.map((f) => (
+            <Input
+              key={f.key}
+              label={`${f.text} (${f.unit})`}
+              inputMode="decimal"
+              value={form.nutrients[f.key]}
+              onChange={(e) => change({ nutrients: { ...form.nutrients, [f.key]: e.target.value } })}
+            />
+          ))}
+        </fieldset>
       </fieldset>
 
       <Button fullWidth loading={busy} onClick={save}>

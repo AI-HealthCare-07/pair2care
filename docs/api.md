@@ -140,8 +140,9 @@ S-04 · REQ-USER-002 · 로그인 필요 없음
 S-27 · REQ-USER-003
 **GET 응답 200**
 ```json
-{ "id": 3, "email": "minsu@example.com", "nickname": "민수", "gender": "MALE", "birthday": "1972-03-15", "has_health_profile": true, "region": "서울", "created_at": "2026-11-19T10:00:00+09:00" }
+{ "id": 3, "email": "minsu@example.com", "nickname": "민수", "gender": "MALE", "birthday": "1972-03-15", "has_health_profile": true, "region": "서울", "admin_role": null, "created_at": "2026-11-19T10:00:00+09:00" }
 ```
+- `admin_role` : 백오피스 역할 `SUPER_ADMIN`, `ADMIN`, `VIEWER`, 일반 회원은 `null` (14장, 12/17). 화면은 마이에 "백오피스" 링크를 보일지에만 씀. 막는 건 서버(14장 API의 403)
 **PATCH** `{ "nickname": "민수아빠" }` 또는 `{ "region": "경기" }`
 - 바꿀 수 있는 건 **`nickname`** (2~20자)과 **`region`** (날씨·미세먼지용 시·도, 11-7). `region`은 11-7의 17개 값 중 하나 또는 `null`(날씨 안 씀), 그 밖의 값은 422
 - `email`: 로그인 아이디라 바꾸지 않음 (1차)
@@ -1087,7 +1088,7 @@ S-14, S-10 "이걸로 챌린지 만들기"
 3. 초대 알림 생성 (알림 담당과 맞춤) — **아직 없음 (12/15)** : 알림 저장 모델·API가 아직 없어서 후속. 그 전까지 초대받은 사람은 8-9 목록(INVITED도 보임)에서 확인
 
 **응답 201** (12/16 정리, 모드마다 다름)
-- `SOLO` : `{ id, title, mode: "SOLO", times_per_week, starts_on, ends_on, status: "ACTIVE", participants: [나 1명 (user_id, nickname, status: JOINED, times_per_week, is_me: true)], my_checks: [], crisis_notice }`. 8-9 상세의 `challenge_template_id`·`my_started_on`·`ended_at`·`decision_required`는 **넣지 않음** (필요하면 8-9 상세를 다시 조회)
+- `SOLO` : `{ id, title, mode: "SOLO", times_per_week, starts_on, ends_on, status: "ACTIVE", participants: [나 1명 (user_id, nickname, status: JOINED, times_per_week, is_me: true)], my_checks: [], crisis_notice }`. 8-9 상세의 `challenge_template_id`·`my_started_on`·`ended_at`·`is_owner`·`decision_required`는 **넣지 않음** (필요하면 8-9 상세를 다시 조회)
 - `PAIR`·`GROUP` : 8-9 상세를 그대로 돌려줌 (참여자에 INVITED 포함) + `crisis_notice: null` (위기 표현이면 아래처럼 만들지 않아서 늘 null)
 
 **위기 표현 (REQ-NFR-015, 12/4 지연 결정)**: 사용자가 직접 쓴 `title`에 자해·자살 표현이 있으면 (6-1과 같은 서버 키워드 목록, 템플릿 제목은 검사 안 함)
@@ -1164,11 +1165,11 @@ POST /api/v1/challenges/{id}/leave
     { "user_id": 7, "nickname": "현영", "status": "JOINED", "times_per_week": 2, "is_me": false }
   ],
   "my_checks": ["2026-11-24", "2026-11-26"],
-  "decision_required": false
+  "is_owner": true, "decision_required": false
 }
 ```
 - 상세 `participants[].times_per_week`는 각자의 주간 목표 횟수 (같은 챌린지 참여자에게 공개, 8장 공통 원칙·REQ-PAIR-003)
-- 상세 `is_owner`는 **아직 응답에 없음 (구현 예정)**. 목록 항목에만 있음 → 아래 "상세 `is_owner`"
+- `is_owner`는 목록과 상세가 같은 값 → 아래 "상세 `is_owner`"
 - 화면 순서(11/19 결정): **"이번 주 N회·누적" 먼저, 연속은 아래**
 - `challenge_template_id`: 어느 기본 습관(8-1)으로 만들었는지, 직접 만들었으면 null. S-13 "해 볼 수 있는 챌린지"에서 진행 중인 습관을 뺄 때 씀 (12/4)
 - 연속 = **목표를 채운 주가 몇 주 연속인지**(`streak_weeks`, 11/19 확정). 이번 주는 진행 중이라 지난주까지로 셈
@@ -1190,7 +1191,7 @@ POST /api/v1/challenges/{id}/leave
 - **7-3 요약 카드 `challenge`도 같은 기준** (현영 #354 리뷰) : 지금은 `status = ACTIVE`만 보고 목표를 더해서 종료일 지난 챌린지가 분모에 남음. 종료일 지난 것은 빼되, **그 주 월요일 이후에 끝난 챌린지는 그 주까지는 넣음** (월~끝난 날 체크는 진짜 기록이라, 끝난 날은 `ended_at` 날짜, 없으면 `ends_on`). 서버 7-3은 현영
 - 8-8 `end`는 SOLO부터 먼저 만들었고(#408), 12/15부터 8-7이 PAIR·GROUP도 만듦. end는 여전히 JOINED가 나 혼자일 때만 (1:1에서 짝꿍이 빠진 뒤 남은 사람의 종료 포함). 끝내면 `ENDED`와 `ended_at`, 다음 조회부터 `PAST`로 감
 - 상세 `decision_required` (12/15) : 목록과 같은 값 (8-8 "남은 사람이 고르기")
-- 상세 `is_owner` (12/14 초안, **구현 예정** : 지금 상세 응답에는 없고 목록 항목에만 있음) : 목록과 같은 값(`created_by`가 나인지). 상세 화면이 "챌린지 끝내기", "챌린지 삭제" 버튼을 호스트에게만 보여 줄 때 씀. 버튼은 같이 하는 사람이 없을 때만, 삭제는 체크가 0개일 때만 보이고, 아니면 끝내기만 보임
+- 상세 `is_owner` (12/14 초안, 12/17 구현) : 목록과 같은 값(`created_by`가 나인지). 초대받은 사람은 수락 전후 모두 false, `continue-solo`를 고른 사람은 호스트가 되어 true. 상세와 같은 본문을 주는 `join`, `end`, `continue-solo`, 8-7 PAIR·GROUP 응답에도 있음. 1:1에서 짝꿍이 빠져 고르는 중(`decision_required: true`)이면 false여도 `end`를 쓸 수 있음(8-8). 상세 화면이 "챌린지 끝내기", "챌린지 삭제" 버튼을 호스트에게만 보여 줄 때 씀. 버튼은 같이 하는 사람이 없을 때만, 삭제는 체크가 0개일 때만 보이고, 아니면 끝내기만 보임
 - ERD : `challenges.ended_at` DATETIME null 추가 (8-8 end에서만 채움, 기간 만료는 채우지 않음)
 
 ### 8-10. 완료 체크 (S-12, S-15)
@@ -1246,8 +1247,9 @@ S-17 · 11/19 결정 "함께 채운 칸 ÷ 전체 칸"
 S-21(식단 기록), S-22(음식 고르기), S-23(영양 결과) · REQ-FOOD-001~003, NFR-005 · **P2** (식단이 없어도 핵심 흐름은 돌아가야 함, NFR-009)
 
 - 사진 분류는 몇 초 걸려서 **`202 + task_id` → AI 워커 → SSE** (공통 규칙). 나머지는 동기 처리
-- 음식 목록은 `foods` 18행 (한 음식에 한 행, 냉면 = 물냉면, 순두부찌개 = 해물). 영양값은 식약처 OpenAPI로 미리 받아 둔 **1인분 값**
+- 음식 목록은 `foods` (한 음식에 한 행) : 사진 분류 모델이 아는 18종(냉면 = 물냉면, 순두부찌개 = 해물) + 직접 검색으로만 고르는 **검색용 음식**(250종 예정, 12/17). 영양값은 모두 식약처 자료로 미리 받아 둔 **1인분 값**
 - 1차 모델은 18종 중 하나로만 답함. 목록에 없는 음식은 직접 검색(10-8)으로 고름
+- **`model_label`은 null일 수 있음** (12/17, 10-3·10-4의 `food`와 10-8) : 검색용 음식은 분류 모델 클래스가 없어 null. 화면 이름은 `model_label`이 있으면 그것, 없으면 `name`. 둘은 다를 수 있음 (`닭개장` / `육개장_간편조리세트_닭개장`). 10-4 `candidates`는 모델이 답한 음식이라 늘 있음
 
 ### 10-1. 사진 올리기 `POST /api/v1/meals` → 202 / 503
 S-21 · REQ-FOOD-001
@@ -1440,7 +1442,7 @@ S-21 · REQ-FOOD-001
   - `date`는 필수. 없거나 날짜가 아니면 422 (FastAPI 기본). 하루 범위를 만들 수 없는 끝 날짜(`9999-12-31`, `0001-01-01`)도 같은 모양의 422 (`loc: ["query", "date"]`). 그날 KST 0시 이상 다음 날 0시 미만, 내 식단만
   - `eaten_at`이 같으면 `id` 순. 분석 중(PENDING·PROCESSING)·실패(FAILED)·고르기 전 식단도 모두 넣음. 음식을 고르기 전이면 `food`·`nutrients`는 null
   - `daily_total`은 영양값 6개를 늘 채움 : 음식을 고른 식단만 더하고 null은 0으로, 소수 첫째 자리(0.05 올림). 고른 식단이 없으면 모두 0.0 (프론트 계약상 null 아님)
-  - `food`는 `{ id, name, model_label }`. 음식 요약은 한 번에 조회 (식단 수만큼 조회하지 않음)
+  - `food`는 `{ id, name, model_label }` (`model_label`은 검색용 음식이면 null). 음식 요약은 한 번에 조회 (식단 수만큼 조회하지 않음)
   - `image_url`은 아래 "사진 저장소"와 같음 (조회마다 만든 서명 URL)
 
 **응답 200**
@@ -1500,7 +1502,7 @@ S-22, S-23 · REQ-FOOD-001~003
 }
 ```
 - `candidates`: `COMPLETED`일 때 확률 높은 순 5개, 그 전·`FAILED`면 null. `score`는 0~1 (소수 셋째 자리)
-- `food`: 고르기 전엔 null. 고른 뒤엔 `foods` 행 요약 `{ id, name, model_label, serving_size, serving_unit }`
+- `food`: 고르기 전엔 null. 고른 뒤엔 `foods` 행 요약 `{ id, name, model_label, serving_size, serving_unit }` (`model_label`은 검색용 음식이면 null)
 - 화면은 S-22에서 후보를 미리 선택하지 않음. 사용자가 직접 누른 음식만 10-5로 저장하고, 이미 저장한 식단은 저장한 `food`가 선택된 채 열림 (12/16, 5주차 멘토링)
 - 후보마다 `foods`의 1인분 값을 붙여 응답함 (`serving_size`, `serving_unit`, `kcal`). DB의 `candidates`에는 `food_id`·`score`만 저장하고 응답할 때 붙임 → S-22에서 고르기 전에도 "1인분 797mL · 390kcal"을 보여 주고, 저장 기본값은 `portion` 1.0
 - `feedback`: 음식을 고른 뒤에만 채움 (10-9)
@@ -1513,7 +1515,7 @@ S-22 · REQ-FOOD-001·002
 | 필드 | 규칙 |
 |---|---|
 | food_id | `foods`에 있는 id. 없으면 404. 후보 5개 밖의 음식(직접 검색)도 가능 |
-| portion | 0.5 / 1.0 / 1.5만. 아니면 422 |
+| portion | 0.5 / 1.0 / 1.5 / 2.0 / 3.0만 (2.0·3.0은 12/17 추가). 아니면 422 |
 | eaten_at | 선택. 10-1과 같은 규칙 |
 | 공통 | 보낸 필드만 바꿈. 음식을 고른 적 없는데 `portion`만 보내면 409 `"음식을 먼저 골라 주세요."` |
 
@@ -1544,8 +1546,9 @@ C-02 · REQ-FOOD-001, NFR-005
 
 ### 10-8. 음식 목록·검색 `GET /api/v1/foods?q=국수`
 S-22 "목록에 없어요" · REQ-FOOD-001·002
-- `q` 없으면 18행 전부, 있으면 `name`·`model_label` 부분 일치. 18행이라 커서 없이 전부 줌
-- 영양값은 **1인분 기준**, `serving_unit`은 `G` / `ML` (18행 중 10행이 mL)
+- `q` 없으면 `foods` 전부, 있으면 `name`·`model_label` 부분 일치. 수백 행이라 커서 없이 전부 줌 (18종 + 검색용 음식, 12/17)
+- 검색용 음식은 `model_label`이 null이라 `name`으로만 찾음. 예: `{ "id": 19, "name": "콤비네이션피자", "model_label": null, ... }`
+- 영양값은 **1인분 기준**, `serving_unit`은 `G` / `ML`
 
 **응답 200**
 ```json
@@ -1982,7 +1985,7 @@ S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatb
 }
 ```
 - `question` : 1~300자 (앞뒤 공백 뗀 뒤). 넘거나 비면 422
-- `history` : 최근 3턴까지, 오래된 것부터. `question` 300자, `answer` 500자까지 (받은 `answer`를 그대로 넣음. LLM 답 300자 뒤에 `not_counted` 문장이 붙을 수 있어서 넉넉히). 없으면 `[]` (생략 가능)
+- `history` : 최근 3턴까지, 오래된 것부터. `question` 300자, `answer` 500자까지 (13-2 `answer`가 아니라 `history_answer`를 넣음, #498. 500자는 예전 답을 그대로 넣던 때 정한 한도). 없으면 `[]` (생략 가능)
   - **[제안] 최근 3턴은 화면이 보냄** (공통 틀 8절 "화면이 보내기 vs Redis TTL" 중 화면). 워커가 여러 대라도 상태를 안 나눠 가져도 되고, 새로 고침하면 대화가 비는 것도 "저장 안 함"과 맞음
   - `history`는 LLM 문맥으로만 씀: 4단계(Tool 고르기)와 8단계(답 쓰기)에 넣음. "그럼 어제는?" 같은 이어 묻기를 처리하려는 것. 3단계 의도 분류는 이번 질문만 봄 (짧은 이어 묻기가 범위 밖으로 걸리는지는 의도 분류 재측정 질문에 넣어 확인, 현지 리뷰)
   - 숫자 대조는 **이번 턴 Tool의 facts만** 봄 (공통 틀 4절 1번) → 화면이 `answer`를 바꿔 보내도 그 숫자는 답에 못 씀. 단 4절 3번의 안 보는 숫자(날짜, 시각, "2끼"처럼 단위가 붙은 숫자)는 이력에서 옮겨 와도 대조로 못 막음 (CodeRabbit 리뷰)
@@ -2001,7 +2004,7 @@ S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatb
 
 **응답 200 (위기 표현)** — 13-2의 `COMPLETED` 본문과 같은 모양, `task_id`는 `null`
 ```json
-{ "task_id": null, "status": "COMPLETED", "answer": "<CRISIS_NOTICE 문구>", "hold_reason": "crisis", "tools": [], "log_type": null }
+{ "task_id": null, "status": "COMPLETED", "answer": "<CRISIS_NOTICE 문구>", "hold_reason": "crisis", "tools": [], "log_type": null, "history_answer": null }
 ```
 
 ### 13-2. 답 받기 `GET /api/v1/chat/answers/{task_id}` → 200 / 404 ⚕️
@@ -2021,7 +2024,8 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
   "answer": "12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.\n분석 중인 1끼는 합계에 안 들어갔어요.",
   "hold_reason": null,
   "tools": ["meal_record"],
-  "log_type": null
+  "log_type": null,
+  "history_answer": "12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요."
 }
 ```
 | 필드 | 값 |
@@ -2031,6 +2035,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | `hold_reason` | 통과면 `null`. 멈추면 공통 틀 7절의 7가지 중 하나 (`crisis`, `prompt_attack`, `out_of_scope`, `medical`, `no_evidence`, `answer_check_failed`, `llm_error`). 화면은 `crisis`일 때만 109 카드 모양으로 바꾸고, 나머지는 `answer`를 그대로 보여 줌 |
 | `tools` | 이번 턴에 부른 Tool 이름 (0~2개). 화면에 글자로 보여 주지는 않고, 마지막 답 아래 다음 행동 버튼(근거 화면, 기록하러 가기, 꼬리 질문)을 고르는 데 씀 (12/16, `frontend/src/components/chat/nextActions.ts`). 디버깅과 화면 테스트에도 씀 |
 | `log_type` | 기록 Tool(`record_review`)을 한 종류로 불렀으면 그 종류(`BLOOD_PRESSURE`, `BLOOD_GLUCOSE`, `STEPS`, `WEIGHT`, `ALCOHOL`, `EXERCISE`, `CONDITION`), 아니면 `null`. 기록이 없어 `no_evidence`여도 내려 줌. 화면이 "기록하러 가기", "기록 탭에서 보기"를 그 기록 화면으로 바로 보내는 데 씀 (12/17, #448 후속). 값은 서버 기록 종류 그대로이고, 화면이 기록 화면 주소(`/records/blood-pressure`처럼 소문자 하이픈)로 바꿔서 씀. `CONDITION`은 기록 화면이 없어서 화면이 정함. 여러 종류를 한 번에 봤거나 다른 Tool만 불렀으면 `null`. 한 턴에 `record_review`를 다른 종류로 두 번 부르면 **첫 종류만** 들어감. 배포 전에 저장된 답도 `null` |
+| `history_answer` | 다음 질문 13-1 `history`에 `answer` 대신 넣을 답 (#498). 통과면 LLM이 쓴 답만(뒤에 붙은 `not_counted`, 기록 없음 문장, 설문 진단 같은 서버 글은 뺌). `out_of_scope`, `medical`은 고정 문장 그대로. `no_evidence`, `answer_check_failed`는 서버가 DB 값으로 쓴 글이라 `"(앱이 저장된 값으로 바로 보여 준 답이라 내용은 넣지 않았어요)"` 한 줄(질문은 남겨 이어 묻기 문맥 유지). `crisis`, `prompt_attack`, `llm_error`, `PENDING`, `FAILED`, 배포 전 답은 `null`이고 화면은 그 턴을 history에서 뺌. 이유 : 설문 전체, 진단, 임신 여부(설문 Tool 서버 글)처럼 LLM에 보내지 않은 건강 정보가 다음 턴 툴 콜링, 답 쓰기로 외부 LLM에 넘어가지 않게 |
 
 - `FAILED` : 워커 오류(재시도 3번 실패). `answer`는 `null`, 화면은 "지금은 답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요."를 직접 보여 줌. 다시 묻기는 13-1을 새로 부름 (`FAILED`는 하루 횟수에서 빠짐)
 - 응답에 Tool facts, 숫자 대조 결과, 근거 글은 넣지 않음
@@ -2083,8 +2088,19 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
   - 세 역할 모두 건강정보 원본(설문, 검진, 예측)은 보지 않음
 - 어떤 사진 : **팀 테스트 계정**(이메일이 `@example.com`으로 끝남, 대소문자 무관, `scripts/export_feedback.py`와 같은 기준)의 식단 중 분석이 끝난 것(`COMPLETED`, `FAILED`)만. 12/17 결정 : 가입 동의 문구가 설문과 검진까지라 실제 회원 식단 사진은 동의 범위 밖. 가입 동의 개편 뒤 실제 회원 사진을 넣을지 다시 정함
 - 응답에 회원 id, 닉네임, 이메일은 없음 (사진과 식단 id만). 사진 주소는 10-3과 같은 10분 서명 URL
-- 18종(`foods`)에 없는 음식도 쌓이게 정답은 이름 글자로, 18종에 있으면 `food_id`도 같이 저장
-- 응답의 음식 `name`은 `foods.model_label`(화면에 보이는 이름, 10-8 직접 검색과 같음)
+- 18종에 없는 음식도 쌓이게 정답은 이름 글자로 받음. 이름이 18종 `model_label`과 같으면 서버가 그 `food_id`도 같이 저장 (화면이 따로 보내지 않음, 이름과 음식이 어긋나지 않게). 검색용 음식(`model_label` null)은 이름이 같아도 연결하지 않음
+- 응답의 음식 `name`은 화면에 보이는 이름 : `foods.model_label`, 검색용 음식이면 `foods.name` (10장과 같음)
+
+### 14-0. 백오피스 요약 `GET /api/v1/admin/summary` → 200 / 403
+
+어드민 메인(`/admin`) 숫자 카드. 개수만이라 세 역할(`SUPER_ADMIN`, `ADMIN`, `VIEWER`) 모두 볼 수 있음 (조회 관리자 = 개인을 알 수 없는 집계). 일반 회원은 403
+
+```json
+{ "unlabeled_meals": 12, "mismatch_meals": 3, "labeled_meals": 40, "food_candidates": 5, "candidates_without_nutrition": 2 }
+```
+- `unlabeled_meals`, `labeled_meals` : 14-1과 같은 대상(팀 테스트 계정의 분석 끝난 식단)에서 라벨 없는 것, 있는 것
+- `mismatch_meals` : 라벨 없는 것 중 사용자가 고른 음식이 모델 1위와 다른 것 (14-1 `mismatch`와 같은 기준, 먼저 볼 사진)
+- `food_candidates`, `candidates_without_nutrition` : 14-3 목록의 개수와 그중 영양 정보가 없는 것
 
 ### 14-1. 라벨링할 사진 목록 `GET /api/v1/admin/meals?labeled=unlabeled&before_id=` → 200 / 403
 
@@ -2117,10 +2133,10 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 ### 14-2. 정답 라벨 달기, 고치기 `PUT /api/v1/admin/meals/{meal_id}/label` → 200 / 403 / 404 / 422
 
 ```json
-{"name": "쫀득이", "food_id": null}
+{"name": "쫀득이"}
 ```
 
-- `name` : 앞뒤 공백을 빼고 1~50자 (아니면 422). `food_id` : 18종에 있으면 그 id, 없으면 null (없는 id면 404 `음식을 찾을 수 없어요.`)
+- `name` : 앞뒤 공백을 빼고 1~50자, `/`는 안 됨 (14-4 주소에 이름이 들어가서. 아니면 422). 예전 화면이 `food_id`를 보내도 무시함
 - 사진 하나에 라벨 하나. 다시 보내면 덮어쓰고 단 사람(`labeled_by`)도 바뀜
 - 테스트 계정이 아닌 사람 사진, 분석 중인 사진, 없는 식단은 404 `식단 기록을 찾을 수 없어요.`
 - 응답 : 14-1의 `label`과 같은 모양
@@ -2128,7 +2144,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 ### 14-3. 새 음식 후보 목록 `GET /api/v1/admin/food-candidates` → 200 / 403
 
 - 12/17 결정 : 영양 정보는 사진마다가 아니라 **음식마다 한 번**, 식약처 식품코드로 출처를 남김 (`food_candidates`)
-- 사진 라벨 중 18종 밖 이름(`food_id`가 null, 18종 `model_label`과 같은 이름은 뺌)을 이름마다 묶어 사진 수와 영양 정보를 줌. 사진 많은 순, 같으면 이름 순. 개수만 주므로 회원 정보 없음
+- 사진 라벨 중 18종 밖 이름(`food_id`가 null, 18종 `model_label`과 같은 이름은 뺌, 검색용 음식 이름은 18종이 아니라 후보에 나옴)을 이름마다 묶어 사진 수와 영양 정보를 줌. 사진 많은 순, 같으면 이름 순. 개수만 주므로 회원 정보 없음
 
 ```json
 {"items": [
@@ -2181,7 +2197,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | 16 | 식단 사진 형식·크기 | ✅ 11/23 확정: jpg / png / webp, 최대 10MB. 아이폰 HEIC는 프론트에서 jpg로 바꿔 올림 (10-1) | — |
 | 17 | 식단 피드백 하루 기준량·판단 기준 (10-9) | ✅ 11/20 확정: 식약처 1일 기준치(나트륨 2,000mg·당류 100g·탄수화물 324g, 2,000kcal), 질환별 값 차이 없음, 강조는 설문 진단 "예"만, `level` = 끼니 `meal_percent` 33.3 이상·이 끼니까지 누적 `percent` 100.0 초과(소수 첫째 자리로 만든 뒤 비교, 11/26), 부족 안내 없음 | 전원(식단 여현지) |
 | 18 | 식단 재분류 횟수 제한 (10-6) | ✅ 11/19 확정: `retry_count` 3 이상이면 429 (누적 기준, 컬럼 추가 없음). 처음 분석 포함 3번 = 다시 분석은 2번, 문구 "분석은 3번까지" | — |
-| 19 | 목록에 없는 음식 (10-8) | ✅ 11/30 확정: 1차는 `foods` 18행 안에서만 검색 (S-22 "목록에 없어요" → 10-8). 18종 밖 음식은 영양값을 만들지 않음(추정·LLM으로 채우지 않음). 식약처 API 실시간 검색은 호출 한도·캐시 문제로 1차 범위 밖 | — |
+| 19 | 목록에 없는 음식 (10-8) | ✅ 11/30 확정: 1차는 `foods` 18행 안에서만 검색 (S-22 "목록에 없어요" → 10-8). 18종 밖 음식은 영양값을 만들지 않음(추정·LLM으로 채우지 않음). 식약처 API 실시간 검색은 호출 한도·캐시 문제로 1차 범위 밖. **12/17 확대**: 식약처 자료에서 뽑은 검색용 음식(250종 예정, 여현지 CSV)을 `foods`에 `model_label` null로 더 넣어 검색 범위를 넓힘. 영양값을 만들지 않는 원칙은 그대로 | — |
 | 20 | 공통 SSE 명세 | ✅ 11/19 확정(#41): 연결 하나(`GET /api/v1/events`), 티켓 인증(30초 1회용), 이벤트 `notification` / `task` (12-6). 10-2 식단 분류 결과도 이 연결로 받음 | — |
 | 21 | 식단 비전 LLM 보조 (REQ-FOOD-001) | ✅ 11/30 확정: 1차는 비전 LLM 보조 없이 DINOv3 분류만. 근거: 같은 테스트 539장에서 Gemma 4 E2B 제로샷 top-1 0.186 (DINOv3 0.853), 18종 밖 12종 이름 맞히기 최고 0.175 → 18종 밖 음식은 "목록에 없어요"(10-8, 정할 것 19)로. 1차 S-22는 확률과 상관없이 후보 5개 + "목록에 없어요"를 항상 보여 줌(확률 안내 없음). 확률이 낮을 때 안내를 더할지는 S5 실제 모델 연결 뒤 실제 사진으로 보고 정함 | — |
 | 22 | 필수 동의·철회 (2-1·2-6) | 이용약관·개인정보·민감정보 3종 모두 필수, 하나라도 철회하려면 탈퇴로 진행 (건강정보 없이 쓸 수 있는 기능이 없어서). 11/27 선택 동의 `MODEL_IMPROVEMENT` 추가: 가입 때 선택, 마이에서 켜기·끄기 (#148) | 전원 |

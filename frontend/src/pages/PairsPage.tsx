@@ -17,10 +17,12 @@ import {
 } from '../api/pairs'
 import Button from '../components/common/Button'
 import ComingSoon from '../components/common/ComingSoon'
+import { useConfirm } from '../components/common/useConfirm'
 import { PairIcon } from '../components/common/NavIcons'
 import { copyText, copyWhenReady } from '../pair/copyText'
 import { INDEX_NAME } from '../prediction/labels'
 import '../components/pair/pair.css'
+import Skeleton from '../components/common/Skeleton'
 
 // 짝꿍 목록과 보낸 초대는 따로 불러옴 : 하나가 실패해도 다른 쪽의 끊기, 취소 버튼은 남게 (#283 CodeRabbit)
 type Load = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; items: Pair[] }
@@ -44,6 +46,7 @@ export default function PairsPage() {
 }
 
 function Pairs() {
+  const [ask, confirmDialog] = useConfirm()
   const [partners, setPartners] = useState<Load>({ kind: 'loading' })
   const [sent, setSent] = useState<Load>({ kind: 'loading' })
   const [reloadKey, setReloadKey] = useState(0)
@@ -127,7 +130,7 @@ function Pairs() {
         // 남은 사람이 고르는 건 8-8이 생긴 뒤라 짝꿍 챌린지가 열릴 때만 안내
         (isPairChallengeEnabled ? ' 함께하던 챌린지는 남은 사람이 계속할지 고르게 돼요.' : '')
       : '이 초대를 취소할까요? 보낸 링크는 더 이상 쓸 수 없어요.'
-    if (!window.confirm(question)) return
+    if (!(await ask({ message: question, confirmLabel: pair.partner ? '해제하기' : '초대 취소', cancelLabel: '그대로 두기' }))) return
     setMessage(null)
     // 이 초대 링크는 더 못 씀 (취소, 그사이 수락, 이미 없음) : 띄워 둔 링크와 늦게 끝난 복사 실패를 같이 치움 (#338 CodeRabbit 리뷰)
     const dropInvite = () => {
@@ -185,7 +188,7 @@ function Pairs() {
         <input className="pair-link" readOnly value={failedCopy} aria-label="초대 링크" onFocus={(event) => event.currentTarget.select()} />
       )}
 
-      {partners.kind === 'loading' && <p role="status">짝꿍 목록을 불러오고 있어요.</p>}
+      {partners.kind === 'loading' && <Skeleton card label="짝꿍 목록을 불러오고 있어요." lines={[45, 70]} />}
       {partners.kind === 'error' && (
         <div className="pair-card">
           <p className="pair-alert" role="alert">
@@ -261,7 +264,7 @@ function Pairs() {
         </div>
       </div>
 
-      {sent.kind === 'loading' && partners.kind !== 'loading' && <p role="status">보낸 초대를 불러오고 있어요.</p>}
+      {sent.kind === 'loading' && partners.kind !== 'loading' && <Skeleton card label="보낸 초대를 불러오고 있어요." lines={[50, 30]} />}
 
       {sent.kind === 'error' && (
         <div className="pair-card">
@@ -307,6 +310,7 @@ function Pairs() {
           </ul>
         </div>
       )}
+      {confirmDialog}
     </section>
   )
 }
