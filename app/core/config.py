@@ -150,6 +150,11 @@ class Config(BaseSettings):
     SMTP_PASSWORD: SecretStr = SecretStr("")  # repr·로그에 값이 안 나오게
     MAIL_FROM_NAME: str = "Pair n Care"
 
+    # 웹 푸시 VAPID 키 (api.md 12-5). 값은 서버 .env에만. 비면 구독 API가 503("준비 중"), 발송은 건너뜀
+    VAPID_PUBLIC_KEY: str = ""
+    VAPID_PRIVATE_KEY: SecretStr = SecretStr("")  # repr·로그에 값이 안 나오게
+    VAPID_SUBJECT: str = ""  # mailto:운영 메일 또는 https://서비스 주소 (푸시 서비스가 연락처로 씀)
+
     @field_validator("FRONTEND_BASE_URL")
     @classmethod
     def check_frontend_base_url(cls, value: str) -> str:

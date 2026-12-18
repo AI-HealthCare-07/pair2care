@@ -1930,11 +1930,13 @@ S-26 · REQ-NOTI-009
 ### 12-5. 웹 푸시 구독 `POST /api/v1/push-subscriptions` · `DELETE`
 S-25 "웹 푸시 켜기", C-03 · REQ-NOTI-003
 - `GET /api/v1/push-subscriptions/vapid-public-key` → `{ "public_key": "..." }` (서비스 워커 구독할 때 씀, **비밀키는 `.env`에만**)
+  - 로그인 없이 됨(공개키라서). 서버 `.env`에 `VAPID_PUBLIC_KEY`가 없으면 503 `"알림 기능을 준비 중이에요."` → 화면은 준비 중 안내
 - `POST` → 201 / 200 (브라우저 `PushSubscription.toJSON()` 그대로)
 ```json
 { "endpoint": "https://fcm.googleapis.com/fcm/send/...", "keys": { "p256dh": "BN...", "auth": "k8..." } }
 ```
   - 같은 `endpoint`가 이미 있으면 `user_id`·키를 갱신하고 200 (ERD upsert), 새로 만들면 201. `user_agent`는 요청 헤더에서 서버가 채움
+  - 응답 본문 없음(`null`). `endpoint`는 `https://`만, http면 422
 - `DELETE /api/v1/push-subscriptions` `{ "endpoint": "..." }` → 204 (이 기기 푸시 끄기, 로그아웃 2-4에서도 호출)
 - 발송할 때 푸시 서비스가 404·410을 주면 그 행 바로 삭제, 성공하면 `last_used_at` 갱신
 - 권한 요청은 버튼을 눌렀을 때만, 아이폰은 iOS 16.4+ 홈 화면 추가 후에만 → 프론트가 C-03 안내 (API 없음)
