@@ -90,6 +90,25 @@ class TestCheckupRecordsAPI(TestCase):
         assert {p["checkup_record_id"] for p in criteria} == {created.json()["checkup_record"]["id"]}
         assert body["metabolic_syndrome"]["status"] in {"MET", "NOT_MET", "UNKNOWN"}
 
+    async def test_prediction_failure_keeps_checkup(self) -> None:
+        # 검진 저장 뒤 다시 예측이 실패해도 검진은 남고 prediction_error: true (api.md 4-1, S-07 "다시 저장하면 다시 계산돼요")
+        async with new_client() as client:
+            await self.login(client, "ck-pred-fail@example.com")
+            await client.post(SURVEY_URL, json=onboarding_body())
+            before = await RiskPrediction.all().count()
+            with patch(LOAD_MODEL_TARGET, side_effect=ValueError("모델 파일 깨짐")):
+                response = await client.post(URL, json=checkup_body())
+
+        assert response.status_code == status.HTTP_201_CREATED
+        body = response.json()
+        assert body["prediction_error"] is True
+        assert body["predictions"] == []
+        record_id = body["checkup_record"]["id"]
+        assert await CheckupRecord.filter(id=record_id).exists()
+        # 예측은 한 트랜잭션이라 기준표 행도 반쯤 남지 않음
+        assert not await RiskPrediction.filter(checkup_record_id=record_id).exists()
+        assert await RiskPrediction.all().count() == before
+
     async def test_same_day_checkups_are_merged(self) -> None:
         # 같은 날 혈압만, 혈당만 따로 넣음 → 둘 다 판정 (전엔 나중 기록만 봐서 혈압 판정이 사라짐, 12/1)
         checked_on = (date.today() - timedelta(days=3)).isoformat()

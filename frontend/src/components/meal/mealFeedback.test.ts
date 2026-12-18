@@ -56,7 +56,7 @@ describe('S-23 문구·순서 (api.md 10-9)', () => {
     const f = fb([item({ key: 'sodium_mg', meal_value: 947, meal_percent: 47.4, percent: 47.4, level: 'MEAL_HIGH' })], ['sodium_mg'])
     const [h] = highlights(f)
     expect(h.title).toBe('나트륨이 하루 기준치의 47%예요')
-    expect(h.detail).toBe('고혈압 진단이 있어 나트륨을 먼저 봤어요. 이 한 끼가 하루 기준치의 47%예요.')
+    expect(h.detail).toBe('설문에 고혈압이 있다고 답해서 나트륨을 먼저 봤어요. 이 한 끼가 하루 기준치의 47%예요.')
   })
 
   it('DAILY_OVER: 누적 %와 이 끼니 %를 같이', () => {

@@ -1,7 +1,8 @@
 // frontend/src/components/prediction/FactorsCard.tsx
 // 영향을 준 요인 (Figma M04 아래 카드). factors는 질환마다 따로 계산돼서 질환 소제목으로 나눔 (성은 님 11/25).
 // 요인이 하나도 없는 질환은 소제목째 숨기고, 모든 질환이 비면 카드 자체를 안 그림.
-// 질환 안에서는 "위험을 올린 것 / 낮춘 것" 두 묶음으로 나눔 (12/7 특강 반영). 한쪽만 있으면 그 묶음만
+// 질환 안에서는 "건강 나이를 높인 것 / 낮춘 것" 두 묶음으로 나눔 (12/7 특강 반영). 한쪽만 있으면 그 묶음만
+//   (12/18: 옆 숫자가 건강 나이 살 수라서 묶음 제목도 같은 말로. 전엔 "위험을 올린 것")
 // 줄 오른쪽 "+5~9살 / −1~4살 / +20살 이상": 같은 성별 평균보다 건강 나이를 몇 살 정도 올리거나 내리는지
 //   (5-3 factors[].years 정수를 화면에서 구간으로, #114 · 11/27 범위 표시). null이면 숨김
 // 숫자가 하나라도 보이면 맨 아래 ℹ️에 그 뜻을 한 줄 더함 (#123 성은 님)
@@ -19,7 +20,7 @@ export interface FactorGroup {
 }
 
 const ARROW = { UP: '▲', DOWN: '▼' } as const
-const DIRECTION_TITLE = { UP: '위험을 올린 것', DOWN: '위험을 낮춘 것' } as const
+const DIRECTION_TITLE = { UP: '건강 나이를 높인 것', DOWN: '건강 나이를 낮춘 것' } as const
 
 export default function FactorsCard({ groups }: { groups: FactorGroup[] }) {
   const shown = groups.filter((g) => g.lines.length > 0)
