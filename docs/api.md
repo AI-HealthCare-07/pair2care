@@ -1088,7 +1088,7 @@ S-14, S-10 "이걸로 챌린지 만들기"
 3. 초대 알림 생성 (알림 담당과 맞춤) — **아직 없음 (12/15)** : 알림 저장 모델·API가 아직 없어서 후속. 그 전까지 초대받은 사람은 8-9 목록(INVITED도 보임)에서 확인
 
 **응답 201** (12/16 정리, 모드마다 다름)
-- `SOLO` : `{ id, title, mode: "SOLO", times_per_week, starts_on, ends_on, status: "ACTIVE", participants: [나 1명 (user_id, nickname, status: JOINED, times_per_week, is_me: true)], my_checks: [], crisis_notice }`. 8-9 상세의 `challenge_template_id`·`my_started_on`·`ended_at`·`decision_required`는 **넣지 않음** (필요하면 8-9 상세를 다시 조회)
+- `SOLO` : `{ id, title, mode: "SOLO", times_per_week, starts_on, ends_on, status: "ACTIVE", participants: [나 1명 (user_id, nickname, status: JOINED, times_per_week, is_me: true)], my_checks: [], crisis_notice }`. 8-9 상세의 `challenge_template_id`·`my_started_on`·`ended_at`·`is_owner`·`decision_required`는 **넣지 않음** (필요하면 8-9 상세를 다시 조회)
 - `PAIR`·`GROUP` : 8-9 상세를 그대로 돌려줌 (참여자에 INVITED 포함) + `crisis_notice: null` (위기 표현이면 아래처럼 만들지 않아서 늘 null)
 
 **위기 표현 (REQ-NFR-015, 12/4 지연 결정)**: 사용자가 직접 쓴 `title`에 자해·자살 표현이 있으면 (6-1과 같은 서버 키워드 목록, 템플릿 제목은 검사 안 함)
@@ -1165,11 +1165,11 @@ POST /api/v1/challenges/{id}/leave
     { "user_id": 7, "nickname": "현영", "status": "JOINED", "times_per_week": 2, "is_me": false }
   ],
   "my_checks": ["2026-11-24", "2026-11-26"],
-  "decision_required": false
+  "is_owner": true, "decision_required": false
 }
 ```
 - 상세 `participants[].times_per_week`는 각자의 주간 목표 횟수 (같은 챌린지 참여자에게 공개, 8장 공통 원칙·REQ-PAIR-003)
-- 상세 `is_owner`는 **아직 응답에 없음 (구현 예정)**. 목록 항목에만 있음 → 아래 "상세 `is_owner`"
+- `is_owner`는 목록과 상세가 같은 값 → 아래 "상세 `is_owner`"
 - 화면 순서(11/19 결정): **"이번 주 N회·누적" 먼저, 연속은 아래**
 - `challenge_template_id`: 어느 기본 습관(8-1)으로 만들었는지, 직접 만들었으면 null. S-13 "해 볼 수 있는 챌린지"에서 진행 중인 습관을 뺄 때 씀 (12/4)
 - 연속 = **목표를 채운 주가 몇 주 연속인지**(`streak_weeks`, 11/19 확정). 이번 주는 진행 중이라 지난주까지로 셈
@@ -1191,7 +1191,7 @@ POST /api/v1/challenges/{id}/leave
 - **7-3 요약 카드 `challenge`도 같은 기준** (현영 #354 리뷰) : 지금은 `status = ACTIVE`만 보고 목표를 더해서 종료일 지난 챌린지가 분모에 남음. 종료일 지난 것은 빼되, **그 주 월요일 이후에 끝난 챌린지는 그 주까지는 넣음** (월~끝난 날 체크는 진짜 기록이라, 끝난 날은 `ended_at` 날짜, 없으면 `ends_on`). 서버 7-3은 현영
 - 8-8 `end`는 SOLO부터 먼저 만들었고(#408), 12/15부터 8-7이 PAIR·GROUP도 만듦. end는 여전히 JOINED가 나 혼자일 때만 (1:1에서 짝꿍이 빠진 뒤 남은 사람의 종료 포함). 끝내면 `ENDED`와 `ended_at`, 다음 조회부터 `PAST`로 감
 - 상세 `decision_required` (12/15) : 목록과 같은 값 (8-8 "남은 사람이 고르기")
-- 상세 `is_owner` (12/14 초안, **구현 예정** : 지금 상세 응답에는 없고 목록 항목에만 있음) : 목록과 같은 값(`created_by`가 나인지). 상세 화면이 "챌린지 끝내기", "챌린지 삭제" 버튼을 호스트에게만 보여 줄 때 씀. 버튼은 같이 하는 사람이 없을 때만, 삭제는 체크가 0개일 때만 보이고, 아니면 끝내기만 보임
+- 상세 `is_owner` (12/14 초안, 12/17 구현) : 목록과 같은 값(`created_by`가 나인지). 초대받은 사람은 수락 전후 모두 false, `continue-solo`를 고른 사람은 호스트가 되어 true. 상세와 같은 본문을 주는 `join`, `end`, `continue-solo`, 8-7 PAIR·GROUP 응답에도 있음. 1:1에서 짝꿍이 빠져 고르는 중(`decision_required: true`)이면 false여도 `end`를 쓸 수 있음(8-8). 상세 화면이 "챌린지 끝내기", "챌린지 삭제" 버튼을 호스트에게만 보여 줄 때 씀. 버튼은 같이 하는 사람이 없을 때만, 삭제는 체크가 0개일 때만 보이고, 아니면 끝내기만 보임
 - ERD : `challenges.ended_at` DATETIME null 추가 (8-8 end에서만 채움, 기간 만료는 채우지 않음)
 
 ### 8-10. 완료 체크 (S-12, S-15)
