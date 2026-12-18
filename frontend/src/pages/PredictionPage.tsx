@@ -180,7 +180,7 @@ export default function PredictionPage() {
       />
       <main className="pred-body">
         {predictionsApi.isMock && (
-          <p className="pred-dev">가짜 데이터 ({mockScenario ?? 'normal'}) · 주소 뒤 ?mock=이름 으로 바꿀 수 있어요</p>
+          <p className="pred-dev">가짜 데이터 ({mockScenario ?? 'normal'}), 주소 뒤 ?mock=이름 으로 바꿀 수 있어요</p>
         )}
 
         {state.status === 'loading' && (

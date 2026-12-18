@@ -11,7 +11,7 @@ export const NUTRIENT_LABEL: Record<FeedbackKey, string> = { sodium_mg: '나트�
 const SUBJECT: Record<FeedbackKey, string> = { sodium_mg: '나트륨이', carbs_g: '탄수화물이', sugar_g: '당류가' }
 const OBJECT: Record<FeedbackKey, string> = { sodium_mg: '나트륨을', carbs_g: '탄수화물을', sugar_g: '당류를' }
 export const NUTRIENT_UNIT: Record<FeedbackKey, string> = { sodium_mg: 'mg', carbs_g: 'g', sugar_g: 'g' }
-const DIAGNOSIS: Record<FeedbackKey, string> = { sodium_mg: '고혈압', carbs_g: '당뇨', sugar_g: '당뇨' }
+const CONDITION: Record<FeedbackKey, string> = { sodium_mg: '고혈압이', carbs_g: '당뇨가', sugar_g: '당뇨가' }
 
 /** 영양소 카드 순서 (Figma M11: 나트륨 → 탄수화물 → 당류) */
 export const DISPLAY_ORDER: FeedbackKey[] = ['sodium_mg', 'carbs_g', 'sugar_g']
@@ -68,7 +68,7 @@ export function highlights(feedback: MealFeedback): Highlight[] {
   picked.sort((a, b) => Number(isFocus(b.key)) - Number(isFocus(a.key)) || LEVEL_RANK[a.level] - LEVEL_RANK[b.level])
 
   return picked.map((i) => {
-    const reason = isFocus(i.key) ? `${DIAGNOSIS[i.key]} 진단이 있어 ${OBJECT[i.key]} 먼저 봤어요. ` : ''
+    const reason = isFocus(i.key) ? `설문에 ${CONDITION[i.key]} 있다고 답해서 ${OBJECT[i.key]} 먼저 봤어요. ` : ''
     if (i.level === 'DAILY_OVER') {
       return {
         key: i.key,
