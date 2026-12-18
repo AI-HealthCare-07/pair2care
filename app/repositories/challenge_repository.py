@@ -195,6 +195,9 @@ class ChallengeRepository:
             .delete()
         )
 
+    async def get_challenge(self, challenge_id: int) -> Challenge | None:
+        return await Challenge.get_or_none(id=challenge_id)
+
     async def lock_challenge(self, challenge_id: int, using_db: BaseDBAsyncClient) -> Challenge | None:
         """챌린지 행 잠금 (SELECT … FOR UPDATE). 종료(8-8)·체크(8-10) 같은 챌린지 쓰기의 첫 문장 → 서로 한 줄로 섬.
 
@@ -213,7 +216,7 @@ class ChallengeRepository:
             .first()
         )
 
-    async def list_joined_user_ids(self, challenge_id: int, using_db: BaseDBAsyncClient) -> list[int]:
+    async def list_joined_user_ids(self, challenge_id: int, using_db: BaseDBAsyncClient | None = None) -> list[int]:
         """지금 JOINED인 참여자 user_id (8-8 end "JOINED가 나 혼자일 때만" 판단용)."""
         rows = (
             await ChallengeParticipant.filter(challenge_id=challenge_id, status=ParticipantStatus.JOINED)

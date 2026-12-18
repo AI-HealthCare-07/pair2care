@@ -1,0 +1,52 @@
+"""챌린지 이벤트 알림 (api.md 12-0 PARTNER_ACTIVITY, STREAK_ACHIEVED). 라우터가 BackgroundTasks로 응답 뒤에 부름.
+
+짝꿍에게 가는 알림엔 수치(체크 수, 목표)를 넣지 않음 (REQ-PAIR-003). 알림 설정 표가 아직 없어서 모두 켜짐으로 봄.
+"""
+
+from app.core.logger import default_logger as logger
+from app.repositories.challenge_repository import ChallengeRepository
+from app.services.push import send_push
+
+WEEK_GOAL_TITLE = "이번 주 목표를 달성했어요!"  # REQ-NFR-003 문구
+
+
+def challenge_url(challenge_id: int) -> str:
+    return f"/challenges/{challenge_id}"
+
+
+async def notify_after_check(
+    user_id: int, nickname: str, challenge_id: int, this_week: dict[str, int], is_created: bool
+) -> None:
+    """8-10 체크 저장 뒤. 같은 날 두 번 눌러 200(이미 있음)이면 안 보냄."""
+    if not is_created:
+        return
+    try:
+        challenge = await ChallengeRepository().get_challenge(challenge_id)
+        if challenge is None:
+            return
+        url = challenge_url(challenge_id)
+        # 이번 주 체크가 목표에 막 닿았을 때 한 번 (체크는 하루 1행이라 목표 수를 지나칠 때 한 번만 같아짐)
+        # shortcut: 체크를 취소했다 다시 누르면 한 번 더 감, 알림 기록 표(notifications)가 생기면 그걸로 중복 확인
+        if this_week["checked"] == this_week["target"]:
+            await send_push(user_id, WEEK_GOAL_TITLE, challenge.title, url)
+        if challenge.pair_id is None:  # 짝꿍 알림은 1:1 챌린지만
+            return
+        for partner_id in await ChallengeRepository().list_joined_user_ids(challenge_id):
+            if partner_id != user_id:
+                await send_push(partner_id, f"{nickname}님이 오늘 챌린지를 완료했어요", challenge.title, url)
+    except Exception:
+        logger.exception("check notification failed challenge_id=%s", challenge_id)
+
+
+async def notify_invites(nickname: str, challenge_id: int, invited_user_ids: list[int]) -> None:
+    """8-7 함께하는 챌린지를 만든 뒤 초대받은(INVITED) 사람에게."""
+    try:
+        for invited_id in invited_user_ids:
+            await send_push(
+                invited_id,
+                f"{nickname}님이 챌린지에 초대했어요",
+                "눌러서 함께할지 골라 주세요.",
+                challenge_url(challenge_id),
+            )
+    except Exception:
+        logger.exception("invite notification failed challenge_id=%s", challenge_id)
