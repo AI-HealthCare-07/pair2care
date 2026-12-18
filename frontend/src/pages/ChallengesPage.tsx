@@ -7,12 +7,15 @@
 //  - 맨 아래 지난 챌린지는 최근 3개만, 더 있으면 "지난 챌린지 모두 보기"(/challenges/past) (12/11 지연)
 //    (8-9 view=PAST, #354): 기간이 다 됐거나 직접 끝낸 것. 오른쪽은 "4주 중 3주 달성"(끝난 방식이 아니라 얼마나 했는지), 종료일 전에 끝낸 것만 "기간 전 마침". 누르면 끝난 챌린지 상세
 //    못 불러오면 칸만 숨김 (보조 목록). 서버가 view를 모르면 빈 목록이라 칸이 안 보임
-//  - 짝꿍 API(8-2~8-6) 전이라 짝꿍 이름, 계속할지 고르기(decision_required)는 아직 안 보여 줌
+//  - 맨 위 "초대받은 챌린지" : 짝꿍이 보낸 1:1 초대(INVITED)를 함께하기(8-8 join) / 거절(decline) (12/17 짝꿍 챌린지 켜기)
+//  - 짝꿍이 나가 계속할지 골라야 하는 챌린지(decision_required)는 줄 아래 문구로 알리고, 누르면 상세에서 고름
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { checkChallenge, dateInSeoul, listChallengeTemplates, listChallenges, listPastChallenges, undoChallengeCheck, type Challenge, type ChallengeTemplate, type PastChallenge } from '../api/challenges'
+import { checkChallenge, dateInSeoul, listChallengeInvites, listChallengeTemplates, listChallenges, listPastChallenges, undoChallengeCheck, type Challenge, type ChallengeTemplate, type PastChallenge } from '../api/challenges'
+import { isPairChallengeEnabled } from '../api/pairs'
 import { ApiError } from '../api/client'
 import ChallengeRow from '../components/common/ChallengeRow'
+import ChallengeInvites from '../components/challenge/ChallengeInvites'
 import { ChallengeIcon } from '../components/common/NavIcons'
 import HabitIcon from '../components/challenge/HabitIcon'
 import PastChallengeRow from '../components/challenge/PastChallengeRow'
@@ -32,6 +35,9 @@ export default function ChallengesPage() {
   const [view, setView] = useState<View>({ kind: 'loading' })
   const [templates, setTemplates] = useState<Templates>({ kind: 'loading' })
   const [past, setPast] = useState<PastChallenge[]>([])
+  const [invites, setInvites] = useState<Challenge[]>([])
+  const [invitesFailed, setInvitesFailed] = useState(false)
+  const [invitesKey, setInvitesKey] = useState(0) // 거절하면 늘려서 초대 목록만 다시 부름
   const [checkError, setCheckError] = useState<string>()
   const checkInFlight = useRef(false)
   const isAlive = useRef(true) // 화면을 떠난 뒤 체크 응답이 와도 상태를 안 바꿈 (#397 CodeRabbit)
@@ -113,6 +119,22 @@ export default function ChallengesPage() {
     return () => controller.abort()
   }, [])
 
+  // 초대받은 챌린지 : 못 불러오면 안내와 다시 불러오기 (초대를 볼 수 있는 곳이 여기뿐이라 숨기지 않음)
+  useEffect(() => {
+    if (!isPairChallengeEnabled) return
+    const controller = new AbortController()
+    listChallengeInvites(controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return
+        setInvites(items)
+        setInvitesFailed(false)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setInvitesFailed(true) // 빈 목록과 구분 (#514 CodeRabbit)
+      })
+    return () => controller.abort()
+  }, [invitesKey])
+
   // 내 목록을 기다리는 동안은 보여 주지 않음 (진행 중인 습관이 잠깐 섞여 보이지 않게, #264 CodeRabbit).
   // 내 목록을 못 불러왔으면 빼지 않고 7종을 다 보여 줌
   const waitingMine = view.kind === 'loading'
@@ -124,6 +146,7 @@ export default function ChallengesPage() {
   return (
     <section className="challenge-page" aria-labelledby="challenge-title">
       <h1 id="challenge-title">챌린지</h1>
+      <ChallengeInvites items={invites} loadFailed={invitesFailed} onChanged={() => setInvitesKey((key) => key + 1)} />
       {view.kind === 'loading' && <Skeleton card label="챌린지를 불러오고 있어요." lines={[55, 35]} />}
       {view.kind === 'error' && (
         <p className="challenge-alert" role="alert">
@@ -154,7 +177,7 @@ export default function ChallengesPage() {
               <li key={challenge.id}>
                 <ChallengeRow
                   title={challenge.title}
-                  sub={challengeSubText(challenge)}
+                  sub={challenge.decision_required ? '짝꿍이 나갔어요. 계속할지 골라 주세요' : challengeSubText(challenge)}
                   meta={
                     // 지난 주들 달성 칸은 서버가 total_weeks를 줄 때만 (#354), 그 전엔 이번 주 횟수만
                     challenge.total_weeks === undefined || challenge.achieved_weeks === undefined ? (

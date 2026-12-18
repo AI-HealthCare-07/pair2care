@@ -50,12 +50,22 @@ export interface ChallengeCreateBody {
 
 const loadMock = () => import('./challenges.mock')
 
-export async function listChallenges(signal: AbortSignal): Promise<Challenge[]> {
+async function listActive(signal: AbortSignal): Promise<Challenge[]> {
   if (isChallengeDemo) return (await loadMock()).listChallenges()
   const response = await apiFetch('/challenges?status=ACTIVE', { signal })
   if (!response.ok) throw await toApiError(response)
   const payload: { items: Challenge[] } = await response.json()
-  return payload.items.filter(({ status, my_status }) => status === 'ACTIVE' && my_status === 'JOINED')
+  return payload.items
+}
+
+/** 8-9 진행 중 : 내가 참여 중(JOINED)인 것만 (초대받은 것은 listChallengeInvites) */
+export async function listChallenges(signal: AbortSignal): Promise<Challenge[]> {
+  return (await listActive(signal)).filter(({ status, my_status }) => status === 'ACTIVE' && my_status === 'JOINED')
+}
+
+/** 8-9 초대받은 챌린지 : 짝꿍이 함께하자고 보낸 것(INVITED). 수락(8-8 join)하기 전엔 체크할 수 없음 (12/17) */
+export async function listChallengeInvites(signal: AbortSignal): Promise<Challenge[]> {
+  return (await listActive(signal)).filter(({ status, my_status }) => status === 'ACTIVE' && my_status === 'INVITED')
 }
 
 /** 8-9 view=PAST 항목 (12/10 초안 #354, 정할 것 35). 지난 챌린지엔 이번 주가 없음 */
@@ -120,17 +130,24 @@ function toChallengeDetail(challenge: {
     is_owner?: boolean; // 호스트인지 (12/14 초안, 서버 전엔 없음)
     participants: { is_me: boolean; status: string; times_per_week: number; nickname: string }[];
     my_checks: string[];
+    decision_required?: boolean; // 1:1에서 짝꿍이 나가 "혼자 계속 / 끝내기"를 골라야 함 (8-8)
 }) {
   const today = dateInSeoul()
   const me = challenge.participants.find((member) => member.is_me)
   const isOver = challenge.status !== 'ACTIVE' || (challenge.ends_on !== null && today > challenge.ends_on)
+  const decisionRequired = challenge.decision_required ?? false
   return {
     id: challenge.id,
     title: challenge.title,
     templateId: challenge.challenge_template_id ?? null,
     timesPerWeek: me?.times_per_week ?? challenge.times_per_week, // 내 개인 목표 (8-8 PATCH /me), 없으면 챌린지 기본값
     // 종료일이 지나도 서버 상태는 ACTIVE로 남아 있어서(12/10 기준) 날짜로도 막음, 서버도 기간 밖 체크는 409
-    canCheck: !isOver && me?.status === 'JOINED',
+    // 새 체크 : 고르기 전엔 서버가 409로 막아서 버튼도 숨김 (8-8)
+    canCheck: !isOver && me?.status === 'JOINED' && !decisionRequired,
+    // 이미 한 체크 취소 : 고르는 중에도 서버가 받음 (8-8 "체크 취소는 허용", #514 CodeRabbit)
+    canUndo: !isOver && me?.status === 'JOINED',
+    myStatus: (me?.status ?? 'JOINED') as 'JOINED' | 'INVITED' | 'LEFT',
+    decisionRequired,
     checkedToday: challenge.my_checks.includes(today),
     // 늦게 참여했으면 내 참여 시작일부터 (기간, 몇 일째, 주별 기록이 같은 기준, 지희 #362)
     startsOn: challenge.my_started_on ?? challenge.starts_on,
@@ -150,6 +167,29 @@ function toChallengeDetail(challenge: {
 export async function endChallenge(id: number) {
   if (isChallengeDemo) return (await loadMock()).endChallenge(id)
   const response = await apiFetch('/challenges/' + id + '/end', { method: 'POST' })
+  if (!response.ok) throw await toApiError(response)
+  return toChallengeDetail(await response.json())
+}
+
+/** 8-8 join : 초대 수락 (INVITED → JOINED). 200이 8-9 상세와 같은 본문 */
+export async function joinChallenge(id: number) {
+  if (isChallengeDemo) return (await loadMock()).joinChallenge(id)
+  const response = await apiFetch('/challenges/' + id + '/join', { method: 'POST' })
+  if (!response.ok) throw await toApiError(response)
+  return toChallengeDetail(await response.json())
+}
+
+/** 8-8 decline : 초대 거절 (INVITED → LEFT). 204, 내 목록과 상세에서 사라짐 */
+export async function declineChallenge(id: number) {
+  if (isChallengeDemo) return (await loadMock()).declineChallenge(id)
+  const response = await apiFetch('/challenges/' + id + '/decline', { method: 'POST' })
+  if (!response.ok) throw await toApiError(response)
+}
+
+/** 8-8 continue-solo : 짝꿍이 나간 1:1을 혼자 계속 (pair_id = null). 200이 8-9 상세(mode SOLO) */
+export async function continueSolo(id: number) {
+  if (isChallengeDemo) return (await loadMock()).continueSolo(id)
+  const response = await apiFetch('/challenges/' + id + '/continue-solo', { method: 'POST' })
   if (!response.ok) throw await toApiError(response)
   return toChallengeDetail(await response.json())
 }
