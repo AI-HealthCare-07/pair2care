@@ -2,10 +2,10 @@
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 
 from app.dependencies.security import get_request_user
-from app.dtos.pairs import PairEndRequest
+from app.dtos.pairs import PairEndRequest, PairInviteRequest, PairInviteTokenRequest
 from app.models.users import User
 from app.services.pairs import PairListStatus, PairService
 
@@ -16,9 +16,33 @@ pair_router = APIRouter(prefix="/pairs", tags=["pairs"])
 async def create_invite(
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[PairService, Depends(PairService)],
+    background_tasks: BackgroundTasks,
+    data: PairInviteRequest | None = None,
 ) -> dict[str, Any]:
-    """8-2 짝꿍 초대 링크 만들기."""
-    return await service.create_invite(user)
+    """8-2 짝꿍 초대. 본문 없음·`{}`은 공유 링크(지금 그대로), `email`이 있으면 이메일 초대."""
+    if data is None or data.email is None:
+        return await service.create_invite(user)
+    return await service.create_email_invite(user, str(data.email), background_tasks)
+
+
+@pair_router.post("/invites/preview")
+async def preview_email_invite(
+    data: PairInviteTokenRequest,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairService, Depends(PairService)],
+) -> dict[str, Any]:
+    """8-3b 이메일 초대 미리보기 (초대 대상 본인만, 토큰은 본문으로)."""
+    return await service.preview_email_invite(user, data.token)
+
+
+@pair_router.post("/invites/accept")
+async def accept_email_invite(
+    data: PairInviteTokenRequest,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairService, Depends(PairService)],
+) -> dict[str, Any]:
+    """8-4b 이메일 초대 수락 (초대 대상 본인만)."""
+    return await service.accept_email_invite(user, data.token)
 
 
 @pair_router.get("/invites/{invite_code}", dependencies=[Depends(get_request_user)])
