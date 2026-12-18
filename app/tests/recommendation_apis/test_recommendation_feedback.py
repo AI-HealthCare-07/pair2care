@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import date, datetime
+from typing import Any
 
 from httpx import ASGITransport, AsyncClient
 from starlette import status
@@ -28,8 +29,8 @@ async def signup(client: AsyncClient, email: str) -> tuple[int, dict[str, str]]:
     return user.id, {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
-async def make_rec(user_id: int, **overrides) -> Recommendation:
-    data = {
+async def make_rec(user_id: int, **overrides: Any) -> Recommendation:
+    data: dict[str, Any] = {
         "user_id": user_id,
         "rec_type": RecommendationType.DAILY_ACTION,
         "target_on": date(2026, 11, 27),
@@ -97,6 +98,7 @@ class TestRecommendationFeedback(TestCase):
         assert missing.status_code == not_mine.status_code == status.HTTP_404_NOT_FOUND
         assert not_mine.json()["detail"] == "추천을 찾을 수 없어요."
         assert wrong_type.status_code == status.HTTP_409_CONFLICT
+        assert wrong_type.json()["detail"] == "지금은 오늘의 한 가지에만 남길 수 있어요."
         assert not_ready.status_code == status.HTTP_409_CONFLICT
         assert not_ready.json()["detail"] == "추천이 준비된 뒤에 남길 수 있어요."
         assert empty.status_code == status.HTTP_409_CONFLICT

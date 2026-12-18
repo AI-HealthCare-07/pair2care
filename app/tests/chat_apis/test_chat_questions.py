@@ -12,8 +12,16 @@ from tortoise.contrib.test import TruncationTestCase
 from app.core import config
 from app.main import app
 from app.models.users import User
-from app.services.chat import DAILY_LIMIT, answer_key, daily_count_key, question_key
+from app.services.chat import (
+    DAILY_LIMIT,
+    DAILY_LIMIT_DETAIL,
+    NOT_FOUND_DETAIL,
+    answer_key,
+    daily_count_key,
+    question_key,
+)
 from app.services.crisis_notice import CRISIS_NOTICE
+from app.tests.clock_helpers import FakeClock
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from shared.tasks import KST, STREAM_KEY, TaskMessage, TaskType
 
@@ -110,15 +118,54 @@ class TestChatQuestions(TruncationTestCase):
         assert await self.redis.xlen(STREAM_KEY) == length_before
         assert await self.redis.get(self.count_key) is None
 
+    async def test_question_and_history_at_max_length(self) -> None:
+        question = "가" * 300
+        history = [{"question": question, "answer": "나" * 500}] * 3
+        response = await self.client.post(QUESTIONS, json={"question": f" {question} ", "history": history})
+        assert response.status_code == 202
+        task = await self.last_task()
+        try:
+            stored = await self.redis.get(question_key(task.task_id))
+            assert stored is not None
+            assert json.loads(stored) == {"question": question, "history": history}
+        finally:
+            await self.redis.delete(question_key(task.task_id), answer_key(task.task_id))
+
     async def test_invalid_question_or_history_is_422(self) -> None:
         turn = {"question": "q", "answer": "a"}
         for body in (
             {"question": "   "},
             {"question": "가" * 301},
             {"question": "괜찮아?", "history": [turn] * 4},
+            {"question": "괜찮아?", "history": [{"question": "가" * 301, "answer": "a"}]},
             {"question": "괜찮아?", "history": [{"question": "q", "answer": "가" * 501}]},
         ):
             assert (await self.client.post(QUESTIONS, json=body)).status_code == 422, body
+
+    async def test_fiftieth_question_and_kst_midnight_reset(self) -> None:
+        clock = FakeClock(datetime(2026, 12, 18, 23, 59, 59, tzinfo=KST))
+        midnight = datetime(2026, 12, 19, tzinfo=KST)
+        today = daily_count_key(self.user.id, clock.current)
+        tomorrow = daily_count_key(self.user.id, midnight)
+        body = {"question": "이번 주 걸음 수는?"}
+        try:
+            await self.redis.set(today, 49, ex=60)
+            await self.redis.delete(tomorrow)
+            with patch("app.services.chat.datetime", clock.datetime_class()):
+                for key, expected in ((today, "50"), (tomorrow, "1")):
+                    response = await self.client.post(QUESTIONS, json=body)
+                    assert response.status_code == 202
+                    task = await self.last_task()
+                    await self.redis.delete(question_key(task.task_id), answer_key(task.task_id))
+                    assert await self.redis.get(key) == expected
+                    if key == today:
+                        limited = await self.client.post(QUESTIONS, json=body)
+                        assert limited.status_code == 429
+                        assert limited.json()["detail"] == DAILY_LIMIT_DETAIL
+                        assert await self.redis.get(today) == "50"
+                        clock.current = midnight
+        finally:
+            await self.redis.delete(today, tomorrow)
 
     async def test_daily_limit_is_429_and_count_stays(self) -> None:
         await self.redis.set(self.count_key, DAILY_LIMIT)
@@ -146,6 +193,7 @@ class TestChatQuestions(TruncationTestCase):
         unknown = await self.client.get(f"{ANSWERS}/no-such-task")
         assert foreign.status_code == unknown.status_code == 404
         assert foreign.json() == unknown.json()
+        assert foreign.json()["detail"] == NOT_FOUND_DETAIL
         await self.redis.delete(question_key(task_id), answer_key(task_id))
 
     async def test_lone_surrogate_question_is_queued(self) -> None:
