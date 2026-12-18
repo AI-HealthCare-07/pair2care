@@ -219,8 +219,10 @@ async def main() -> None:
     loop = asyncio.get_running_loop()
     last_claim = loop.time()  # 마지막으로 멈춘 메시지를 확인한 시각 (초)
     from ai_worker.tasks.chatbot_runner import purge_due, purge_old_messages
+    from ai_worker.tasks.reminder_runner import run_if_new_slot
 
     last_purged_on: date | None = None  # 30일 지난 대화를 마지막으로 지운 날 (KST)
+    last_reminder_slot: datetime | None = None  # 마지막으로 리마인더를 확인한 10분 슬롯
     while True:
         # C. 하루 1번 30일 지난 챗봇 대화 지우기 (api.md 13-3). 실패해도 작업 처리는 계속, 다음 날 다시
         now = datetime.now(KST)
@@ -230,6 +232,8 @@ async def main() -> None:
                 logger.info("30일 지난 대화 지움: %d행", await purge_old_messages(now))
             except Exception:
                 logger.exception("30일 지난 대화 지우기 실패")
+        # D. 10분 슬롯이 바뀌면 정한 시각 챌린지 리마인더 (api.md 12-3, 정할 것 28번). 실패해도 작업 처리는 계속
+        last_reminder_slot = await run_if_new_slot(redis, now, last_reminder_slot)
         # B. 30초마다 다른 워커가 놓친 메시지 확인
         # 아래 xreadgroup이 block=5000이라 메시지가 없어도 5초마다 여기로 돌아옴 → 확인이 밀리지 않음
         if loop.time() - last_claim >= CLAIM_EVERY_SEC:

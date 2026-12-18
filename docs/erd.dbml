@@ -297,8 +297,7 @@ Table notification_settings {
   user_id bigint [not null, ref: > users.id]
   noti_type notification_type [not null]
   is_enabled bool [not null, default: true]
-  days varchar(30) [null, note: '쉼표 구분 MON,TUE,WED,THU,FRI,SAT,SUN · 비어있으면 매일']
-  notify_at time [null, note: '스케줄형만 사용, 이벤트형은 null']
+  notify_at time [null, note: '스케줄형만 사용, 이벤트형은 null. 요일 없이 매일 (12/18 결정)']
   created_at datetime [not null]
   updated_at datetime [not null]
 
@@ -329,7 +328,6 @@ Table custom_reminders {
   id bigint [pk, increment]
   user_id bigint [not null, ref: > users.id]
   title varchar(100) [not null]               // 짝꿍 비공개, 로그 금지
-  days varchar(30) [null, note: '쉼표 구분 MON,TUE,WED,THU,FRI,SAT,SUN · 비어있으면 매일']
   remind_at time [not null]                   // 알람 울릴 시각 (필수값)
   is_enabled bool [not null, default: true]
   created_at datetime [not null]

@@ -1863,7 +1863,7 @@ S-24~S-26, C-03 · REQ-NOTI-001~007, 009
 - 보관 30일 (ERD Note), 지난 행은 매일 정리
 
 **12/18 구현 범위 (동결 전 최소안)**
-- `notifications`, `notification_settings` 표는 아직 없음 → 목록(12-1), 설정(12-2) 없이 **웹 푸시만** 보냄. 모든 종류를 켜짐으로 봄
+- `notifications` 표는 아직 없음 → 목록(12-1) 없이 **웹 푸시만** 보냄. 설정(12-2)은 챌린지 리마인더 시각과 켜기만 화면에서 씀 (이벤트 알림 켜기, 끄기는 아직 발송에 반영 안 함)
 - 보내는 곳은 `app/services/push.py`의 `send_push` 하나. 서버 `.env`에 VAPID 키가 없으면 조용히 건너뜀, 방해 금지 시간이면 안 보냄(쌓아 두지 않음)
 - 이벤트 알림은 라우터가 `BackgroundTasks`로 응답 뒤에 보냄 → 푸시가 실패해도 체크, 만들기는 성공
   - 짝꿍 체크 : 8-10 새 체크(201)일 때 1:1 챌린지의 다른 JOINED에게 "○○님이 오늘 챌린지를 완료했어요" (수치 없음)
@@ -1873,10 +1873,10 @@ S-24~S-26, C-03 · REQ-NOTI-001~007, 009
 ### 12-0. 알림 종류 (`notification_type`)
 | 종류 | 언제 | 설정 | 누르면 |
 |---|---|---|---|
-| `CHALLENGE_REMINDER` | 정한 시각에 오늘 아직 안 한 챌린지가 있으면. 다 했으면 안 보냄 (NOTI-004) | 요일·시각 (모든 챌린지 공통 1개) | S-12 홈 |
+| `CHALLENGE_REMINDER` | 정한 시각에 오늘 아직 안 한 챌린지가 있으면. 다 했으면 안 보냄 (NOTI-004) | 시각 (모든 챌린지 공통 1개, 요일 없이 매일, 12/18) | S-12 홈 |
 | `PARTNER_ACTIVITY` | 짝꿍이 체크했을 때, 응원 받았을 때, 짝꿍·챌린지 초대가 왔거나 수락됐을 때 (NOTI-005) | 켜기·끄기만 | S-17 / S-16 |
 | `STREAK_ACHIEVED` | 이번 주 목표를 채웠을 때, 연속 주 기록이 끊기기 전(일요일 저녁) (NOTI-006). `CHALLENGE_REMINDER`를 끄면 같이 꺼짐 | 켜기·끄기만 | S-15 |
-| `WEEKLY_REPORT` | 주 1회 리포트가 만들어지면 (NOTI-007) | 요일·시각 | S-20 |
+| `WEEKLY_REPORT` | 주 1회 리포트가 만들어지면 (NOTI-007) | 시각 (보내는 요일은 일요일 고정) | S-20 |
 | `CUSTOM_REMINDER` | 사용자가 만든 리마인더 시각 (NOTI-009) | 리마인더마다 (12-4), 설정 행은 전체 켜기·끄기 | S-26 |
 
 ### 12-1. 알림 목록 `GET /api/v1/notifications?limit=20&cursor=` · 읽음
@@ -1897,11 +1897,11 @@ S-25 · REQ-NOTI-001
 ```json
 {
   "settings": [
-    { "noti_type": "CHALLENGE_REMINDER", "is_enabled": true, "days": ["MON", "TUE", "WED", "THU", "FRI"], "notify_at": "19:00" },
-    { "noti_type": "PARTNER_ACTIVITY", "is_enabled": true, "days": null, "notify_at": null },
-    { "noti_type": "STREAK_ACHIEVED", "is_enabled": true, "days": null, "notify_at": null },
-    { "noti_type": "WEEKLY_REPORT", "is_enabled": true, "days": ["SUN"], "notify_at": "20:00" },
-    { "noti_type": "CUSTOM_REMINDER", "is_enabled": true, "days": null, "notify_at": null }
+    { "noti_type": "CHALLENGE_REMINDER", "is_enabled": true, "notify_at": "19:00" },
+    { "noti_type": "PARTNER_ACTIVITY", "is_enabled": true, "notify_at": null },
+    { "noti_type": "STREAK_ACHIEVED", "is_enabled": true, "notify_at": null },
+    { "noti_type": "WEEKLY_REPORT", "is_enabled": true, "notify_at": "20:00" },
+    { "noti_type": "CUSTOM_REMINDER", "is_enabled": true, "notify_at": null }
   ],
   "quiet_start": "22:00",
   "quiet_end": "07:00"
@@ -1910,15 +1910,19 @@ S-25 · REQ-NOTI-001
 **PUT** — 보낸 종류만 바꿈(없으면 그 행 생성), `quiet_start`·`quiet_end`도 같이 받음
 | 필드 | 규칙 |
 |---|---|
-| days | 요일 배열(`MON`~`SUN`), 빈 배열·null이면 매일. DB엔 쉼표 문자열로 저장 (ERD) |
-| notify_at | `HH:MM` (10분 단위). 스케줄형(`CHALLENGE_REMINDER`·`WEEKLY_REPORT`)만, 이벤트형에 보내면 422 |
-| quiet_start · quiet_end | 둘 다 있거나 둘 다 null. 시작이 끝보다 늦으면 다음 날까지 (예: 22:00~07:00) |
-- 기본값(처음 행이 없을 때): 주간 리포트 일요일 20:00, 나머지 켜짐, 방해 금지 없음 (정할 것 27번, 11/23 확정). 챌린지 리마인더 요일·시각은 챌린지를 설정할 때 정함 → 아래 `CHALLENGE_REMINDER`의 `days`·`notify_at` 정리는 후속 PR
+| settings | `[{ "noti_type", "is_enabled"?, "notify_at"? }]`, 보낸 필드만 바꿈. **`days`는 없음** (12/18 결정 : 요일 없이 매일) |
+| notify_at | `HH:MM` (10분 단위, 아니면 422). 스케줄형(`CHALLENGE_REMINDER`·`WEEKLY_REPORT`)만, 이벤트형에 보내면 422 |
+| quiet_start · quiet_end | 둘 다 있거나 둘 다 null(하나만 보내면 422). 안 보내면 그대로. 시작이 끝보다 늦으면 다음 날까지 (예: 22:00~07:00) |
+- 기본값(처음 행이 없을 때): 챌린지 리마인더 매일 19:00, 주간 리포트 20:00, 나머지 켜짐, 방해 금지 없음 (정할 것 27번 11/23, 리마인더 시각 12/18)
+- PUT 응답 = GET 모양 + `warnings` (없으면 빈 배열)
+- 화면 (12/18) : 마이 알림 카드에서 알림을 켠 기기만 "챌린지 리마인더" 켜기와 시각(06:00~23:30, 30분 간격)
 - `notify_at`이 방해 금지 시간 안이면 저장은 하고 응답에 `"warnings": ["방해 금지 시간이라 이 시각엔 푸시가 가지 않아요."]`
 
 ### 12-3. 스케줄 발송 (API 아님)
 - 스케줄러가 **10분마다** 이번 10분 안에 보낼 `CHALLENGE_REMINDER`·`WEEKLY_REPORT`·`CUSTOM_REMINDER`를 찾아 `notifications` 생성 → SSE·웹 푸시
-- 실행 위치(FastAPI 안 / AI 워커 / 별도 프로세스)는 구현 때 결정 → 정할 것 28번
+- 실행 위치 : **AI 워커 안 주기 작업** (정할 것 28번, 12/18 확정). 워커 main 루프가 10분 슬롯이 바뀔 때 `ai_worker/tasks/reminder_runner.py`를 부름. 워커가 꺼져 있던 슬롯은 건너뜀(늦게 보내지 않음)
+- 지금 보내는 건 `CHALLENGE_REMINDER`만 (푸시를 켠 사용자 중 시각이 이 슬롯이고, 오늘 기간 안의 진행 중 챌린지 중 오늘 체크 안 한 게 있을 때). 문구에 수치 없음, 누르면 홈
+- 중복 방지 (Redis) : 슬롯 키 `reminder:slot:{YYYYmmddHHMM}`(먼저 잡은 워커만 처리, 1시간), 사용자 키 `reminder:sent:{user_id}:{날짜}`(같은 날 두 번 안 감, 시각을 바꿔도, 2일)
 - 같은 알림이 두 번 가지 않게 (사용자, 종류, 대상, 날짜·시각)로 중복 확인
 - 재설문 주기를 셀 때 `kind=EDIT`(3-4 마이에서 고치기)는 빼고 마지막 ONBOARDING·WEEKLY 기준
 
