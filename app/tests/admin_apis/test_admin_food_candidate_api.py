@@ -60,7 +60,7 @@ class TestAdminFoodCandidateAPI(TestCase):
         )
 
     async def test_list_groups_names_outside_model_foods_by_photo_count(self) -> None:
-        """18종 밖 이름만 사진 수로 묶음 (18종 라벨, 18종 이름은 빠짐). 영양 정보 없으면 null, 사진 많은 순."""
+        """분류 음식 밖 이름만 사진 수로 묶음 (분류 음식 라벨과 이름은 빠짐). 영양 정보 없으면 null, 사진 많은 순."""
         owner = await self.make_owner()
         kimchi = await Food.create(name="김치찌개", mfds_code="FAKE-KC", model_label="김치찌개")
         for _ in range(2):
