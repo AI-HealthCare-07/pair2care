@@ -19,9 +19,13 @@ export default function HomeScreenGuide({ openInSafariFirst, onClose }: Props) {
         <li>
           사파리의 공유 버튼(□↑) 누르기
           {/* 화면을 내리면 사파리가 도구 막대를 숨겨서 공유 버튼이 안 보임 (12/18 지연 아이폰 확인) */}
-          <span className="home-screen-guide__hint">안 보이면 화면을 손가락으로 살짝 끌어내려 주세요</span>
+          <span className="home-screen-guide__hint">안 보이면 화면을 살짝 끌어내려 주세요</span>
         </li>
-        <li>"홈 화면에 추가" 고르기</li>
+        <li>
+          "홈 화면에 추가" 고르기
+          {/* iOS 버전에 따라 공유 창 첫 목록에 없고 "더 보기" 안에 있음 (12/18 지연 아이폰 확인) */}
+          <span className="home-screen-guide__hint">목록에 없으면 "더 보기"를 눌러 찾아 주세요</span>
+        </li>
         <li>홈 화면의 Pair n Care로 열고 알림 켜기</li>
       </ol>
       <Button variant="secondary" fullWidth onClick={onClose}>
