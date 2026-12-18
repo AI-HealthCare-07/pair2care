@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pair n Care 관리 지수 모델이 만들어지고 바뀌는 흐름</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Noto+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper: #ffffff;
+      --color-ink: #141a40;
+      --color-muted: #575d7c;
+      --font-sans: 'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', system-ui, sans-serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--color-paper); color: var(--color-ink); padding: 3rem 2rem; display: flex; justify-content: center; }
+    .frame { max-width: 1000px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.5rem; }
+    h1 { font-size: clamp(1.5rem, 2.4vw + 0.75rem, 1.75rem); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin-bottom: 0.5rem; word-break: keep-all; }
+    .lead { color: var(--color-muted); font-size: 0.95rem; line-height: 1.6; margin-bottom: 1.5rem; word-break: keep-all; }
+    svg { width: 100%; min-width: 1000px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Flowchart</p>
+    <h1>관리 지수 모델이 만들어지고 바뀌는 흐름</h1>
+    <p class="lead">국민건강영양조사로 학습한 모델이 서버에서 쓰이고, 모델 개선에 동의한 사용자의 설문과 검진이 쌓이면 지금 모델과 다시 비교해서 확실히 나을 때만 사람이 PR로 바꿈. 학습과 서버는 같은 입력 변환 코드(features.py)를 씀. 기준은 ml/README.md, docs/feedback-loop.md, 서버 계산은 prediction-flow.html (12/18 기준). 데이터 출처: 질병관리청 국민건강영양조사(2022-2024).</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1000 760" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="model-lifecycle-flow-title model-lifecycle-flow-desc">
+        <title id="model-lifecycle-flow-title">관리 지수 모델이 만들어지고 바뀌는 흐름</title>
+        <desc id="model-lifecycle-flow-desc">국민건강영양조사로 학습하고 계수 방향을 확인해 모델 파일을 만들고, 서버가 그 파일로 관리 지수를 계산하며, 동의한 사용자의 설문과 검진 쌍으로 다시 비교해 확실히 나을 때만 새 모델 파일로 바꾸는 흐름.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#575d7c"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5b5be8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#ffffff"/>
+
+        <g font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif">
+<!-- 화살표 (상자보다 먼저) -->
+<line x1="440" y1="96" x2="440" y2="124" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="540" y1="176" x2="676" y2="176" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="440" y1="224" x2="440" y2="256" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="528" y1="286" x2="676" y2="286" stroke="#575d7c" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<line x1="440" y1="312" x2="440" y2="344" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="440" y1="400" x2="440" y2="432" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="440" y1="488" x2="440" y2="520" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="540" y1="572" x2="676" y2="572" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M440 620 V652 Q440 660 432 660 H268 Q260 660 260 652 V294 Q260 286 268 286 H348" fill="none" stroke="#5b5be8" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+<!-- 화살표 이름 -->
+<rect x="586" y="150" width="44" height="16" rx="2" fill="#ffffff"/>
+<text x="608" y="162" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">아니오</text>
+<rect x="448" y="232" width="20" height="16" rx="2" fill="#ffffff"/>
+<text x="452" y="244" fill="#575d7c" font-size="12" font-weight="500" text-anchor="start">예</text>
+<rect x="572" y="260" width="60" height="16" rx="2" fill="#ffffff"/>
+<text x="602" y="272" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">버전 보관</text>
+<rect x="586" y="546" width="44" height="16" rx="2" fill="#ffffff"/>
+<text x="608" y="558" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">아니오</text>
+<rect x="448" y="628" width="20" height="16" rx="2" fill="#ffffff"/>
+<text x="452" y="640" fill="#575d7c" font-size="12" font-weight="500" text-anchor="start">예</text>
+<rect x="268" y="464" width="76" height="16" rx="2" fill="#ffffff"/>
+<text x="272" y="476" fill="#5b5be8" font-size="12" font-weight="500" text-anchor="start">새 버전 PR</text>
+<!-- 옆 설명 -->
+<text x="556" y="62" fill="#575d7c" font-size="12">국민건강영양조사 2022~2024</text>
+<text x="556" y="80" fill="#575d7c" font-size="12">입력 변환은 features.py</text>
+<text x="556" y="370" fill="#575d7c" font-size="12">학습과 같은 features.py로 입력 변환</text>
+<text x="556" y="388" fill="#575d7c" font-size="12">자세한 계산은 prediction-flow.html</text>
+<text x="556" y="458" fill="#575d7c" font-size="12">고치는 방법 후보 5개 비교 (Davis 2019)</text>
+<text x="556" y="476" fill="#575d7c" font-size="12">안전 검사 8개 (보정, 계수 방향 등)</text>
+<!-- 상자 -->
+<rect x="340" y="40" width="200" height="56" rx="20" fill="#f4f5fc" stroke="rgba(20,26,64,0.30)" stroke-width="1"/>
+<text x="440" y="64" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">국건영으로 학습</text>
+<text x="440" y="83" fill="#575d7c" font-size="12" text-anchor="middle">로지스틱 회귀, 질환 2개</text>
+<polygon points="440,128 540,176 440,224 340,176" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+<text x="440" y="181" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">계수 방향 맞나?</text>
+<rect x="680" y="148" width="180" height="56" rx="20" fill="#f4f5fc" stroke="#b3261e" stroke-width="1.4"/>
+<text x="770" y="172" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">멈춤</text>
+<text x="770" y="191" fill="#575d7c" font-size="12" text-anchor="middle">모델 파일 안 만듦</text>
+<rect x="352" y="260" width="176" height="52" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+<text x="440" y="282" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">모델 파일 (지금 v3)</text>
+<text x="440" y="301" fill="#575d7c" font-size="12" text-anchor="middle">계수 JSON, 레포에 둠</text>
+<rect x="680" y="260" width="180" height="52" rx="6" fill="rgba(20,26,64,0.02)" stroke="rgba(20,26,64,0.20)" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="770" y="282" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">허깅페이스 비공개</text>
+<text x="770" y="301" fill="#575d7c" font-size="12" text-anchor="middle">버전 태그, 서버는 안 읽음</text>
+<rect x="352" y="348" width="176" height="52" rx="6" fill="#eef0ff" stroke="#5b5be8" stroke-width="1.4"/>
+<text x="440" y="370" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">서버가 관리 지수 계산</text>
+<text x="440" y="389" fill="#3f3fc4" font-size="12" text-anchor="middle">설문, 검진 저장 때 바로</text>
+<rect x="352" y="436" width="176" height="52" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+<text x="440" y="458" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">사용자 데이터로 비교</text>
+<text x="440" y="477" fill="#575d7c" font-size="12" text-anchor="middle">동의자 설문, 검진 쌍</text>
+<polygon points="440,524 540,572 440,620 340,572" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+<text x="440" y="577" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">바꿔도 되나?</text>
+<rect x="680" y="536" width="180" height="72" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+<text x="770" y="559" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">지금 모델 유지</text>
+<text x="770" y="578" fill="#575d7c" font-size="12" text-anchor="middle">판정 미룸, 탈락, 판단 불가</text>
+<text x="770" y="596" fill="#575d7c" font-size="12" text-anchor="middle">이유는 실험 기록에 남김</text>
+<!-- 범례 -->
+<line x1="40" y1="700" x2="960" y2="700" stroke="rgba(20,26,64,0.12)" stroke-width="0.8"/>
+<text x="40" y="724" fill="#575d7c" font-size="12" font-weight="500">범례</text>
+<rect x="88" y="714" width="28" height="14" rx="7" fill="#f4f5fc" stroke="rgba(20,26,64,0.30)" stroke-width="1"/>
+<text x="124" y="726" fill="#575d7c" font-size="12">시작</text>
+<rect x="176" y="714" width="28" height="14" rx="2" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+<text x="212" y="726" fill="#575d7c" font-size="12">처리</text>
+<polygon points="276,714 288,721 276,728 264,721" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+<text x="296" y="726" fill="#575d7c" font-size="12">판단</text>
+<rect x="344" y="714" width="28" height="14" rx="2" fill="#eef0ff" stroke="#5b5be8" stroke-width="1.4"/>
+<text x="380" y="726" fill="#575d7c" font-size="12">서버 계산 (핵심)</text>
+<rect x="492" y="714" width="28" height="14" rx="2" fill="rgba(20,26,64,0.02)" stroke="rgba(20,26,64,0.20)" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="528" y="726" fill="#575d7c" font-size="12">보관용 (서버는 안 읽음)</text>
+<rect x="688" y="714" width="28" height="14" rx="7" fill="#f4f5fc" stroke="#b3261e" stroke-width="1.4"/>
+<text x="724" y="726" fill="#575d7c" font-size="12">멈춤</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
