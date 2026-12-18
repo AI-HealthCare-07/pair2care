@@ -28,9 +28,10 @@ export type EnableResult = 'enabled' | 'denied'
 
 /** 권한 요청 → 구독 → 서버 저장. 사용자가 거절하면 'denied' (다시 물을 수 없어 설정 안내) */
 export async function enablePush(): Promise<EnableResult> {
+  // 공개키를 먼저 받음 : 서버에 키가 없으면(503) 권한 창을 띄우기 전에 멈춤 (#527 현지 리뷰)
+  const publicKey = await getVapidPublicKey()
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') return 'denied'
-  const publicKey = await getVapidPublicKey()
   const registration = await navigator.serviceWorker.ready
   const existing = await registration.pushManager.getSubscription()
   const subscription =
