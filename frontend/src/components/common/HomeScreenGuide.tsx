@@ -12,6 +12,7 @@ export default function HomeScreenGuide({ openInSafariFirst, onClose }: Props) {
   return (
     <div className="home-screen-guide" role="status">
       <p className="home-screen-guide__title">알림을 받으려면 홈 화면에 추가해 주세요</p>
+      <p className="home-screen-guide__why">{'아이폰은 홈 화면에 추가한 앱에서만 웹\u00a0알림을 받을 수 있어요.'}</p>
       <ol className="home-screen-guide__steps">
         {openInSafariFirst && <li>메뉴에서 "Safari로 열기" 누르기</li>}
         {/* 공유 버튼 위치는 iOS 버전·탭 막대 설정마다 달라서 "아래" 같은 위치는 안 씀 (#184 리뷰) */}
