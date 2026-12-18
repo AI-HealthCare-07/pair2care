@@ -10,6 +10,7 @@ from app.models.health_logs import HealthLog, HealthLogType
 from app.models.health_profiles import SurveyKind
 from app.models.risk_predictions import Disease, PredictionMethod, RiskLevel, RiskPrediction
 from app.services.dashboard_rules import (
+    average,
     bucket_logs,
     build_risk_trend,
     choose_priority_disease,
@@ -152,6 +153,12 @@ def test_bucket_week_and_raw() -> None:
 def test_round_half_up() -> None:
     assert round1(Decimal("131.25")) == 131.3  # 파이썬 round는 131.2
     assert round1(Decimal("6120")) == 6120.0
+
+
+def test_average_of_nothing_is_none() -> None:
+    # 값이 하나도 없으면 0이 아니라 null (화면은 "기록 없음"으로 보여 줌)
+    assert average([]) is None
+    assert average([Decimal("131"), Decimal("132")]) == 131.5
 
 
 def test_priority_managed_first_then_level_then_score() -> None:

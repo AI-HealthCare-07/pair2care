@@ -18,7 +18,7 @@ import Button from '../common/Button'
 import ChallengeRow from '../common/ChallengeRow'
 import { ChallengeIcon } from '../common/NavIcons'
 import '../challenge/challenge.css'
-import { EMPTY_CHALLENGE_ACTION } from '../../home/homeView'
+import { applyCheck, EMPTY_CHALLENGE_ACTION, showsChallengeSkeleton } from '../../home/homeView'
 import Skeleton from '../common/Skeleton'
 
 const remaining = (challenge: Challenge) => challenge.this_week.target - challenge.this_week.checked
@@ -28,7 +28,6 @@ export default function TodayChallenges() {
   const [challenges, setChallenges] = useState<Challenge[]>([])
   const [loading, setLoading] = useState(true)
   const [next, setNext] = useState<NextChallenge | null>(null)
-  const [recommending, setRecommending] = useState(true)
   const [refresh, setRefresh] = useState(0)
   const [checking, setChecking] = useState<number>()
   const [error, setError] = useState<unknown>(null)
@@ -53,9 +52,6 @@ export default function TodayChallenges() {
       .catch(() => {
         if (!controller.signal.aborted) setNext(null)
       })
-      .finally(() => {
-        if (!controller.signal.aborted) setRecommending(false)
-      })
     return () => controller.abort()
   }, [refresh])
 
@@ -69,11 +65,11 @@ export default function TodayChallenges() {
     if (checkInFlight.current) return
     checkInFlight.current = true
     setChecking(challenge.id)
-    setNext(null)
     setError(null)
     try {
       if (challenge.checked_today) await undoChallengeCheck(challenge.id)
       else await checkChallenge(challenge.id)
+      setChallenges((items) => applyCheck(items, challenge.id))
       reload()
     } catch (problem) {
       setError(problem)
@@ -86,8 +82,6 @@ export default function TodayChallenges() {
   function reload() {
     setError(null)
     setLoading(true)
-    setRecommending(true)
-    setNext(null)
     setRefresh((value) => value + 1)
   }
 
@@ -103,7 +97,7 @@ export default function TodayChallenges() {
       </div>
       {isChallengeDemo && <p className="home-muted">체험 모드 (예시 챌린지)</p>}
 
-      {!loading && !error && !recommending && checking === undefined && recommended && next && (
+      {!showsChallengeSkeleton(loading, challenges.length) && !error && recommended && next && (
         <div className="home-card" aria-live="polite">
           <h3 className="home-card__eyebrow">다음 챌린지</h3>
           <strong>{next.message}</strong>
@@ -119,7 +113,9 @@ export default function TodayChallenges() {
         </div>
       )}
 
-      {loading && <Skeleton card label="챌린지를 불러오고 있어요." lines={[55, 35]} />}
+      {showsChallengeSkeleton(loading, challenges.length) && (
+        <Skeleton card label="챌린지를 불러오고 있어요." lines={[55, 35]} />
+      )}
       {error != null && (
         <div className="home-card">
           <p role="alert">

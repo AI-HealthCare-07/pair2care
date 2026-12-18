@@ -997,13 +997,13 @@ S-13~S-17 · REQ-CHAL-001~004, PAIR-001~004 · 근거: erd.dbml, erd.md "짝꿍 
 ### 8-4. 초대 수락 `POST /api/v1/pairs/invites/{invite_code}/accept` → 200
 처리 (한 트랜잭션)
 1. 행 잠금(`select_for_update`) 후 `status = PENDING` 확인. 아니면 409 `"이미 사용된 초대예요."` / 7일 지났으면 410 `"초대 링크가 만료됐어요. 새 링크를 받아 주세요."`
-2. `requester_id = 나`면 409 `"내가 보낸 초대는 수락할 수 없어요."`
+2. `requester_id = 나`면 400 `"내가 보낸 초대는 수락할 수 없어요."` (구현과 테스트 기준, 12/18 대조)
 3. `partner_id = 나`, `status = ACCEPTED`, `accepted_at = 지금`, **`pair_key = "작은 id:큰 id"`** 채움
 4. 이미 같은 두 사람이 ACCEPTED면 `pair_key` 유니크 위반 → 409 `"이미 짝꿍이에요."` (A→B·B→A 동시 수락도 DB가 막음)
 ```json
 { "pair_id": 12, "partner": { "user_id": 7, "nickname": "현영" }, "status": "ACCEPTED", "accepted_at": "2026-11-19T12:00:00+09:00" }
 ```
-- 검사 순서: 없는 코드 404 `"초대를 찾을 수 없어요."` → PENDING 아님(ACCEPTED·ENDED) 409 → 만료 410 → 내 초대 409 → 이미 짝꿍 409. 그래서 **내가 보낸 만료된 초대는 410**
+- 검사 순서: 없는 코드 404 `"초대를 찾을 수 없어요."` → PENDING 아님(ACCEPTED·ENDED) 409 → 만료 410 → 내 초대 400 → 이미 짝꿍 409. 그래서 **내가 보낸 만료된 초대는 410**
 - 만료 판단의 "지금"은 행 잠금을 얻은 뒤에 재고, 같은 값을 `accepted_at`에 씀 (잠금을 기다리는 사이 만료되면 410)
 - `partner`: 수락한 나 기준 상대방(초대한 사람)의 `user_id`·`nickname`만
 - "이미 짝꿍이에요."는 미리 조회하지 않고 `pair_key` 유니크 충돌(MySQL 1062, `pairs.pair_key`)로만 판단. 다른 DB 오류는 409로 바꾸지 않음
@@ -1085,7 +1085,7 @@ S-14, S-10 "이걸로 챌린지 만들기"
 **저장 (한 트랜잭션)**
 1. `challenges` 1행, `status = ACTIVE`, `created_by = 나`
 2. `challenge_participants`: **만든 사람(= 호스트)은 `JOINED` + `joined_at = 지금`**, 초대한 사람은 `INVITED`
-3. 초대 알림 생성 (알림 담당과 맞춤) — **아직 없음 (12/15)** : 알림 저장 모델·API가 아직 없어서 후속. 그 전까지 초대받은 사람은 8-9 목록(INVITED도 보임)에서 확인
+3. 초대 알림 — **12/18 웹 푸시만** : 1:1(PAIR)을 만들면 응답 뒤에 초대받은 짝꿍에게 웹 푸시 (12장 "12/18 구현 범위"). GROUP 초대와 알림 목록(12-1)은 후속, 그 전까진 8-9 목록(INVITED도 보임)에서 확인
 
 **응답 201** (12/16 정리, 모드마다 다름)
 - `SOLO` : `{ id, title, mode: "SOLO", times_per_week, starts_on, ends_on, status: "ACTIVE", participants: [나 1명 (user_id, nickname, status: JOINED, times_per_week, is_me: true)], my_checks: [], crisis_notice }`. 8-9 상세의 `challenge_template_id`·`my_started_on`·`ended_at`·`is_owner`·`decision_required`는 **넣지 않음** (필요하면 8-9 상세를 다시 조회)
@@ -1199,12 +1199,12 @@ POST /api/v1/challenges/{id}/leave
 ```json
 { "checked_on": "2026-11-19" }
 ```
-- 생략하면 오늘(KST). **오늘·어제만** 가능(제안서 "전날 소급") → 그 밖이면 422
+- 생략하면 오늘(KST). **오늘·어제만** 가능(제안서 "전날 소급") → 그 밖이면 400 `"오늘 또는 어제 날짜만 체크할 수 있어요."` (12/18 구현 기준으로 고침, 1장 422 전환 대상)
 - 이미 있으면 그대로 200 (두 번 눌러도 1번), 새로 만들면 201 — (challenge, user, checked_on) 유니크
-- JOINED가 아니거나, 기간(`starts_on`~`ends_on`) 밖이거나, 챌린지가 ACTIVE가 아니면 409
+- JOINED가 아니면 400 `"참여 중인 챌린지만 체크할 수 있어요."`, 챌린지가 ACTIVE가 아니면 400 `"진행 중인 챌린지만 체크할 수 있어요."`, 기간(`starts_on`~`ends_on`) 밖이면 400 `"챌린지 진행 기간이 아니에요."` (12/18 구현 기준으로 고침). 1:1에서 짝꿍이 빠져 "종료 / 혼자 계속"을 고르기 전이면 409
 - 응답: `{ "checked_on": "2026-11-19", "this_week": { "checked": 3, "target": 3 } }` → 목표를 채우면 프론트가 "이번 주 목표를 달성했어요!" (REQ-NFR-003 문구 규칙)
 
-`DELETE /api/v1/challenges/{id}/checks/{checked_on}` → 204 (잘못 누른 것 취소, 오늘·어제만)
+`DELETE /api/v1/challenges/{id}/checks/{checked_on}` → 204 (잘못 누른 것 취소, 오늘·어제만). 그 밖의 날짜, JOINED 아님, ACTIVE 아님은 체크와 같이 400 (12/18 구현 기준)
 
 ### 8-11. 함께 채운 칸 `GET /api/v1/challenges/{id}/progress?week_start=2026-11-23`
 S-17 · 11/19 결정 "함께 채운 칸 ÷ 전체 칸"
@@ -1247,8 +1247,8 @@ S-17 · 11/19 결정 "함께 채운 칸 ÷ 전체 칸"
 S-21(식단 기록), S-22(음식 고르기), S-23(영양 결과) · REQ-FOOD-001~003, NFR-005 · **P2** (식단이 없어도 핵심 흐름은 돌아가야 함, NFR-009)
 
 - 사진 분류는 몇 초 걸려서 **`202 + task_id` → AI 워커 → SSE** (공통 규칙). 나머지는 동기 처리
-- 음식 목록은 `foods` (한 음식에 한 행) : 사진 분류 모델이 아는 18종(냉면 = 물냉면, 순두부찌개 = 해물) + 직접 검색으로만 고르는 **검색용 음식**(250종 예정, 12/17). 영양값은 모두 식약처 자료로 미리 받아 둔 **1인분 값**
-- 1차 모델은 18종 중 하나로만 답함. 목록에 없는 음식은 직접 검색(10-8)으로 고름
+- 음식 목록은 `foods` (한 음식에 한 행) : 사진 분류 모델이 아는 27종(`food-cls-v3`, 냉면 = 물냉면, 순두부찌개 = 해물, 피자 = 콤비네이션피자 영양값) + 직접 검색으로만 고르는 **검색용 음식**(250종 예정, 12/17). 영양값은 모두 식약처 자료로 미리 받아 둔 **1인분 값**
+- 모델은 27종 중 하나로만 답함 (12/18 서버 반영 예정, 그 전까지 서버는 18종 `food-cls-v2`). 목록에 없는 음식은 직접 검색(10-8)으로 고름
 - **`model_label`은 null일 수 있음** (12/17, 10-3·10-4의 `food`와 10-8) : 검색용 음식은 분류 모델 클래스가 없어 null. 화면 이름은 `model_label`이 있으면 그것, 없으면 `name`. 둘은 다를 수 있음 (`닭개장` / `육개장_간편조리세트_닭개장`). 10-4 `candidates`는 모델이 답한 음식이라 늘 있음
 
 ### 10-1. 사진 올리기 `POST /api/v1/meals` → 202 / 503
@@ -1485,7 +1485,7 @@ S-22, S-23 · REQ-FOOD-001~003
   "category": "MEAL",
   "status": "COMPLETED",
   "retry_count": 0,
-  "model_version": "food-cls-v2",
+  "model_version": "food-cls-v3",
   "candidates": [
     { "food_id": 14, "model_label": "육개장", "name": "육개장", "score": 0.887 },
     { "food_id": 6, "model_label": "닭개장", "name": "육개장_간편조리세트_닭개장", "score": 0.061 },
@@ -1516,8 +1516,8 @@ S-22 · REQ-FOOD-001·002
 |---|---|
 | food_id | `foods`에 있는 id. 없으면 404. 후보 5개 밖의 음식(직접 검색)도 가능 |
 | portion | 0.5 / 1.0 / 1.5 / 2.0 / 3.0만 (2.0·3.0은 12/17 추가). 아니면 422 |
-| eaten_at | 선택. 10-1과 같은 규칙 |
-| 공통 | 보낸 필드만 바꿈. 음식을 고른 적 없는데 `portion`만 보내면 409 `"음식을 먼저 골라 주세요."` |
+| eaten_at | 선택. 10-1과 같은 규칙. 단 미래 시각은 10-1(422)과 달리 400 (12/18 대조, 1장 422 전환 대상) |
+| 공통 | 보낸 필드만 바꿈. 음식을 고른 적 없는데 `portion`만 보내면 400 `"음식을 먼저 골라 주세요."` (12/18 구현 기준으로 고침) |
 
 - `status`가 `PENDING`·`PROCESSING`이면 **409** `"사진을 분석하고 있어요. 잠시 후 골라 주세요."`
 - `FAILED`여도 직접 골라 저장 가능 (C-02 "직접 고르기")
@@ -1541,12 +1541,13 @@ C-02 · REQ-FOOD-001, NFR-005
   - `retry_count`는 식단 한 건의 누적 실패 횟수(워커가 최종 `FAILED`로 끝낼 때 +1)라 하루 단위가 아님, 컬럼 추가 없음
 
 ### 10-7. 삭제 `DELETE /api/v1/meals/{id}` → 204
+- **구현 상태 : 아직 없음 (후속).** 프론트 `api/meals.ts`의 `deleteMeal`은 만들어 뒀지만 화면에서 부르지 않음 (12/18 대조)
 - 분석 중에도 삭제 가능. 워커는 `meals` 행이 없으면 건너뛰고 XACK (워커 5단계 DB 연결에서 반영)
 - 저장한 이미지도 함께 지움: DB에서 행을 지운 뒤 `meal_storage.delete(키)`. 실패하면 경고 로그만 남기고 204 (10-1 "사진 저장소")
 
 ### 10-8. 음식 목록·검색 `GET /api/v1/foods?q=국수`
 S-22 "목록에 없어요" · REQ-FOOD-001·002
-- `q` 없으면 `foods` 전부, 있으면 `name`·`model_label` 부분 일치. 수백 행이라 커서 없이 전부 줌 (18종 + 검색용 음식, 12/17)
+- `q` 없으면 `foods` 전부, 있으면 `name`·`model_label` 부분 일치. 수백 행이라 커서 없이 전부 줌 (분류 27종 + 검색용 음식, 12/17)
 - 검색용 음식은 `model_label`이 null이라 `name`으로만 찾음. 예: `{ "id": 19, "name": "콤비네이션피자", "model_label": null, ... }`
 - 영양값은 **1인분 기준**, `serving_unit`은 `G` / `ML`
 
@@ -1862,13 +1863,21 @@ S-24~S-26, C-03 · REQ-NOTI-001~007, 009
 - 방해 금지 시간(`users.quiet_start`~`quiet_end`)에는 **웹 푸시를 보내지 않고** `notifications` 행만 쌓음 (앱을 열면 목록에서 보임)
 - 보관 30일 (ERD Note), 지난 행은 매일 정리
 
+**12/18 구현 범위 (동결 전 최소안)**
+- `notifications` 표는 아직 없음 → 목록(12-1) 없이 **웹 푸시만** 보냄. 설정(12-2)은 챌린지 리마인더 시각과 켜기만 화면에서 씀 (이벤트 알림 켜기, 끄기는 아직 발송에 반영 안 함)
+- 보내는 곳은 `app/services/push.py`의 `send_push` 하나. 서버 `.env`에 VAPID 키가 없으면 조용히 건너뜀, 방해 금지 시간이면 안 보냄(쌓아 두지 않음)
+- 이벤트 알림은 라우터가 `BackgroundTasks`로 응답 뒤에 보냄 → 푸시가 실패해도 체크, 만들기는 성공
+  - 짝꿍 체크 : 8-10 새 체크(201)일 때 1:1 챌린지의 다른 JOINED에게 "○○님이 오늘(어제 몫이면 어제) 챌린지를 완료했어요". 본문은 고정 문구, 챌린지 제목은 안 넣음 (제목에 수치가 들어갈 수 있어서)
+  - 1:1 초대 : 8-7 PAIR 만들기 뒤 INVITED에게
+  - 이번 주 목표 : 8-10 새 체크(이번 주 날짜)로 이번 주 체크 수가 목표와 같아질 때 본인에게 "이번 주 목표를 달성했어요!" (체크 취소 뒤 다시 누르면 한 번 더 갈 수 있음, 알림 표가 생기면 중복 확인)
+
 ### 12-0. 알림 종류 (`notification_type`)
 | 종류 | 언제 | 설정 | 누르면 |
 |---|---|---|---|
-| `CHALLENGE_REMINDER` | 정한 시각에 오늘 아직 안 한 챌린지가 있으면. 다 했으면 안 보냄 (NOTI-004) | 요일·시각 (모든 챌린지 공통 1개) | S-12 홈 |
+| `CHALLENGE_REMINDER` | 정한 시각에 오늘 아직 안 한 챌린지가 있으면. 다 했으면 안 보냄 (NOTI-004) | 시각 (모든 챌린지 공통 1개, 요일 없이 매일, 12/18) | S-12 홈 |
 | `PARTNER_ACTIVITY` | 짝꿍이 체크했을 때, 응원 받았을 때, 짝꿍·챌린지 초대가 왔거나 수락됐을 때 (NOTI-005) | 켜기·끄기만 | S-17 / S-16 |
 | `STREAK_ACHIEVED` | 이번 주 목표를 채웠을 때, 연속 주 기록이 끊기기 전(일요일 저녁) (NOTI-006). `CHALLENGE_REMINDER`를 끄면 같이 꺼짐 | 켜기·끄기만 | S-15 |
-| `WEEKLY_REPORT` | 주 1회 리포트가 만들어지면 (NOTI-007) | 요일·시각 | S-20 |
+| `WEEKLY_REPORT` | 주 1회 리포트가 만들어지면 (NOTI-007) | 시각 (보내는 요일은 일요일 고정) | S-20 |
 | `CUSTOM_REMINDER` | 사용자가 만든 리마인더 시각 (NOTI-009) | 리마인더마다 (12-4), 설정 행은 전체 켜기·끄기 | S-26 |
 
 ### 12-1. 알림 목록 `GET /api/v1/notifications?limit=20&cursor=` · 읽음
@@ -1889,11 +1898,11 @@ S-25 · REQ-NOTI-001
 ```json
 {
   "settings": [
-    { "noti_type": "CHALLENGE_REMINDER", "is_enabled": true, "days": ["MON", "TUE", "WED", "THU", "FRI"], "notify_at": "19:00" },
-    { "noti_type": "PARTNER_ACTIVITY", "is_enabled": true, "days": null, "notify_at": null },
-    { "noti_type": "STREAK_ACHIEVED", "is_enabled": true, "days": null, "notify_at": null },
-    { "noti_type": "WEEKLY_REPORT", "is_enabled": true, "days": ["SUN"], "notify_at": "20:00" },
-    { "noti_type": "CUSTOM_REMINDER", "is_enabled": true, "days": null, "notify_at": null }
+    { "noti_type": "CHALLENGE_REMINDER", "is_enabled": true, "notify_at": "19:00" },
+    { "noti_type": "PARTNER_ACTIVITY", "is_enabled": true, "notify_at": null },
+    { "noti_type": "STREAK_ACHIEVED", "is_enabled": true, "notify_at": null },
+    { "noti_type": "WEEKLY_REPORT", "is_enabled": true, "notify_at": "20:00" },
+    { "noti_type": "CUSTOM_REMINDER", "is_enabled": true, "notify_at": null }
   ],
   "quiet_start": "22:00",
   "quiet_end": "07:00"
@@ -1902,15 +1911,19 @@ S-25 · REQ-NOTI-001
 **PUT** — 보낸 종류만 바꿈(없으면 그 행 생성), `quiet_start`·`quiet_end`도 같이 받음
 | 필드 | 규칙 |
 |---|---|
-| days | 요일 배열(`MON`~`SUN`), 빈 배열·null이면 매일. DB엔 쉼표 문자열로 저장 (ERD) |
-| notify_at | `HH:MM` (10분 단위). 스케줄형(`CHALLENGE_REMINDER`·`WEEKLY_REPORT`)만, 이벤트형에 보내면 422 |
-| quiet_start · quiet_end | 둘 다 있거나 둘 다 null. 시작이 끝보다 늦으면 다음 날까지 (예: 22:00~07:00) |
-- 기본값(처음 행이 없을 때): 주간 리포트 일요일 20:00, 나머지 켜짐, 방해 금지 없음 (정할 것 27번, 11/23 확정). 챌린지 리마인더 요일·시각은 챌린지를 설정할 때 정함 → 아래 `CHALLENGE_REMINDER`의 `days`·`notify_at` 정리는 후속 PR
+| settings | `[{ "noti_type", "is_enabled"?, "notify_at"? }]`, 보낸 필드만 바꿈. **`days`는 없음** (12/18 결정 : 요일 없이 매일) |
+| notify_at | `HH:MM` (10분 단위, 아니면 422). 스케줄형(`CHALLENGE_REMINDER`·`WEEKLY_REPORT`)만, 이벤트형에 보내면 422 |
+| quiet_start · quiet_end | 둘 다 있거나 둘 다 null(하나만 보내면 422). 안 보내면 그대로. 시작이 끝보다 늦으면 다음 날까지 (예: 22:00~07:00) |
+- 기본값(처음 행이 없을 때): 챌린지 리마인더 매일 19:00, 주간 리포트 20:00, 나머지 켜짐, 방해 금지 없음 (정할 것 27번 11/23, 리마인더 시각 12/18)
+- PUT 응답 = GET 모양 + `warnings` (없으면 빈 배열)
+- 화면 (12/18) : 마이 알림 카드에서 알림을 켠 기기만 "챌린지 리마인더" 켜기와 시각(06:00~23:30, 30분 간격)
 - `notify_at`이 방해 금지 시간 안이면 저장은 하고 응답에 `"warnings": ["방해 금지 시간이라 이 시각엔 푸시가 가지 않아요."]`
 
 ### 12-3. 스케줄 발송 (API 아님)
 - 스케줄러가 **10분마다** 이번 10분 안에 보낼 `CHALLENGE_REMINDER`·`WEEKLY_REPORT`·`CUSTOM_REMINDER`를 찾아 `notifications` 생성 → SSE·웹 푸시
-- 실행 위치(FastAPI 안 / AI 워커 / 별도 프로세스)는 구현 때 결정 → 정할 것 28번
+- 실행 위치 : **AI 워커 안 주기 작업** (정할 것 28번, 12/18 확정). 워커 main 루프가 10분 슬롯이 바뀔 때 `ai_worker/tasks/reminder_runner.py`를 부름. 워커가 꺼져 있던 슬롯은 건너뜀. 슬롯 안에서 켜지면(19:05) 그 슬롯(19:00)은 보냄
+- 지금 보내는 건 `CHALLENGE_REMINDER`만 (푸시를 켠 사용자 중 시각이 이 슬롯이고, 오늘 기간 안의 진행 중 챌린지 중 오늘 체크 안 했고 이번 주 목표도 못 채운 게 있을 때). 한 기기도 못 받으면 사용자 키를 풀어 같은 날 다른 시각에 다시 보냄. 문구에 수치 없음, 누르면 홈
+- 중복 방지 (Redis) : 슬롯 키 `reminder:slot:{YYYYmmddHHMM}`(먼저 잡은 워커만 처리, 1시간), 사용자 키 `reminder:sent:{user_id}:{날짜}`(같은 날 두 번 안 감, 시각을 바꿔도, 2일)
 - 같은 알림이 두 번 가지 않게 (사용자, 종류, 대상, 날짜·시각)로 중복 확인
 - 재설문 주기를 셀 때 `kind=EDIT`(3-4 마이에서 고치기)는 빼고 마지막 ONBOARDING·WEEKLY 기준
 
@@ -1930,13 +1943,15 @@ S-26 · REQ-NOTI-009
 ### 12-5. 웹 푸시 구독 `POST /api/v1/push-subscriptions` · `DELETE`
 S-25 "웹 푸시 켜기", C-03 · REQ-NOTI-003
 - `GET /api/v1/push-subscriptions/vapid-public-key` → `{ "public_key": "..." }` (서비스 워커 구독할 때 씀, **비밀키는 `.env`에만**)
+  - 로그인 없이 됨(공개키라서). 서버 `.env`에 `VAPID_PUBLIC_KEY`가 없으면 503 `"알림 기능을 준비 중이에요."` → 화면은 준비 중 안내
 - `POST` → 201 / 200 (브라우저 `PushSubscription.toJSON()` 그대로)
 ```json
 { "endpoint": "https://fcm.googleapis.com/fcm/send/...", "keys": { "p256dh": "BN...", "auth": "k8..." } }
 ```
   - 같은 `endpoint`가 이미 있으면 `user_id`·키를 갱신하고 200 (ERD upsert), 새로 만들면 201. `user_agent`는 요청 헤더에서 서버가 채움
+  - 응답 본문 없음(`null`). `endpoint`는 브라우저 푸시 서비스 주소만 (`fcm.googleapis.com`, `push.services.mozilla.com`, `push.apple.com`, `notify.windows.com`과 그 하위, https, 443). 아니면 422 `"지원하는 브라우저 푸시 주소가 아니에요."` (서버가 아무 주소로나 요청을 보내지 않게)
 - `DELETE /api/v1/push-subscriptions` `{ "endpoint": "..." }` → 204 (이 기기 푸시 끄기, 로그아웃 2-4에서도 호출)
-- 발송할 때 푸시 서비스가 404·410을 주면 그 행 바로 삭제, 성공하면 `last_used_at` 갱신
+- 발송할 때 푸시 서비스가 404·410을 주면 그 행 바로 삭제, 성공하면 `last_used_at` 갱신. 리디렉션은 따라가지 않음
 - 권한 요청은 버튼을 눌렀을 때만, 아이폰은 iOS 16.4+ 홈 화면 추가 후에만 → 프론트가 C-03 안내 (API 없음)
 
 ### 12-6. SSE 연결 `GET /api/v1/events` (공통, 정할 것 20번 확정)
@@ -2033,7 +2048,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | `status` | `PENDING`(워커 처리 중) / `COMPLETED` / `FAILED` |
 | `answer` | 화면에 그대로 보여 줄 문장. LLM 답, 또는 멈출 때 문장(공통 틀 7절): `crisis`, `prompt_attack`, `out_of_scope`, `medical`, `llm_error`는 고정 문장, `no_evidence`, `answer_check_failed`는 Tool의 `fallback_text`로 만든 영역별 문장(고정 문구로 비교하지 않음, 성은 리뷰). `PENDING`, `FAILED`면 `null` |
 | `hold_reason` | 통과면 `null`. 멈추면 공통 틀 7절의 7가지 중 하나 (`crisis`, `prompt_attack`, `out_of_scope`, `medical`, `no_evidence`, `answer_check_failed`, `llm_error`). 화면은 `crisis`일 때만 109 카드 모양으로 바꾸고, 나머지는 `answer`를 그대로 보여 줌 |
-| `tools` | 이번 턴에 부른 Tool 이름 (0~2개). 화면에 글자로 보여 주지는 않고, 마지막 답 아래 다음 행동 버튼(근거 화면, 기록하러 가기, 꼬리 질문)을 고르는 데 씀 (12/16, `frontend/src/components/chat/nextActions.ts`). 디버깅과 화면 테스트에도 씀 |
+| `tools` | 이번 턴에 부른 Tool 이름 (0~2개). 이름은 `meal_record`, `food_facts`, `nutrient_guide`, `record_review`, `risk_explain`, `daily_action`, `challenge_progress`, `survey_answers`, `health_criteria`, `national_stats`(전국 건강통계, 12/18, `docs/chatbot-tool-contract.md` 12절). 화면에 글자로 보여 주지는 않고, 마지막 답 아래 다음 행동 버튼(근거 화면, 기록하러 가기, 꼬리 질문)을 고르는 데 씀 (12/16, `frontend/src/components/chat/nextActions.ts`). 디버깅과 화면 테스트에도 씀 |
 | `log_type` | 기록 Tool(`record_review`)을 한 종류로 불렀으면 그 종류(`BLOOD_PRESSURE`, `BLOOD_GLUCOSE`, `STEPS`, `WEIGHT`, `ALCOHOL`, `EXERCISE`, `CONDITION`), 아니면 `null`. 기록이 없어 `no_evidence`여도 내려 줌. 화면이 "기록하러 가기", "기록 탭에서 보기"를 그 기록 화면으로 바로 보내는 데 씀 (12/17, #448 후속). 값은 서버 기록 종류 그대로이고, 화면이 기록 화면 주소(`/records/blood-pressure`처럼 소문자 하이픈)로 바꿔서 씀. `CONDITION`은 기록 화면이 없어서 화면이 정함. 여러 종류를 한 번에 봤거나 다른 Tool만 불렀으면 `null`. 한 턴에 `record_review`를 다른 종류로 두 번 부르면 **첫 종류만** 들어감. 배포 전에 저장된 답도 `null` |
 | `history_answer` | 다음 질문 13-1 `history`에 `answer` 대신 넣을 답 (#498). 통과면 LLM이 쓴 답만(뒤에 붙은 `not_counted`, 기록 없음 문장, 설문 진단 같은 서버 글은 뺌). `out_of_scope`, `medical`은 고정 문장 그대로. `no_evidence`, `answer_check_failed`는 서버가 DB 값으로 쓴 글이라 `"(앱이 저장된 값으로 바로 보여 준 답이라 내용은 넣지 않았어요)"` 한 줄(질문은 남겨 이어 묻기 문맥 유지). `crisis`, `prompt_attack`, `llm_error`, `PENDING`, `FAILED`, 배포 전 답은 `null`이고 화면은 그 턴을 history에서 뺌. 이유 : 설문 전체, 진단, 임신 여부(설문 Tool 서버 글)처럼 LLM에 보내지 않은 건강 정보가 다음 턴 툴 콜링, 답 쓰기로 외부 LLM에 넘어가지 않게 |
 
@@ -2088,7 +2103,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
   - 세 역할 모두 건강정보 원본(설문, 검진, 예측)은 보지 않음
 - 어떤 사진 : **팀 테스트 계정**(이메일이 `@example.com`으로 끝남, 대소문자 무관, `scripts/export_feedback.py`와 같은 기준)의 식단 중 분석이 끝난 것(`COMPLETED`, `FAILED`)만. 12/17 결정 : 가입 동의 문구가 설문과 검진까지라 실제 회원 식단 사진은 동의 범위 밖. 가입 동의 개편 뒤 실제 회원 사진을 넣을지 다시 정함
 - 응답에 회원 id, 닉네임, 이메일은 없음 (사진과 식단 id만). 사진 주소는 10-3과 같은 10분 서명 URL
-- 18종에 없는 음식도 쌓이게 정답은 이름 글자로 받음. 이름이 18종 `model_label`과 같으면 서버가 그 `food_id`도 같이 저장 (화면이 따로 보내지 않음, 이름과 음식이 어긋나지 않게). 검색용 음식(`model_label` null)은 이름이 같아도 연결하지 않음
+- 분류 음식이 아닌 것도 쌓이게 정답은 이름 글자로 받음. 이름이 분류 음식 `model_label`과 같으면 서버가 그 `food_id`도 같이 저장 (화면이 따로 보내지 않음, 이름과 음식이 어긋나지 않게). 검색용 음식(`model_label` null)은 이름이 같아도 연결하지 않음
 - 응답의 음식 `name`은 화면에 보이는 이름 : `foods.model_label`, 검색용 음식이면 `foods.name` (10장과 같음)
 
 ### 14-0. 백오피스 요약 `GET /api/v1/admin/summary` → 200 / 403
@@ -2115,7 +2130,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
       "image_url": "https://...",
       "eaten_at": "2026-12-16T12:00:00+09:00",
       "status": "COMPLETED",
-      "model_version": "food-cls-v2",
+      "model_version": "food-cls-v3",
       "candidates": [{"food_id": 7, "name": "육개장", "score": 0.61}],
       "chosen_food": {"id": 3, "name": "김밥"},
       "mismatch": true,
@@ -2144,7 +2159,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 ### 14-3. 새 음식 후보 목록 `GET /api/v1/admin/food-candidates` → 200 / 403
 
 - 12/17 결정 : 영양 정보는 사진마다가 아니라 **음식마다 한 번**, 식약처 식품코드로 출처를 남김 (`food_candidates`)
-- 사진 라벨 중 18종 밖 이름(`food_id`가 null, 18종 `model_label`과 같은 이름은 뺌, 검색용 음식 이름은 18종이 아니라 후보에 나옴)을 이름마다 묶어 사진 수와 영양 정보를 줌. 사진 많은 순, 같으면 이름 순. 개수만 주므로 회원 정보 없음
+- 사진 라벨 중 분류 음식 밖 이름(`food_id`가 null, 분류 음식 `model_label`과 같은 이름은 뺌, 검색용 음식 이름은 분류 음식이 아니라 후보에 나옴)을 이름마다 묶어 사진 수와 영양 정보를 줌. 사진 많은 순, 같으면 이름 순. 개수만 주므로 회원 정보 없음
 
 ```json
 {"items": [
@@ -2164,8 +2179,8 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 
 - `mfds_code` 필수 (식약처 통합식품영양성분DB(음식) 식품코드, 값의 출처). 1인분 값은 운영자가 그 행에서 옮겨 적음 (서버에 식약처 API 키가 없어 자동으로 못 가져옴)
 - `serving_size` > 0, 영양값 6개는 0 이상 소수 둘째 자리까지, 식약처에 값이 없으면 null (foods와 같은 칸). 틀리면 422
-- 다시 보내면 덮어씀 (`updated_by` = 로그인한 관리자). 18종 이름이면 409 `이미 18종에 있는 음식이에요.`, 그 이름의 라벨도 후보도 없으면 404
-- 서비스 화면(10장)에는 쓰지 않음. 18종(`foods`)에 실제로 넣는 건 분류 모델을 다시 학습할 때 `seed_foods.py` 흐름으로 (여현지 확인)
+- 다시 보내면 덮어씀 (`updated_by` = 로그인한 관리자). 사진으로 알아보는 음식(`model_label`) 이름이면 409 `이미 사진으로 알아보는 음식이에요.`, 그 이름의 라벨도 후보도 없으면 404
+- 서비스 화면(10장)에는 쓰지 않음. 분류 음식(`foods.model_label`)으로 실제로 넣는 건 분류 모델을 다시 학습할 때 `seed_foods.py` 흐름으로 (여현지 확인)
 
 ### 14-5. 나중에 (이번 범위 밖)
 
@@ -2205,8 +2220,8 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | 24 | 성별·생년월일 수정 (2-5) | ✅ 11/20 확정: 사용자는 직접 수정 불가(예측 입력이라 이력 기준이 바뀜). 고치려면 관리자에게 요청 → 관리자가 수정 | — |
 | 25 | 비밀번호 찾기 방식 (2-7) | ✅ 11/19 확정: 이메일 인증번호(6자리, 10분, 5번 틀리면 폐기). 아이폰 PWA에서 링크는 사파리로 열려 흐름이 끊겨서. REQ-USER-004·Figma M15·M16과 맞춤 | — |
 | 26 | 탈퇴 시 삭제 범위·보관 (2-8) | 건강 정보 즉시 삭제, `users`는 비활성 + 이메일·닉네임 지움, 체크·응원은 "탈퇴한 사용자"로 남김 → 개인정보 처리방침과 맞춤 | 전원 |
-| 27 | 알림 기본값 (12-2) | ✅ 11/23 확정: 주간 리포트 일요일 20:00, 나머지 켜짐, 방해 금지 없음. 챌린지 리마인더는 기본 시각 없이 챌린지 설정할 때 정함 | — |
-| 28 | 스케줄 발송 위치 (12-3) | 10분 주기. FastAPI 안 / AI 워커 / 별도 프로세스 중 구현 때 결정 | 백엔드 |
+| 27 | 알림 기본값 (12-2) | ✅ 11/23 확정: 주간 리포트 일요일 20:00, 나머지 켜짐, 방해 금지 없음. ✅ 12/18 : 챌린지 리마인더는 매일 19:00 (요일 없음, 마이에서 바꿈) | — |
+| 28 | 스케줄 발송 위치 (12-3) | ✅ 12/18 : AI 워커 안 주기 작업, 10분 슬롯. Redis 키로 워커 여러 개여도 한 번만 | 백엔드 |
 | 29 | 미진단·경계 사용자의 식단 피드백 강조 (10-9) | ✅ 11/27 확정: (가)안 → 10-9 `watch`. 진단 "예"는 `focus`(강조), 진단 없이 최근 예측 주의·높음은 `watch`(약한 표시, 강조 색·이유 문구 없음 + C-01). 신호는 11-1과 같은 `risk_signals.py`(식단 날짜 끝 기준, 90일). (나)안(관심 항목 직접 고르기)은 1차 범위 밖 | — |
 | 30 | 날씨·미세먼지 반영 (11-7) | 초안: 시·도 선택(`users.region`), 기상청 단기예보 + 에어코리아, 나쁜 날은 실내 후보만, 새 경로 없이 `DAILY_ACTION` 안에서. 판정 기준값(33℃ / −10℃ / PM10 81·PM2.5 36 / 강수확률 60%)과 `WEATHER_TIP` enum 정리 확인 필요 | 김민준(LLM)·여현지(S-12)·김지연(ERD) |
 | 31 | LLM 추천 "적절함" 정의·배포 전 통과 기준 (REQ-NFR-019) | ✅ 11/27 1차 확정 (#project-논의 스레드, 전원 의견). **규칙**(라벨 O/X): ① 직접적인 진단·처방·치료 지시 없음 ② 위험도를 진단처럼·인과로 말하지 않음, "위험이 주의라서" 같은 이유 문구도 안 붙임 ③ 오늘 바로 할 수 있는 한 가지 ④ 공인 근거 안 ⑤ 설문·기록과 모순 없음, 확인 안 된 정보 추정 안 함 ⑥ 이미 하고 있는 걸 시키지 않음(걷기 일수 facts 필요) ⑦ 근거·후보 없으면 만들지 않음 ⑧ 신체 제약 위반 없음(facts 없어 규칙만). **우선순위**(1차 고정, 서버가 정하고 Claude는 같은 순위 안에서만): 흡연 → 걷기 0일 → 진단 또는 위험 높음 → 위험 주의 → 기본 예방 가이드. 2차는 관련성·실천 가능성 점수. **통과 기준** 필수: 금지 위반 0 · 허용 후보 선택률 100% · 근거 일치율 100% · 설문 모순 0 · 서버 순위 일치 100% · 후보 1개 순위 일관성 100% / 모니터링: 후보 여러 개 순위의 같은 추천 ID 90% 목표 · 추천 제공률 · 생성 실패율. **진단 전 사용자**: 1차는 ① 진단 기반 ② 예측 위험 단계를 보조 신호로 기존 가이드 연결을 먼저 하고, ③ 기본 예방 가이드 1개는 문장을 쓰고 진단 전제 없음·기록(이번 주 걷기 일수)과 충돌 없음을 검증한 뒤 맨 뒤에 붙임. 2차는 예측 요인·음주·수면 등 새 신호. 담당: facts(위험 단계·걷기 일수) 최현영, 후보·순위·가드레일·평가 모듈·기본 가이드 김민준, 피드백·평가 세트 김지연. 진단용 가이드 문장을 경계 단계에 써도 되는지: ✅ 11/27 장성은 출처 본문 확인 → 고혈압 2개는 질병관리청이 주의혈압·고혈압 전단계에도 권장, 당뇨 2개는 "모든 사람에게 적용 가능한 건강식"(전단계를 직접 언급하진 않음), 걷기·금연은 WHO 일반 자료라 그대로 씀 | 전원 |

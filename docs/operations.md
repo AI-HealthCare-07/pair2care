@@ -21,7 +21,7 @@
 |---|---|---|
 | 0 | `users` 행 잠그기 | `SELECT ... FROM users WHERE id = {user_id} FOR UPDATE` (api.md 2-8과 같음, 지우는 사이에 올라온 식단 기록이 남지 않게) |
 | 1 | 건강 정보 지우기 | `health_profiles`, `checkup_records`, `risk_predictions`, `health_logs`, `meals`, `recommendations`, `recommendation_feedbacks`, `chat_messages`(#447 머지 뒤) |
-| 2 | 동의 기록 지우기 | `user_consents` |
+| 2 | 동의 기록과 알림 정보 지우기 | `user_consents`, `push_subscriptions`(알림 받을 브라우저, 약관 문구와 같게), `notification_settings` (#526 리뷰) |
 | 3 | 계정 가리기 | `users` : `is_active = false`, 이메일을 `deleted_{user_id}@invalid`, 닉네임을 "탈퇴한 사용자"로, 비밀번호 해시를 어떤 비밀번호로도 맞지 않는 값(`!`)으로, 생일을 `1900-01-01`로, 지역과 방해 금지 시간 비우기. 성별은 그대로 둠 |
 | 4 | 그대로 둠 | `llm_usage_logs`(비용 집계용, 질문 내용 없음), 상대에게 남는 `challenge_checks` |
 

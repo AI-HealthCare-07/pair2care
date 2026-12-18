@@ -195,6 +195,27 @@ class ChallengeRepository:
             .delete()
         )
 
+    async def list_open_targets(self, user_id: int, today: date) -> dict[int, int]:
+        """오늘 기간 안의 진행 중 챌린지(JOINED)와 주간 목표 횟수 {challenge_id: target} (리마인더용)."""
+        rows = await ChallengeParticipant.filter(
+            Q(challenge__ends_on__isnull=True) | Q(challenge__ends_on__gte=today),
+            user_id=user_id,
+            status=ParticipantStatus.JOINED,
+            challenge__status=ChallengeStatus.ACTIVE,
+            challenge__starts_on__lte=today,
+        ).values_list("challenge_id", "times_per_week", "challenge__times_per_week")
+        return {cid: (mine if mine is not None else base) for cid, mine, base in rows}
+
+    async def list_checked_since(self, user_id: int, challenge_ids: list[int], since: date) -> list[tuple[int, date]]:
+        """since 이후 체크 (challenge_id, checked_on). 오늘 체크와 이번 주 횟수를 같이 보려고."""
+        rows = await ChallengeCheck.filter(
+            user_id=user_id, challenge_id__in=challenge_ids, checked_on__gte=since
+        ).values_list("challenge_id", "checked_on")
+        return [(cid, day) for cid, day in rows]
+
+    async def get_challenge(self, challenge_id: int) -> Challenge | None:
+        return await Challenge.get_or_none(id=challenge_id)
+
     async def lock_challenge(self, challenge_id: int, using_db: BaseDBAsyncClient) -> Challenge | None:
         """챌린지 행 잠금 (SELECT … FOR UPDATE). 종료(8-8)·체크(8-10) 같은 챌린지 쓰기의 첫 문장 → 서로 한 줄로 섬.
 
@@ -213,7 +234,7 @@ class ChallengeRepository:
             .first()
         )
 
-    async def list_joined_user_ids(self, challenge_id: int, using_db: BaseDBAsyncClient) -> list[int]:
+    async def list_joined_user_ids(self, challenge_id: int, using_db: BaseDBAsyncClient | None = None) -> list[int]:
         """지금 JOINED인 참여자 user_id (8-8 end "JOINED가 나 혼자일 때만" 판단용)."""
         rows = (
             await ChallengeParticipant.filter(challenge_id=challenge_id, status=ParticipantStatus.JOINED)

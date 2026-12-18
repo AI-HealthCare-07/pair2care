@@ -210,6 +210,14 @@ class TestAdminMealAPI(TestCase):
         assert all(r.status_code == status.HTTP_404_NOT_FOUND for r in responses_404)
         assert not await MealLabel.exists()
 
+    async def test_invalid_cursor_and_label_filter_are_422(self) -> None:
+        async with new_client() as client:
+            await self.login(client, "admin-filter@example.com", role=AdminRole.ADMIN)
+            for field, value in (("before_id", "0"), ("before_id", "-1"), ("labeled", "invalid")):
+                response = await client.get(URL, params={field: value})
+                assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+                assert response.json()["detail"][0]["loc"] == ["query", field]
+
     async def test_list_pages_with_before_id(self) -> None:
         owner = await self.make_user("owner-page@example.com")
         meals = [await self.make_meal(owner) for _ in range(3)]

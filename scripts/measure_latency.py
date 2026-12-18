@@ -136,7 +136,7 @@ def read_targets(today: date, ids: DemoIds) -> list[Target]:
             "6-2 기록 조회(혈압 4주)", "GET", f"/api/v1/health-logs?log_type=BLOOD_PRESSURE&from={month_ago}&to={today}"
         ),
         Target("6-5 주간 기록 조회", "GET", f"/api/v1/health-logs/weekly/{monday}"),
-        Target("7-1 위험도 추이(12주)", "GET", "/api/v1/dashboard/risk-trend?weeks=12"),
+        Target("7-1 관리 지수 추이(12주)", "GET", "/api/v1/dashboard/risk-trend?weeks=12"),
         Target(
             "7-2 항목별 그래프(걸음 일별)",
             "GET",

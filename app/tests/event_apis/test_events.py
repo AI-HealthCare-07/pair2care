@@ -48,6 +48,18 @@ class TestEventTicket(TestCase):
         key = f"{TICKET_KEY_PREFIX}{body['ticket']}"
         assert 0 < await self.redis.ttl(key) <= TICKET_TTL_SECONDS
 
+    async def test_expired_ticket_is_401(self) -> None:
+        issued = await self.client.post("/api/v1/events/ticket", headers=self.auth)
+        assert issued.status_code == status.HTTP_200_OK
+        ticket = issued.json()["ticket"]
+        key = f"{TICKET_KEY_PREFIX}{ticket}"
+        assert 0 < await self.redis.ttl(key) <= TICKET_TTL_SECONDS
+        # 발급한 키만 과거 시각에 만료시켜 실제 대기 없이 검증함
+        assert await self.redis.expireat(key, 1)
+        assert not await self.redis.exists(key)
+        response = await self.client.get("/api/v1/events", params={"ticket": ticket})
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
     async def test_missing_or_unknown_ticket_is_401(self) -> None:
         assert (await self.client.get("/api/v1/events")).status_code == status.HTTP_401_UNAUTHORIZED
         assert (

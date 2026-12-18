@@ -9,6 +9,8 @@ import type { TrendPoint, TrendSeries } from '../api/dashboard'
 import { SURVEY_DEFINITION_ONBOARDING } from '../survey/definition'
 import { healthAgeLine } from '../prediction/healthAge'
 import { INDEX_NAME } from '../prediction/labels'
+import { weekStartOf } from '../challenges/progress'
+import { todayKst } from '../components/meal/mealSlots'
 
 export const TREND_WEEKS = 4 // Figma M07: 1주차~4주차
 
@@ -29,6 +31,23 @@ export const MANAGED_TREND_NOTE = `관리 중인 질환이라 ${INDEX_NAME} 추�
 export function weekLabel(weekStart: string): string {
   const [, month, day] = weekStart.split('-').map(Number)
   return `${month}/${day} 주`
+}
+
+/**
+ * "최근 4주" 칸 4개 : 이번 주(KST)까지 거슬러 4주, 예측 없는 주는 point null (빈 칸).
+ * 막대 하나만 떠 있으면 뭘 보는 건지 모르겠다는 의견 (12/18 지연)
+ */
+export function trendSlots(points: TrendPoint[], today: string = todayKst()): { weekStart: string; point: TrendPoint | null }[] {
+  const lastPoint = points[points.length - 1]?.week_start
+  const thisWeek = weekStartOf(today)
+  const end = lastPoint && lastPoint > thisWeek ? lastPoint : thisWeek // 서버 시각이 앞설 때도 마지막 점은 보이게
+  const byWeek = new Map(points.map((p) => [p.week_start, p]))
+  return Array.from({ length: TREND_WEEKS }, (_, i) => {
+    const day = new Date(end + 'T00:00:00Z')
+    day.setUTCDate(day.getUTCDate() - 7 * (TREND_WEEKS - 1 - i))
+    const weekStart = day.toISOString().slice(0, 10)
+    return { weekStart, point: byWeek.get(weekStart) ?? null }
+  })
 }
 
 /** 막대 높이 % (점수 0~100, 너무 낮아도 막대가 보이게 최소 6%) */

@@ -1,18 +1,21 @@
-"""음식 영양 초기 데이터 등록·갱신 : 분류 모델 18종 + 검색용 음식 (REQ-FOOD-002, docs/erd.md 식단 메모).
+"""음식 영양 초기 데이터 등록·갱신 : 분류 모델 27종 + 검색용 음식 (REQ-FOOD-002, docs/erd.md 식단 메모).
 
 식약처 통합식품영양성분정보(음식)에서 뽑아 1인분으로 환산해 둔 CSV(여현지 검증)를 `foods`에 넣음.
 CSV 값은 이미 1인분 값이라 여기서 다시 환산하지 않음. CSV 원본은 레포에 커밋하지 않음.
 
 - 전체 행을 먼저 검증하고, 하나라도 틀리면 DB에 손대지 않고 멈춤
-- `model_label`이 빈 행은 검색용 음식 (DB에 null). 라벨이 있는 행은 18종이 빠짐없이 한 번씩 있어야 하고,
-  라벨이 하나도 없는 검색용 파일은 18종 검증을 하지 않음. `model_label` 열 자체는 항상 있어야 함.
-  이름이 18종과 같은데 라벨이 비어 있으면 라벨이 빠진 것으로 보고 오류
+- `model_label`이 빈 행은 검색용 음식 (DB에 null). 라벨이 있는 행은 분류 모델 음식이 빠짐없이 한 번씩 있어야 하고,
+  라벨이 하나도 없는 검색용 파일은 분류 음식 검증을 하지 않음. `model_label` 열 자체는 항상 있어야 함.
+  이름이 분류 음식과 같은데 라벨이 비어 있으면 라벨이 빠진 것으로 보고 오류
 - 데이터 행의 열 개수가 헤더와 다르면 오류 (모자란 열을 빈 영양값 null로 받지 않음)
 - `mfds_code`(식약처 식품코드) 기준으로 있으면 갱신, 없으면 등록 → 기존 Food ID 유지 (meals.food_id가 가리킴)
 - DELETE 후 INSERT 안 함. CSV에 없는 기존 행도 지우지 않고 경고만 남김
 - 다른 식품코드 행이 이미 같은 `model_label`을 쓰고 있으면 고치지 않고 오류로 멈춤
 - 같은 식품코드 행이 DB에서 다른 `model_label`을 쓰고 있어도 오류로 멈춤 (기존 Food ID가 다른 음식이 되는 것 방지).
   라벨이 있던 행에 빈 라벨이 들어와도 멈춤. 반대로 라벨이 없던 검색용 음식에 라벨을 붙이는 것은 됨 (Food ID 유지)
+- 12/18 운영에 넣은 검색용 CSV(250행)는 27종 뒤에 그대로 다시 넣지 못함 (라벨 없는 떡볶이 등 8행에서 멈춤).
+  라벨이 있는 행은 0개나 27개여야 해서 새 9종 행에만 라벨을 채운 파일도 멈춤 (`check_row_count`).
+  검색용 음식을 고칠 때는 기존 18종 행까지 합쳐 라벨 27개가 모두 든 파일을 쓰거나, 새 9종 행을 뺀 검색용 파일을 씀
 - 등록·갱신은 한 트랜잭션 → 중간에 실패하면 전부 되돌림
 - `data_date`(실제 데이터 기준일, YYYY-MM-DD)는 검증·로그만 하고 DB에 저장하지 않음 (Food 모델·ERD에 컬럼 없음).
   파일명 날짜(파일 버전)와 다를 수 있으니 대신 쓰지 않음. 행마다 다르면 경고와 날짜별 행 수를 남김
@@ -43,27 +46,36 @@ from app.core.config import Env
 from app.core.db.databases import TORTOISE_ORM
 from app.models.foods import Food, ServingUnit
 
-# 분류 모델 클래스 18종 (docs/erd.md, label_map.json과 같음)
+# 분류 모델 클래스 27종 = 서빙 체크포인트 class_names (food-cls-v3, docs/erd.md). 18종 + 12/17에 더한 9종
 EXPECTED_MODEL_LABELS: Final[frozenset[str]] = frozenset(
     {
         "간장게장",
         "갈비탕",
         "감자탕",
+        "김밥",
         "김치찌개",
         "냉면",
         "닭개장",
         "닭볶음탕",
+        "돈가스",
         "된장찌개",
         "떡만두국",
+        "떡볶이",
+        "라면",
+        "비빔밥",
         "삼계탕",
         "설렁탕",
         "수제비",
         "순두부찌개",
         "육개장",
         "잔치국수",
+        "제육볶음",
+        "짜장면",
         "짬뽕",
+        "쫄면",
         "칼국수",
         "콩나물국",
+        "피자",
     }
 )
 
@@ -218,7 +230,7 @@ def parse_row(raw_row: dict[str, str], line_no: int, errors: list[str]) -> FoodS
 
     model_label = read_model_label(raw_row)
     if model_label is not None and model_label not in EXPECTED_MODEL_LABELS:
-        row_errors.append(f"{line_no}행 model_label: 분류 모델 18종에 없는 라벨 ({model_label!r})")
+        row_errors.append(f"{line_no}행 model_label: 분류 모델 음식에 없는 라벨 ({model_label!r})")
 
     unit_text = (raw_row.get("serving_unit") or "").strip()
     serving_unit: ServingUnit | None = None
@@ -285,7 +297,7 @@ def check_duplicates(rows: list[FoodSeedRow], errors: list[str]) -> None:
 
 
 def check_row_count(raw_rows: list[dict[str, Any]], errors: list[str]) -> None:
-    """라벨이 있는 행은 18개여야 함. 하나도 없으면 검색용 파일로 보고 행 수를 따지지 않음."""
+    """라벨이 있는 행은 분류 모델 음식 수(27개)여야 함. 하나도 없으면 검색용 파일로 보고 행 수를 따지지 않음."""
     if not raw_rows:
         errors.append("데이터 행이 없음")
         return
@@ -295,13 +307,13 @@ def check_row_count(raw_rows: list[dict[str, Any]], errors: list[str]) -> None:
 
 
 def check_blank_labels(rows: list[FoodSeedRow], errors: list[str]) -> None:
-    """18종 음식인데 라벨이 빈 행을 막음 (라벨 열만 통째로 빈 18종 파일이 검색용으로 들어가는 것 방지).
+    """분류 음식인데 라벨이 빈 행을 막음 (라벨 열만 통째로 빈 분류 음식 파일이 검색용으로 들어가는 것 방지).
 
-    이름이 18종과 정확히 같은 행만 봄. 이름이 라벨과 다른 음식(게장_간장 등 4종)은 못 잡지만 나머지 14종에서 멈춤.
+    이름이 분류 음식과 정확히 같은 행만 봄. 이름이 라벨과 다른 음식(게장_간장, 콤비네이션피자 등)은 못 잡지만 나머지에서 멈춤.
     """
     for row in rows:
         if row.model_label is None and row.name in EXPECTED_MODEL_LABELS:
-            errors.append(f"{row.line_no}행 model_label: 18종 음식({row.name!r})인데 라벨이 비어 있음")
+            errors.append(f"{row.line_no}행 model_label: 분류 모델 음식({row.name!r})인데 라벨이 비어 있음")
 
 
 def check_label_coverage(rows: list[FoodSeedRow], errors: list[str]) -> None:
@@ -431,7 +443,7 @@ def describe_target_db() -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="음식 영양 시드(foods, 분류 모델 18종·검색용) 등록·갱신")
+    parser = argparse.ArgumentParser(description="음식 영양 시드(foods, 분류 모델 음식과 검색용 음식) 등록·갱신")
     parser.add_argument("csv_path", type=Path, help="식약처 기반 1인분 환산 CSV 경로 (레포 밖 파일)")
     parser.add_argument("--dry-run", action="store_true", help="CSV와 DB 충돌만 확인하고 저장하지 않음")
     parser.add_argument("--allow-prod", action="store_true", help="ENV=prod에서 실행할 때 필요")

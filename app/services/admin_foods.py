@@ -1,6 +1,6 @@
 """14장 백오피스 새 음식 후보 (api.md 14-3, 14-4). 12/17 결정 "영양 정보는 음식마다 한 번, 식약처 코드로".
 
-사진 라벨 중 18종(foods)에 없는 이름을 이름마다 모아 사진 수와 같이 보여 주고, 식약처 식품코드와 1인분 영양값을 받음.
+사진 라벨 중 사진으로 알아보는 음식(foods.model_label)에 없는 이름을 이름마다 모아 사진 수와 같이 보여 주고, 식약처 식품코드와 1인분 영양값을 받음.
 개수만 내보내므로 회원 정보는 없음.
 """
 
@@ -18,13 +18,13 @@ from app.models.users import User
 from app.services.meals import to_number
 
 NUTRIENT_KEYS: Final = ("kcal", "carbs_g", "sugar_g", "sodium_mg", "protein_g", "fat_g")
-IN_FOODS_DETAIL: Final = "이미 18종에 있는 음식이에요."
+IN_FOODS_DETAIL: Final = "이미 사진으로 알아보는 음식이에요."
 NO_LABEL_DETAIL: Final = "이 이름으로 단 사진 라벨이 없어요."
 
 
 class AdminFoodService:
     async def list_candidates(self) -> dict[str, Any]:
-        """14-3 18종 밖 라벨 이름마다 사진 수와 영양 정보(없으면 null). 사진 많은 순, 같으면 이름 순."""
+        """14-3 사진으로 알아보는 음식 밖 라벨 이름마다 사진 수와 영양 정보(없으면 null). 사진 많은 순, 같으면 이름 순."""
         rows = (
             await MealLabel.filter(food_id__isnull=True)
             .annotate(photo_count=Count("id"))
@@ -33,9 +33,9 @@ class AdminFoodService:
         )
         counts: dict[str, int] = {row["name"]: row["photo_count"] for row in rows}
         candidates = {c.name: c for c in await FoodCandidate.all()}
-        labeled_foods = Food.filter(model_label__isnull=False)  # 검색용 음식(null)은 18종이 아님
+        labeled_foods = Food.filter(model_label__isnull=False)  # 검색용 음식(null)은 사진으로 알아보는 음식이 아님
         known = {str(label) for label in await labeled_foods.values_list("model_label", flat=True)}
-        names = (set(counts) | set(candidates)) - known  # 18종 이름은 후보가 아님 (라벨 food_id만 빠진 경우)
+        names = (set(counts) | set(candidates)) - known  # 분류 음식 이름은 후보가 아님 (라벨 food_id만 빠진 경우)
         ordered = sorted(names, key=lambda name: (-counts.get(name, 0), name))
         items = [
             {
@@ -56,7 +56,7 @@ class AdminFoodService:
         }
 
     async def put_candidate(self, name: str, data: FoodCandidateRequest, admin: User) -> dict[str, Any]:
-        """14-4 영양 정보 넣기, 고치기 (덮어씀). 18종 이름이면 409, 그 이름의 라벨도 후보도 없으면 404."""
+        """14-4 영양 정보 넣기, 고치기 (덮어씀). 분류 음식 이름이면 409, 그 이름의 라벨도 후보도 없으면 404."""
         name = name.strip()
         if await Food.exists(model_label=name):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=IN_FOODS_DETAIL)

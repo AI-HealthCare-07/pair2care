@@ -1,5 +1,7 @@
 """3-6 문항 정의 상수·응답 만들기 (DB 없이 도는 순수 테스트)."""
 
+import pytest
+
 from app.models.health_profiles import SurveyKind
 from app.services.survey.questions import (
     ASK_WHEN_APPLICABLE_FIELDS,
@@ -125,3 +127,9 @@ def test_weekly_keeps_help() -> None:
 
     amount = next(q for q in body["questions"] if q["field"] == "alcohol_amount")
     assert amount["help"].startswith("술 종류 상관없이")
+
+
+def test_weekly_without_previous_row_is_an_error() -> None:
+    # WEEKLY는 직전 설문 행을 보고 문항을 고름. 없으면 호출 쪽(3-6)이 409로 먼저 막아야 하므로 여기서는 바로 오류
+    with pytest.raises(ValueError, match="직전 설문 행"):
+        build_questions(SurveyKind.WEEKLY)
