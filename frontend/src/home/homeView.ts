@@ -85,3 +85,6 @@ export function usedSources<T extends { number: number }>(content: string, sourc
 
 /** 챌린지가 하나도 없을 때 빈 카드 버튼 : 고르는 목록 대신 바로 만들기 화면으로 (화면 개선안 M05, 12/15) */
 export const EMPTY_CHALLENGE_ACTION = { label: '챌린지 만들기', to: '/challenges/new' } as const
+
+/** 챌린지 로딩 칸은 처음 불러올 때만. 체크 뒤 다시 불러올 땐 보이던 목록을 그대로 둬서 아래 카드가 밀렸다 돌아오지 않게 (12/18 실기기) */
+export const showsChallengeSkeleton = (loading: boolean, shownCount: number): boolean => loading && shownCount === 0
