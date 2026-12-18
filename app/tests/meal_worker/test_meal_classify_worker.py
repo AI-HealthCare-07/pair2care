@@ -22,7 +22,13 @@ from ai_worker.core import config
 from ai_worker.core import default_logger as worker_logger
 from ai_worker.main import ensure_group, finish_message, process_message
 from ai_worker.tasks import meal_runner
-from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, MealImageError, MealModelError
+from ai_worker.tasks.meal_candidates import (
+    MODEL_CLASS_COUNT,
+    MODEL_VERSION,
+    Candidate,
+    MealImageError,
+    MealModelError,
+)
 from app.core import config as app_config
 from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
@@ -37,9 +43,10 @@ REAL_GET_CLASSIFIER = meal_runner.get_classifier  # setUp이 가짜로 바꾸기
 
 
 class FakeClassifier:
-    def __init__(self, candidates: list[Candidate]) -> None:
+    def __init__(self, candidates: list[Candidate], label_count: int = MODEL_CLASS_COUNT) -> None:
         self.candidates = candidates
         self.seen: list[bytes] = []
+        self.labels = [f"라벨{index}" for index in range(label_count)]  # 체크포인트 class_names 수만 봄
 
     def classify(self, image_bytes: bytes) -> list[Candidate]:
         self.seen.append(image_bytes)
@@ -536,6 +543,23 @@ class TestMealClassifyWorker(TruncationTestCase):
         saved = await Meal.get(id=first.id)
         assert (saved.status, saved.retry_count) == (MealStatus.FAILED, 1)
         assert load.call_count == 2
+
+    async def test_checkpoint_with_other_label_count_is_not_served(self) -> None:
+        # 서버 파일과 MODEL_VERSION이 어긋나면(18종 v2 파일 + v3 코드) 버전이 틀린 기록을 남기지 않고 실패로 드러냄
+        self.enterContext(patch("ai_worker.main.asyncio.sleep", AsyncMock()))
+        old_model = FakeClassifier(self.classifier.candidates, label_count=18)
+        load = Mock(side_effect=[old_model, self.classifier])
+        self.use_real_loader(load)
+        first, second = await self.make_meal(), await self.make_meal()
+
+        with self.assertLogs(worker_logger, level="ERROR"):
+            failed = await self.publish_and_wait(first)
+        completed = await self.publish_and_wait(second)
+
+        assert (failed["status"], completed["status"]) == ("FAILED", "COMPLETED")
+        assert (await Meal.get(id=first.id)).model_version is None
+        assert old_model.seen == []  # 어긋난 모델로는 한 장도 분류하지 않음
+        assert load.call_count == 2  # 캐시에 넣지 않아 다음 식단 작업 때 다시 불러 봄
 
     async def test_model_load_logs_checkpoint_hash_and_version(self) -> None:
         # 어떤 체크포인트가 서빙 중인지 로그로 확인 (MLflow 기록과 맞춰 보기)

@@ -50,7 +50,7 @@ class Meal(models.Model):
     # 지금 걸려 있는 Redis 작업 ID (recommendations.task_id와 같은 방식). 10-1·10-6이 커밋 전에 채우고
     # 큐 등록 실패면 null. 워커가 실패로 끝내도 그대로 둠 (지난 메시지 거르기는 워커 후속 작업)
     task_id = fields.UUIDField(null=True)
-    model_version = fields.CharField(max_length=50, null=True)  # food-cls-v2 (v1·v2 차이는 docs/erd.md)
+    model_version = fields.CharField(max_length=50, null=True)  # food-cls-v3 (버전마다 차이는 docs/erd.md)
     # [{"food_id": 3, "score": 0.82}, ...] 확률 높은 순 5개
     candidates: fields.JSONField[list[dict[str, Any]] | None] = fields.JSONField(null=True)
     # 0.5 / 1.0 / 1.5 / 2.0 / 3.0 (app/dtos/meals.py PORTIONS)

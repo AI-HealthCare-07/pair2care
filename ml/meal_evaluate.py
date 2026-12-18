@@ -3,7 +3,7 @@
 실행 (레포 루트에서, 경로는 envs/.local.env. 자세한 건 ml/README.md "식단 분류 평가"):
     uv run --env-file envs/.local.env --group ai --group ml --group app python -m ml.meal_evaluate
 
-흐름: 학습과 같은 스캔과 분할로 테스트 사진을 고름 → split.csv와 비교(주면) → 18종 밖 음식 사진 폴더를 읽음
+흐름: 학습과 같은 스캔과 분할로 테스트 사진을 고름 → split.csv와 비교(주면) → 분류 음식 밖 음식 사진 폴더를 읽음
       → 서빙 함수(load_classifier, classify)로 분류 → 지표(ml/meal_metrics.py) → MLflow
 - 학습하지 않음. 모델은 파일 SHA-256으로 구분 (버전 이름은 파일에 없음)
 - 사진, 경로, 파일 이름, 사진별 결과는 기록과 로그에 남기지 않음
@@ -131,14 +131,14 @@ def fingerprint_photos(photos: Sequence[tuple[str, str, Path]]) -> str:
 
 
 def list_out_of_catalog(image_dir: Path, labels: Sequence[str]) -> list[OutOfCatalogPhoto]:
-    """<음식 이름>/ 폴더들 → 18종 밖 사진 목록. 18종에 있는 음식이 섞이면 멈춤 (정답이 있는 사진이라 지표가 틀어짐)"""
+    """<음식 이름>/ 폴더들 → 분류 음식 밖 사진 목록. 분류 음식이 섞이면 멈춤 (정답이 있는 사진이라 지표가 틀어짐)"""
     photos: list[OutOfCatalogPhoto] = []
     for path in sorted(image_dir.rglob("*")):
         folders = split_key(path, image_dir).split("/")[:-1]
         if not folders or not is_image_file(path):
             continue
         if in_catalog := set(folders) & set(labels):  # 하위 폴더에 섞여 있어도 잡음
-            raise ValueError(f"18종에 있는 음식 폴더가 있어요: {', '.join(sorted(in_catalog))}")
+            raise ValueError(f"분류 음식 폴더가 섞여 있어요: {', '.join(sorted(in_catalog))}")
         photos.append(OutOfCatalogPhoto(folders[0], path))
     if not photos:
         raise ValueError(f"{ENV_OUT_OF_CATALOG_DIR}에 사진이 없어요")
@@ -197,7 +197,7 @@ def main() -> None:
     classifier = load_model(settings.model_path, revision)
     if classifier.labels != scan.labels:
         raise RuntimeError("라벨 이름이나 순서가 모델 파일과 달라요")
-    logger.info("테스트 %d장, 18종 밖 %d장을 분류해요", len(test_positions), len(other_photos))
+    logger.info("테스트 %d장, 분류 음식 밖 %d장을 분류해요", len(test_positions), len(other_photos))
     started = time.perf_counter()
     test = predict_images(
         classifier,
