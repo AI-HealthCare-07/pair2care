@@ -203,8 +203,16 @@ export default function ChallengesPage() {
         {templates.kind === 'ready' && !waitingMine && offered.length === 0 && (
           <p className="challenge-muted">기본 습관을 모두 하고 있어요. 멋져요!</p>
         )}
-        {templates.kind === 'ready' && offered.length > 0 && (
+        {templates.kind === 'ready' && !waitingMine && (
           <ul className="habit-grid habit-grid--list">
+            {/* 직접 만들기를 맨 앞에 (S-14와 같게, 하단 탭으로 와도 보이게 12/18) */}
+            <li>
+              <Link className="habit-tile" to="/challenges/new?template=custom">
+                <HabitIcon category={null} />
+                <span>직접 만들기</span>
+                <span className="habit-tile__sub">이름과 횟수를 정해요</span>
+              </Link>
+            </li>
             {offered.map((template) => (
               <li key={template.id}>
                 <Link className="habit-tile" to={`/challenges/new?template=${template.id}`}>
