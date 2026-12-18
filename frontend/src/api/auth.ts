@@ -64,10 +64,10 @@ export async function login(email: string, password: string): Promise<LoginResul
   return data
 }
 
-/** 로그아웃 (api.md 2-4): 로그인 없이 항상 204, 서버가 refresh 쿠키를 지움 */
-export async function logout(): Promise<void> {
+/** 로그아웃 (api.md 2-4): 로그인 없이 항상 204, 서버가 refresh 쿠키를 지움. pushEndpoint를 주면 이 기기 푸시 구독도 지움 */
+export async function logout(pushEndpoint?: string): Promise<void> {
   try {
-    await postJson<void>('/auth/logout')
+    await postJson<void>('/auth/logout', pushEndpoint ? { push_endpoint: pushEndpoint } : undefined)
   } finally {
     setAccessToken(null) // 서버 요청이 실패해도 메모리의 access 토큰은 비워서 "로그인 안 한 상태"로 되돌림
   }

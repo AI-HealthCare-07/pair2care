@@ -18,9 +18,21 @@ import Checkbox from '../components/common/Checkbox'
 import HomeScreenGuide from '../components/common/HomeScreenGuide'
 import { checkupValueTexts } from '../checkup/checkupFields'
 import { needsHomeScreenHere, needsSafariFirst } from '../notifications/homeScreen'
+import { currentSubscription, disablePush, enablePush, isPushSupported } from '../notifications/push'
 import { canInstall, promptInstall, subscribeInstall } from '../notifications/install'
 import { profileAnswers, profileSummary } from '../survey/profileSummary'
 import '../components/home/home.css'
+
+type PushNotice = 'guide' | 'soon' | 'unsupported' | 'denied' | 'enabled' | 'disabled' | 'error'
+
+const PUSH_NOTICE_TEXT: Record<Exclude<PushNotice, 'guide'>, string> = {
+  soon: '알림 켜기는 준비 중이에요. 곧 이 버튼으로 켤 수 있어요.',
+  unsupported: '이 브라우저에서는 알림을 받을 수 없어요. 크롬이나 사파리로 열어 주세요.',
+  denied: '알림이 막혀 있어요. 기기 설정에서 Pair n Care 알림을 허용한 뒤 다시 눌러 주세요.',
+  enabled: '알림을 켰어요. 짝꿍 소식과 챌린지 알림이 이 기기로 와요.',
+  disabled: '이 기기 알림을 껐어요.',
+  error: '알림 설정을 바꾸지 못했어요. 잠시 뒤 다시 시도해 주세요.',
+}
 
 export default function MyPage() {
   const { state, clear } = useAuth()
@@ -30,7 +42,9 @@ export default function MyPage() {
   const [consentSaving, setConsentSaving] = useState(false)
   const [consentError, setConsentError] = useState<string | null>(null)
   const [consentSaved, setConsentSaved] = useState<boolean | null>(null) // 방금 저장한 값 (켬·끔 확인 문구용, 다시 누르면 지움)
-  const [pushNotice, setPushNotice] = useState<'guide' | 'soon' | null>(null)
+  const [pushNotice, setPushNotice] = useState<PushNotice | null>(null)
+  const [isPushOn, setIsPushOn] = useState(false) // 이 기기에 구독이 있으면 "알림 끄기"
+  const [pushBusy, setPushBusy] = useState(false)
   const pushButtonRef = useRef<HTMLButtonElement>(null) // 안내를 닫으면 포커스를 이 버튼으로 돌려줌 (#184 리뷰)
   const installable = useSyncExternalStore(subscribeInstall, canInstall) // 크롬이 설치 조건을 줬을 때만 true
   const [profile, setProfile] = useState<HealthProfile | null>(null)
@@ -38,6 +52,19 @@ export default function MyPage() {
   const [isAllOpen, setIsAllOpen] = useState(false)
   const [checkup, setCheckup] = useState<CheckupRecord | null>(null) // 최근 검진 (없거나 못 불러오면 줄을 안 보임)
   const summary = profile ? profileSummary(profile) : null
+
+  // 이 기기에 이미 구독이 있으면 버튼을 "알림 끄기"로
+  useEffect(() => {
+    let alive = true
+    currentSubscription()
+      .then((subscription) => {
+        if (alive) setIsPushOn(subscription !== null)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
 
   // 최근 설문(3-2) : 가입이나 고치기, 재설문 때 뭐라고 답했는지 보여 줌. 화면에만 두고 로그에 남기지 않음
   useEffect(() => {
@@ -95,13 +122,38 @@ export default function MyPage() {
     }
   }
 
+  async function handlePushClick() {
+    if (needsHomeScreenHere()) return setPushNotice('guide') // 아이폰 사파리 탭은 홈 화면 앱에서만 받음 (C-03)
+    if (!isPushSupported()) return setPushNotice('unsupported')
+    setPushBusy(true)
+    try {
+      if (isPushOn) {
+        await disablePush()
+        setIsPushOn(false)
+        setPushNotice('disabled')
+      } else if ((await enablePush()) === 'enabled') {
+        setIsPushOn(true)
+        setPushNotice('enabled')
+      } else {
+        setPushNotice('denied')
+      }
+    } catch (err) {
+      setPushNotice(err instanceof ApiError && err.status === 503 ? 'soon' : 'error')
+    } finally {
+      setPushBusy(false)
+    }
+  }
+
   async function handleLogout() {
     setLoggingOut(true)
+    // 로그아웃하면 이 기기로 알림이 안 가게 구독도 끊음 (2-4). 다음 사람이 이 기기로 로그인해도 앞 사람 알림이 안 옴
+    const subscription = await currentSubscription().catch(() => null)
     try {
-      await logout() // 서버가 refresh 쿠키를 지움 (2-4, 로그인 없이도 204)
+      await logout(subscription?.endpoint) // 서버가 refresh 쿠키와 이 기기 구독을 지움 (2-4, 로그인 없이도 204)
     } catch {
       // 서버가 안 받아도 이 기기에서는 로그아웃 (메모리 토큰은 logout()이 비움)
     } finally {
+      await subscription?.unsubscribe().catch(() => false)
       clear() // 가드가 /login으로 보냄 (직접 로그아웃이라 "로그인 뒤 돌아올 주소"는 안 붙음)
     }
   }
@@ -225,8 +277,8 @@ export default function MyPage() {
           알림
         </h2>
         <p className="home-muted">앱을 닫아 두어도 챌린지와 짝꿍 소식을 알려 드려요.</p>
-        <Button ref={pushButtonRef} variant="secondary" onClick={() => setPushNotice(needsHomeScreenHere() ? 'guide' : 'soon')}>
-          알림 켜기
+        <Button ref={pushButtonRef} variant="secondary" disabled={pushBusy} onClick={() => void handlePushClick()}>
+          {isPushOn ? '알림 끄기' : '알림 켜기'}
         </Button>
         {pushNotice === 'guide' && (
           <HomeScreenGuide
@@ -237,9 +289,8 @@ export default function MyPage() {
             }}
           />
         )}
-        {/* shortcut: 웹 푸시 구독(12-5)·서비스 워커 push가 생기기 전까지 안내만, 그때 이 자리에서 권한 요청 */}
         <p className="home-muted home-live" role="status">
-          {pushNotice === 'soon' ? '알림 켜기는 준비 중이에요. 곧 이 버튼으로 켤 수 있어요.' : ''}
+          {pushNotice && pushNotice !== 'guide' ? PUSH_NOTICE_TEXT[pushNotice] : ''}
         </p>
         {installable && (
           <>
