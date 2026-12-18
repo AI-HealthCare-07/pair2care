@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TrendPoint, TrendSeries } from '../api/dashboard'
 import type { ModelPredictionDetail } from '../api/predictions'
-import { barPercent, CHANGE_TITLE, changedInputRows, changeNote, movedPrediction, healthAgeTrendText, MANAGED_TREND_NOTE, trendCardKind, weekLabel } from './riskTrend'
+import { barPercent, CHANGE_TITLE, changedInputRows, changeNote, movedPrediction, healthAgeTrendText, MANAGED_TREND_NOTE, trendCardKind, trendSlots, weekLabel } from './riskTrend'
 
 const point = (score: number, id: number): TrendPoint => ({
   week_start: '2026-11-16',
@@ -141,5 +141,24 @@ describe('trendCardKind (진단받은 질환은 추이 대신 관리 중 카드,
   it('관리 중 카드는 맨 위 맞춤 카드와 같은 말을 되풀이하지 않고 추이 자리의 역할을 말함 (#359 지연 님)', () => {
     expect(MANAGED_TREND_NOTE).toBe('관리 중인 질환이라 관리 지수 추이를 따로 계산하지 않아요.')
     expect(MANAGED_TREND_NOTE).not.toMatch(/진단|확정/) // 예측 화면 문구 규칙
+  })
+})
+
+describe('trendSlots (최근 4주 칸 늘 4개, 12/18)', () => {
+  const at = (week_start: string) => ({ week_start, score: 20, level: 'LOW', prediction_id: 1, criteria_level: null }) as TrendPoint
+
+  it('이번 주만 예측이 있어도 칸은 4개, 앞 3주는 빈 칸', () => {
+    const slots = trendSlots([at('2026-12-14')], '2026-12-18')
+    expect(slots.map((s) => s.weekStart)).toEqual(['2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14'])
+    expect(slots.map((s) => s.point !== null)).toEqual([false, false, false, true])
+  })
+
+  it('예측이 없는 가운데 주도 빈 칸으로 남김', () => {
+    const slots = trendSlots([at('2026-11-30'), at('2026-12-14')], '2026-12-20')
+    expect(slots.map((s) => s.point !== null)).toEqual([false, true, false, true])
+  })
+
+  it('마지막 점이 이번 주보다 뒤여도 그 주까지 보여 줌', () => {
+    expect(trendSlots([at('2026-12-21')], '2026-12-20').at(-1)?.point).not.toBeNull()
   })
 })
