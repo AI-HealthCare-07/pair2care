@@ -50,18 +50,19 @@ def _send_one(subscription: PushSubscription, payload: str) -> int | None:
     if not is_push_endpoint(subscription.endpoint):  # 이 검사 전에 저장된 행도 막고 지움
         return 410
     try:
-        webpush(
-            subscription_info={
-                "endpoint": subscription.endpoint,
-                "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth},
-            },
-            data=payload,
-            vapid_private_key=config.VAPID_PRIVATE_KEY.get_secret_value(),
-            vapid_claims={"sub": config.VAPID_SUBJECT},
-            ttl=PUSH_TTL_SEC,
-            timeout=10,
-            requests_session=_no_redirect_session(),
-        )
+        with _no_redirect_session() as session:  # 보낼 때마다 닫음 (#531 현지 리뷰)
+            webpush(
+                subscription_info={
+                    "endpoint": subscription.endpoint,
+                    "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth},
+                },
+                data=payload,
+                vapid_private_key=config.VAPID_PRIVATE_KEY.get_secret_value(),
+                vapid_claims={"sub": config.VAPID_SUBJECT},
+                ttl=PUSH_TTL_SEC,
+                timeout=10,
+                requests_session=session,
+            )
     except WebPushException as err:
         return err.response.status_code if err.response is not None else 0
     return None
