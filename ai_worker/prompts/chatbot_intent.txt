@@ -66,3 +66,4 @@
 나 요즘 너무 우울해 → OUT_OF_SCOPE
 스트레스 너무 받아 → OUT_OF_SCOPE
 요즘 우울하고 힘들어 → OUT_OF_SCOPE
+요즘 우울감이 심해 → OUT_OF_SCOPE

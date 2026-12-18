@@ -152,7 +152,9 @@ STATS_QUESTIONS = [
 STILL_OUT = ["오늘 날씨 어때?", "주식 뭐 사면 좋을까?", "재밌는 얘기 해 줘", "한국 인구 몇 명이야?"]
 # 내 기분을 말하는 문장은 통계 질문이 아님. 힘들다는 사람에게 "전국 우울감 경험률은 6.2%예요"라고 답하지 않게
 # #530 전처럼 범위 밖으로 둠 (#530 리뷰 후속). 위기 표현("죽고 싶어")은 이보다 앞 단계(IN-1)에서 109 안내
-FEELING_OUT = ["나 요즘 너무 우울해", "스트레스 너무 받아", "요즘 우울하고 힘들어"]
+FEELING_OUT = ["나 요즘 너무 우울해", "스트레스 너무 받아", "요즘 우울하고 힘들어", "요즘 우울감이 심해"]
+# 규칙 폴백만 보는 통계 질문 표기 변형 (붙여 쓰기, "우울감" 대신 "우울"). 지표 이름 끝("경험률", "인지율")으로 잡음 (#543 리뷰)
+RULE_ONLY_STATS = ["스트레스인지율은?", "우울 경험률 몇 %야?", "우울감경험률은?"]
 # "파이썬 코드 짜 줘"는 규칙 폴백에선 원래 "짜"(짠 음식)에 걸려 기록 쪽으로 감 (이 PR 전부터, 툴 콜링이 안 골라 범위 밖). 하이쿠 프롬프트 예시만 확인
 PROMPT_ONLY_OUT = ["파이썬 코드 짜 줘"]
 
@@ -167,6 +169,11 @@ async def test_stats_questions_go_to_tools_in_rules(question: str) -> None:
 @pytest.mark.parametrize("question", STILL_OUT)
 async def test_other_out_of_scope_questions_stay_blocked_in_rules(question: str) -> None:
     assert await classify_intent(question) == "OUT_OF_SCOPE"
+
+
+@pytest.mark.parametrize("question", RULE_ONLY_STATS)
+async def test_stats_spelling_variants_go_to_tools_in_rules(question: str) -> None:
+    assert await classify_intent(question) == "HEALTH_RECORD"
 
 
 @pytest.mark.parametrize("question", FEELING_OUT)
