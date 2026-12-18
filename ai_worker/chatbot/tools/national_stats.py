@@ -41,7 +41,8 @@ Region = Literal[
 ]  # fmt: skip
 SOURCE: Final = "질병관리청 2024 지역사회건강조사"
 NOT_IN_DATA_TEXT: Final = (
-    "그 통계는 제가 가진 자료에 없어요. {latest}년까지의 지역사회건강조사 지표 {count}개만 알려 드릴 수 있어요: {names}"
+    "그 통계는 제가 가진 자료에 없어요. {latest}년까지의 지역사회건강조사 지표 {count}개만 알려 드릴 수 있어요: {names}. "
+    "음식별 나트륨이나 하루 기준치는 물어봐 주세요."
 )
 
 
@@ -67,7 +68,7 @@ class NationalStatsTool:
         "obesity 비만율 / weight_control_attempt 체중조절 시도율 / breakfast 아침식사 실천율 / "
         "nutrition_label_use 영양표시 활용률 / stress 스트레스 인지율 / depression 우울감 경험률 / "
         "self_rated_health 주관적 건강인지율 / bp_awareness 혈압수치 인지율 / glucose_awareness 혈당수치 인지율 / "
-        "unknown 그 밖의 통계(고혈압, 당뇨 유병률, 진단율 등). "
+        "unknown 그 밖의 통계(고혈압, 당뇨 유병률, 진단율, 나트륨, 당류 섭취량 같은 영양 섭취 통계 등). "
         "year : 물은 해(없으면 비워요, 최근 해). region : 시도 이름(서울, 경기, 제주 등, 전국이면 비워요). "
         "돌려주는 값 : name 지표 이름, year, value(%), basis(전국 시군구 중앙값인지 시도 평균값인지), change_text 전년과 비교, "
         "note 지표 설명. basis를 같이 말하고 facts에 없는 해, 숫자, 원인 풀이는 말하지 않아요"
