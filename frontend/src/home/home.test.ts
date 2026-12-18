@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { LatestPrediction, LatestPredictionsResponse } from '../api/predictions'
 import {
+  applyCheck,
   EMPTY_CHALLENGE_ACTION,
   homeDateLabel,
   homeSevereBloodPressure,
@@ -154,5 +155,17 @@ describe('showsChallengeSkeleton (체크 뒤 화면 밀림, 12/18)', () => {
 
   it('다 불러오면 없음', () => {
     expect(showsChallengeSkeleton(false, 0)).toBe(false)
+  })
+})
+
+describe('applyCheck (#533 현지 리뷰 : 저장 뒤 다시 불러오는 사이 체크 전 상태가 보이지 않게)', () => {
+  const row = (id: number, checked_today: boolean, checked: number) => ({ id, checked_today, this_week: { checked, target: 3 } })
+
+  it('체크하면 그 줄만 체크 상태와 횟수가 오름', () => {
+    expect(applyCheck([row(1, false, 1), row(2, false, 0)], 1)).toEqual([row(1, true, 2), row(2, false, 0)])
+  })
+
+  it('취소하면 횟수가 내려감', () => {
+    expect(applyCheck([row(1, true, 2)], 1)).toEqual([row(1, false, 1)])
   })
 })

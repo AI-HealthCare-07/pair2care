@@ -88,3 +88,15 @@ export const EMPTY_CHALLENGE_ACTION = { label: '챌린지 만들기', to: '/chal
 
 /** 챌린지 로딩 칸은 처음 불러올 때만. 체크 뒤 다시 불러올 땐 보이던 목록을 그대로 둬서 아래 카드가 밀렸다 돌아오지 않게 (12/18 실기기) */
 export const showsChallengeSkeleton = (loading: boolean, shownCount: number): boolean => loading && shownCount === 0
+
+/**
+ * 체크(또는 취소) 저장에 성공하면 그 줄만 먼저 바꿔 둠. 다시 불러오는 사이 체크 전 상태가 잠깐 보이던 것 (#533 현지 리뷰)
+ * 서버 값은 다시 불러오면 덮어씀
+ */
+export function applyCheck<T extends { id: number; checked_today: boolean; this_week: { checked: number } }>(items: T[], id: number): T[] {
+  return items.map((item) =>
+    item.id === id
+      ? { ...item, checked_today: !item.checked_today, this_week: { ...item.this_week, checked: item.this_week.checked + (item.checked_today ? -1 : 1) } }
+      : item,
+  )
+}
