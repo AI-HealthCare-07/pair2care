@@ -53,7 +53,7 @@ class TestEventTicket(TestCase):
         assert issued.status_code == status.HTTP_200_OK
         ticket = issued.json()["ticket"]
         key = f"{TICKET_KEY_PREFIX}{ticket}"
-        assert 0 < await self.redis.ttl(key) <= 30
+        assert 0 < await self.redis.ttl(key) <= TICKET_TTL_SECONDS
         # 발급한 키만 과거 시각에 만료시켜 실제 대기 없이 검증함
         assert await self.redis.expireat(key, 1)
         assert not await self.redis.exists(key)

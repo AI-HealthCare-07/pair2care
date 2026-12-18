@@ -1,9 +1,7 @@
 import asyncio
 import json
-import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from httpx import ASGITransport, AsyncClient
@@ -30,16 +28,6 @@ from shared.tasks import GROUP_NAME, KST, RESULT_CHANNEL, STREAM_KEY, TaskMessag
 
 DAILY = "/api/v1/recommendations/daily"
 EMAIL = "recommendation@example.com"
-
-
-def documented_detail(section: str, rule: str, status_code: int) -> str:
-    """서비스 상수가 없는 추천 오류만 명세의 해당 절과 규칙에서 읽음."""
-    spec = (Path(__file__).resolve().parents[3] / "docs/api.md").read_text(encoding="utf-8")
-    text = spec.split(f"### {section}. ", 1)[1].split("\n### ", 1)[0]
-    pattern = rf'\*\*{status_code}\*\*\s+`"([^"]+)"`'
-    matches = [msg for line in text.splitlines() if rule in line for msg in re.findall(pattern, line)]
-    assert len(matches) == 1, (section, rule, status_code)
-    return matches[0]
 
 
 async def read_task(redis: Redis) -> tuple[str, dict[str, str]]:
@@ -218,7 +206,7 @@ class TestRecommendations(TruncationTestCase):
             previous = message_id, fields
         limited = await client.post(DAILY)
         assert limited.status_code == 429
-        assert limited.json()["detail"] == documented_detail("11-5", "retry_count >= 3", 429)
+        assert limited.json()["detail"] == "추천을 다시 요청할 수 있는 횟수를 모두 사용했어요."
         assert await LlmUsageLog.filter(recommendation_id=saved["id"], is_success=False).count() == 3
 
     async def test_meal_ownership_selection_and_usage(self) -> None:
@@ -254,7 +242,7 @@ class TestRecommendations(TruncationTestCase):
         assert (no_rec.status_code, no_rec.json()) == (200, None)  # 내 식단에 추천만 없으면 200 null
         unselected = await client.post(f"/api/v1/meals/{meal.id}/recommendation")
         assert unselected.status_code == 409
-        assert unselected.json()["detail"] == documented_detail("11-3", "food_id = null", 409)
+        assert unselected.json()["detail"] == "음식을 골라 저장한 뒤 추천을 받아 주세요."
         await Meal.filter(id=meal.id).update(food_id=food.id)
         assert (await client.post(f"/api/v1/meals/{other_meal.id}/recommendation")).status_code == 404
 

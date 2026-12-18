@@ -14,7 +14,6 @@ from app.models.recommendations import GenerationStatus, Recommendation, Recomme
 from app.models.users import User
 from app.services.recommendations import KST, RecommendationService
 from app.tests.factories import make_signup_data
-from app.tests.recommendation_apis.test_recommendations import documented_detail
 
 SOURCES = [{"number": 1, "guide_id": "prevention_walk", "title": "신체활동 가이드", "url": "https://example.com"}]
 
@@ -99,7 +98,7 @@ class TestRecommendationFeedback(TestCase):
         assert missing.status_code == not_mine.status_code == status.HTTP_404_NOT_FOUND
         assert not_mine.json()["detail"] == "추천을 찾을 수 없어요."
         assert wrong_type.status_code == status.HTTP_409_CONFLICT
-        assert wrong_type.json()["detail"] == documented_detail("11-9", "DAILY_ACTION", 409)
+        assert wrong_type.json()["detail"] == "지금은 오늘의 한 가지에만 남길 수 있어요."
         assert not_ready.status_code == status.HTTP_409_CONFLICT
         assert not_ready.json()["detail"] == "추천이 준비된 뒤에 남길 수 있어요."
         assert empty.status_code == status.HTTP_409_CONFLICT

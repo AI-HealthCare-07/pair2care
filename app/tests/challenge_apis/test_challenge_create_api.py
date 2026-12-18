@@ -10,7 +10,7 @@ from tortoise.contrib.test import TestCase
 from app.main import app
 from app.models.challenges import Challenge
 from app.services.challenges import KST
-from app.tests.challenge_apis.test_challenge_end_api import FakeClock
+from app.tests.clock_helpers import FakeClock
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 
 URL = "/api/v1/challenges"

@@ -21,7 +21,7 @@ from app.services.chat import (
     question_key,
 )
 from app.services.crisis_notice import CRISIS_NOTICE
-from app.tests.challenge_apis.test_challenge_end_api import FakeClock
+from app.tests.clock_helpers import FakeClock
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from shared.tasks import KST, STREAM_KEY, TaskMessage, TaskType
 
