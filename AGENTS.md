@@ -23,7 +23,7 @@
 - AI
   - Risk prediction: logistic regression (chosen over XGBoost on 11/24). FastAPI infers straight from the coefficient JSON (`app/services/prediction/model_files/`)
   - Prevention advice: Claude API, Haiku 5.5 in both dev and prod (`CLAUDE_MODEL`, switched 12/2, evidence `ai_worker/evaluation/bench/`). The model only picks IDs from official-guideline candidates (`docs/llm-pipeline.md`)
-  - Meal image classification: frozen DINOv3 ViT-S/16 backbone + linear head (18 Korean dishes), no vision-LLM fallback
+  - Meal image classification: frozen DINOv3 ViT-S/16 backbone + linear head (27 Korean dishes, `food-cls-v3`), no vision-LLM fallback
   - Meal chatbot grounding: compare RAG (OpenAI `text-embedding-3-small`) vs CAG, then decide
 - Deploy: AWS EC2 + Docker Compose (nginx / fastapi / redis / ai-worker / DB containers, multi-stage builds), `scripts/deployment.sh`. Meal model files live in the server volume `ml_models/`; the versioned original is in the private Hugging Face repo `pair2care/meal-food-cls` (`ml/meal_hub.py`), which the service does not read
 - Architecture: Client → Nginx (HTTPS, reverse proxy) → FastAPI (producer) → Redis Stream (XADD) → AI Worker (consumer group, XACK) → Redis Pub/Sub → FastAPI → SSE to the client

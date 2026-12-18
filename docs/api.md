@@ -1247,8 +1247,8 @@ S-17 · 11/19 결정 "함께 채운 칸 ÷ 전체 칸"
 S-21(식단 기록), S-22(음식 고르기), S-23(영양 결과) · REQ-FOOD-001~003, NFR-005 · **P2** (식단이 없어도 핵심 흐름은 돌아가야 함, NFR-009)
 
 - 사진 분류는 몇 초 걸려서 **`202 + task_id` → AI 워커 → SSE** (공통 규칙). 나머지는 동기 처리
-- 음식 목록은 `foods` (한 음식에 한 행) : 사진 분류 모델이 아는 18종(냉면 = 물냉면, 순두부찌개 = 해물) + 직접 검색으로만 고르는 **검색용 음식**(250종 예정, 12/17). 영양값은 모두 식약처 자료로 미리 받아 둔 **1인분 값**
-- 1차 모델은 18종 중 하나로만 답함. 목록에 없는 음식은 직접 검색(10-8)으로 고름
+- 음식 목록은 `foods` (한 음식에 한 행) : 사진 분류 모델이 아는 27종(`food-cls-v3`, 냉면 = 물냉면, 순두부찌개 = 해물, 피자 = 콤비네이션피자 영양값) + 직접 검색으로만 고르는 **검색용 음식**(250종 예정, 12/17). 영양값은 모두 식약처 자료로 미리 받아 둔 **1인분 값**
+- 모델은 27종 중 하나로만 답함 (12/18 서버 반영 예정, 그 전까지 서버는 18종 `food-cls-v2`). 목록에 없는 음식은 직접 검색(10-8)으로 고름
 - **`model_label`은 null일 수 있음** (12/17, 10-3·10-4의 `food`와 10-8) : 검색용 음식은 분류 모델 클래스가 없어 null. 화면 이름은 `model_label`이 있으면 그것, 없으면 `name`. 둘은 다를 수 있음 (`닭개장` / `육개장_간편조리세트_닭개장`). 10-4 `candidates`는 모델이 답한 음식이라 늘 있음
 
 ### 10-1. 사진 올리기 `POST /api/v1/meals` → 202 / 503
@@ -1485,7 +1485,7 @@ S-22, S-23 · REQ-FOOD-001~003
   "category": "MEAL",
   "status": "COMPLETED",
   "retry_count": 0,
-  "model_version": "food-cls-v2",
+  "model_version": "food-cls-v3",
   "candidates": [
     { "food_id": 14, "model_label": "육개장", "name": "육개장", "score": 0.887 },
     { "food_id": 6, "model_label": "닭개장", "name": "육개장_간편조리세트_닭개장", "score": 0.061 },
@@ -1547,7 +1547,7 @@ C-02 · REQ-FOOD-001, NFR-005
 
 ### 10-8. 음식 목록·검색 `GET /api/v1/foods?q=국수`
 S-22 "목록에 없어요" · REQ-FOOD-001·002
-- `q` 없으면 `foods` 전부, 있으면 `name`·`model_label` 부분 일치. 수백 행이라 커서 없이 전부 줌 (18종 + 검색용 음식, 12/17)
+- `q` 없으면 `foods` 전부, 있으면 `name`·`model_label` 부분 일치. 수백 행이라 커서 없이 전부 줌 (분류 27종 + 검색용 음식, 12/17)
 - 검색용 음식은 `model_label`이 null이라 `name`으로만 찾음. 예: `{ "id": 19, "name": "콤비네이션피자", "model_label": null, ... }`
 - 영양값은 **1인분 기준**, `serving_unit`은 `G` / `ML`
 
@@ -2116,7 +2116,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
       "image_url": "https://...",
       "eaten_at": "2026-12-16T12:00:00+09:00",
       "status": "COMPLETED",
-      "model_version": "food-cls-v2",
+      "model_version": "food-cls-v3",
       "candidates": [{"food_id": 7, "name": "육개장", "score": 0.61}],
       "chosen_food": {"id": 3, "name": "김밥"},
       "mismatch": true,
