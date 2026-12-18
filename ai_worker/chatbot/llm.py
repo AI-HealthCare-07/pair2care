@@ -20,10 +20,13 @@ PROMPT_DIR = Path(__file__).resolve().parent.parent / "prompts"
 TOOLS_PROMPT = PROMPT_DIR / "chatbot_tools.txt"
 ANSWER_PROMPT = PROMPT_DIR / "chatbot_answer.txt"
 INTENT_PROMPT = PROMPT_DIR / "chatbot_intent.txt"
+ANSWER_REMINDER_PROMPT = PROMPT_DIR / "chatbot_answer_reminder.txt"
 INTENTS: tuple[Intent, ...] = ("HEALTH_RECORD", "MEDICAL", "OUT_OF_SCOPE")
 # 앞 대화의 답이 문장이라 생각 없는 하이쿠가 그 모양을 따라 JSON을 빼먹음 (12/17 운영 "그럼 지난주는?" format 오류).
 # 시스템 프롬프트만으론 안 지켜져서 마지막 질문 끝에 한 번 더 붙임
-ANSWER_FORMAT_REMINDER = '\n\n답은 JSON 객체 {"answer": "답 문장"} 하나만 반환해.'
+ANSWER_FORMAT_REMINDER = (
+    "\n\n" + ANSWER_REMINDER_PROMPT.read_text(encoding="utf-8").strip()
+)  # 프롬프트는 prompts/에 (AGENTS.md 5절, #518 현영)
 MAX_TOOLS = 2  # 공통 틀 6절
 _SEMAPHORE = asyncio.Semaphore(3)  # 추천과 같은 방식으로 동시 호출 수 제한 (프로세스별)
 
