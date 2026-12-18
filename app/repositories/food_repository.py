@@ -2,8 +2,6 @@
 
 from collections.abc import Iterable
 
-from tortoise.expressions import Q
-
 from app.models.foods import Food
 
 
@@ -27,12 +25,6 @@ class FoodRepository:
         foods = await self._model.filter(id__in=unique_ids)
         return {food.id: food for food in foods}
 
-    async def search(self, keyword: str | None) -> list[Food]:
-        """10-8 keyword가 없으면 전부, 있으면 name·model_label 부분 일치. id 순, 한 번에 조회.
-
-        contains는 %·_를 이스케이프해서 글자 그대로 찾음 (LIKE 와일드카드로 쓰이지 않음).
-        """
-        query = self._model.all()
-        if keyword:
-            query = query.filter(Q(name__contains=keyword) | Q(model_label__contains=keyword))
-        return await query.order_by("id")
+    async def list_all(self) -> list[Food]:
+        """10-8 foods 전부, id 순, 한 번에 조회. 검색어 거르기는 띄어쓰기·표기 차이 때문에 서비스(foods.py)에서 함."""
+        return await self._model.all().order_by("id")
