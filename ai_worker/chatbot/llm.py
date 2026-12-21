@@ -136,7 +136,8 @@ class AnthropicChat:
         self, question: str, history: list[dict[str, str]], tools: list[Tool]
     ) -> tuple[list[ToolCall], Usage]:
         message = await self._create(
-            max_tokens=512,
+            # "너 뭐 할 수 있어?"처럼 맞는 도구가 없는 질문은 생각이 길어 512면 절반쯤 잘려 llm_error (12/21 운영, 실측 최대 1032)
+            max_tokens=2048,
             system=_system(TOOLS_PROMPT),
             tools=tool_specs(tools),
             messages=[*history_messages(history), {"role": "user", "content": question}],
