@@ -5,7 +5,7 @@
     기본은 미리 보기. 실제로 올리려면 끝에 --upload
 
 흐름: 레포의 서버 JSON 2개가 정해 둔 버전(해시, model_version)과 같은지 → (--upload면) ml.hf_hub 공통부로 올림
-- 두 질환을 커밋 하나로 올리고 태그 하나(v3)를 붙임. 같은 학습 실행에서 나온 한 묶음이라서
+- 두 질환을 커밋 하나로 올리고 태그 하나(RELEASE.version, 지금 v4)를 붙임. 같은 학습 실행에서 나온 한 묶음이라서
 - 보관과 버전 확인용. 서버는 이 저장소를 읽지 않고 지금처럼 레포의 model_files/ JSON을 읽음
 - 해시는 줄바꿈을 LF로 맞춘 내용으로 비교하고 그 내용을 올림 (Windows는 파일을 CRLF로 꺼내서, LF로 맞추면 GitHub, 서버와 같은 내용)
 """
@@ -51,7 +51,7 @@ class ModelFile:
 
 @dataclass(frozen=True)
 class Release:
-    """올릴 버전. 해시는 develop 27c21f2의 model_files/ 내용, 숫자는 설명서에"""
+    """올릴 버전. 해시는 그 버전 model_files/ 내용(줄바꿈 LF), 숫자는 설명서에"""
 
     version: str  # 태그 이름
     files: tuple[ModelFile, ...]
@@ -59,18 +59,18 @@ class Release:
 
 
 RELEASE: Final = Release(
-    version="v3",
+    version="v4",
     files=(
         ModelFile(
-            "diabetes.json", "023f98a5cc789a4abaf3eb2514de71e59ecef9458f77847de5534a1e67e648a5", "diabetes_risk:v3"
+            "diabetes.json", "f00b113f93a9ef3e620005aeea01b7bee96dc50e4d5f40528d9be5974173a1bb", "diabetes_risk:v4"
         ),
         ModelFile(
             "hypertension.json",
-            "9d274763535734ddc8cd1f383deb2e49cd74557973439df4adf83bcf36f60fd8",
-            "hypertension_risk:v3",
+            "b7dd1c9380a31e7ca9cec82685a73c8ed1681457a9e520785f2741ac5f047fc2",
+            "hypertension_risk:v4",
         ),
     ),
-    card_path=Path(__file__).parent / "model_cards" / "management-index-v3.md",
+    card_path=Path(__file__).parent / "model_cards" / "management-index-v4.md",
 )
 
 
