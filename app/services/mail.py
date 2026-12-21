@@ -3,7 +3,7 @@
 - 이 파일은 "한 통 보내기"만 함. 초대 토큰, 유효기간, 수락은 각 기능이 맡음 (짝꿍 초대는 지희님)
 - SMTP_USER가 비어 있으면(로컬, 테스트) 실제로 보내지 않고 로그만 남김
 - 일시 오류(연결 끊김, 4xx)는 지수 백오프로 최대 3번까지 시도. 인증 실패, 받는 주소 거절은 바로 실패
-- 로그에 받는 주소 전체를 남기지 않음 (앞 두 글자와 도메인만)
+- 로그에 받는 주소 전체를 남기지 않음 (앞 두 글자와 도메인만). 제목도 안 남김 (초대 제목에 보낸 사람 닉네임이 들어감, #544)
 - 발송부는 send_mail 하나 뒤에 숨김 : 나중에 SES로 바꿀 때 이 파일만 고침
 """
 
@@ -66,7 +66,7 @@ async def send_mail(to: str, subject: str, body: str, html: str | None = None) -
     """메일 한 통. 못 보내면 MailSendError."""
     masked = mask_email(to)
     if not config.SMTP_USER:
-        default_logger.info("메일 발송 꺼짐 (SMTP_USER 없음), 보낸 척만 함 : to=%s subject=%s", masked, subject)
+        default_logger.info("메일 발송 꺼짐 (SMTP_USER 없음), 보낸 척만 함 : to=%s", masked)
         return
     message = build_message(to, subject, body, html)
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -78,5 +78,5 @@ async def send_mail(to: str, subject: str, body: str, html: str | None = None) -
                 raise MailSendError from error
             await asyncio.sleep(BACKOFF_SECONDS * 2 ** (attempt - 1))
         else:
-            default_logger.info("메일 보냄 : to=%s subject=%s", masked, subject)
+            default_logger.info("메일 보냄 : to=%s", masked)
             return

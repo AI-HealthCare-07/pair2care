@@ -40,8 +40,8 @@ const SOURCE_LINKS: Record<string, NextLink> = {
   survey_answers: { label: '마이에서 보기', to: '/my' }, // 마이 "내 건강 정보"와 같은 글 (#448 후속)
 }
 
-// 기록을 본 뒤 "그럼 뭘 하면 좋아?"로 잇는 Tool
-const LEADS_TO_ACTION = new Set(['record_review', 'meal_record', 'risk_explain'])
+// 기록이나 건강 정보를 본 뒤 "그럼 뭘 하면 좋아?"로 잇는 Tool (nutrient_guide는 12/21 QA 36번)
+const LEADS_TO_ACTION = new Set(['record_review', 'meal_record', 'risk_explain', 'nutrient_guide'])
 
 const NONE: NextActions = { links: [], followUps: [] }
 
