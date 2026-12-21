@@ -26,6 +26,7 @@ from typing import Any, Final
 from app.models.risk_predictions import Disease, RiskLevel
 from app.services.prediction.features import (
     DIABETES_FAMILY_FIELDS,
+    FAMILY_HISTORY_FIELDS,
     FEATURE_NAMES,
     HYPERTENSION_FAMILY_FIELDS,
 )
@@ -90,10 +91,15 @@ class LogisticModel:
         contributions = [
             (name, self.coefficients[name] * (float(model_inputs[name]) - self.means[name]))
             for name in FEATURE_NAMES
-            if name not in excluded
+            if name not in excluded and not is_unknown_family_value(name, model_inputs[name])
         ]
         ranked = sorted((item for item in contributions if item[1] != 0), key=lambda item: abs(item[1]), reverse=True)
         return [{"feature": name, "direction": "UP" if value > 0 else "DOWN"} for name, value in ranked[:FACTOR_COUNT]]
+
+
+def is_unknown_family_value(name: str, value: float) -> bool:
+    """가족력 입력이 0, 1이 아니면 모름(9)을 비율로 넣은 값(v4부터) → 기록용 factors에 "있어요/없어요"로 남기지 않음."""
+    return name in FAMILY_HISTORY_FIELDS and float(value) not in (0.0, 1.0)
 
 
 def to_score(probability: float) -> int:
