@@ -13,6 +13,7 @@ from app.services.emergency_notice import has_emergency_expression
         "가슴이 너무 아파요",
         "가슴이 조여",
         "걷기만 해도 숨이 차",
+        "갑자기 숨이 차게 됐어요",  # "숨이 차게 운동"만 빼고 증상은 잡음 (#565 CodeRabbit)
         "숨을 못 쉬겠어",
         "숨쉬기 힘들어",
         "한쪽 팔에 힘이 빠져",
