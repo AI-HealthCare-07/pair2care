@@ -6,9 +6,13 @@ import os
 import time
 import uuid
 from dataclasses import dataclass
+from math import atan2, cos, sin
+from statistics import median
 from typing import Any, Protocol
 
 import httpx
+
+MIN_ANGLE_WIDTH = 40  # 이보다 좁은 글자 상자(픽셀)는 각도가 1픽셀에도 크게 흔들려서 뺌
 
 _SEMAPHORE = asyncio.Semaphore(3)  # 동시 호출 수 제한 (CLAUDE.md 5절)
 
@@ -28,15 +32,44 @@ class OcrReader(Protocol):
     async def read(self, image: bytes) -> list[OcrWord]: ...
 
 
+def straighten(boxes: list[list[tuple[float, float]]]) -> list[list[tuple[float, float]]]:
+    """기울여 찍은 사진의 글자 좌표를 바로 세움. 4도만 기울어도 옆 줄과 묶여 값이 바뀌었음 (12/21 노이즈 실험).
+
+    글자 상자 윗변 각도의 가운데값만큼 되돌림. 45도 넘게 누운 사진은 그대로 둠.
+    """
+    angles = [
+        atan2(right[1] - left[1], right[0] - left[0])
+        for left, right, *_ in boxes
+        if right[0] - left[0] > MIN_ANGLE_WIDTH and abs(right[1] - left[1]) < right[0] - left[0]
+    ]
+    if not angles:
+        return boxes
+    angle = median(angles)
+    points = [point for box in boxes for point in box]
+    center_x, center_y = sum(x for x, _ in points) / len(points), sum(y for _, y in points) / len(points)
+    # 가운데를 축으로 돌려 쪽 밖으로 안 나가게 함 (스캔 PDF는 쪽마다 자리가 정해져 있음)
+    return [
+        [
+            (
+                center_x + (x - center_x) * cos(angle) + (y - center_y) * sin(angle),
+                center_y + (y - center_y) * cos(angle) - (x - center_x) * sin(angle),
+            )
+            for x, y in box
+        ]
+        for box in boxes
+    ]
+
+
 def words_from_response(body: dict[str, Any]) -> list[OcrWord]:
     """CLOVA 응답의 fields → OcrWord. 인식 실패면 RuntimeError (워커가 재시도)."""
     image = body["images"][0]
     if image.get("inferResult") != "SUCCESS":
         raise RuntimeError(f"CLOVA OCR 인식 실패: {image.get('inferResult')}")
+    fields = image.get("fields", [])
+    boxes = straighten([[(point["x"], point["y"]) for point in field["boundingPoly"]["vertices"]] for field in fields])
     words = []
-    for field in image.get("fields", []):
-        xs = [point["x"] for point in field["boundingPoly"]["vertices"]]
-        ys = [point["y"] for point in field["boundingPoly"]["vertices"]]
+    for field, box in zip(fields, boxes, strict=True):
+        xs, ys = [x for x, _ in box], [y for _, y in box]
         words.append(OcrWord(field["inferText"], min(xs), min(ys), max(xs), max(ys)))
     return words
 
