@@ -387,9 +387,12 @@ Table pairs {
   pair_key varchar(50) [null, unique]  // 작은 user_id:큰 user_id (예: '3:7'). 수락 시 채우고 ENDED 시 비움
   status pair_status [not null]
   accepted_at datetime [null]
+  invitee_user_id bigint [null, ref: > users.id]  // 이메일 초대 대상 (가입·활성 회원일 때만, 회원 삭제 시 null). 12/18
+  token_hash varchar(64) [null, unique]  // 이메일 초대 토큰의 SHA-256 hex. 원문은 저장 안 함. 12/18
+  is_email_invite boolean [null]  // true만 이메일 초대. null·false는 공유 링크(기존 행 포함). 12/18
   updated_at datetime [not null]
   created_at datetime [not null]
-  Note: 'REQ-PAIR-001 · 같은 두 사람 사이 짝꿍은 하나만 → pair_key unique로 A→B·B→A 중복을 DB에서 막음 (11/19)'
+  Note: 'REQ-PAIR-001 · 같은 두 사람 사이 짝꿍은 하나만 → pair_key unique로 A→B·B→A 중복을 DB에서 막음 (11/19) · 이메일 초대 행의 invite_code는 토큰과 무관한 자리값 email/<랜덤> (경로 API로 못 찾음, 12/18)'
 }
 
 Enum challenge_status {

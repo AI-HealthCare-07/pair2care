@@ -1,26 +1,42 @@
 """8장 짝꿍 관계 (api.md 8-2~8-6). 짝꿍에게 보이는 건 닉네임뿐 (REQ-PAIR-003)."""
 
+import hashlib
 import secrets
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal
 
-from fastapi import HTTPException, status
+from fastapi import BackgroundTasks, HTTPException, status
+from tortoise import BaseDBAsyncClient
 from tortoise.exceptions import IntegrityError
 from tortoise.transactions import in_transaction
 
+from app.core import default_logger as logger
 from app.core.exceptions import AppError, ErrorCode
 from app.dtos.pairs import PairEndExpectedStatus
 from app.models.pairs import PairStatus
 from app.models.users import User
 from app.repositories.pair_repository import PairRepository, is_pair_key_conflict
 from app.services.health_log_rules import KST
+from app.services.mail import send_mail
 from app.services.meal_feedback_rules import as_kst
 from app.services.pair_challenge_exit import leave_pair_challenges
-from app.services.pair_invite_url import invite_url
+from app.services.pair_invite_url import email_invite_url, invite_url
 
 INVITE_CODE_BYTES: Final = 32  # secrets.token_urlsafe(32) → 43자, 추측 불가능 (api.md 8-2)
 INVITE_TTL: Final = timedelta(days=7)  # created_at 기준, 정확히 7일이 되는 순간부터 만료 (컬럼 없음)
 MAX_VALID_INVITES: Final = 5  # 만료 전 PENDING 초대 1인당 최대 개수
+EMAIL_INVITE_DAILY_LIMIT: Final = 10  # 보낸 사람당 KST 하루 이메일 초대 수, 취소 포함 (12/18 팀장)
+EMAIL_INVITE_CODE_PREFIX: Final = "email/"  # 이메일 초대 행 invite_code 자리값. "/"라 경로 API·/invite/:code에 안 맞음
+
+OWN_EMAIL_DETAIL: Final = "내 이메일로는 초대할 수 없어요."
+EMAIL_INVITE_DAILY_LIMIT_DETAIL: Final = "오늘 보낼 수 있는 초대 메일을 다 보냈어요. 내일 다시 보내 주세요."
+INVITE_MAIL_SUBJECT: Final = "[Pair n Care] {nickname}님이 짝꿍 초대를 보냈어요"
+INVITE_MAIL_BODY: Final = (
+    "{nickname}님이 Pair n Care에서 짝꿍이 되어 달라고 초대했어요.\n"
+    "아래 링크를 열고 로그인하면 초대를 확인할 수 있어요. 링크는 7일 동안 쓸 수 있어요.\n\n"
+    "{url}\n\n"
+    "초대받을 일이 없다면 이 메일은 무시해 주세요."
+)
 
 TOO_MANY_INVITES_DETAIL: Final = "보낸 초대가 많아요. 안 쓰는 초대를 먼저 취소해 주세요."
 INVITE_NOT_FOUND_DETAIL: Final = "초대를 찾을 수 없어요."
@@ -57,6 +73,43 @@ def preview_status(pair_status: PairStatus, created_at: datetime, now: datetime)
 type PairListStatus = Literal["ACCEPTED", "PENDING"]  # 8-5 status (그 밖의 값은 422)
 
 
+def hash_invite_token(token: str) -> str:
+    """이메일 초대 토큰의 SHA-256 hex. DB에는 이 값만 저장 (토큰이 32바이트 랜덤이라 솔트 없이 충분)."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def kst_day_start(now: datetime) -> datetime:
+    """하루 상한의 날짜 경계 (KST 00:00)."""
+    return as_kst(now).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def one_line(text: str) -> str:
+    """메일 제목용: 줄바꿈·연속 공백을 공백 하나로 (헤더에 줄바꿈이 있으면 메시지를 만들 수 없음). 닉네임은 길이만 검사함."""
+    return " ".join(text.split())
+
+
+def confirmed_invitee(found: dict[str, Any] | None, locked: dict[int, dict[str, Any]]) -> tuple[int | None, str | None]:
+    """잠근 시점에도 활성이고 처음 찾은 이메일 그대로인 회원만 (대상 id, 받는 주소). 아니면 미가입과 똑같이 (None, None)."""
+    if found is None:
+        return None, None
+    row = locked.get(found["id"])
+    if row is None or not row["is_active"] or row["email"] != found["email"]:
+        return None, None
+    return found["id"], row["email"]
+
+
+async def send_invite_mail(to: str, nickname: str, url: str, pair_id: int) -> None:
+    """응답 뒤 BackgroundTasks로 보냄. 어떤 예외든 여기서 잡음 (주소·토큰은 로그에 안 남김, send_mail이 가린 주소만)."""
+    try:
+        await send_mail(
+            to=to,
+            subject=INVITE_MAIL_SUBJECT.format(nickname=one_line(nickname)),
+            body=INVITE_MAIL_BODY.format(nickname=nickname, url=url),
+        )
+    except Exception as error:  # noqa: BLE001 - 응답은 이미 나갔고, 실패를 보낸 사람에게 알리지 않음 (가입 여부 비노출)
+        logger.warning("짝꿍 초대 메일 실패 : pair_id=%s %s", pair_id, type(error).__name__)
+
+
 def make_pair_key(user_id: int, other_user_id: int) -> str:
     """ "작은 id:큰 id" (숫자 기준). A→B·B→A가 같은 값이 되어 pair_key 유니크가 중복 짝꿍을 막음 (api.md 8-4)."""
     small, large = sorted((user_id, other_user_id))
@@ -74,10 +127,7 @@ class PairService:
         """
         invite_code = secrets.token_urlsafe(INVITE_CODE_BYTES)
         async with in_transaction() as conn:
-            await self._pairs.lock_requester(user.id, conn)
-            valid_count = await self._pairs.count_valid_invites(user.id, expired_on_or_before(now_kst()), conn)
-            if valid_count >= MAX_VALID_INVITES:
-                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TOO_MANY_INVITES_DETAIL)
+            await self._lock_and_check_valid_limit(user.id, conn)
             pair = await self._pairs.create_invite(user.id, invite_code, conn)
         return {
             "pair_id": pair.id,
@@ -87,16 +137,82 @@ class PairService:
             "created_at": as_kst(pair.created_at).isoformat(),
         }
 
+    async def create_email_invite(self, user: User, email: str, background_tasks: BackgroundTasks) -> dict[str, Any]:
+        """8-2 이메일 초대. 응답은 받는 사람 가입 여부와 상관없이 같음 (api.md 8-2).
+
+        판단 순서: 내 이메일 409 → 5개 409 → 하루 10번 429. 대상 조회 결과는 내 이메일 판단 말고는 응답에 안 씀.
+        대상 조회는 트랜잭션 밖에서 먼저 함: 잠금 전에 읽으면 그 시점 스냅샷이 고정돼 동시에 커밋된 초대를 못 셈.
+        트랜잭션 첫 문장은 나와 대상의 users 행 잠금 (id 순서, 서로 초대해도 교착 없음). 잠근 값으로 대상이 아직
+        활성이고 이메일이 그대로인지 다시 맞춰 보고, 아니면 미가입과 똑같이 처리 (대상 null, 메일 없음).
+        받는 주소도 잠근 값을 씀: 커밋 뒤에는 DB를 다시 읽지 않아서 응답은 늘 같음.
+        토큰 원문은 응답·메일에만 쓰고 저장하지 않음 (token_hash만). 메일은 응답 뒤 가입·활성 회원에게만.
+        """
+        found = await self._pairs.find_active_invitee(email)
+        if (found is not None and found["id"] == user.id) or email.casefold() == user.email.casefold():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=OWN_EMAIL_DETAIL)
+        token = secrets.token_urlsafe(INVITE_CODE_BYTES)
+        placeholder_code = EMAIL_INVITE_CODE_PREFIX + secrets.token_urlsafe(INVITE_CODE_BYTES)  # 토큰과 무관
+        lock_ids = {user.id} if found is None else {user.id, found["id"]}
+        async with in_transaction() as conn:
+            locked = await self._pairs.lock_users_in_id_order(lock_ids, conn)
+            await self._check_valid_limit(user.id, conn)
+            sent_today = await self._pairs.count_email_invites_since(user.id, kst_day_start(now_kst()), conn)
+            if sent_today >= EMAIL_INVITE_DAILY_LIMIT:
+                raise AppError(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=EMAIL_INVITE_DAILY_LIMIT_DETAIL,
+                    code=ErrorCode.PAIR_INVITE_DAILY_LIMIT,
+                )
+            invitee_user_id, to = confirmed_invitee(found, locked)
+            pair = await self._pairs.create_email_invite(
+                user.id, placeholder_code, hash_invite_token(token), invitee_user_id, conn
+            )
+        url = email_invite_url(token)
+        if to is not None:
+            background_tasks.add_task(send_invite_mail, to, user.nickname, url, pair.id)
+        return {
+            "pair_id": pair.id,
+            "invite_code": None,
+            "invite_url": url,
+            "status": pair.status,
+            "created_at": as_kst(pair.created_at).isoformat(),
+        }
+
+    async def _lock_and_check_valid_limit(self, user_id: int, conn: BaseDBAsyncClient) -> None:
+        """트랜잭션 첫 문장으로 내 User 행을 잠근 뒤 5개 상한 검사 (공유 링크 8-2)."""
+        await self._pairs.lock_requester(user_id, conn)
+        await self._check_valid_limit(user_id, conn)
+
+    async def _check_valid_limit(self, user_id: int, conn: BaseDBAsyncClient) -> None:
+        """내 User 행을 잠근 뒤에 부름. 만료 전 PENDING(공유·이메일 합산)이 5개면 409."""
+        valid_count = await self._pairs.count_valid_invites(user_id, expired_on_or_before(now_kst()), conn)
+        if valid_count >= MAX_VALID_INVITES:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TOO_MANY_INVITES_DETAIL)
+
     async def preview_invite(self, invite_code: str) -> dict[str, Any]:
-        """8-3 초대 미리보기. 링크를 가진 로그인 사용자 누구나, 보낸 사람 닉네임만. 조회만 하고 DB는 안 바꿈."""
+        """8-3 초대 미리보기. 링크를 가진 로그인 사용자 누구나, 보낸 사람 닉네임만. 조회만 하고 DB는 안 바꿈.
+
+        이메일 초대는 이 경로로 찾지 않음 (없는 코드와 같은 404, 8-3b로만).
+        """
         invite = await self._pairs.find_invite_preview(invite_code)
         if invite is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
-        return {
-            "requester_nickname": invite["requester_nickname"],
-            "status": preview_status(invite["status"], invite["created_at"], now_kst()),
-            "expires_at": (as_kst(invite["created_at"]) + INVITE_TTL).isoformat(),
-        }
+        return preview_body(invite)
+
+    async def preview_email_invite(self, user: User, token: str) -> dict[str, Any]:
+        """8-3b. 초대 대상 본인만. 없음·대상 null·대상 아님(보낸 본인 포함)은 상태와 상관없이 같은 404."""
+        invite = await self._pairs.find_email_invite_preview(hash_invite_token(token))
+        if invite is None or invite["invitee_user_id"] != user.id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
+        return preview_body(invite)
+
+    async def accept_email_invite(self, user: User, token: str) -> dict[str, Any]:
+        """8-4b. 행을 잠근 뒤 대상 확인(잠근 값으로) → 404, 그 뒤는 8-4와 같은 검사·갱신."""
+        async with in_transaction() as conn:
+            invite = await self._pairs.lock_email_invite(hash_invite_token(token), conn)
+            if invite is None or invite["invitee_user_id"] != user.id:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
+            return await self._accept_locked(user, invite, conn)
 
     async def accept_invite(self, user: User, invite_code: str) -> dict[str, Any]:
         """8-4 초대 수락. 한 트랜잭션에서 초대 행을 잠근 뒤 검사하고 기존 행을 갱신.
@@ -110,24 +226,28 @@ class PairService:
             invite = await self._pairs.lock_invite(invite_code, conn)
             if invite is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
-            accepted_at = now_kst()
-            if invite["status"] != PairStatus.PENDING:
-                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=INVITE_USED_DETAIL)
-            if is_expired_invite(invite["created_at"], accepted_at):
-                raise HTTPException(status_code=status.HTTP_410_GONE, detail=INVITE_EXPIRED_DETAIL)
-            requester_id = invite["requester_id"]
-            if requester_id == user.id:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=OWN_INVITE_DETAIL)
-            pair_key = make_pair_key(user.id, requester_id)
-            try:
-                await self._pairs.accept_invite(invite["id"], user.id, accepted_at, pair_key, conn)
-            except IntegrityError as error:
-                if not is_pair_key_conflict(error):
-                    raise
-                # 트랜잭션 안에서 던져서 롤백됨 → 새 초대는 PENDING 그대로
-                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ALREADY_PAIRED_DETAIL) from None
-            # 응답용 닉네임도 커밋 전에 같은 트랜잭션에서 읽음 → 조회가 실패하면 수락도 롤백 (api.md 8-4)
-            requester_nickname = await self._pairs.get_nickname(requester_id, conn)
+            return await self._accept_locked(user, invite, conn)
+
+    async def _accept_locked(self, user: User, invite: dict[str, Any], conn: BaseDBAsyncClient) -> dict[str, Any]:
+        """잠근 초대 행으로 8-4 검사(PENDING 아님 409 → 만료 410 → 내 초대 400 → 이미 짝꿍 409)와 수락 갱신."""
+        accepted_at = now_kst()
+        if invite["status"] != PairStatus.PENDING:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=INVITE_USED_DETAIL)
+        if is_expired_invite(invite["created_at"], accepted_at):
+            raise HTTPException(status_code=status.HTTP_410_GONE, detail=INVITE_EXPIRED_DETAIL)
+        requester_id = invite["requester_id"]
+        if requester_id == user.id:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=OWN_INVITE_DETAIL)
+        pair_key = make_pair_key(user.id, requester_id)
+        try:
+            await self._pairs.accept_invite(invite["id"], user.id, accepted_at, pair_key, conn)
+        except IntegrityError as error:
+            if not is_pair_key_conflict(error):
+                raise
+            # 트랜잭션 안에서 던져서 롤백됨 → 새 초대는 PENDING 그대로
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ALREADY_PAIRED_DETAIL) from None
+        # 응답용 닉네임도 커밋 전에 같은 트랜잭션에서 읽음 → 조회가 실패하면 수락도 롤백 (api.md 8-4)
+        requester_nickname = await self._pairs.get_nickname(requester_id, conn)
         return {
             "pair_id": invite["id"],
             "partner": {"user_id": requester_id, "nickname": requester_nickname},
@@ -195,12 +315,24 @@ def accepted_item(pair: dict[str, Any], user_id: int) -> dict[str, Any]:
     }
 
 
+def preview_body(invite: dict[str, Any]) -> dict[str, Any]:
+    """8-3·8-3b 응답 (보낸 사람 닉네임·상태·만료 시각만)."""
+    return {
+        "requester_nickname": invite["requester_nickname"],
+        "status": preview_status(invite["status"], invite["created_at"], now_kst()),
+        "expires_at": (as_kst(invite["created_at"]) + INVITE_TTL).isoformat(),
+    }
+
+
 def pending_item(invite: dict[str, Any]) -> dict[str, Any]:
-    """아직 받는 사람이 없어 partner는 null. created_at으로 프론트가 만료 시각을 계산."""
+    """아직 받는 사람이 없어 partner는 null. created_at으로 프론트가 만료 시각을 계산.
+
+    이메일 초대는 토큰 원문이 없어 invite_url null (재복사 불가), 받는 사람 정보도 안 내려줌.
+    """
     return {
         "pair_id": invite["id"],
         "partner": None,
         "status": PairStatus.PENDING,
-        "invite_url": invite_url(invite["invite_code"]),
+        "invite_url": None if invite["is_email_invite"] is True else invite_url(invite["invite_code"]),
         "created_at": as_kst(invite["created_at"]).isoformat(),
     }

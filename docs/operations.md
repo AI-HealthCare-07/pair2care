@@ -95,3 +95,59 @@ UPDATE users SET admin_role = NULL WHERE id = <user_id>;
 -- 지금 역할 확인
 SELECT id, nickname, admin_role FROM users WHERE admin_role IS NOT NULL;
 ```
+
+## 3. 이메일 짝꿍 초대 되돌리기 (마이그레이션 20번) (담당 : 이지희)
+
+이메일 짝꿍 초대(api.md 8-2 이메일, 8-3b, 8-4b)는 `pairs`에 칸 3개(`invitee_user_id`, `token_hash`, `is_email_invite`, 모두 null 허용)를 더함. 되돌리기는 **앱 이미지만 되돌리기(기본)**와 **DB까지 되돌리기(예외)**가 다름. 운영 데이터를 고치거나 지우는 일(UPDATE, DELETE)은 어느 쪽이든 팀장 승인 없이 하지 않음.
+
+### 3-1. 앱 이미지만 되돌릴 때 (기본, DB는 20번 그대로)
+
+`cd-deploy.md`의 롤백대로 옛 버전으로 다시 배포함. 배포가 옛 이미지로 `aerich upgrade`를 돌려도 옛 이미지에 없는 20번은 건드리지 않음 ("No upgrade items found"). 새 칸은 null 허용이라 옛 앱도 그대로 돌고, 공유 링크 행(새 칸이 모두 비어 있음)은 바뀌지 않음.
+
+옛 앱에서 생기는 일 (데이터가 깨지지는 않음)
+- **메일로 보낸 링크** (`/invite#t=…`) : 옛 앱에는 8-3b, 8-4b가 없어서 열리지 않음. 새 버전을 다시 올리면 만료(7일) 전 링크는 다시 됨
+- **대기 목록 다시 복사** (8-5) : 옛 앱은 이메일 초대를 `/invite/email/<랜덤>` 링크로 보여 주고 복사하게 함. 이 링크는 열리지 않음. 경로에 `/`가 있어서 옛 8-3, 8-4와 맞지 않으므로 다른 사람이 수락할 수도 없음
+- **5개 상한** : 이메일 초대 PENDING도 보낸 사람의 5개에 셈. 보낸 사람은 8-6으로 취소할 수 있음
+- **이메일 입력 화면** : 이메일을 보내는 화면이 옛 백엔드에 붙으면 옛 백엔드는 본문을 무시하고 공유 링크를 만듦. 화면과 백엔드를 같은 버전으로 되돌림
+
+PENDING 이메일 초대는 **그대로 두는 것이 기본**임 (새 버전을 다시 올리면 그대로 쓸 수 있음). 남은 수는 아래로 봄. 정리(취소 처리 등)가 필요하면 방법과 범위를 팀장 승인을 받은 뒤에 함.
+
+```sql
+-- 남은 이메일 초대 (조회만)
+SELECT status, COUNT(*) FROM pairs WHERE is_email_invite = 1 GROUP BY status;
+```
+
+### 3-2. DB까지 되돌릴 때 (20번 downgrade, 예외)
+
+운영에서는 하지 않는 것이 기본임. 칸을 지우면 초대 대상과 토큰 해시가 사라져서 되살릴 수 없음. 꼭 해야 하면 팀장 승인을 받고 이 순서로 함. 아래 SQL은 모두 조회만 함.
+
+**전제 : 1단계부터 6단계까지 `pairs`에 쓰는 앱이 하나도 돌지 않음.** 이메일 초대뿐 아니라 공유 링크 만들기, 수락, 취소도 `pairs`에 씀. 옛 이미지 fastapi도 공유 링크를 만들므로, 옛 이미지로 되돌려 둔 것만으로는 6단계의 전후 비교가 맞지 않음.
+
+1. **`pairs`에 쓰는 앱을 멈춤** : 운영 fastapi 컨테이너(버전 상관없이)가 요청을 받지 않게 함. 멈추는 동안 서비스가 끊기므로 시간을 공지함
+2. **진행 중인 트랜잭션이 끝났는지 확인** : 둘 다 봄. `SHOW PROCESSLIST`는 쿼리를 실행하지 않고 열어 둔 트랜잭션(Sleep)을 구분하지 못해서 InnoDB 트랜잭션 목록도 같이 봄
+   - `SHOW FULL PROCESSLIST;` : 앱 계정의 실행 중 쿼리가 없음
+   - `SELECT trx_id, trx_state, trx_started, trx_mysql_thread_id, trx_query FROM INFORMATION_SCHEMA.INNODB_TRX;` : 지금 이 조회를 하는 세션 말고 행이 없음. 있으면 끝날 때까지 기다리고 다시 봄 (오래 남으면 팀장과 상의, 임의로 KILL하지 않음)
+3. **지금 적용된 마지막 마이그레이션이 20번인지 확인** : `aerich downgrade`(`-v` 없이)는 `aerich` 표의 **마지막 한 줄**을 되돌림. 마지막이 20번이 아니면(21번 이후가 있으면) 그 번호가 되돌려지므로 **여기서 멈춤**. `-v 20`은 20번과 그 뒤 번호를 모두 되돌리므로 쓰지 않음
+4. **이메일 초대 행 수와 전체 행 수 기록** : 이메일 초대가 0이 아니면 **여기서 멈춤** (20번 downgrade도 같은 조건으로 스스로 멈춤, 남은 행 처리는 따로 승인). 0이면 `pairs` 전체 행 수를 적어 둠
+5. **downgrade** : 옛 이미지에는 20번 파일이 없어서 20번이 들어 있는 새 버전 이미지로 일회성 컨테이너를 띄워 실행함. 아래 명령은 배포 스크립트가 쓰는 `aerich upgrade` 줄(`scripts/remote_deploy.sh`)과 compose 설정(`image: …:app-${APP_VERSION}`)을 보고 만든 **예시**이고 서버에서 실행해 본 적은 없음. 실행 전에 이미지가 새 버전으로 잡히는지 먼저 확인함
+   - 확인 : `APP_VERSION=<20번이 있는 버전> docker compose config --images` 에서 fastapi 이미지 태그를 봄
+   - 예시 : `APP_VERSION=<20번이 있는 버전> docker compose run --rm --no-deps fastapi uv run --no-sync aerich downgrade --yes`
+   - `-d`(마이그레이션 파일 지우기)는 쓰지 않음. 개수 확인은 잠금이 없고 MySQL은 칸 삭제(DDL) 전에 트랜잭션을 자동 커밋해서, 확인과 삭제 사이의 새 쓰기는 1단계로만 막음
+6. **끝난 뒤 확인** (칸이 없어졌으므로 4단계와 다른 조회를 씀) : 마지막 마이그레이션이 19번, 칸 3개가 없음, `pairs` 전체 행 수가 4단계와 같음. 확인한 뒤에 앱을 다시 띄움
+
+```sql
+-- 3단계, 6단계 : 마지막으로 적용된 마이그레이션 (3단계는 20_…, 6단계는 19_… 이어야 함)
+SELECT id, version FROM aerich WHERE app = 'models' ORDER BY id DESC LIMIT 1;
+
+-- 4단계 (downgrade 전, 칸이 있을 때) : 이메일 초대 행 수(20번 downgrade와 같은 조건, 0이어야 함)와 전체 행 수
+SELECT COUNT(*) FROM pairs WHERE is_email_invite = 1 OR token_hash IS NOT NULL OR invitee_user_id IS NOT NULL;
+SELECT COUNT(*) FROM pairs;
+
+-- 6단계 (downgrade 뒤, 칸이 없을 때) : 칸 3개가 없어졌는지(0이어야 함)와 전체 행 수(4단계와 같아야 함)
+SELECT COUNT(*) FROM information_schema.columns
+WHERE table_schema = DATABASE() AND table_name = 'pairs'
+  AND column_name IN ('invitee_user_id', 'token_hash', 'is_email_invite');
+SELECT COUNT(*) FROM pairs;
+```
+
+downgrade 뒤 20번이 있는 버전을 다시 배포하면 배포가 `aerich upgrade`로 20번을 다시 적용함 (빈 칸으로 다시 생김, 지운 값은 돌아오지 않음).
