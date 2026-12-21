@@ -311,7 +311,7 @@ function Pairs() {
             inputMode="email"
             maxLength={255}
             placeholder="example@email.com"
-            hint="아직 가입 전인 사람도 초대할 수 있어요. 메일의 링크로 가입하면 초대가 이어져요. 메일이 안 보이면 스팸함도 확인해 달라고 전해 주세요."
+            hint={'아직 가입 전인 사람도 초대할 수 있어요.\n메일의 링크로 가입하면 초대가 이어져요.\n메일이 안 보이면 스팸함도 확인해 달라고 전해 주세요.'}
             value={email}
             error={emailError}
             onChange={(event) => {

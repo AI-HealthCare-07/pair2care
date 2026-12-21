@@ -140,7 +140,8 @@
 .ui-field__toggle[aria-pressed='true'] { color: var(--color-primary); }
 .ui-field__toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .ui-field__input.has-error { border-color: var(--ui-error, #b3261e); }
-.ui-field__note { margin: 6px 0 0; font-size: 15px; line-height: 22px; color: var(--color-muted); }
+.ui-field__note { margin: 8px 0 0; font-size: 15px; line-height: 22px; color: var(--color-muted); white-space: pre-line; } /* 안내 글의 \n에서 줄 바꿈 */
+.ui-field .ui-field__note { margin-top: 8px; } /* 화면 CSS(.pair-page p { margin: 0 } 등)가 입력칸과의 간격을 지우지 않게 */
 .ui-field__note.is-error { color: var(--ui-error, #b3261e); }
 
 /* ───── ChallengeRow ───── */
