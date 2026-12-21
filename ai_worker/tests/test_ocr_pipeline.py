@@ -16,7 +16,7 @@ from ai_worker.ocr.layout import group_lines
 from ai_worker.ocr.llm_extract import ExtractError, parse
 from ai_worker.ocr.masking import mask_lines
 from ai_worker.ocr.pipeline import read_checkup
-from ai_worker.ocr.regex_extract import extract
+from ai_worker.ocr.regex_extract import extract, extract_with_doubts
 
 TODAY = date(2026, 12, 12)
 ROWS = [
@@ -170,6 +170,19 @@ class PipelineTests(IsolatedAsyncioTestCase):
         for table in (ROWS, rows):
             result = await read_checkup(b"jpg", TODAY, FakeReader(table), FakeExtractor(llm))
             assert result.values == EXPECTED and result.needs_check == []
+
+    def test_doubts_by_line_shape(self) -> None:
+        header = "검사항목 현재결과 이전결과 임상참고치"
+        cases = [
+            (["혈압 134/86 116/76"], {"systolic_bp", "diastolic_bp"}),
+            (["혈압 134/86 150/999"], set()),  # 이완기가 범위 밖인 쌍은 후보가 아님
+            (["수축기혈압 139 취소 수축기혈압 116"], {"systolic_bp"}),  # 같은 이름이 한 줄에 두 번
+            ([header, "공복혈당 87 93 70~99"], set()),  # 이전 결과 열이 있는 종합검진 표
+            (["정정 발급", header, "공복혈당 87 93 70~99"], {"fasting_glucose"}),
+        ]
+        for lines, expected in cases:
+            with self.subTest(lines=lines):
+                assert extract_with_doubts(lines)[1] == expected
 
     async def test_llm_number_not_in_text_is_dropped(self) -> None:
         # LLM이 원문에 없는 숫자(110)를 내면 버리고 정규식 값을 쓰되 확인 필요로 표시
