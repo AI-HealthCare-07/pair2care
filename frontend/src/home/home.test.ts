@@ -11,6 +11,7 @@ import {
   pickHomeHealthAge,
   showsChallengeSkeleton,
   usedSources,
+  withoutCitations,
 } from './homeView'
 
 function row(overrides: Partial<LatestPrediction>): LatestPrediction {
@@ -105,6 +106,11 @@ describe('usedSources', () => {
     ]
     expect(usedSources('계단으로 올라가 볼까요? [2]', sources)).toEqual([{ number: 2, title: 'B' }])
     expect(usedSources('근거가 충분하지 않아요.', sources)).toEqual([])
+  })
+
+  it('화면 문장에서는 출처 번호를 뺌', () => {
+    expect(withoutCitations('금연 상담 방법을 찾아보는 건 어때요? [1]')).toBe('금연 상담 방법을 찾아보는 건 어때요?')
+    expect(withoutCitations('근거가 충분하지 않아요.')).toBe('근거가 충분하지 않아요.')
   })
 })
 

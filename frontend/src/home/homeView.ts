@@ -83,6 +83,9 @@ export function usedSources<T extends { number: number }>(content: string, sourc
   return sources.filter((s) => cited.has(s.number))
 }
 
+/** 화면에 보일 추천 문장. [1]은 서버가 출처를 잇는 번호라 사용자에겐 안 보임 (출처는 아래 "출처 보기" 링크로) */
+export const withoutCitations = (content: string): string => content.replace(/\s*\[\d+\]/g, '')
+
 /** 챌린지가 하나도 없을 때 빈 카드 버튼 : 고르는 목록 대신 바로 만들기 화면으로 (화면 개선안 M05, 12/15) */
 export const EMPTY_CHALLENGE_ACTION = { label: '챌린지 만들기', to: '/challenges/new' } as const
 

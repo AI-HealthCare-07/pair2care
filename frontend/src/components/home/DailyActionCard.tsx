@@ -16,7 +16,7 @@ import {
 } from '../../api/recommendations'
 import { canGiveFeedback } from '../../api/recommendationFeedback'
 import { subscribeTaskEvents, waitForTask } from '../../api/events'
-import { usedSources } from '../../home/homeView'
+import { usedSources, withoutCitations } from '../../home/homeView'
 import Button from '../common/Button'
 import DailyFeedback from './DailyFeedback'
 import { BulbIcon } from '../common/UiIcons'
@@ -141,14 +141,14 @@ function DailyContent({ recommendation }: { recommendation: DailyRecommendation 
   const sources = usedSources(content, recommendation.sources ?? [])
   return (
     <>
-      <p className="home-daily__content">{content}</p>
+      <p className="home-daily__content">{withoutCitations(content)}</p>
       {sources.map((source) => (
         // 멘토링 8번: 링크 한 줄로는 왜 골랐는지 안 보여서, 고른 이유 첫 줄을 늘 보이게 (펼치기 없이)
         <p key={source.number} className="home-daily__why">
           {source.reasons?.[0] && <span>{source.reasons[0]} </span>}
           {/^https:\/\//.test(source.url) ? (
             <a href={source.url} target="_blank" rel="noreferrer" title={source.title}>
-              출처 [{source.number}] 보기
+              출처 보기
               <span className="ui-visually-hidden"> ({source.title}, 새 창)</span> ↗
             </a>
           ) : (
