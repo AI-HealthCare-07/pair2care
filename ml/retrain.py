@@ -24,9 +24,16 @@ from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
 
 from app.models.risk_predictions import Disease
 from app.services.prediction.display_text import years_text
-from app.services.prediction.features import FEATURE_NAMES, MAX_AGE, MIN_AGE, SEX_CODE_BY_LABEL, calculate_bmi
+from app.services.prediction.features import (
+    FAMILY_HISTORY_FIELDS,
+    FEATURE_NAMES,
+    MAX_AGE,
+    MIN_AGE,
+    SEX_CODE_BY_LABEL,
+    calculate_bmi,
+)
 from app.services.prediction.health_age import factors_with_years, item_years
-from app.services.prediction.model import LogisticModel, read_model_file
+from app.services.prediction.model import LogisticModel, is_unknown_family_value, read_model_file
 from ml.compare import MODELS, N_BOOTSTRAP, auroc_difference, bootstrap_indices, percentile_interval
 from ml.evaluate import count_wrong_sign, level_metrics, to_level, to_score
 from ml.retrain_compare import (
@@ -1085,9 +1092,17 @@ def raw_health_ages(
     label_by_code = {code: label for label, code in SEX_CODE_BY_LABEL.items()}
     ages = np.empty(len(x))
     for i, row in enumerate(x.to_dict("records")):
-        items = item_years(model, row, means_by_sex[label_by_code[int(row["sex"])]])
+        items = item_years(model, row, means_by_sex[label_by_code[int(row["sex"])]], unknown_family_of(row))
         ages[i] = float(row["age"]) + sum(years for _, years in items)
     return ages
+
+
+def unknown_family_of(row: Mapping[str, float]) -> frozenset[str]:
+    """모델 입력만 있는 행(국건영, 사용자 쌍)에서 가족력 모름 문항: 값이 0, 1이 아님(v4부터 "예" 비율).
+
+    서버 explain_row는 원래 답(9)으로 찾음. 둘 다 가감 나이 0이라 같은 건강 나이가 됨.
+    """
+    return frozenset(field for field in FAMILY_HISTORY_FIELDS if is_unknown_family_value(field, row[field]))
 
 
 def out_of_fold_health_ages(
@@ -1302,7 +1317,10 @@ def person_item_years(
 ) -> list[list[tuple[str, float]]]:
     """사람마다 7문항 가감 나이(반올림 전), 서버 health_age.item_years 그대로."""
     label_by_code = {code: label for label, code in SEX_CODE_BY_LABEL.items()}
-    return [item_years(model, row, means_by_sex[label_by_code[int(row["sex"])]]) for row in x.to_dict("records")]
+    return [
+        item_years(model, row, means_by_sex[label_by_code[int(row["sex"])]], unknown_family_of(row))
+        for row in x.to_dict("records")
+    ]
 
 
 def factor_screens(

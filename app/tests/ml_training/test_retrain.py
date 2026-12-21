@@ -85,7 +85,9 @@ from ml.retrain import (  # noqa: E402
     parse_args,
     person_bootstrap_rounds,
     person_folds,
+    person_item_years,
     pooled_resamples,
+    raw_health_ages,
     read_selection_bias,
     recalibrated_coefficients,
     record_health_age,
@@ -113,6 +115,28 @@ def make_pair_rows() -> pd.DataFrame:
     ]
     columns = ["seq", "person", "disease", *reversed(FEATURE_NAMES), "label", "is_latest", "gap_days"]
     return pd.DataFrame(rows, columns=columns)
+
+
+def test_unknown_family_value_has_no_health_age_years_like_server() -> None:
+    # 국건영 행에는 원래 답이 없지만 v4 모름은 가족력 값이 0, 1이 아닌 비율 → 서버 explain_row처럼 가감 나이 0
+    coefficients = dict.fromkeys(FEATURE_NAMES, 0.0) | {"age": 0.05, "bmi": 0.1, "father_diabetes_history": 0.3}
+    model = LogisticModel(
+        model_version="diabetes_risk:check",
+        disease=Disease.DIABETES,
+        intercept=-5.0,
+        coefficients=coefficients,
+        means=dict.fromkeys(FEATURE_NAMES, 0.0),
+    )
+    item_fields = ("bmi", "smoking_current", "alcohol_frequency", "alcohol_amount", *DIABETES_FAMILY_FIELDS)
+    means = dict.fromkeys(item_fields, 0.0) | {"bmi": 24.0, "father_diabetes_history": 0.3}
+    means_by_sex = {"MALE": means, "FEMALE": means}
+    row = dict.fromkeys(FEATURE_NAMES, 0.0) | {"sex": 1.0, "age": 45.0, "bmi": 26.0, "father_diabetes_history": 0.1381}
+    unknown = pd.DataFrame([row], columns=list(FEATURE_NAMES))
+
+    assert raw_health_ages(model, unknown, means_by_sex)[0] == pytest.approx(49.0)  # 45 + 0.1 × 2 ÷ 0.05, 가족력 0
+    assert dict(person_item_years(model, unknown, means_by_sex)[0])["father_diabetes_history"] == 0.0
+    known = unknown.assign(father_diabetes_history=0.0)  # 아니요는 그대로 0.3 × (0 − 0.3) ÷ 0.05
+    assert dict(person_item_years(model, known, means_by_sex)[0])["father_diabetes_history"] == pytest.approx(-1.8)
 
 
 def test_select_pairs_keeps_one_disease_in_feature_order() -> None:
