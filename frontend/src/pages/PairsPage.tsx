@@ -3,10 +3,12 @@
 //  - 위에서부터 내 짝꿍 → 초대 링크 만들기 → 보낸 초대. 짝꿍에게 보이는 건 닉네임과 완료 여부뿐이라고 먼저 알려 줌 (REQ-PAIR-003)
 //  - 짝꿍 API가 서버에 생기기 전(PAIR_API_READY = false)엔 실서버에서 "준비 중"만 보여 주고, 가짜 모드에선 화면이 다 열림
 //  - 링크는 복사하거나, 휴대폰이면 공유 시트로 보냄. 받은 사람은 /invite/<코드>에서 수락 (InvitePage)
-import { useEffect, useRef, useState } from 'react'
+//  - 이메일 초대는 이미 가입한 사람에게만 메일이 감. 서버가 가입 여부를 알려 주지 않아서 문구로 미리 안내함 (8-2, 12/21)
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import {
+  createEmailInvite,
   createInvite,
   endPair,
   isPairChallengeEnabled,
@@ -15,7 +17,9 @@ import {
   listPairs,
   type Pair,
 } from '../api/pairs'
+import { EMAIL_RULE } from '../auth/emailRule'
 import Button from '../components/common/Button'
+import Input from '../components/common/Input'
 import ComingSoon from '../components/common/ComingSoon'
 import { useConfirm } from '../components/common/useConfirm'
 import { PairIcon } from '../components/common/NavIcons'
@@ -52,6 +56,9 @@ function Pairs() {
   const [reloadKey, setReloadKey] = useState(0)
   const [newLink, setNewLink] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [email, setEmail] = useState('')
+  const [emailError, setEmailError] = useState<string>()
+  const [sending, setSending] = useState(false)
   const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(null)
   const [failedCopy, setFailedCopy] = useState<string | null>(null) // 복사 못 한 링크 : 직접 고를 수 있게 보여 줌
   const canceled = useRef(new Set<string>()) // 취소한 초대 링크 : 늦게 끝난 복사 실패가 다시 보여 주지 않게
@@ -102,6 +109,27 @@ function Pairs() {
       setMessage({ text: errorText(problem, '초대 링크를 만들지 못했어요. 잠시 후 다시 시도해 주세요.'), isError: true })
     } finally {
       setCreating(false)
+    }
+  }
+
+  async function sendEmailInvite(event: FormEvent) {
+    event.preventDefault()
+    if (sending) return
+    const to = email.trim()
+    if (!EMAIL_RULE.test(to)) return setEmailError('이메일 형식을 확인해 주세요.')
+    setSending(true)
+    setEmailError(undefined)
+    setMessage(null)
+    try {
+      await createEmailInvite(to)
+      setEmail('')
+      setMessage({ text: '초대했어요. 가입한 이메일이면 메일이 가요.', isError: false })
+      reload()
+    } catch (problem) {
+      const isFormatError = problem instanceof ApiError && problem.status === 422
+      setEmailError(isFormatError ? '이메일 형식을 확인해 주세요.' : errorText(problem, '초대 메일을 보내지 못했어요. 잠시 후 다시 시도해 주세요.'))
+    } finally {
+      setSending(false)
     }
   }
 
@@ -262,6 +290,27 @@ function Pairs() {
             </Button>
           )}
         </div>
+        <form className="pair-card" noValidate onSubmit={(event) => void sendEmailInvite(event)}>
+          <Input
+            label="이메일로 초대하기"
+            type="email"
+            name="invite-email"
+            autoComplete="off"
+            inputMode="email"
+            maxLength={255}
+            placeholder="example@email.com"
+            hint="이미 가입한 사람에게만 메일이 가요. 아직 가입 전이면 위의 초대 링크를 보내 주세요."
+            value={email}
+            error={emailError}
+            onChange={(event) => {
+              setEmail(event.target.value)
+              setEmailError(undefined)
+            }}
+          />
+          <Button type="submit" variant="secondary" fullWidth loading={sending}>
+            {sending ? '초대 메일을 보내고 있어요' : '초대 메일 보내기'}
+          </Button>
+        </form>
       </div>
 
       {sent.kind === 'loading' && partners.kind !== 'loading' && <Skeleton card label="보낸 초대를 불러오고 있어요." lines={[50, 30]} />}
@@ -294,7 +343,7 @@ function Pairs() {
                     ?
                   </span>
                   <span>
-                    <span className="pair-row__name">수락 기다리는 중</span>
+                    <span className="pair-row__name">{pair.invite_url ? '수락 기다리는 중' : '이메일로 보낸 초대'}</span>
                     {pair.created_at && <span className="pair-muted">{monthDay(pair.created_at, 7)}까지 쓸 수 있어요</span>}
                     {pair.invite_url && <span className="pair-row__hint">눌러서 링크 복사</span>}
                   </span>

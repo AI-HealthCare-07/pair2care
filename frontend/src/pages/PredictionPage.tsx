@@ -160,7 +160,7 @@ export default function PredictionPage() {
         {INVITE_CARD_TITLE}
       </h3>
       <p className="pred-invite__text">{INVITE_CARD_TEXT}</p>
-      <Link className="ui-btn ui-btn--accent ui-btn--full" to={`/invite/${encodeURIComponent(pendingInvite)}`}>
+      <Link className="ui-btn ui-btn--accent ui-btn--full" to={pendingInvite}>
         {INVITE_CARD_BUTTON}
       </Link>
     </section>

@@ -13,13 +13,13 @@ import Select from '../components/common/Select'
 import { moveRadioFocus } from '../components/common/radioKeys'
 import { signup, TERMS_VERSION, type Agreement, type Gender } from '../api/auth'
 import { ApiError } from '../api/client'
+import { EMAIL_RULE } from '../auth/emailRule'
 import { useAuth } from '../auth/useAuth'
 import TermsModal from '../components/auth/TermsModal'
 import { AlertIcon } from '../components/common/UiIcons'
 
 // 서버 규칙과 같음 (api.md 2-1): 8자 이상, 영문·숫자·특수문자(키보드 기호) 각 1개 이상, 공백·한글 안 됨
 const PASSWORD_RULE = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[!-/:-@[-`{-~])[!-~]{8,}$/
-const EMAIL_RULE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PASSWORD_HINT = '8자 이상, 영문+숫자+특수문자(!@#$ 등)'
 
 const TERMS: { key: Agreement; label: string; required: boolean }[] = [

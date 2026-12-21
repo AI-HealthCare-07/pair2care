@@ -21,14 +21,14 @@ export interface Pair {
   pair_id: number
   status: 'PENDING' | 'ACCEPTED' | 'ENDED'
   partner: PairPartner | null // PENDING(내가 보낸 초대)이면 아직 없음
-  invite_url?: string // PENDING에만
+  invite_url?: string | null // PENDING에만. 이메일 초대는 null (서버가 링크를 저장하지 않음, 8-5)
   created_at?: string
   accepted_at?: string | null
 }
 
 export interface CreatedInvite {
   pair_id: number
-  invite_code: string
+  invite_code: string | null // 이메일 초대는 null
   invite_url: string
   status: 'PENDING'
   created_at: string
@@ -50,18 +50,35 @@ export async function createInvite(): Promise<CreatedInvite> {
   return response.json()
 }
 
-/** 8-3 초대 미리보기 (링크를 연 사람) */
-export async function readInvite(code: string, signal: AbortSignal): Promise<InvitePreview> {
-  if (isChallengeDemo) return (await loadMock()).readInvite(code)
-  const response = await apiFetch('/pairs/invites/' + encodeURIComponent(code), { signal })
+/** 8-2 이메일 초대. 받는 사람이 가입했는지는 응답으로 알 수 없음 (201이어도 메일이 안 갔을 수 있음) */
+export async function createEmailInvite(email: string): Promise<CreatedInvite> {
+  if (isChallengeDemo) return (await loadMock()).createEmailInvite(email)
+  const response = await apiFetch('/pairs/invites', { method: 'POST', body: JSON.stringify({ email }) })
   if (!response.ok) throw await toApiError(response)
   return response.json()
 }
 
-/** 8-4 초대 수락 → 새 짝꿍 */
-export async function acceptInvite(code: string): Promise<{ pair_id: number; partner: PairPartner }> {
-  if (isChallengeDemo) return (await loadMock()).acceptInvite(code)
-  const response = await apiFetch('/pairs/invites/' + encodeURIComponent(code) + '/accept', { method: 'POST' })
+/** 받은 초대 : 공유 링크(/invite/코드)는 code, 메일 링크(/invite#t=토큰)는 token */
+export type ReceivedInvite = { code: string } | { token: string }
+
+/** 8-3 초대 미리보기 (링크를 연 사람), 메일 링크는 8-3b. 토큰은 주소에 안 남게 본문으로 보냄 */
+export async function readInvite(invite: ReceivedInvite, signal: AbortSignal): Promise<InvitePreview> {
+  if (isChallengeDemo) return (await loadMock()).readInvite(invite)
+  const response =
+    'token' in invite
+      ? await apiFetch('/pairs/invites/preview', { method: 'POST', body: JSON.stringify(invite), signal })
+      : await apiFetch('/pairs/invites/' + encodeURIComponent(invite.code), { signal })
+  if (!response.ok) throw await toApiError(response)
+  return response.json()
+}
+
+/** 8-4 초대 수락 → 새 짝꿍, 메일 링크는 8-4b */
+export async function acceptInvite(invite: ReceivedInvite): Promise<{ pair_id: number; partner: PairPartner }> {
+  if (isChallengeDemo) return (await loadMock()).acceptInvite(invite)
+  const response =
+    'token' in invite
+      ? await apiFetch('/pairs/invites/accept', { method: 'POST', body: JSON.stringify(invite) })
+      : await apiFetch('/pairs/invites/' + encodeURIComponent(invite.code) + '/accept', { method: 'POST' })
   if (!response.ok) throw await toApiError(response)
   return response.json()
 }
