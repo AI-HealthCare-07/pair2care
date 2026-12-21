@@ -24,6 +24,15 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
   return (await registration?.pushManager.getSubscription()) ?? null
 }
 
+export type PushState = 'on' | 'off' | 'blocked'
+
+/** 마이에 보여 줄 상태. 아이폰은 기기 설정에서 알림을 꺼도 구독이 남아서 권한을 먼저 봄 (12/21 QA 44번) */
+export async function pushState(): Promise<PushState> {
+  if (!isPushSupported()) return 'off'
+  if (Notification.permission === 'denied') return 'blocked'
+  return (await currentSubscription()) ? 'on' : 'off'
+}
+
 export type EnableResult = 'enabled' | 'denied'
 
 /** 권한 요청 → 구독 → 서버 저장. 사용자가 거절하면 'denied' (다시 물을 수 없어 설정 안내) */
