@@ -11,6 +11,8 @@
   (11/26 v2. 노트북 셀 22–28: 성능 같음, 다른 질환 가족력의 작은 음수가 "위험을 낮춤" 계산을 만들어서 뺌)
 - v3 (12/16): 현재 흡연 = 일반담배(BS3_1) 또는 궐련형 전자담배(BS12_47)를 지금 매일, 가끔. 액상형(BS12_2)은 넣지 않음
   (prediction-story.md 6절. 진행 전 검사 7개 모두 통과, 가열담배만 하는 사람의 예측 평균 차이가 줄어듦)
+- v4 (12/21): 가족력 모름(9)을 0 대신 그 문항의 "예" 비율로 넣음 (features.py UNKNOWN_FAMILY_RATES_BY_VERSION).
+  학습 전에 check_unknown_rates가 데이터 비율과 상수를 맞춰 보고 다르면 멈춤
 """
 
 import argparse
@@ -39,6 +41,7 @@ from app.services.prediction.features import (
     MAX_AGE,
     MIN_AGE,
     to_model_inputs,
+    unknown_family_rates,
 )
 from ml.evaluate import basic_metrics, count_wrong_sign, level_metrics, metrics_by_age
 from ml.serving_json import build_means_by_sex, health_age_fields, to_server_json
@@ -86,10 +89,10 @@ class DiseaseConfig:
 
 DISEASES: Final = {
     "diabetes": DiseaseConfig(
-        "DIABETES", "diabetes_risk:v3", "diabetes.json", DIABETES_FAMILY_FIELDS, HYPERTENSION_FAMILY_FIELDS
+        "DIABETES", "diabetes_risk:v4", "diabetes.json", DIABETES_FAMILY_FIELDS, HYPERTENSION_FAMILY_FIELDS
     ),
     "hypertension": DiseaseConfig(
-        "HYPERTENSION", "hypertension_risk:v3", "hypertension.json", HYPERTENSION_FAMILY_FIELDS, DIABETES_FAMILY_FIELDS
+        "HYPERTENSION", "hypertension_risk:v4", "hypertension.json", HYPERTENSION_FAMILY_FIELDS, DIABETES_FAMILY_FIELDS
     ),
 }
 
@@ -121,7 +124,7 @@ def load_raw(knhanes_dir: Path) -> pd.DataFrame:
 
 
 def keep_complete(df: pd.DataFrame) -> pd.DataFrame:
-    """예측 문항이 앱 보기 범위 안에 있는 사람만 (가족력 모름 9는 남김 → features.py가 0으로)."""
+    """예측 문항이 앱 보기 범위 안에 있는 사람만 (가족력 모름 9는 남김 → features.py가 v4부터 "예" 비율로)."""
     is_ok = df["HE_ht"].notna() & df["HE_wt"].notna() & df["sex"].isin([1, 2])
     for col in FAMILY_RAW:
         allowed = [0, 1, 9, 8] if col.endswith("fh3") else [0, 1, 9]
@@ -143,6 +146,29 @@ def select_target(raw: pd.DataFrame, disease: str) -> pd.DataFrame:
         df = base[base["DI1_dg"].eq(0) & base["HE_sbp"].notna() & base["HE_dbp"].notna()].copy()
         df["y"] = ((df["HE_sbp"] >= 130) | (df["HE_dbp"] >= 80)).astype(int)
     return keep_complete(df)
+
+
+def check_unknown_rates(df: pd.DataFrame, cfg: DiseaseConfig) -> dict[str, float]:
+    """학습 대상(select_target 결과, 원자료 코드)에서 그 질환 가족력의 "예" 비율 = 예 / (예 + 아니요).
+
+    features.py UNKNOWN_FAMILY_RATES_BY_VERSION(소수 넷째 자리)와 다르면 ValueError: 데이터가 바뀌었는데 상수를
+    그대로 두면 학습과 서버가 모름에 다른 값을 넣게 됨. 모름 9, 형제자매 없음 8은 분모에서 뺌.
+    """
+    expected = unknown_family_rates(cfg.model_version)
+    if expected is None:
+        raise ValueError(f"{cfg.code}: {cfg.model_version}은 모름을 비율로 넣는 버전(v4 이상)이 아님")
+    raw_by_field = {field: raw for raw, field in RAW_TO_APP.items()}
+    rates: dict[str, float] = {}
+    for field in cfg.own_family_fields:
+        codes = df[raw_by_field[field]]
+        yes, no = int((codes == 1).sum()), int((codes == 0).sum())
+        rates[field] = yes / (yes + no)
+    wrong = {
+        field: (round(rate, 4), expected[field]) for field, rate in rates.items() if round(rate, 4) != expected[field]
+    }
+    if wrong:
+        raise ValueError(f"{cfg.code}: 가족력 모름 비율이 features.py와 다름 (데이터, 상수) {wrong}")
+    return rates
 
 
 def build_xy(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
@@ -243,7 +269,9 @@ def fit_final(x: pd.DataFrame, y: pd.Series, cfg: DiseaseConfig, run_id: str) ->
 def train_one(
     raw: pd.DataFrame, disease: str, cfg: DiseaseConfig, data_tags: dict[str, str], out_dir: Path | None
 ) -> None:
-    x, y = build_xy(select_target(raw, disease))
+    target = select_target(raw, disease)
+    unknown_rates = check_unknown_rates(target, cfg)
+    x, y = build_xy(target)
     with mlflow.start_run(run_name=cfg.model_version) as run:
         metrics = {
             "n_total": float(len(x)),
@@ -264,6 +292,7 @@ def train_one(
                 "test_size": TEST_SIZE,
                 "C": C,
                 "features": ",".join(cfg.features),
+                **{f"unknown_rate_{field}": round(rate, 4) for field, rate in unknown_rates.items()},
             }
         )
         mlflow.set_tags(data_tags)
