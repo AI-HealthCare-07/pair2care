@@ -302,7 +302,18 @@ def review_facts(
     facts["vs_last_week_range"] = f"{day_text(previous_start)} ~ {day_text(until)}"
     facts["compare_name"] = COMPARE_NAMES[period]
     facts["vs_last_week"] = week_comparison(rows, last_rows, week_start, today)
+    if note := compare_note(records, facts["vs_last_week"], facts["compare_name"]):
+        # 비교가 빠진 종류를 조용히 넘기지 않게 (12/21 월요일 운영 확인). not_counted라 LLM은 안 보고 답 끝에 그대로 붙음
+        facts["not_counted"] = [note]
     return RecordReviewFacts("ok", facts)
+
+
+def compare_note(records: Mapping[str, Any], compared: Mapping[str, Any], compare_name: str) -> str | None:
+    """그 주엔 있는데 비교할 주엔 없어서 vs_last_week에 빠진 종류 한 문장. 컨디션은 원래 비교하지 않아 뺌."""
+    missing = [LABELS[kind] for kind in records if kind != "CONDITION" and kind not in compared]
+    if not missing:
+        return None
+    return f"{compare_name}는 {', '.join(missing)} 기록이 없어서 비교할 수 없어요."
 
 
 def number_text(value: float) -> str:
