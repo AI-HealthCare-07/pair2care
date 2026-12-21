@@ -16,7 +16,7 @@ from ai_worker.ocr.layout import group_lines
 from ai_worker.ocr.llm_extract import ExtractError, parse
 from ai_worker.ocr.masking import mask_lines
 from ai_worker.ocr.pipeline import read_checkup
-from ai_worker.ocr.regex_extract import extract
+from ai_worker.ocr.regex_extract import extract, extract_with_doubts
 
 TODAY = date(2026, 12, 12)
 ROWS = [
@@ -154,6 +154,40 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert result.values == EXPECTED
         assert result.needs_check == [] and result.found_count == 8
         assert not any("홍길동" in line for line in extractor.seen)  # LLM엔 마스킹된 줄만
+
+    async def test_two_candidates_in_one_line_need_check_even_if_both_agree(self) -> None:
+        # 정정 발급 결과지 : 한 줄에 취소값 139와 최종값 116. 정규식과 LLM이 같은 139를 골라도 확인 필요
+        rows = [*ROWS[:5], ["수축기혈압", "139", "116", "mmHg"], ["이완기혈압", "86", "mmHg"], *ROWS[6:]]
+        llm = dict(EXPECTED, checked_on="2026-11-20", systolic_bp=139)
+        result = await read_checkup(b"jpg", TODAY, FakeReader(rows), FakeExtractor(llm))
+        assert result.values["systolic_bp"] == 139
+        assert result.needs_check == ["systolic_bp"]
+
+    async def test_one_number_line_and_normal_blood_pressure_need_no_check(self) -> None:
+        # 숫자 하나뿐인 줄, "134/86"처럼 수축기와 이완기가 한 줄인 혈압은 후보 하나로 봄
+        rows = [*ROWS[:5], ["수축기혈압", "134", "mmHg"], ["이완기혈압", "86", "mmHg"], *ROWS[6:]]
+        llm = dict(EXPECTED, checked_on="2026-11-20")
+        for table in (ROWS, rows):
+            result = await read_checkup(b"jpg", TODAY, FakeReader(table), FakeExtractor(llm))
+            assert result.values == EXPECTED and result.needs_check == []
+
+    def test_doubts_by_line_shape(self) -> None:
+        header = "검사항목 현재결과 이전결과 임상참고치"
+        cases = [
+            (["혈압 134/86 116/76"], {"systolic_bp", "diastolic_bp"}),
+            (["혈압 134/86 150/999"], set()),  # 이완기가 범위 밖인 쌍은 후보가 아님
+            (["수축기혈압 139 취소 수축기혈압 116"], {"systolic_bp"}),  # 같은 이름이 한 줄에 두 번
+            ([header, "공복혈당 87 93 70~99"], set()),  # 이전 결과 열이 있는 종합검진 표
+            (["정정 발급", header, "공복혈당 87 93 70~99"], {"fasting_glucose"}),
+            (["수정 발급", header, "공복혈당 87 93 70~99"], {"fasting_glucose"}),
+            (["정 정 발 급", header, "공복혈당 87 93 70~99"], {"fasting_glucose"}),  # 글자를 띄운 제목
+            ([header, "공복혈당 87 93 70~99", "소견 : 생활습관 수정 권고"], set()),  # 소견란 말은 정정 문서가 아님
+            ([header, "공복혈당 87 93 70~99", "소견 : 약 변경은 의사와 상의"], set()),
+            ([header, "공복혈당 87 93 70~99", "종합판정 정상"], set()),  # 붙여 읽으면 "판정정상"
+        ]
+        for lines, expected in cases:
+            with self.subTest(lines=lines):
+                assert extract_with_doubts(lines)[1] == expected
 
     async def test_llm_number_not_in_text_is_dropped(self) -> None:
         # LLM이 원문에 없는 숫자(110)를 내면 버리고 정규식 값을 쓰되 확인 필요로 표시

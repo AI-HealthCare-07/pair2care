@@ -4,10 +4,11 @@
 """
 
 import re
+from collections import Counter
 from datetime import date
 from typing import Final
 
-from ai_worker.ocr.fields import FIELDS, Values, to_value
+from ai_worker.ocr.fields import FIELDS, Values, in_range, to_value
 
 # 칸 → 항목 이름 (공백 없이 적음, 찾을 땐 글자 사이 공백 허용)
 LABELS: Final[dict[str, tuple[str, ...]]] = {
@@ -45,6 +46,9 @@ _REFERENCE = re.compile(r"[<>≤≥]=?\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*[~～\-�
 # "식후 2시간 혈당", "식후 30분 혈당"처럼 사이에 시간이 낀 것도 "식후혈당"으로 봄 → 공복혈당에 안 감 (#392 CodeRabbit)
 _AFTER_MEAL = re.compile(r"식\s*후\s*(?:\d+\s*(?:시간|분)\s*)?혈\s*당")
 _DATE = re.compile(r"(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})")
+_PREVIOUS_COLUMN = re.compile(r"(?:이전|지난|과거)(?:검사|검진)?(?:결과|수치)")
+# "수정", "변경"은 소견란("생활습관 수정 권고")에도 나와서 뒤에 "발급"이 붙을 때만 봄
+_CORRECTED = re.compile(r"정정|취소|(?:정\s*정|수\s*정|변\s*경)\s*발\s*급")
 
 _KIND_OF: Final[dict[str, str]] = {
     **{label.lower(): field for field, labels in LABELS.items() for label in labels},
@@ -85,17 +89,50 @@ def _date(rest: str) -> date | None:
         return None
 
 
+def _candidate_count(kind: str, rest: str) -> int:
+    """조각 안에서 허용 범위에 드는 후보 수. 혈압은 수축기/이완기 한 쌍이 후보 하나라서 둘 다 맞는 쌍만 셈."""
+    fields = ("systolic_bp", "diastolic_bp") if kind == "bp" else (kind,)
+    raws = _BP.findall(rest) if kind == "bp" else [(raw,) for raw in _NUMBER.findall(rest)]
+    checked = [
+        in_range({f: to_value(f, raw) for f, raw in zip(fields, group, strict=True)}, date.max) for group in raws
+    ]
+    return sum(all(values[f] is not None for f in fields) for values in checked)
+
+
+def _has_previous_column(lines: list[str]) -> bool:
+    """이전 결과 열이 있는 종합검진 표. 숫자가 둘인 게 정상이라 후보 수로 의심하지 않음 (정정, 취소 문서는 제외)."""
+    text = "\n".join(lines)
+    # 정정 표시는 공백을 둔 채로 찾음 : 붙이면 "판정 정상"이 "판정정상"이 돼서 "정정"에 걸림
+    return bool(_PREVIOUS_COLUMN.search("".join(text.split()))) and not _CORRECTED.search(text)
+
+
 def extract(lines: list[str]) -> Values:
+    return extract_with_doubts(lines)[0]
+
+
+def extract_with_doubts(lines: list[str]) -> tuple[Values, set[str]]:
+    """정규식 값 + 값을 읽은 줄에 범위 안 후보가 2개 이상인 칸 (정정 발급의 취소값, 최종값 등).
+    어느 쪽이 맞는지 정하지 않고 확인 필요로만 넘김."""
     found: Values = dict.fromkeys(FIELDS)
+    doubts: set[str] = set()
     for line in lines:
+        counts: Counter[str] = Counter()  # 한 줄에 같은 이름이 두 번 나와도 합쳐서 셈
+        read: set[str] = set()
         for kind, rest in segments(_AFTER_MEAL.sub("식후혈당", line)):
             if kind != "date":
                 rest = _REFERENCE.sub(" ", rest)
+            if kind == "bp" or kind in LABELS:
+                counts[kind] += _candidate_count(kind, rest)
             if kind == "date" and found["checked_on"] is None:
                 found["checked_on"] = _date(rest)
             elif kind == "bp" and found["systolic_bp"] is None and (match := _BP.search(rest)):
                 found["systolic_bp"] = to_value("systolic_bp", match.group(1))
                 found["diastolic_bp"] = to_value("diastolic_bp", match.group(2))
+                read.add(kind)
             elif kind in LABELS and found[kind] is None and (number := _NUMBER.search(rest)):
                 found[kind] = to_value(kind, number.group(1))
-    return found
+                read.add(kind)
+        for kind in read:
+            if counts[kind] >= 2:
+                doubts |= {"systolic_bp", "diastolic_bp"} if kind == "bp" else {kind}
+    return found, set() if _has_previous_column(lines) else doubts
