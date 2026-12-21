@@ -18,7 +18,7 @@ import Checkbox from '../components/common/Checkbox'
 import HomeScreenGuide from '../components/common/HomeScreenGuide'
 import { checkupValueTexts } from '../checkup/checkupFields'
 import { needsHomeScreenHere, needsSafariFirst } from '../notifications/homeScreen'
-import { currentSubscription, disablePush, enablePush, isPushSupported } from '../notifications/push'
+import { currentSubscription, disablePush, enablePush, isPushSupported, pushState } from '../notifications/push'
 import ReminderSetting from '../notifications/ReminderSetting'
 import { canInstall, promptInstall, subscribeInstall } from '../notifications/install'
 import { profileAnswers, profileSummary } from '../survey/profileSummary'
@@ -54,16 +54,24 @@ export default function MyPage() {
   const [checkup, setCheckup] = useState<CheckupRecord | null>(null) // 최근 검진 (없거나 못 불러오면 줄을 안 보임)
   const summary = profile ? profileSummary(profile) : null
 
-  // 이 기기에 이미 구독이 있으면 버튼을 "알림 끄기"로
+  // 이 기기에서 알림을 받고 있으면 버튼을 "알림 끄기"로, 기기에서 막았으면 안내까지. 기기 설정에 다녀와도 다시 봄
   useEffect(() => {
     let alive = true
-    currentSubscription()
-      .then((subscription) => {
-        if (alive) setIsPushOn(subscription !== null)
-      })
-      .catch(() => {})
+    function refresh() {
+      if (document.visibilityState !== 'visible') return
+      pushState()
+        .then((state) => {
+          if (!alive) return
+          setIsPushOn(state === 'on')
+          setPushNotice((prev) => (state === 'blocked' ? 'denied' : prev === 'denied' ? null : prev))
+        })
+        .catch(() => {})
+    }
+    refresh()
+    document.addEventListener('visibilitychange', refresh)
     return () => {
       alive = false
+      document.removeEventListener('visibilitychange', refresh)
     }
   }, [])
 
