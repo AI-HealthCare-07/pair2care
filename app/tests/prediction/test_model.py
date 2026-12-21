@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from app.models.risk_predictions import Disease, RiskLevel
-from app.services.prediction.features import FEATURE_NAMES
+from app.services.prediction.features import FEATURE_NAMES, unknown_family_as_rate, unknown_family_rates
 from app.services.prediction.health_age import load_archived_sex_means, parse_means_by_sex
 from app.services.prediction.model import (
     ARCHIVE_DIR,
@@ -92,6 +92,15 @@ def test_age_never_in_factors_even_when_far_from_mean() -> None:
     assert [factor["feature"] for factor in factors] == ["bmi"]
 
 
+def test_factors_skip_family_value_that_is_not_yes_or_no() -> None:
+    # v4부터 모름(9)은 0.2415 같은 비율로 들어옴 → "가족력이 있어요/없어요"로 기록하지 않게 후보에서 뺌
+    model = LogisticModel.from_dict(make_model_dict(disease="HYPERTENSION"))
+
+    factors = model.factors(make_inputs(bmi=24.0, father_hypertension_history=0.2415))
+
+    assert factors == []  # bmi는 평균과 같아 0, 가족력은 모름이라 뺌
+
+
 def test_factors_direction_down() -> None:
     model = LogisticModel.from_dict(make_model_dict())
 
@@ -108,6 +117,20 @@ def test_model_files_load_for_each_disease() -> None:
         assert model.disease == disease
         assert model.model_version.startswith(f"{disease.lower()}_risk:")
         assert 0 < model.probability(make_inputs()) < 1
+
+
+def test_model_files_follow_unknown_family_rule_of_features() -> None:
+    # features.py는 지금 모델 기준으로 가족력 모름을 "예" 비율로 바꿈(v4부터). 모델 파일만 v3로 되돌려지면
+    # 비율로 바꾼 입력에 v3 계수를 곱하게 되므로, 지금 모델 파일이 그 규칙의 버전인지 머지 전에 막음
+    for disease in Disease:
+        assert unknown_family_as_rate(load_model(disease).model_version)
+
+
+def test_rates_without_version_are_the_current_model_rates() -> None:
+    # 저장, 시뮬레이션, 학습은 버전 없이(None) 가장 최근 비율표를 쓰고, 5-3 비교는 행의 버전으로 표를 고름.
+    # 비율표에 다음 버전을 먼저 더하고 모델 파일은 그대로 두면, 같은 답인데 높아짐, 낮아짐이 나오므로 머지 전에 막음
+    for disease in Disease:
+        assert unknown_family_rates(None) == unknown_family_rates(load_model(disease).model_version)
 
 
 def test_model_file_means_by_sex_are_valid() -> None:

@@ -4,7 +4,8 @@
 모델 파일에 든 학습 평균(means, 국건영 집계값)과 질환별, 입력별로 비교함. 국건영 원본은 쓰지 않음.
   - 사용자마다 질환별 가장 최근 MODEL 행 1개 (설문을 여러 번 한 사람이 여러 번 세지지 않게)
   - 제외: @example.com 계정(데모·테스트), 탈퇴(비활성) 계정. 진단·임신·나이 밖은 원래 MODEL 행이 없어서 학습 대상과 같은 범위
-  - 차이 크기: 표준화 평균 차(SMD). 0/1 값(가족력·흡연·성별)은 두 비율로 바로 계산,
+  - 차이 크기: 표준화 평균 차(SMD). 0/1 값(가족력·흡연·성별)은 두 비율로 바로 계산
+    (v4부터 가족력 모름은 0과 1 사이의 "예" 비율로 들어감. 그런 값이 있으면 가족력은 연속값처럼 실제 표준편차로 나눔),
     나이·BMI·음주 코드는 학습 표준편차가 모델 파일에 없어서 사용자 쪽 표준편차로 나눔(참고값)
   - |SMD| 0.1 이상이면 "다름" 표시 (집단 비교에서 흔히 쓰는 기준). 재학습·배포를 자동으로 막지는 않음, 사람이 봄
   - 사용자가 MIN_USERS명보다 적으면 평균도 출력하지 않음 (적은 인원의 평균은 개인 값을 짐작하게 할 수 있어서)
@@ -67,7 +68,7 @@ from app.core.db.databases import TORTOISE_ORM
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
 from app.models.users import User
 from app.services.health_log_rules import KST
-from app.services.prediction.features import FEATURE_NAMES, to_model_inputs
+from app.services.prediction.features import FAMILY_HISTORY_FIELDS, FEATURE_NAMES, to_model_inputs
 from app.services.prediction.model import read_model_file
 from scripts.export_feedback import consent_times_by_user, fill_missing_heated_tobacco, pairs_for_user
 from shared.atomic_file import write_text_atomically  # export_feedback을 거치지 않고 바로 (#383 리뷰)
@@ -123,6 +124,14 @@ def is_proportion(feature: str) -> bool:
     return feature in BINARY_FEATURES or feature == SEX_FEATURE
 
 
+def uses_proportion_smd(feature: str, values: Sequence[float]) -> bool:
+    """두 비율 공식 p(1−p)를 쓸지. 가족력에 0, 1 말고 다른 값(v4부터 모름 = "예" 비율)이 있으면 실제 퍼짐이
+    p(1−p)보다 작아 SMD를 작게 잡으므로, 그때는 연속값처럼 실제 표준편차로 나눔 (#564 리뷰)."""
+    if not is_proportion(feature):
+        return False
+    return feature not in FAMILY_HISTORY_FIELDS or all(value in (0.0, 1.0) for value in values)
+
+
 def as_proportion_value(feature: str, value: float) -> float:
     """성별 코드(1 남 / 2 여)는 여성이면 1로, 나머지는 그대로."""
     return value - 1 if feature == SEX_FEATURE else value
@@ -144,7 +153,7 @@ def proportion_smd(train: float, user: float) -> float | None:
 
 
 def compare_feature(feature: str, train_mean: float, user_values: Sequence[float]) -> DriftRow:
-    if is_proportion(feature):
+    if uses_proportion_smd(feature, user_values):
         train = as_proportion_value(feature, train_mean)
         user = sum(as_proportion_value(feature, value) for value in user_values) / len(user_values)
         return DriftRow(feature, train, user, proportion_smd(train, user))
@@ -177,7 +186,7 @@ def compare_groups(
     for name in FEATURE_NAMES:
         all_values = [float(item[name]) for item in all_inputs]
         group_values = [float(item[name]) for item in group_inputs]
-        if is_proportion(name):
+        if uses_proportion_smd(name, all_values):  # 쌍 있는 사람은 전체 사용자 안에 있어서 전체 값만 보면 됨
             all_mean = sum(as_proportion_value(name, v) for v in all_values) / len(all_values)
             group_mean = sum(as_proportion_value(name, v) for v in group_values) / len(group_values)
             smd = proportion_smd(all_mean, group_mean)

@@ -62,6 +62,23 @@ HEATED_TOBACCO_CODES: Final = frozenset({1, 2, 3, 8})  # 매일 1 / 가끔 2 / �
 CURRENT_USE_CODES: Final = frozenset({1, 2})  # 일반담배 BS3_1, 궐련형 전자담배 BS12_47 둘 다 매일 1, 가끔 2
 NOT_APPLICABLE: Final = 8
 HEATED_IN_SMOKING_SINCE: Final = 3  # 모델 v3(12/16)부터 궐련형 전자담배가 흡연에 들어감
+UNKNOWN_FAMILY_AS_RATE_SINCE: Final = 4  # 모델 v4(12/21)부터 가족력 모름(9)을 0 대신 "예" 비율로 넣음
+FAMILY_HISTORY_YES: Final = 1
+FAMILY_HISTORY_UNKNOWN: Final = 9
+# 가족력 모름(9)에 넣는 값: 그 버전 학습 대상에서 그 문항에 예/아니요로 답한 사람 중 "예" 비율 (소수 넷째 자리).
+# 모름은 실제로 있을 수도 없을 수도 있는 답이라 0(없음)으로 넣으면 그 사람의 위험을 낮게 봄 (api.md 5-0).
+# 당뇨 문항은 당뇨 학습 대상, 고혈압 문항은 고혈압 학습 대상에서 구함. 형제자매 없음(8)은 분모에서 뺌.
+# 키 = 이 비율을 처음 쓴 모델 버전. 비율을 바꾸면 새 버전 키를 더하고 예전 키는 두어 그 버전 행이 같은 계산을 하게 함.
+UNKNOWN_FAMILY_RATES_BY_VERSION: Final[dict[int, dict[str, float]]] = {
+    4: {
+        "father_diabetes_history": 0.1381,  # 1235 / 8945
+        "mother_diabetes_history": 0.1497,  # 1356 / 9056
+        "sibling_diabetes_history": 0.0793,  # 708 / 8926
+        "father_hypertension_history": 0.2415,  # 1914 / 7926
+        "mother_hypertension_history": 0.2761,  # 2218 / 8032
+        "sibling_hypertension_history": 0.1012,  # 799 / 7896
+    },
+}
 
 
 def calculate_age(birthday: date, surveyed_on: date) -> int:
@@ -93,10 +110,14 @@ def calculate_bmi(height_cm: Number, weight_kg: Number) -> float:
     return round(float(weight_kg) / (height_m * height_m), 1)
 
 
-def to_family_history_flag(code: int) -> int:
-    """예(1)만 1, 아니요·모름·형제자매 없음(0·9·8)은 0."""
+def to_family_history_flag(code: int, unknown_rate: float | None = None) -> int | float:
+    """예(1)는 1, 아니요·형제자매 없음(0·8)은 0. 모름(9)은 unknown_rate가 있으면 그 값(v4부터), 없으면 0(v3까지)."""
     check_code("가족력", code, FAMILY_HISTORY_CODES)
-    return 1 if code == 1 else 0
+    if code == FAMILY_HISTORY_YES:
+        return 1
+    if code == FAMILY_HISTORY_UNKNOWN and unknown_rate is not None:
+        return unknown_rate
+    return 0
 
 
 def to_alcohol_frequency(code: int) -> int:
@@ -133,20 +154,53 @@ def smoking_includes_heated(model_version: str | None) -> bool:
     return not number.isdigit() or int(number) >= HEATED_IN_SMOKING_SINCE
 
 
+def unknown_family_as_rate(model_version: str | None) -> bool:
+    """그 모델 버전이 가족력 모름(9)을 학습 데이터의 "예" 비율로 넣는지. v1~v3는 0(없음)으로 넣음.
+
+    예전 행을 그 행의 모델로 다시 계산할 때(5-3 비교) 쓰는 기준. 버전을 모르면(None, 형식이 다름) 지금 모델로 봄.
+    """
+    if model_version is None:
+        return True
+    _, _, number = model_version.rpartition(":v")
+    return not number.isdigit() or int(number) >= UNKNOWN_FAMILY_AS_RATE_SINCE
+
+
+def unknown_family_rates(model_version: str | None) -> dict[str, float] | None:
+    """그 모델 버전이 가족력 모름(9)에 넣는 문항별 값. v3까지는 None(모름 = 0).
+
+    버전을 모르면(None, 형식이 다름) 가장 최근 표. 아니면 그 버전 이하에서 가장 최근 표.
+    """
+    if not unknown_family_as_rate(model_version):
+        return None
+    latest = max(UNKNOWN_FAMILY_RATES_BY_VERSION)
+    number = (model_version or "").rpartition(":v")[2]
+    if not number.isdigit():
+        return UNKNOWN_FAMILY_RATES_BY_VERSION[latest]
+    usable = [since for since in UNKNOWN_FAMILY_RATES_BY_VERSION if since <= int(number)]
+    return UNKNOWN_FAMILY_RATES_BY_VERSION[max(usable)]
+
+
 def check_code(name: str, code: int, allowed: frozenset[int]) -> None:
     if code not in allowed:
         raise ValueError(f"{name}에 알 수 없는 코드: {code!r} (허용 {sorted(allowed)})")
 
 
-def to_model_inputs(sex: str | int, age: int, survey: Mapping[str, Any]) -> dict[str, int | float]:
-    """설문 값 12개 + 성별, 나이 → 모델 입력 12개 (FEATURE_NAMES 순서)."""
+def to_model_inputs(
+    sex: str | int, age: int, survey: Mapping[str, Any], model_version: str | None = None
+) -> dict[str, int | float]:
+    """설문 값 12개 + 성별, 나이 → 모델 입력 12개 (FEATURE_NAMES 순서).
+
+    model_version: 가족력 모름(9) 처리만 그 버전 규칙을 따름 (v3까지 0, v4부터 "예" 비율). None이면 지금 모델.
+    흡연은 버전과 상관없이 v3 규칙(궐련형 전자담배 포함). v1, v2 행은 궐련형 값이 "사용한 적 없음"(8)으로 저장돼 같은 결과.
+    """
+    rates = unknown_family_rates(model_version)
     model_inputs: dict[str, int | float] = {
         "sex": to_sex_code(sex),
         "age": age,
         "bmi": calculate_bmi(survey["height_cm"], survey["weight_kg"]),
     }
     for field in FAMILY_HISTORY_FIELDS:
-        model_inputs[field] = to_family_history_flag(int(survey[field]))
+        model_inputs[field] = to_family_history_flag(int(survey[field]), rates[field] if rates else None)
     model_inputs["alcohol_frequency"] = to_alcohol_frequency(int(survey["alcohol_frequency"]))
     model_inputs["alcohol_amount"] = to_alcohol_amount(int(survey["alcohol_amount"]))
     model_inputs["smoking_current"] = to_smoking_flag(int(survey["smoking_current"]), int(survey["heated_tobacco"]))
@@ -158,12 +212,14 @@ def to_feature_vector(model_inputs: Mapping[str, int | float]) -> list[float]:
     return [float(model_inputs[name]) for name in FEATURE_NAMES]
 
 
-def build_input_snapshot(sex: str, age: int, survey: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """risk_predictions.input_snapshot (api.md 5-0): 변환 전 inputs + 변환 후 model_inputs."""
+def build_input_snapshot(
+    sex: str, age: int, survey: Mapping[str, Any], model_version: str | None = None
+) -> dict[str, dict[str, Any]]:
+    """risk_predictions.input_snapshot (api.md 5-0): 변환 전 inputs + 변환 후 model_inputs (model_version은 to_model_inputs와 같음)."""
     inputs: dict[str, Any] = {field: to_json_number(survey[field]) for field in SURVEY_INPUT_FIELDS}
     inputs["sex"] = sex
     inputs["age"] = age
-    return {"inputs": inputs, "model_inputs": to_model_inputs(sex, age, survey)}
+    return {"inputs": inputs, "model_inputs": to_model_inputs(sex, age, survey, model_version)}
 
 
 def to_json_number(value: Any) -> Any:

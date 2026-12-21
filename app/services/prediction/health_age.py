@@ -21,10 +21,12 @@ from app.core import default_logger as logger
 from app.models.risk_predictions import Disease, PredictionMethod, RiskPrediction
 from app.services.prediction.features import (
     DIABETES_FAMILY_FIELDS,
+    FAMILY_HISTORY_UNKNOWN,
     HYPERTENSION_FAMILY_FIELDS,
     MAX_AGE,
     MIN_AGE,
     SEX_CODE_BY_LABEL,
+    unknown_family_as_rate,
 )
 from app.services.prediction.model import FACTOR_COUNT, LogisticModel, read_archived_file, read_model_file
 
@@ -111,16 +113,35 @@ def item_value(field: str, model_inputs: Mapping[str, float]) -> float:
 
 
 def item_years(
-    model: LogisticModel, model_inputs: Mapping[str, float], sex_means: Mapping[str, float]
+    model: LogisticModel,
+    model_inputs: Mapping[str, float],
+    sex_means: Mapping[str, float],
+    unknown_fields: frozenset[str] = frozenset(),
 ) -> list[tuple[str, float]]:
-    """7문항마다 (이름, 가감 나이 반올림 전). BMI는 17–35로 자른 값. 나이 계수가 0 이하면 나이로 바꿀 수 없어서 ValueError."""
+    """7문항마다 (이름, 가감 나이 반올림 전). BMI는 17–35로 자른 값. 나이 계수가 0 이하면 나이로 바꿀 수 없어서 ValueError.
+
+    unknown_fields: 가족력을 모름(9)으로 답한 문항 (v4부터). 있을 수도 없을 수도 있는 답이라 가감 나이 0.
+    """
     age_coefficient = model.coefficients["age"]
     if age_coefficient <= 0:
         raise ValueError("나이 계수가 0 이하라 가감 나이를 계산할 수 없음")
     return [
-        (field, model.coefficients[field] * (item_value(field, model_inputs) - sex_means[field]) / age_coefficient)
+        (
+            field,
+            0.0
+            if field in unknown_fields
+            else model.coefficients[field] * (item_value(field, model_inputs) - sex_means[field]) / age_coefficient,
+        )
         for field in ITEM_FIELDS_BY_DISEASE[model.disease]
     ]
+
+
+def unknown_family_fields(model_version: str | None, inputs: Mapping[str, Any]) -> frozenset[str]:
+    """v4부터: 원래 답(input_snapshot.inputs)이 모름(9)인 가족력 문항. v3까지는 모름도 0으로 계산했으니 빈 집합."""
+    if not unknown_family_as_rate(model_version):
+        return frozenset()
+    family_fields = (*DIABETES_FAMILY_FIELDS, *HYPERTENSION_FAMILY_FIELDS)
+    return frozenset(field for field in family_fields if inputs.get(field) == FAMILY_HISTORY_UNKNOWN)
 
 
 def factors_with_years(items: list[tuple[str, float]]) -> list[dict[str, Any]]:
@@ -164,7 +185,8 @@ def explain_row(row: RiskPrediction, model: LogisticModel, sex_means: SexMeans |
     if row.model_version != model.model_version or sex_means.model_version != model.model_version:
         return NOT_EXPLAINED
     inputs = row.input_snapshot.get("inputs", {})
-    items = item_years(model, row.input_snapshot["model_inputs"], sex_means.means[inputs["sex"]])
+    unknown = unknown_family_fields(row.model_version, inputs)
+    items = item_years(model, row.input_snapshot["model_inputs"], sex_means.means[inputs["sex"]], unknown)
     return RowExplanation(
         health_age=estimate_health_age(int(inputs["age"]), items),
         factors=factors_with_years(items),

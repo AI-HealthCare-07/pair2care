@@ -9,7 +9,7 @@ import pytest
 from app.models.risk_predictions import Disease, PredictionMethod
 from app.services.prediction.criteria import MetabolicSyndromeResult, MetabolicSyndromeStatus
 from app.services.prediction.features import build_input_snapshot
-from app.services.prediction.model import load_model, to_level, to_score
+from app.services.prediction.model import load_archived_model, load_model, to_level, to_score
 from app.services.prediction.views import (
     build_detail,
     drop_stale_criteria,
@@ -142,14 +142,15 @@ def test_changed_inputs_only_fields_the_disease_model_uses() -> None:
 
 def model_row(score: int, age: int, inputs: dict[str, Any], row_id: int = 2) -> Any:
     """MODEL 행 흉내: input_snapshot은 실제 저장 모양 (inputs 12개 + model_inputs 12개)."""
-    snapshot = build_input_snapshot("MALE", age, inputs)
+    model_version = load_model(Disease.DIABETES).model_version
+    snapshot = build_input_snapshot("MALE", age, inputs, model_version=model_version)
     return SimpleNamespace(
         id=row_id,
         disease=Disease.DIABETES,
         method=PredictionMethod.MODEL,
         score=score,
         level=to_level(score),
-        model_version=load_model(Disease.DIABETES).model_version,
+        model_version=model_version,
         factors=[],
         input_snapshot=snapshot,
         created_at=datetime(2026, 12, 4, 1, 0, tzinfo=UTC),
@@ -174,7 +175,8 @@ BASE_INPUTS: dict[str, Any] = {
 
 def scored_row(age: int, inputs: dict[str, Any], row_id: int = 2) -> Any:
     model = load_model(Disease.DIABETES)
-    score = to_score(model.probability(build_input_snapshot("MALE", age, inputs)["model_inputs"]))
+    snapshot = build_input_snapshot("MALE", age, inputs, model_version=model.model_version)
+    score = to_score(model.probability(snapshot["model_inputs"]))
     return model_row(score, age, inputs, row_id)
 
 
@@ -215,14 +217,79 @@ def test_model_version_change_alone_is_same() -> None:
 
 
 def test_direction_uses_model_meaning_not_raw_code() -> None:
-    # 흡연 3(지금은 안 피움) → 1(매일): 코드는 줄었지만 위험은 오름 / 가족력 0 → 9(모름): 모델 입력은 둘 다 0
+    # 흡연 3(지금은 안 피움) → 1(매일): 코드는 줄었지만 위험은 오름
+    # 가족력 0 → 9(모름): 지금 모델(v4)은 모름이 "예" 비율이라 UP (v3까지는 모델 입력이 둘 다 0이라 NONE)
+    # 기대값을 모델에 따라 바꾸지 않음: 모델 파일이 v3로 되돌려지면 여기서 실패해야 함
     previous = scored_row(45, BASE_INPUTS, row_id=1)
     after = {**BASE_INPUTS, "smoking_current": 1, "father_diabetes_history": 9}
     body = detail_of(scored_row(45, after), previous)
 
     directions = {item["feature"]: item["direction"] for item in body["changed_inputs"]}
-    smoking_up = load_model(Disease.DIABETES).coefficients["smoking_current"] > 0
-    assert directions == {"father_diabetes_history": "NONE", "smoking_current": "UP" if smoking_up else "DOWN"}
+    assert directions == {"father_diabetes_history": "UP", "smoking_current": "UP"}
+
+
+def test_old_v3_row_with_unknown_family_and_same_answers_is_same() -> None:
+    # v3 행은 가족력 모름(9)을 0으로 계산해 저장됨. 직전 응답도 그 행의 버전(v3) 규칙으로 다시 계산해야
+    # 답이 같을 때 SAME. 지금 규칙(v4, 모름 = "예" 비율)으로 바꾸면 응답이 같은데 높아짐, 낮아짐이 나옴
+    v3_model = load_archived_model("diabetes_risk:v3", Disease.DIABETES)  # 운영처럼 보관한 v3 계수 (#564 현영 리뷰)
+    assert v3_model is not None
+    inputs = {
+        **BASE_INPUTS,
+        "father_diabetes_history": 9,
+        "mother_diabetes_history": 9,
+        "sibling_diabetes_history": 9,
+    }
+    snapshot = build_input_snapshot("MALE", 45, inputs, model_version="diabetes_risk:v3")
+    score = to_score(v3_model.probability(snapshot["model_inputs"]))
+
+    def v3_row(row_id: int) -> Any:
+        return SimpleNamespace(
+            id=row_id,
+            disease=Disease.DIABETES,
+            method=PredictionMethod.MODEL,
+            score=score,
+            level=to_level(score),
+            model_version="diabetes_risk:v3",
+            factors=[],
+            input_snapshot=snapshot,
+            created_at=datetime(2026, 12, 4, 1, row_id, tzinfo=UTC),
+        )
+
+    body = build_detail(v3_row(2), v3_row(1), model=v3_model)
+
+    assert body["previous"]["comparable_score"] == score
+    assert body["previous"]["change"] == "SAME"
+
+
+def test_v3_previous_to_v4_row_with_unknown_family_and_same_answers_is_same() -> None:
+    # 배포 직후 흔한 경우: 직전 행은 보관 v3 모델(모름 = 0), 지금 행은 v4(모름 = "예" 비율), 답은 그대로 모름.
+    # 저장된 두 점수는 모델이 달라 다르지만, 비교는 직전 응답을 지금 행(v4) 규칙으로 다시 계산하므로 SAME
+    inputs = {**BASE_INPUTS, "father_diabetes_history": 9, "mother_diabetes_history": 9}
+    v3_model = load_archived_model("diabetes_risk:v3", Disease.DIABETES)
+    assert v3_model is not None
+    v3_snapshot = build_input_snapshot("MALE", 45, inputs, model_version="diabetes_risk:v3")
+    v3_score = to_score(v3_model.probability(v3_snapshot["model_inputs"]))
+    previous = SimpleNamespace(
+        id=1,
+        disease=Disease.DIABETES,
+        method=PredictionMethod.MODEL,
+        score=v3_score,
+        level=to_level(v3_score),
+        model_version="diabetes_risk:v3",
+        factors=[],
+        input_snapshot=v3_snapshot,
+        created_at=datetime(2026, 12, 14, 1, 0, tzinfo=UTC),
+    )
+    row = scored_row(45, inputs)
+    assert row.model_version == "diabetes_risk:v4"
+    assert row.score != v3_score  # 같은 답이어도 모델 규칙이 달라 저장 점수는 다름 (이 테스트가 뜻이 있는 조건)
+
+    body = detail_of(row, previous)
+
+    assert body["previous"]["score"] == v3_score
+    assert body["previous"]["comparable_score"] == row.score
+    assert body["previous"]["change"] == "SAME"
+    assert body["changed_inputs"] == []
 
 
 def test_heated_tobacco_change_is_shown_with_smoking_direction() -> None:

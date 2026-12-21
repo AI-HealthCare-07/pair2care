@@ -1,5 +1,6 @@
 """건강 나이·요인 가감 나이 (api.md 5-0·5-2·5-3, #114). DB 없이 도는 순수 테스트."""
 
+import dataclasses
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import patch
@@ -181,6 +182,48 @@ def test_explain_row_none_for_criteria_or_other_version(row_overrides: dict[str,
     explanation = explain_row(make_row(**row_overrides), make_model(bmi=0.1), both_sexes())
 
     assert explanation.health_age is None and explanation.factors is None
+
+
+def test_explain_row_unknown_family_has_no_years_from_v4() -> None:
+    # 모름(9)은 v4부터 "예" 비율(0.1381)로 계산되지만, 남녀 합친 비율과 같은 성별 평균(0.3)이 달라 가감 나이가
+    # 0.3 × (0.1381 − 0.3) ÷ 0.05 ≈ −0.97살로 남음 → 모름은 건강 나이, 요인에 영향 없게 0
+    row = make_row(
+        input_snapshot={
+            "inputs": {"sex": "MALE", "age": 45, "father_diabetes_history": 9},
+            "model_inputs": make_inputs(bmi=26.5, father_diabetes_history=0.1381),
+        }
+    )
+
+    explanation = explain_row(
+        row, make_model(bmi=0.1, father_diabetes_history=0.3), both_sexes(father_diabetes_history=0.3)
+    )
+
+    assert explanation.factors == [{"feature": "bmi", "direction": "UP", "years": 5}]  # 가족력 줄 없음
+    assert explanation.health_age == {"decade": 50, "actual_age": 45, "out_of_range": None}  # 45 + 5 = 50
+
+
+def test_explain_row_unknown_family_keeps_old_years_for_v3() -> None:
+    # v3 행은 모름을 0으로 계산해 저장됨 → 그 버전 그대로 설명 (보관 모델과 같은 계산)
+    version = "diabetes_risk:v3"
+    model = dataclasses.replace(make_model(bmi=0.1, father_diabetes_history=0.3), model_version=version)
+    means = SexMeans(
+        model_version=version,
+        means={"MALE": sex_means(father_diabetes_history=0.3), "FEMALE": sex_means(bmi=22.0)},
+    )
+    row = make_row(
+        model_version=version,
+        input_snapshot={
+            "inputs": {"sex": "MALE", "age": 45, "father_diabetes_history": 9},
+            "model_inputs": make_inputs(bmi=26.5, father_diabetes_history=0.0),
+        },
+    )
+
+    explanation = explain_row(row, model, means)
+
+    assert explanation.factors == [
+        {"feature": "bmi", "direction": "UP", "years": 5},
+        {"feature": "father_diabetes_history", "direction": "DOWN", "years": -2},  # 0.3 × (0 − 0.3) ÷ 0.05 = −1.8
+    ]
 
 
 def test_explain_row_none_without_sex_means() -> None:

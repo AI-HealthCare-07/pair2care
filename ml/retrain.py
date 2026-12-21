@@ -24,9 +24,16 @@ from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
 
 from app.models.risk_predictions import Disease
 from app.services.prediction.display_text import years_text
-from app.services.prediction.features import FEATURE_NAMES, MAX_AGE, MIN_AGE, SEX_CODE_BY_LABEL, calculate_bmi
+from app.services.prediction.features import (
+    FAMILY_HISTORY_FIELDS,
+    FEATURE_NAMES,
+    MAX_AGE,
+    MIN_AGE,
+    SEX_CODE_BY_LABEL,
+    calculate_bmi,
+)
 from app.services.prediction.health_age import factors_with_years, item_years
-from app.services.prediction.model import LogisticModel, read_model_file
+from app.services.prediction.model import LogisticModel, is_unknown_family_value, read_model_file
 from ml.compare import MODELS, N_BOOTSTRAP, auroc_difference, bootstrap_indices, percentile_interval
 from ml.evaluate import count_wrong_sign, level_metrics, to_level, to_score
 from ml.retrain_compare import (
@@ -175,6 +182,7 @@ class BiasStatus(StrEnum):
     NO_DISEASE = "no_disease"  # 결과에 이 질환이 없음 → 판단 불가
     TOO_FEW_PAIRED = "too_few_paired"  # 쌍 있는 사람 30명 미만이라 숫자 없음 → 판단 불가
     COUNT_MISMATCH = "count_mismatch"  # 쌍 있는 사람 수가 이번 CSV와 다름 → 판단 불가
+    VERSION_MISMATCH = "version_mismatch"  # 집계(= 쌍 CSV)를 만든 서버 모델 버전이 지금 모델과 다름 → 판단 불가
 
 
 @dataclass(frozen=True)
@@ -195,16 +203,22 @@ def read_selection_bias(path: Path | None) -> dict[str, Any] | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def check_selection_bias(summary: Mapping[str, Any] | None, cfg: DiseaseConfig, n_paired: int) -> SelectionBiasCheck:
+def check_selection_bias(
+    summary: Mapping[str, Any] | None, cfg: DiseaseConfig, n_paired: int, model_version: str | None = None
+) -> SelectionBiasCheck:
     """쌍 있는 사람이 전체 사용자와 입력이 다른지. 모델이 안 쓰는 입력, SMD가 없는 입력은 뺌 (check_input_drift.py와 같음).
 
     n_paired는 이번 쌍 CSV에서 이 질환의 사람 수. 집계와 다르면 다른 시점 결과라 판단 불가.
+    model_version은 지금 모델 버전. 쌍 CSV는 내보낸 서버의 변환 규칙을 따라서(v3 서버는 가족력 모름 = 0, v4부터 "예" 비율),
+    같은 실행에서 쓴 집계의 모델 버전이 다르면 다른 규칙의 입력이라 판단 불가. None이면 버전을 보지 않음.
     """
     if summary is None:
         return SelectionBiasCheck(BiasStatus.NO_FILE)
     group = next((g for g in summary.get("diseases", []) if g.get("disease") == cfg.code), None)
     if group is None:
         return SelectionBiasCheck(BiasStatus.NO_DISEASE)
+    if model_version is not None and group.get("model_version") != model_version:
+        return SelectionBiasCheck(BiasStatus.VERSION_MISMATCH)
     if group.get("inputs") is None:
         return SelectionBiasCheck(BiasStatus.TOO_FEW_PAIRED)
     if group.get("n_paired") != n_paired:
@@ -1085,9 +1099,17 @@ def raw_health_ages(
     label_by_code = {code: label for label, code in SEX_CODE_BY_LABEL.items()}
     ages = np.empty(len(x))
     for i, row in enumerate(x.to_dict("records")):
-        items = item_years(model, row, means_by_sex[label_by_code[int(row["sex"])]])
+        items = item_years(model, row, means_by_sex[label_by_code[int(row["sex"])]], unknown_family_of(row))
         ages[i] = float(row["age"]) + sum(years for _, years in items)
     return ages
+
+
+def unknown_family_of(row: Mapping[str, float]) -> frozenset[str]:
+    """모델 입력만 있는 행(국건영, 사용자 쌍)에서 가족력 모름 문항: 값이 0, 1이 아님(v4부터 "예" 비율).
+
+    서버 explain_row는 원래 답(9)으로 찾음. 둘 다 가감 나이 0이라 같은 건강 나이가 됨.
+    """
+    return frozenset(field for field in FAMILY_HISTORY_FIELDS if is_unknown_family_value(field, row[field]))
 
 
 def out_of_fold_health_ages(
@@ -1302,7 +1324,10 @@ def person_item_years(
 ) -> list[list[tuple[str, float]]]:
     """사람마다 7문항 가감 나이(반올림 전), 서버 health_age.item_years 그대로."""
     label_by_code = {code: label for label, code in SEX_CODE_BY_LABEL.items()}
-    return [item_years(model, row, means_by_sex[label_by_code[int(row["sex"])]]) for row in x.to_dict("records")]
+    return [
+        item_years(model, row, means_by_sex[label_by_code[int(row["sex"])]], unknown_family_of(row))
+        for row in x.to_dict("records")
+    ]
 
 
 def factor_screens(
@@ -1344,7 +1369,7 @@ def screen_change_rate(
 
 @dataclass(frozen=True)
 class HealthAgeRecord:
-    """④⑤ 건강 나이 기록만 (판정 없음). current는 지금 모델(v3) 값."""
+    """④⑤ 건강 나이 기록만 (판정 없음). current는 지금 모델 값."""
 
     factor_max: float
     current_factor_max: float
@@ -1509,7 +1534,9 @@ def run_update_selection(
     rows, duplicates = drop_duplicate_pairs(rows)
     data = select_pairs(rows, cfg)
     counts = count_persons(data.person, data.y)
-    bias = check_selection_bias(bias_summary, cfg, n_paired=raw_persons)
+    bias = check_selection_bias(
+        bias_summary, cfg, n_paired=raw_persons, model_version=str(current_spec["model_version"])
+    )
     # 사람이 MIN_RECORD_PERSONS(30)명 미만이면 다시 뽑지 않고 빈 회차도 세지 않음 → 아래에서 사람 부족으로만 미룸.
     # 0명이면 다시 뽑을 수 없고(빈 배열 에러), 적으면 빈 회차 수가 한 사람의 정답 모양(0과 1이 섞였는지)을 드러냄 (#355 리뷰).
     # 30명 미만이면 위험, 정상 각 100명도 안 되니 판정은 같음

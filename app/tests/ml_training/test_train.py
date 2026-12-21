@@ -18,10 +18,11 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from sklearn.model_selection import train_test_split  # noqa: E402
 
-from app.services.prediction.features import FEATURE_NAMES  # noqa: E402
+from app.services.prediction.features import FEATURE_NAMES, unknown_family_as_rate  # noqa: E402
 from ml.train import (  # noqa: E402
     DISEASES,
     EXPERIMENT,
+    check_unknown_rates,
     evaluate_holdout,
     fit_coefficients,
     fit_final,
@@ -44,6 +45,38 @@ def make_fake_data(n_rows: int = 1200, seed: int = 0) -> tuple[pd.DataFrame, pd.
     z = -9 + 0.06 * x["age"] + 0.2 * x["bmi"] + 0.8 * x["father_diabetes_history"]
     y = pd.Series((rng.random(n_rows) < 1 / (1 + np.exp(-z))).astype(int))
     return x, y
+
+
+def test_models_are_v4_with_unknown_family_rate() -> None:
+    for cfg in DISEASES.values():
+        assert cfg.model_version.endswith(":v4")
+        assert unknown_family_as_rate(cfg.model_version)
+
+
+def family_codes(yes: int, no: int, unknown: int, no_sibling: int = 0) -> list[int]:
+    return [1] * yes + [0] * no + [9] * unknown + [8] * no_sibling
+
+
+def make_target_family(father_yes: int = 1381) -> pd.DataFrame:
+    """select_target 결과 모양(국건영 원자료 코드, 실수형)의 가상 당뇨 가족력. 모름 9, 형제 없음 8은 비율에서 뺌."""
+    father = family_codes(father_yes, 10000 - father_yes, 100)  # 1381 / 10000 = 0.1381
+    mother = family_codes(1497, 8503, 100)  # 0.1497
+    sibling = family_codes(793, 9207, 50, 50)  # 0.0793
+    return pd.DataFrame({"HE_DMfh1": father, "HE_DMfh2": mother, "HE_DMfh3": sibling}, dtype=float)
+
+
+def test_check_unknown_rates_passes_when_data_matches_features() -> None:
+    rates = check_unknown_rates(make_target_family(), DISEASES["diabetes"])
+
+    assert rates == pytest.approx(
+        {"father_diabetes_history": 0.1381, "mother_diabetes_history": 0.1497, "sibling_diabetes_history": 0.0793}
+    )
+
+
+def test_check_unknown_rates_stops_when_data_differs() -> None:
+    # 데이터가 바뀌었는데 features.py 비율을 그대로 두면 학습과 서버가 다른 값을 쓰게 됨 → 학습을 멈춤
+    with pytest.raises(ValueError, match="father_diabetes_history"):
+        check_unknown_rates(make_target_family(father_yes=1500), DISEASES["diabetes"])
 
 
 def test_evaluate_holdout_reports_train_cv_test_auroc() -> None:

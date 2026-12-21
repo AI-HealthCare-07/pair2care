@@ -48,13 +48,13 @@ def test_preview_needs_no_env() -> None:
 
 # 2. 올릴 파일 (레포의 서버 JSON)
 def test_release_is_the_server_json() -> None:
-    """서버가 읽는 model_files/ 파일이 정해 둔 v3와 같음. 서버 모델을 바꾸면 RELEASE와 설명서도 같이 새로 씀"""
+    """서버가 읽는 model_files/ 파일이 정해 둔 v4와 같음. 서버 모델을 바꾸면 RELEASE와 설명서도 같이 새로 씀"""
     files = management_hub.read_files(management_hub.MODEL_DIR, management_hub.RELEASE)
 
     assert list(files) == [*NAMES, "README.md"]  # archive/ 옛 버전은 안 올림
     for name in NAMES:
         assert b"\r\n" not in files[name]
-        assert json.loads(files[name])["model_version"].endswith(":v3")
+        assert json.loads(files[name])["model_version"].endswith(":v4")
 
 
 @pytest.fixture
@@ -78,7 +78,7 @@ def test_crlf_copy_gives_same_bytes(model_dir: Path) -> None:
 
 def test_changed_file_is_refused(model_dir: Path) -> None:
     path = model_dir / "diabetes.json"
-    path.write_bytes(path.read_bytes().replace(b"diabetes_risk:v3", b"diabetes_risk:v4"))
+    path.write_bytes(path.read_bytes().replace(b"diabetes_risk:v4", b"diabetes_risk:v5"))
 
     with pytest.raises(hf_hub.HubUploadError, match="diabetes.json") as caught:
         management_hub.read_files(model_dir, management_hub.RELEASE)
@@ -89,12 +89,12 @@ def test_wrong_model_version_is_refused(model_dir: Path) -> None:
     """해시를 새로 적고 model_version을 그대로 두는 실수를 막음"""
     content = (model_dir / "diabetes.json").read_bytes().replace(b"\r\n", b"\n")
     release = management_hub.Release(
-        version="v3",
-        files=(management_hub.ModelFile("diabetes.json", hf_hub.sha256_of(content), "diabetes_risk:v4"),),
+        version="v4",
+        files=(management_hub.ModelFile("diabetes.json", hf_hub.sha256_of(content), "diabetes_risk:v5"),),
         card_path=management_hub.RELEASE.card_path,
     )
 
-    with pytest.raises(hf_hub.HubUploadError, match="diabetes_risk:v4"):
+    with pytest.raises(hf_hub.HubUploadError, match="diabetes_risk:v5"):
         management_hub.read_files(model_dir, release)
 
 
@@ -175,7 +175,7 @@ def test_preview_never_connects(caplog: pytest.LogCaptureFixture, monkeypatch: p
     assert TOKEN not in caplog.text
 
 
-def test_both_diseases_go_in_one_commit_with_tag_v3() -> None:
+def test_both_diseases_go_in_one_commit_with_tag_v4() -> None:
     hub = FakeHub()
 
     management_hub.run(ENVIRON, True, connect=lambda token: cast(HfApi, hub))
@@ -183,16 +183,16 @@ def test_both_diseases_go_in_one_commit_with_tag_v3() -> None:
     assert hub.calls.count("create_commit") == 1
     assert list(hub.files) == [*NAMES, "README.md"]
     assert hub.calls.index("create_tag") > max(i for i, call in enumerate(hub.calls) if call == "hf_hub_download")
-    assert hub.tags == {"v3": "new-commit"}
+    assert hub.tags == {"v4": "new-commit"}
 
 
 def test_existing_tag_stops_before_writing() -> None:
-    hub = FakeHub(tags=["v3"])
+    hub = FakeHub(tags=["v4"])
 
-    with pytest.raises(hf_hub.HubUploadError, match="v3"):
+    with pytest.raises(hf_hub.HubUploadError, match="v4"):
         management_hub.run(ENVIRON, True, connect=lambda token: cast(HfApi, hub))
     assert "create_commit" not in hub.calls
-    assert hub.tags == {"v3": "old-commit"}
+    assert hub.tags == {"v4": "old-commit"}
 
 
 def test_main_error_hides_token(caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch) -> None:
