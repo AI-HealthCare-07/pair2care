@@ -55,7 +55,7 @@ class Pair(models.Model):
         related_name="pair_email_invites",
         on_delete=fields.SET_NULL,
         null=True,
-    )  # 받는 사람이 가입한 활성 회원일 때만. 미가입이면 null (가입 여부를 응답에 안 드러냄)
+    )  # 받는 사람이 가입한 활성 회원일 때만. 미가입이면 null → 메일 링크를 가진 사람이 수락 (12/21)
     token_hash = fields.CharField(max_length=64, unique=True, null=True)  # 토큰 SHA-256 hex, 원문은 저장 안 함
     is_email_invite = fields.BooleanField(null=True)  # true만 이메일 초대. null·false는 공유 링크
 

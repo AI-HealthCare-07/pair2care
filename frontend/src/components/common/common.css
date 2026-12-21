@@ -113,7 +113,8 @@
   line-height: 27px;
 }
 
-.ui-field__input::placeholder { color: var(--color-muted); }
+/* 입력한 글자와 헷갈리지 않게 연하게. 흰 바탕 대비 4.5:1을 지키는 가장 연한 쪽 (12/21 QA) */
+.ui-field__input::placeholder { color: #6f7594; opacity: 1; }
 /* iOS Safari는 날짜 칸에 자체 최소 폭을 줘서 width 100%를 넘어 화면 밖으로 삐져나감 (12/8 챌린지 만들기에서 확인)
    → 기본 모양을 끄고 최소 폭 0, 글자는 다른 칸처럼 왼쪽 */
 .ui-field__input[type='date'],

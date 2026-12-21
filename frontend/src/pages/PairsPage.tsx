@@ -3,7 +3,7 @@
 //  - 위에서부터 내 짝꿍 → 초대 링크 만들기 → 보낸 초대. 짝꿍에게 보이는 건 닉네임과 완료 여부뿐이라고 먼저 알려 줌 (REQ-PAIR-003)
 //  - 짝꿍 API가 서버에 생기기 전(PAIR_API_READY = false)엔 실서버에서 "준비 중"만 보여 주고, 가짜 모드에선 화면이 다 열림
 //  - 링크는 복사하거나, 휴대폰이면 공유 시트로 보냄. 받은 사람은 /invite/<코드>에서 수락 (InvitePage)
-//  - 이메일 초대는 이미 가입한 사람에게만 메일이 감. 서버가 가입 여부를 알려 주지 않아서 문구로 미리 안내함 (8-2, 12/21)
+//  - 이메일 초대는 가입 전인 사람에게도 메일이 감. 메일의 링크로 가입하면 설문 뒤 초대로 이어짐 (8-2, pendingInvite.ts, 12/21)
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../api/client'
@@ -132,7 +132,7 @@ function Pairs() {
       const invite = await createEmailInvite(to)
       saveSentInvite(invite.pair_id, to)
       setEmail('')
-      setMessage({ text: '초대했어요. 가입한 이메일이면 메일이 가요.', isError: false })
+      setMessage({ text: '초대했어요. 곧 메일이 도착해요.', isError: false })
       reload()
     } catch (problem) {
       const isFormatError = problem instanceof ApiError && problem.status === 422
@@ -308,7 +308,7 @@ function Pairs() {
             inputMode="email"
             maxLength={255}
             placeholder="example@email.com"
-            hint="이미 가입한 사람에게만 메일이 가요. 아직 가입 전이면 위의 초대 링크를 보내 주세요."
+            hint="아직 가입 전인 사람도 초대할 수 있어요. 메일의 링크로 가입하면 초대가 이어져요."
             value={email}
             error={emailError}
             onChange={(event) => {

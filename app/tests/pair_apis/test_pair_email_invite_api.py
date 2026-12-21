@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import re
 from datetime import datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -45,10 +46,12 @@ def new_client() -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 
-def token_of(invite_url: str) -> str:
-    prefix = f"{TEST_FRONTEND_BASE_URL}/invite#t="
-    assert invite_url.startswith(prefix), invite_url
-    return invite_url.removeprefix(prefix)
+def token_of(mail: AsyncMock) -> str:
+    """마지막으로 보낸 메일 본문의 링크에서 토큰 (응답에는 안 나옴)."""
+    assert mail.await_args is not None
+    found = re.search(re.escape(f"{TEST_FRONTEND_BASE_URL}/invite#t=") + r"(\S+)", mail.await_args.kwargs["body"])
+    assert found is not None
+    return found.group(1)
 
 
 class TestPairEmailInviteAPI(TestCase):
@@ -63,18 +66,18 @@ class TestPairEmailInviteAPI(TestCase):
             await client.post("/api/v1/auth/signup", json=make_signup_data(email, nickname=nickname))
         return await User.get(email=email)
 
-    async def send(self, client: AsyncClient, email: str) -> Any:
-        with patch.object(config, "FRONTEND_BASE_URL", TEST_FRONTEND_BASE_URL), patch(SEND_MAIL, AsyncMock()):
+    async def send(self, client: AsyncClient, email: str, mail: AsyncMock | None = None) -> Any:
+        with patch.object(config, "FRONTEND_BASE_URL", TEST_FRONTEND_BASE_URL), patch(SEND_MAIL, mail or AsyncMock()):
             return await client.post(INVITES_URL, json={"email": email})
 
     async def email_invite(self, inviter_email: str, invitee_email: str) -> tuple[AsyncClient, str, dict[str, Any]]:
         """보낸 사람 로그인 클라이언트(닫힘)·토큰·응답 본문."""
         async with new_client() as client:
             await self.login(client, inviter_email, nickname="민준")
-            response = await self.send(client, invitee_email)
+            mail = AsyncMock()
+            response = await self.send(client, invitee_email, mail)
         assert response.status_code == status.HTTP_201_CREATED, response.text
-        body = response.json()
-        return client, token_of(body["invite_url"]), body
+        return client, token_of(mail), response.json()
 
     # ---------- 8-2 만들기 ----------
 
@@ -91,8 +94,9 @@ class TestPairEmailInviteAPI(TestCase):
         body = response.json()
         assert set(body) == {"pair_id", "invite_code", "invite_url", "status", "created_at"}
         assert body["invite_code"] is None
+        assert body["invite_url"] is None  # 토큰은 메일에만 (보낸 사람에게도 안 줌)
         assert body["status"] == "PENDING"
-        token = token_of(body["invite_url"])
+        token = token_of(mail)
         assert len(token) >= 43
         row = (await Pair.filter(id=body["pair_id"]).values())[0]
         assert row["token_hash"] == hashlib.sha256(token.encode()).hexdigest()
@@ -107,7 +111,6 @@ class TestPairEmailInviteAPI(TestCase):
         sent = mail.await_args
         assert sent is not None
         assert sent.kwargs["to"] == "mail-to@example.com"
-        assert body["invite_url"] in sent.kwargs["body"]
         assert "민준" in sent.kwargs["subject"]
 
     async def test_share_link_unchanged(self) -> None:
@@ -126,7 +129,7 @@ class TestPairEmailInviteAPI(TestCase):
             assert not row["is_email_invite"]
 
     async def test_response_same_for_member_and_non_member(self) -> None:
-        """가입·미가입·비활성 대상 모두 같은 201·같은 키. 가입·활성 회원만 대상 저장·메일."""
+        """가입·미가입·비활성 대상 모두 같은 201·같은 값 모양에 메일도 감. 가입·활성 회원만 대상 저장."""
         await self.signup("member@example.com")
         inactive = await self.signup("inactive@example.com")
         await User.filter(id=inactive.id).update(is_active=False)
@@ -146,12 +149,13 @@ class TestPairEmailInviteAPI(TestCase):
                     assert response.status_code == status.HTTP_201_CREATED
                     body = response.json()
                     assert set(body) == {"pair_id", "invite_code", "invite_url", "status", "created_at"}
-                    assert body["invite_code"] is None and body["status"] == "PENDING"
-                    token_of(body["invite_url"])
+                    assert body["invite_code"] is None and body["invite_url"] is None and body["status"] == "PENDING"
+                    mail.assert_awaited_once()
+                    assert mail.await_args is not None
+                    assert mail.await_args.kwargs["to"].lower() == email.strip().lower()
                     row = (await Pair.filter(id=body["pair_id"]).values("invitee_user_id", "is_email_invite"))[0]
                     assert row["is_email_invite"] is True
                     assert (row["invitee_user_id"] is not None) is is_member
-                    assert mail.await_count == (1 if is_member else 0)
                     await Pair.filter(id=body["pair_id"]).update(status=PairStatus.ENDED)  # 5개 상한 피함
 
     async def test_invalid_request_is_422(self) -> None:
@@ -178,14 +182,15 @@ class TestPairEmailInviteAPI(TestCase):
             await self.login(client, "fail-from@example.com")
             for error in (MailSendError(), RuntimeError("smtp down")):
                 with self.subTest(type(error).__name__):
+                    mail = AsyncMock(side_effect=error)
                     with (
                         patch.object(config, "FRONTEND_BASE_URL", TEST_FRONTEND_BASE_URL),
-                        patch(SEND_MAIL, AsyncMock(side_effect=error)),
+                        patch(SEND_MAIL, mail),
                         self.assertLogs(default_logger, level=logging.WARNING) as logs,  # propagate=False라 직접 지정
                     ):
                         response = await client.post(INVITES_URL, json={"email": "fail-to@example.com"})
                     assert response.status_code == status.HTTP_201_CREATED
-                    token = token_of(response.json()["invite_url"])
+                    token = token_of(mail)
                     text = "\n".join(logs.output)
                     assert "fail-to@example.com" not in text and token not in text
 
@@ -213,10 +218,10 @@ class TestPairEmailInviteAPI(TestCase):
         assert "\n" not in subject and "\r" not in subject
         assert "민 준님이 짝꿍 초대를 보냈어요" in subject
         assert message["To"] == "fold-to@example.com"
-        assert response.json()["invite_url"] in message.get_content()
+        assert f"{TEST_FRONTEND_BASE_URL}/invite#t=" in message.get_content()
 
     async def test_invitee_changed_before_lock_gets_no_invite(self) -> None:
-        """대상 조회 뒤 잠금 전에 대상이 비활성·이메일 변경·삭제되면 미가입과 똑같이: 201·같은 키, 대상 null, 메일 없음."""
+        """대상 조회 뒤 잠금 전에 대상이 비활성·이메일 변경·삭제되면 미가입과 똑같이: 201·같은 키, 대상 null, 입력한 주소로 메일."""
         lookup = PairRepository.find_active_invitee
 
         async def deactivate(user_id: int) -> None:
@@ -254,7 +259,9 @@ class TestPairEmailInviteAPI(TestCase):
                     assert body["invite_code"] is None and body["status"] == "PENDING"
                     row = (await Pair.filter(id=body["pair_id"]).values("invitee_user_id", "is_email_invite"))[0]
                     assert row["is_email_invite"] is True and row["invitee_user_id"] is None
-                    mail.assert_not_awaited()
+                    mail.assert_awaited_once()
+                    assert mail.await_args is not None
+                    assert mail.await_args.kwargs["to"] == f"change-{name}@example.com"
                     await Pair.filter(id=body["pair_id"]).update(status=PairStatus.ENDED)  # 5개 상한 피함
 
     async def test_daily_limit(self) -> None:
@@ -321,10 +328,10 @@ class TestPairEmailInviteAPI(TestCase):
         assert [item["pair_id"] for item in listed.json()["items"]] == [created["pair_id"]]
 
     async def test_not_invitee_gets_same_404(self) -> None:
-        """대상 아님·보낸 본인·대상 없음(미가입)·없는 토큰·해시를 토큰으로 → 모두 같은 404, 상태가 바뀌어도 404."""
+        """대상 아님·보낸 본인(미가입 초대 포함)·없는 토큰·해시를 토큰으로 → 모두 같은 404, 상태가 바뀌어도 404."""
         await self.signup("target@example.com")
         _, token, created = await self.email_invite("nf-from@example.com", "target@example.com")
-        _, orphan_token, _ = await self.email_invite("nf-from2@example.com", "nobody@example.com")
+        _, orphan_token, _ = await self.email_invite("nf-from@example.com", "nobody@example.com")
         token_hash = hashlib.sha256(token.encode()).hexdigest()
         async with new_client() as stranger, new_client() as inviter:
             await self.login(stranger, "stranger@example.com")
@@ -332,7 +339,7 @@ class TestPairEmailInviteAPI(TestCase):
             cases = [
                 ("다른 사람", stranger, token),
                 ("보낸 본인", inviter, token),
-                ("대상 없음", stranger, orphan_token),
+                ("미가입 초대를 보낸 본인", inviter, orphan_token),
                 ("없는 토큰", stranger, "x" * 43),
                 ("해시를 토큰으로", stranger, token_hash),
             ]
@@ -347,8 +354,24 @@ class TestPairEmailInviteAPI(TestCase):
         row = (await Pair.filter(id=created["pair_id"]).values("partner_id", "pair_key"))[0]
         assert row == {"partner_id": None, "pair_key": None}
 
+    async def test_new_member_accepts_invite_sent_before_signup(self) -> None:
+        """가입 전에 받은 메일 : 그 링크로 가입한 뒤 미리보기·수락. 한 번 쓰면 다른 사람은 409 (12/21)."""
+        _, token, created = await self.email_invite("new-from@example.com", "newbie@example.com")
+        async with new_client() as client, new_client() as late:
+            me = await self.login(client, "newbie@example.com")  # 초대를 받은 뒤 가입
+            await self.login(late, "late@example.com")
+            preview = await client.post(PREVIEW_URL, json={"token": token})
+            accepted = await client.post(ACCEPT_URL, json={"token": token})
+            second = await late.post(ACCEPT_URL, json={"token": token})
+        assert preview.status_code == status.HTTP_200_OK
+        assert preview.json()["requester_nickname"] == "민준" and preview.json()["status"] == "PENDING"
+        assert accepted.status_code == status.HTTP_200_OK
+        assert second.status_code == status.HTTP_409_CONFLICT and second.json() == {"detail": INVITE_USED}
+        row = (await Pair.filter(id=created["pair_id"]).values("partner_id", "status"))[0]
+        assert row == {"partner_id": me.id, "status": PairStatus.ACCEPTED}
+
     async def test_invitee_null_after_user_deleted(self) -> None:
-        """대상 회원 행이 지워져 invitee가 null이 되면 아무도 못 씀 (공유 링크로 바뀌지 않음)."""
+        """대상 회원 행이 지워져 invitee가 null이 되면 미가입 초대와 같음: 메일 링크로만 열리고 경로 API로는 안 열림."""
         target = await self.signup("gone@example.com")
         _, token, created = await self.email_invite("gone-from@example.com", "gone@example.com")
         await target.delete()
@@ -356,10 +379,10 @@ class TestPairEmailInviteAPI(TestCase):
         assert row["invitee_user_id"] is None and row["is_email_invite"] is True
         async with new_client() as client:
             await self.login(client, "gone-other@example.com")
-            for url in (PREVIEW_URL, ACCEPT_URL):
-                assert (await client.post(url, json={"token": token})).status_code == status.HTTP_404_NOT_FOUND
             legacy = await client.post(f"{INVITES_URL}/{row['invite_code']}/accept")
+            by_token = await client.post(PREVIEW_URL, json={"token": token})
         assert legacy.status_code == status.HTTP_404_NOT_FOUND
+        assert by_token.status_code == status.HTTP_200_OK
 
     async def test_expired_and_already_paired(self) -> None:
         await self.signup("exp-to@example.com")

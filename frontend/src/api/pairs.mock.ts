@@ -29,13 +29,13 @@ function checkInviteLimit() {
     throw new ApiError(409, '보낸 초대가 많아요. 안 쓰는 초대를 먼저 취소해 주세요.')
 }
 
-export function createEmailInvite(email: string): CreatedInvite {
+export function createEmailInvite(email: string): Pick<CreatedInvite, 'pair_id'> {
   if (email.toLowerCase() === 'demo@example.com') throw new ApiError(409, '내 이메일로는 초대할 수 없어요.')
   checkInviteLimit()
   const pair_id = Math.max(0, ...pairs.map((pair) => pair.pair_id)) + 1
   const created_at = iso(Date.now())
   pairs.push({ pair_id, status: 'PENDING', partner: null, invite_url: null, created_at })
-  return { pair_id, invite_code: null, invite_url: `${window.location.origin}/invite#t=mock`, status: 'PENDING', created_at }
+  return { pair_id }
 }
 
 export function createInvite(): CreatedInvite {
