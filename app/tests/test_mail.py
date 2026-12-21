@@ -67,12 +67,14 @@ async def test_without_smtp_user_logs_only_and_hides_address() -> None:
     send_once.assert_not_called()
     assert TO not in str(log.call_args)
     assert "pa***@gmail.com" in str(log.call_args)
+    assert "짝꿍 초대" not in str(log.call_args)  # 제목에 보낸 사람 닉네임이 들어가서 안 남김 (#544)
 
 
 async def test_sends_once_when_ok(smtp_on: AsyncMock) -> None:
-    with patch.object(mail, "_send_once") as send_once:
+    with patch.object(mail, "_send_once") as send_once, patch.object(mail.default_logger, "info") as log:
         await send_mail(TO, "짝꿍 초대", "본문")
     send_once.assert_called_once()
+    assert "짝꿍 초대" not in str(log.call_args)
     sent: EmailMessage = send_once.call_args.args[0]
     assert sent["Subject"] == "짝꿍 초대"
     smtp_on.assert_not_called()
