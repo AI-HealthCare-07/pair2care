@@ -129,58 +129,40 @@ description = (
 9. **필요한 키만 골라 담음** (IN-5 허용 목록 방식). 요약 dict를 통째로 넣지 않음. LLM이 안 쓸 값(`last_measured_at` 등)이 빠지면 숫자 대조 대상도 줄어듦
 10. **계산이 필요한 값은 Tool이 미리 넣음** : 퍼센트, 남은 양, 차이, 합계처럼 LLM이 직접 계산할 만한 값. LLM이 계산하면 반올림이 달라져 숫자 대조에 걸림
 
-## 5. 예시 : 기록 돌아보기 Tool (#314 감싸기)
+## 5. 기록 돌아보기 Tool (현영님)
 
-```python
-# ai_worker/chatbot/tools/record_review.py  (현영님)
-from datetime import timedelta
-from typing import ClassVar, Literal
+> 12/21 실제 코드(`ai_worker/chatbot/tools/record_review.py`, `app/services/record_review_rules.py`)에 맞춰 다시 씀. 12/10 초안 코드 예시는 지금 코드와 달라서 뺌
 
-from app.models.health_logs import HealthLog, HealthLogType
-from app.services.dashboard_rules import monday_of, summarize_week_logs
-from app.services.health_log_rules import KST
-from app.services.record_review_rules import compare_weeks, count_severe_blood_pressure, missing_days
-from ai_worker.chatbot.tool_base import TOOLS, ToolArgs, ToolContext, ToolResult
+- 인자 : `period: Literal["this_week", "last_week"] = "this_week"`, `log_type`(하루 기록 7종 중 하나) `| None`. 날짜를 직접 고르는 인자는 없음. `log_type`을 고르면 그 종류만 넣어서 "걸음 수 어땠어?"에 혈압 숫자가 섞이지 않음
+- 조회 : 그 주(월~일, KST 자정 기준)와 그 전 주 하루 기록. 상한은 7-3 요약 카드와 같은 `MAX_BUCKET_ROWS`라 대시보드와 챗봇 숫자가 언제나 같음
+- 숫자 : 7-3과 같은 `summarize_week_logs`로 만듦. Tool은 기간을 정해 조회하고 감싸기만 함 (`review_facts`)
 
+**결과가 나뉘는 경우** (`run`)
 
-class RecordReviewArgs(ToolArgs):
-    period: Literal["this_week", "last_week"] = "this_week"
-    log_type: Literal["BLOOD_PRESSURE", "BLOOD_GLUCOSE", "STEPS", "WEIGHT", "ALCOHOL", "EXERCISE"] | None = None
+| 경우 | status, reason | 답 |
+| --- | --- | --- |
+| 고른 종류(안 고르면 7종 전체)에 그 주 기록이 없음 | `no_data`, `NO_RECORD` | `fallback_text` : "이번 주(12월 21일 ~ 12월 27일)에는 혈압 기록이 없어요. 기록 탭에서 남겨 볼 수 있어요." |
+| 기록이 있음 | `ok` | LLM 답. 검사에 걸리면 `fallback_text`(기록 문장 + 비교 문장 + 경고 횟수 문장) |
 
+**facts** (`ok`일 때)
 
-class RecordReviewTool:
-    name: ClassVar[str] = "record_review"  # ClassVar를 붙여야 TOOLS 등록 줄에서 mypy가 통과
-    description: ClassVar[str] = (
-        "걸음 수, 혈압 같은 주간 기록을 돌아봐요. "
-        "direction : UP 늘어남, DOWN 줄어듦, SAME 같음. severe_bp_count : 집 혈압 180/120 이상 횟수"
-    )
-    args_model: ClassVar[type[ToolArgs]] = RecordReviewArgs
-    forbidden_phrases: ClassVar[tuple[str, ...]] = ()  # 12/10 현영님
+| 키 | 내용 |
+| --- | --- |
+| `period`, `week` | 그 주 이름과 날짜 문장 ("11월 30일 ~ 12월 6일") |
+| `date_info` | `today`("12월 21일 월요일"), `days_passed`("이번 주 1일째 (…)", 지난주면 "끝난 주"), 이번 주면 `not_yet`(아직 안 온 날). 12/15 멘토링 : LLM은 오늘을 모르니 날짜는 메타데이터로 |
+| `records` | 종류별 값. 혈압 `count`, `systolic_avg`, `diastolic_avg` / 걸음 `days_logged`, `avg` / 음주·운동 `count`, `total` / 혈당·체중 `count`, `avg` / 컨디션 좋음·보통·나쁨 날 수 |
+| `severe_bp_count` | 집 혈압 180/120 이상 횟수 (혈압이 있을 때만, 검진 SEVERE와 같은 기준) |
+| `glucose_high_count`, `glucose_low_count`, `glucose_guide` | 혈당 300 이상, 70 미만 횟수와 안내 문장 (혈당이 있을 때만, 기록 화면 #349와 같은 기준) |
+| `alert_rules` | 위 기준값 문장. 숫자 대조(4절)가 facts 안 숫자만 허용해서, LLM이 "180/120 이상"이라고 말하려면 기준값도 facts에 있어야 함 |
+| `missing_dates` | 종류별 기록이 빠진 날 ("12월 1일"). 어제까지만 셈 |
+| `not_logged_today` | 오늘 아직 기록 전인 종류. 빠진 날이 아님 (#489) |
+| `vs_last_week` | 그 전 주 대비 값별 `direction`(UP, DOWN, SAME)과 `difference`(부호 없음). 두 주 모두 기록이 있는 종류만, 컨디션은 비교 안 함 |
+| `vs_last_week_range`, `compare_name` | 비교한 기간과 그 이름. 이번 주는 그 전 주도 같은 요일까지만 비교해서 "지난주 같은 요일까지", 지난주를 물으면 "그 전 주" (#436, 지난주가 두 번 나오던 것) |
+| `not_counted` | 그 주엔 있는데 비교할 주엔 없어서 `vs_last_week`에 빠진 종류 한 문장 ("지난주 같은 요일까지는 혈압 기록이 없어서 비교할 수 없어요."). LLM은 안 보고 공통 틀이 답 끝에 붙임 (#550) |
 
-    async def run(self, ctx: ToolContext, args: RecordReviewArgs) -> ToolResult:
-        week_start = monday_of(ctx.today) - timedelta(days=7 if args.period == "last_week" else 0)
-        rows = await logs_between(ctx.user_id, week_start, week_start + timedelta(days=7))
-        if not rows:
-            return ToolResult(self.name, "no_data", reason="NO_RECORD")
-        last_rows = await logs_between(ctx.user_id, week_start - timedelta(days=7), week_start)
-        this_week, last_week = summarize_week_logs(rows), summarize_week_logs(last_rows)
-        kinds = [HealthLogType(args.log_type)] if args.log_type else [HealthLogType(key) for key in this_week]
-        facts = {
-            "week_start": week_start.isoformat(),
-            "summary": {kind.value: pick(this_week[kind.value]) for kind in kinds if kind.value in this_week},
-            "severe_bp_count": count_severe_blood_pressure(rows),
-            "missing_days": {kind.value: len(missing_days(rows, kind, week_start, ctx.today)) for kind in kinds},
-            "vs_last_week": compare_weeks(this_week, last_week),
-        }
-        return ToolResult(self.name, "ok", facts)
-
-
-TOOLS[RecordReviewTool.name] = RecordReviewTool()
-```
-
-- `logs_between`은 `HealthLog.filter(user_id=..., measured_at__gte=..., measured_at__lt=...)` 한 줄짜리 조회 (KST 자정 기준)
-- `pick`은 허용 키만 남기는 한 줄 : `{key: item[key] for key in ("days_logged", "count", "avg_value", "avg_value2", "total_value") if key in item}`. `last_measured_at`은 안 넣음 (4번 9)
-- `description`은 3-1 예시를 그대로 씀
+- 안 넘기는 것 : 메모(자유 입력, IN-5), 하나하나의 기록 값과 시각, 주간 기록 6종, 관리 지수, 챌린지
+- `forbidden_phrases` : "좋아졌", "나빠졌", "개선됐", "악화". 좋고 나쁨은 서버가 정하지 않아서 "지난주보다 좋아졌어?"에도 방향과 차이만 말함
+- 진단 기준을 묻는 질문("고혈압 기준")은 이 Tool을 고르지 않음 (`health_criteria`로, #437)
 
 ## 6. 위험도 Tool은 이렇게 (성은님)
 
