@@ -1,13 +1,13 @@
 // frontend/src/components/home/DailyFeedback.tsx
 // "오늘의 한 가지" 아래 도움 돼요 / 별로예요 (11-9, REQ-NFR-019). 별로예요면 이유를 하나 고를 수 있음(선택)
-// 이 값은 사용자 만족도라서, 팀이 검토한 뒤에만 가드레일에 반영됨 (X ≠ 부적절)
+// 별로예요는 내 추천에서만 그 안내를 뺌. 전체 가드레일에는 팀이 검토한 뒤에만 반영됨 (X ≠ 부적절)
 // 다 고르면(도움 돼요, 또는 별로예요 + 이유) 칩을 접고 고른 내용 한 줄 + "바꾸기"만 남김 (12/8, 펼쳐 둔 칩이 할 일이 남은 것처럼 보여서)
 
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { FEEDBACK_REASONS, saveFeedback } from '../../api/recommendationFeedback'
 import type { FeedbackReason, MyFeedback } from '../../api/recommendations'
-import { feedbackSummary, isFeedbackComplete } from '../../home/dailyFeedback'
+import { DISLIKED_NEXT_TEXT, feedbackSummary, isFeedbackComplete } from '../../home/dailyFeedback'
 import Chip from '../common/Chip'
 
 interface Props {
@@ -50,8 +50,8 @@ export default function DailyFeedback({ recommendationId, initial }: Props) {
   const collapsed = isFeedbackComplete(feedback) && !editing
   const statusText = collapsed
     ? feedbackSummary(feedback)
-    : feedback
-      ? '알려 줘서 고마워요. 팀이 보고 추천을 다듬을게요.'
+    : feedback?.is_helpful === false
+      ? `알려 줘서 고마워요. ${DISLIKED_NEXT_TEXT}`
       : '이 추천이 도움이 됐나요?'
 
   return (

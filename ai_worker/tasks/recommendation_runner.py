@@ -24,6 +24,7 @@ from ai_worker.tasks.meal_recommendation_facts import is_broth_model_label, is_n
 from app.core.db.databases import TORTOISE_ORM
 from app.models.llm_usage_logs import LlmUsageLog
 from app.models.recommendations import GenerationStatus, Recommendation, RecommendationType
+from app.repositories.recommendation_repository import RecommendationFeedbackRepository
 from shared.tasks import KST, TaskMessage
 
 
@@ -82,6 +83,12 @@ async def _gather_facts(rec: Recommendation) -> dict[str, Any]:
     return facts
 
 
+async def _disliked_contents(rec: Recommendation) -> list[str]:
+    if rec.rec_type != RecommendationType.DAILY_ACTION:  # 식단 추천은 피드백을 안 받음 (11-9)
+        return []
+    return await RecommendationFeedbackRepository.disliked_contents(rec.user_id, rec.target_on)
+
+
 async def run_recommendation(task: TaskMessage) -> None:
     await _init_db()
     try:
@@ -113,7 +120,12 @@ async def _generate_and_save(task: TaskMessage, task_id: UUID) -> None:
         return
     try:
         # 모킹이 꺼져 있으면 selector=None → generate_recommendation이 원래대로 AnthropicSelector를 만듦
-        result = await generate_recommendation(rec.rec_type.value, await _gather_facts(rec), selector=mock_selector())
+        result = await generate_recommendation(
+            rec.rec_type.value,
+            await _gather_facts(rec),
+            selector=mock_selector(),
+            disliked=await _disliked_contents(rec),
+        )
     except ClaudeCallError as exc:
         # 규칙 ID, 가이드 ID만 남김 (건강 값 없음)
         default_logger.warning("추천 가드레일 rec_id=%s 실패 %s", rec.id, format_guardrail_log(exc.guardrails))

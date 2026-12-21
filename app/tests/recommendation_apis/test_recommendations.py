@@ -14,14 +14,22 @@ from ai_worker.core import config, default_logger
 from ai_worker.main import ensure_group, process_message
 from ai_worker.tasks.daily_action_facts import gather_daily_action_facts, week_start
 from ai_worker.tasks.guardrails import HOLD_GUARDRAIL, GuardrailCheck
-from ai_worker.tasks.llm_recommendation import MODEL, NO_EVIDENCE, PROMPT_VERSION, ClaudeCallError, RecommendationResult
+from ai_worker.tasks.llm_recommendation import (
+    MODEL,
+    NO_EVIDENCE,
+    PROMPT_VERSION,
+    ClaudeCallError,
+    RecommendationResult,
+    load_guides,
+)
 from ai_worker.tasks.recommendation_runner import run_recommendation
 from app.main import app
 from app.models.foods import Food
 from app.models.health_logs import HealthLog, HealthLogType
 from app.models.llm_usage_logs import LlmUsageLog
 from app.models.meals import Meal
-from app.models.recommendations import Recommendation
+from app.models.recommendation_feedbacks import RecommendationFeedback
+from app.models.recommendations import GenerationStatus, Recommendation, RecommendationType
 from app.models.users import Gender, User
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from shared.tasks import GROUP_NAME, KST, RESULT_CHANNEL, STREAM_KEY, TaskMessage
@@ -145,6 +153,31 @@ class TestRecommendations(TruncationTestCase):
         assert saved["content"] != NO_EVIDENCE
         assert saved["sources"][0]["url"].endswith("cntnts_sn=5293")
         selector.assert_awaited_once()
+
+    async def test_disliked_yesterday_is_skipped_today(self) -> None:
+        # 어제 별로예요를 누른 안내는 오늘 후보에서 빠지고 다음 순위가 나옴
+        user = await User.get(email=EMAIL)
+        today = datetime.now(KST).date()
+        for log_type in (HealthLogType.WALK_DAYS, HealthLogType.STRENGTH_DAYS):
+            await HealthLog.create(user_id=user.id, log_type=log_type, value=0, measured_at=week_start(today))
+        guides = {guide.id: guide for guide in load_guides()}
+        yesterday = await Recommendation.create(
+            user_id=user.id,
+            rec_type=RecommendationType.DAILY_ACTION,
+            target_on=today - timedelta(days=1),
+            status=GenerationStatus.COMPLETED,
+            content=f"{guides['prevention_walk'].action} [1]",
+            sources=[{"number": 1, "title": "운동", "url": "https://example.com"}],
+        )
+        await RecommendationFeedback.create(recommendation_id=yesterday.id, user_id=user.id, is_helpful=False)
+        selector = AsyncMock(return_value=("prevention_strength_plan", {"input_tokens": 7}))
+        self.enterContext(patch("ai_worker.tasks.llm_recommendation.AnthropicSelector.choose", selector))
+        assert (await self.client.post(DAILY)).status_code == 202
+        message_id, fields = await read_task(self.redis)
+        await process_message(self.redis, message_id, fields)
+        assert selector.await_args.args[1] == ["prevention_strength_plan"]
+        saved = (await self.client.get(DAILY)).json()
+        assert saved["content"] == f"{guides['prevention_strength_plan'].action} [1]"
 
     async def test_guardrail_hold_completes_and_logs_usage(self) -> None:
         # G-OUT-3 금지어 보류: 실패가 아니라 근거 없음 문구로 COMPLETED, Claude를 불렀으니 사용량은 성공으로 기록

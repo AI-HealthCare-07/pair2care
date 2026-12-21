@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -128,6 +129,11 @@ def clean_server_only_fact(key: str, value: Any) -> int | str | None:
                 return int(value)
         return None
     return value if type(value) is str and value in _RISK_LEVELS else None
+
+
+def _content(guide: Evidence) -> str:
+    """저장하는 추천 문장. 별로예요를 남긴 가이드를 찾을 때도 이 문장으로 맞춰 봄"""
+    return f"{guide.action} [1]"
 
 
 def load_guides(path: Path = GUIDES_PATH) -> list[Evidence]:
@@ -388,13 +394,25 @@ async def generate_recommendation(
     *,
     selector: Selector | None = None,
     guides: list[Evidence] | None = None,
+    disliked: Sequence[str] = (),
 ) -> RecommendationResult:
+    """disliked: 별로예요를 남긴 추천 문장(본 지 오래된 순). 그 가이드를 빼고 다음 순위에서 고름.
+
+    남는 후보가 없으면 본 지 가장 오래된 것 하나만 되돌림
+    """
     sanitized = clean_facts(facts)
     checks = [facts_check(facts, sanitized)]
     version = MEAL_PROMPT_VERSION if kind == "MEAL_ALTERNATIVE" else PROMPT_VERSION
+    guides = guides if guides is not None else load_guides()
     candidates, candidate_checks = select_candidates_with_checks(
-        kind, sanitized, guides if guides is not None else load_guides()
+        kind, sanitized, [guide for guide in guides if _content(guide) not in disliked]
     )
+    for content in disliked:
+        if candidates:
+            break
+        candidates, candidate_checks = select_candidates_with_checks(
+            kind, sanitized, [guide for guide in guides if _content(guide) == content]
+        )
     checks.extend(candidate_checks)
     if not sanitized or not candidates:
         checks.append(GuardrailCheck(G_IN_NO_EVIDENCE, "input", "blocked"))
@@ -437,7 +455,7 @@ async def generate_recommendation(
     checks.append(GuardrailCheck(G_OUT_PHRASE, "output", "pass"))
     # 출처 번호와 추천 문구는 서버가 확정: 잘못된 URL이나 의료 문구 생성 차단.
     return RecommendationResult(
-        content=f"{guide.action} [1]",
+        content=_content(guide),
         sources=[
             {
                 "number": 1,

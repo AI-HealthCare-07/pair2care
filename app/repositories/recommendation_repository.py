@@ -71,6 +71,28 @@ class RecommendationRepository:
 
 class RecommendationFeedbackRepository:
     @staticmethod
+    async def disliked_contents(user_id: int, target_on: date) -> list[str]:
+        """target_on 전에 별로예요를 남긴 오늘의 한 가지 문장, 마지막으로 보여 준 지 오래된 순 (api.md 11-1).
+
+        같은 문장에 여러 번 남겼으면 마지막 것만 봄
+        """
+        rows = (
+            await Recommendation.filter(
+                user_id=user_id,
+                rec_type=RecommendationType.DAILY_ACTION,
+                status=GenerationStatus.COMPLETED,
+                target_on__lt=target_on,
+            )
+            .order_by("target_on")
+            .values_list("content", "feedback__is_helpful")
+        )
+        opinions: dict[str, bool | None] = {}
+        for content, is_helpful in rows:
+            previous = opinions.pop(content, None)  # 뺐다 다시 넣어서 마지막으로 보여 준 순서를 지킴
+            opinions[content] = previous if is_helpful is None else is_helpful
+        return [content for content, is_helpful in opinions.items() if is_helpful is not None and not is_helpful]
+
+    @staticmethod
     async def find(recommendation_id: int) -> RecommendationFeedback | None:
         return await RecommendationFeedback.filter(recommendation_id=recommendation_id).first()
 

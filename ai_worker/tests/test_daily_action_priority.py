@@ -158,3 +158,49 @@ def test_risk_signal_uses_same_verified_guides_without_changing_meal_search():
     assert selected == matched
     assert select_recommendation_candidates("DAILY_ACTION", facts, guides, limit=0) == []
     assert select_recommendation_candidates("MEAL_ALTERNATIVE", facts, guides) == []
+
+
+class FirstSelector:
+    async def choose(self, prompt, allowed_ids):
+        return allowed_ids[0], {}
+
+
+def shown(guide_id: str) -> str:
+    """저장된 추천 문장과 같은 모양 (recommendations.content)"""
+    return next(g.action for g in load_guides() if g.id == guide_id) + " [1]"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("facts", "disliked", "expected"),
+    [
+        # 별로예요 누른 1순위를 빼면 다음 순위
+        ({"is_current_smoker": True, "has_zero_walk_days": True}, ["prevention_tobacco_support"], "prevention_walk"),
+        # 이미 걷는 사람에게 다음 순위로 걷기 시작을 시키지 않음 (기존 규칙 그대로)
+        (
+            {"is_current_smoker": True, "has_walk_days": True, "walk_days_this_week": 3},
+            ["prevention_tobacco_support"],
+            "prevention_keep_walking",
+        ),
+        # 빼고 나서 남는 후보가 없으면 본 지 가장 오래된 것 (앞쪽)
+        ({"is_current_smoker": True}, ["prevention_tobacco_support"], "prevention_tobacco_support"),
+        (
+            {"is_current_smoker": True, "has_zero_walk_days": True},
+            ["prevention_walk", "prevention_tobacco_support"],
+            "prevention_walk",
+        ),
+        # 오래됐어도 지금 상황에 안 맞는 안내는 되돌리지 않음 (이제 걷는 사람에게 걷기 시작)
+        (
+            {"is_current_smoker": True, "has_walk_days": True, "walk_days_this_week": 3},
+            ["prevention_walk", "prevention_keep_walking", "prevention_tobacco_support"],
+            "prevention_keep_walking",
+        ),
+        # 안 누른 사람은 그대로
+        ({"is_current_smoker": True, "has_zero_walk_days": True}, [], "prevention_tobacco_support"),
+    ],
+)
+async def test_disliked_guide_is_skipped_for_next_tier(facts, disliked, expected):
+    result = await generate_recommendation(
+        "DAILY_ACTION", facts, selector=FirstSelector(), disliked=[shown(guide_id) for guide_id in disliked]
+    )
+    assert result.content == shown(expected)
