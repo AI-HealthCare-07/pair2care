@@ -1,5 +1,6 @@
 """5-2·5-3 응답 만들기 (DB 없이 도는 순수 테스트)."""
 
+import dataclasses
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -8,7 +9,7 @@ import pytest
 
 from app.models.risk_predictions import Disease, PredictionMethod
 from app.services.prediction.criteria import MetabolicSyndromeResult, MetabolicSyndromeStatus
-from app.services.prediction.features import build_input_snapshot
+from app.services.prediction.features import build_input_snapshot, unknown_family_as_rate
 from app.services.prediction.model import load_model, to_level, to_score
 from app.services.prediction.views import (
     build_detail,
@@ -142,14 +143,15 @@ def test_changed_inputs_only_fields_the_disease_model_uses() -> None:
 
 def model_row(score: int, age: int, inputs: dict[str, Any], row_id: int = 2) -> Any:
     """MODEL 행 흉내: input_snapshot은 실제 저장 모양 (inputs 12개 + model_inputs 12개)."""
-    snapshot = build_input_snapshot("MALE", age, inputs)
+    model_version = load_model(Disease.DIABETES).model_version
+    snapshot = build_input_snapshot("MALE", age, inputs, model_version=model_version)
     return SimpleNamespace(
         id=row_id,
         disease=Disease.DIABETES,
         method=PredictionMethod.MODEL,
         score=score,
         level=to_level(score),
-        model_version=load_model(Disease.DIABETES).model_version,
+        model_version=model_version,
         factors=[],
         input_snapshot=snapshot,
         created_at=datetime(2026, 12, 4, 1, 0, tzinfo=UTC),
@@ -174,7 +176,8 @@ BASE_INPUTS: dict[str, Any] = {
 
 def scored_row(age: int, inputs: dict[str, Any], row_id: int = 2) -> Any:
     model = load_model(Disease.DIABETES)
-    score = to_score(model.probability(build_input_snapshot("MALE", age, inputs)["model_inputs"]))
+    snapshot = build_input_snapshot("MALE", age, inputs, model_version=model.model_version)
+    score = to_score(model.probability(snapshot["model_inputs"]))
     return model_row(score, age, inputs, row_id)
 
 
@@ -215,14 +218,52 @@ def test_model_version_change_alone_is_same() -> None:
 
 
 def test_direction_uses_model_meaning_not_raw_code() -> None:
-    # 흡연 3(지금은 안 피움) → 1(매일): 코드는 줄었지만 위험은 오름 / 가족력 0 → 9(모름): 모델 입력은 둘 다 0
+    # 흡연 3(지금은 안 피움) → 1(매일): 코드는 줄었지만 위험은 오름
+    # 가족력 0 → 9(모름): v3까지는 모델 입력이 둘 다 0이라 NONE, v4부터는 모름이 "예" 비율이라 계수가 +면 UP
     previous = scored_row(45, BASE_INPUTS, row_id=1)
     after = {**BASE_INPUTS, "smoking_current": 1, "father_diabetes_history": 9}
     body = detail_of(scored_row(45, after), previous)
 
     directions = {item["feature"]: item["direction"] for item in body["changed_inputs"]}
-    smoking_up = load_model(Disease.DIABETES).coefficients["smoking_current"] > 0
-    assert directions == {"father_diabetes_history": "NONE", "smoking_current": "UP" if smoking_up else "DOWN"}
+    model = load_model(Disease.DIABETES)
+    smoking_up = model.coefficients["smoking_current"] > 0
+    unknown_up = unknown_family_as_rate(model.model_version) and model.coefficients["father_diabetes_history"] > 0
+    assert directions == {
+        "father_diabetes_history": "UP" if unknown_up else "NONE",
+        "smoking_current": "UP" if smoking_up else "DOWN",
+    }
+
+
+def test_old_v3_row_with_unknown_family_and_same_answers_is_same() -> None:
+    # v3 행은 가족력 모름(9)을 0으로 계산해 저장됨. 직전 응답도 그 행의 버전(v3) 규칙으로 다시 계산해야
+    # 답이 같을 때 SAME. 지금 규칙(v4, 모름 = "예" 비율)으로 바꾸면 응답이 같은데 높아짐, 낮아짐이 나옴
+    v3_model = dataclasses.replace(load_model(Disease.DIABETES), model_version="diabetes_risk:v3")
+    inputs = {
+        **BASE_INPUTS,
+        "father_diabetes_history": 9,
+        "mother_diabetes_history": 9,
+        "sibling_diabetes_history": 9,
+    }
+    snapshot = build_input_snapshot("MALE", 45, inputs, model_version="diabetes_risk:v3")
+    score = to_score(v3_model.probability(snapshot["model_inputs"]))
+
+    def v3_row(row_id: int) -> Any:
+        return SimpleNamespace(
+            id=row_id,
+            disease=Disease.DIABETES,
+            method=PredictionMethod.MODEL,
+            score=score,
+            level=to_level(score),
+            model_version="diabetes_risk:v3",
+            factors=[],
+            input_snapshot=snapshot,
+            created_at=datetime(2026, 12, 4, 1, row_id, tzinfo=UTC),
+        )
+
+    body = build_detail(v3_row(2), v3_row(1), model=v3_model)
+
+    assert body["previous"]["comparable_score"] == score
+    assert body["previous"]["change"] == "SAME"
 
 
 def test_heated_tobacco_change_is_shown_with_smoking_direction() -> None:

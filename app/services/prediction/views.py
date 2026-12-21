@@ -123,10 +123,16 @@ def find_changed_inputs(
     ]
 
 
-def model_inputs_of(snapshot: Mapping[str, Any], survey: Mapping[str, Any]) -> dict[str, int | float]:
-    """지금 행의 성별·나이 + 주어진 설문 값 → 모델 입력 (#271: 직전 응답을 지금 나이로 다시 계산할 때)."""
+def model_inputs_of(
+    snapshot: Mapping[str, Any], survey: Mapping[str, Any], model_version: str | None
+) -> dict[str, int | float]:
+    """지금 행의 성별·나이 + 주어진 설문 값 → 모델 입력 (#271: 직전 응답을 지금 나이로 다시 계산할 때).
+
+    model_version = 지금 행의 모델 버전. 가족력 모름(9)을 그 버전 규칙으로 바꿔야(v3까지 0, v4부터 "예" 비율)
+    저장된 점수와 같은 계산이 되어, 응답이 같을 때 높아짐, 낮아짐이 나오지 않음.
+    """
     current = snapshot["model_inputs"]
-    return to_model_inputs(int(current["sex"]), int(current["age"]), survey)
+    return to_model_inputs(int(current["sex"]), int(current["age"]), survey, model_version)
 
 
 def direction_of(difference: float) -> str:
@@ -151,12 +157,14 @@ def compare_with_previous(
         return None, None, [None] * len(changed)
     try:
         before_survey = dict(previous.input_snapshot["inputs"])
-        base_inputs = model_inputs_of(row.input_snapshot, before_survey)
+        base_inputs = model_inputs_of(row.input_snapshot, before_survey, row.model_version)
         base_probability = model.probability(base_inputs)
         comparable_score = to_score(base_probability)
         directions: list[str | None] = []
         for item in changed:
-            swapped = model_inputs_of(row.input_snapshot, {**before_survey, item["feature"]: item["after"]})
+            swapped = model_inputs_of(
+                row.input_snapshot, {**before_survey, item["feature"]: item["after"]}, row.model_version
+            )
             directions.append(direction_of(model.probability(swapped) - base_probability))
     except (KeyError, TypeError, ValueError):
         return None, None, [None] * len(changed)
