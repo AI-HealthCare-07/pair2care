@@ -47,7 +47,8 @@ _REFERENCE = re.compile(r"[<>≤≥]=?\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*[~～\-�
 _AFTER_MEAL = re.compile(r"식\s*후\s*(?:\d+\s*(?:시간|분)\s*)?혈\s*당")
 _DATE = re.compile(r"(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})")
 _PREVIOUS_COLUMN = re.compile(r"(?:이전|지난|과거)(?:검사|검진)?(?:결과|수치)")
-_CORRECTED = re.compile("정정|취소|수정|변경")
+# "수정", "변경"은 소견란("생활습관 수정 권고")에도 나와서 뒤에 "발급"이 붙을 때만 봄
+_CORRECTED = re.compile(r"정정|취소|(?:정\s*정|수\s*정|변\s*경)\s*발\s*급")
 
 _KIND_OF: Final[dict[str, str]] = {
     **{label.lower(): field for field, labels in LABELS.items() for label in labels},
@@ -100,8 +101,9 @@ def _candidate_count(kind: str, rest: str) -> int:
 
 def _has_previous_column(lines: list[str]) -> bool:
     """이전 결과 열이 있는 종합검진 표. 숫자가 둘인 게 정상이라 후보 수로 의심하지 않음 (정정, 취소 문서는 제외)."""
-    text = "".join("".join(lines).split())
-    return bool(_PREVIOUS_COLUMN.search(text)) and not _CORRECTED.search(text)
+    text = "\n".join(lines)
+    # 정정 표시는 공백을 둔 채로 찾음 : 붙이면 "판정 정상"이 "판정정상"이 돼서 "정정"에 걸림
+    return bool(_PREVIOUS_COLUMN.search("".join(text.split()))) and not _CORRECTED.search(text)
 
 
 def extract(lines: list[str]) -> Values:

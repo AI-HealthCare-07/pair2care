@@ -179,6 +179,11 @@ class PipelineTests(IsolatedAsyncioTestCase):
             (["수축기혈압 139 취소 수축기혈압 116"], {"systolic_bp"}),  # 같은 이름이 한 줄에 두 번
             ([header, "공복혈당 87 93 70~99"], set()),  # 이전 결과 열이 있는 종합검진 표
             (["정정 발급", header, "공복혈당 87 93 70~99"], {"fasting_glucose"}),
+            (["수정 발급", header, "공복혈당 87 93 70~99"], {"fasting_glucose"}),
+            (["정 정 발 급", header, "공복혈당 87 93 70~99"], {"fasting_glucose"}),  # 글자를 띄운 제목
+            ([header, "공복혈당 87 93 70~99", "소견 : 생활습관 수정 권고"], set()),  # 소견란 말은 정정 문서가 아님
+            ([header, "공복혈당 87 93 70~99", "소견 : 약 변경은 의사와 상의"], set()),
+            ([header, "공복혈당 87 93 70~99", "종합판정 정상"], set()),  # 붙여 읽으면 "판정정상"
         ]
         for lines, expected in cases:
             with self.subTest(lines=lines):
