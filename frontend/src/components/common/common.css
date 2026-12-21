@@ -227,6 +227,27 @@ button.ui-row__body { cursor: pointer; }
 .ui-check__label { flex: 1; min-width: 0; font-size: 18px; line-height: 27px; color: var(--color-text); }
 .ui-check--strong .ui-check__label { font-weight: 700; }
 
+/* ───── Switch ───── (글자 왼쪽, 토글 오른쪽. 끔 색은 흰 바탕과 3:1 이상) */
+.ui-switch { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 44px; cursor: pointer; }
+.ui-switch:has(.ui-check__input:disabled) { cursor: default; }
+.ui-switch__track { position: relative; flex-shrink: 0; width: 52px; height: 32px; border-radius: 16px; background: #868ca8; transition: background 0.15s; }
+.ui-switch__track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.ui-check__input:checked + .ui-switch__track { background: var(--color-primary); }
+.ui-check__input:checked + .ui-switch__track::after { transform: translateX(20px); }
+.ui-check__input:disabled + .ui-switch__track { opacity: 0.4; }
+.ui-check__input:focus-visible + .ui-switch__track { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .ui-switch__track, .ui-switch__track::after { transition: none; } }
+
 /* ───── Select ───── (Figma "Select": 56px, 반경 12px, 테두리 1.5px, 왼쪽 16px·오른쪽 12px) */
 .ui-select { position: relative; min-width: 0; }
 .ui-select__control {
