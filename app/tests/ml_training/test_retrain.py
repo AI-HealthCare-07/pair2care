@@ -215,7 +215,16 @@ def make_bias_summary(
     """check_input_drift.py --summary와 같은 모양의 가짜 집계 (한 질환). 숫자는 가상 값."""
     return {
         "run_date": "2026-12-10",
-        "diseases": [{"disease": disease, "model_version": "v2", "n_all": 400, "n_paired": n_paired, "inputs": inputs}],
+        "diseases": [
+            # 버전은 아래 재학습 테스트의 지금 모델(make_run_spec)과 같게: 다르면 판단 불가 (VERSION_MISMATCH)
+            {
+                "disease": disease,
+                "model_version": "diabetes_risk:v2",
+                "n_all": 400,
+                "n_paired": n_paired,
+                "inputs": inputs,
+            }
+        ],
     }
 
 
@@ -284,6 +293,21 @@ def test_selection_bias_undecided_when_paired_count_differs() -> None:
     check = check_selection_bias(summary, DISEASES["diabetes"], n_paired=121)
 
     assert check.status is BiasStatus.COUNT_MISMATCH
+
+
+def test_selection_bias_undecided_when_summary_model_version_differs() -> None:
+    # 쌍 CSV는 내보낸 서버의 변환 규칙을 따름 (v3 서버는 가족력 모름 = 0, v4부터 "예" 비율).
+    # 같은 실행에서 쓴 집계의 모델 버전이 지금 모델과 다르면 다른 규칙의 입력이라 판단 불가 (#564 CodeRabbit 리뷰)
+    summary = make_bias_summary({"age": {"smd": 0.0, "is_used": True}})
+    summary["diseases"][0]["model_version"] = "diabetes_risk:v3"
+
+    check = check_selection_bias(summary, DISEASES["diabetes"], n_paired=120, model_version="diabetes_risk:v4")
+    assert check.status is BiasStatus.VERSION_MISMATCH
+    assert check.judgement is Judgement.UNDECIDED
+
+    summary["diseases"][0]["model_version"] = "diabetes_risk:v4"
+    same = check_selection_bias(summary, DISEASES["diabetes"], n_paired=120, model_version="diabetes_risk:v4")
+    assert same.status is BiasStatus.OK
 
 
 def test_selection_bias_judgement_passes_only_without_bias() -> None:

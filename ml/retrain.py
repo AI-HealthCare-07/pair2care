@@ -182,6 +182,7 @@ class BiasStatus(StrEnum):
     NO_DISEASE = "no_disease"  # 결과에 이 질환이 없음 → 판단 불가
     TOO_FEW_PAIRED = "too_few_paired"  # 쌍 있는 사람 30명 미만이라 숫자 없음 → 판단 불가
     COUNT_MISMATCH = "count_mismatch"  # 쌍 있는 사람 수가 이번 CSV와 다름 → 판단 불가
+    VERSION_MISMATCH = "version_mismatch"  # 집계(= 쌍 CSV)를 만든 서버 모델 버전이 지금 모델과 다름 → 판단 불가
 
 
 @dataclass(frozen=True)
@@ -202,16 +203,22 @@ def read_selection_bias(path: Path | None) -> dict[str, Any] | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def check_selection_bias(summary: Mapping[str, Any] | None, cfg: DiseaseConfig, n_paired: int) -> SelectionBiasCheck:
+def check_selection_bias(
+    summary: Mapping[str, Any] | None, cfg: DiseaseConfig, n_paired: int, model_version: str | None = None
+) -> SelectionBiasCheck:
     """쌍 있는 사람이 전체 사용자와 입력이 다른지. 모델이 안 쓰는 입력, SMD가 없는 입력은 뺌 (check_input_drift.py와 같음).
 
     n_paired는 이번 쌍 CSV에서 이 질환의 사람 수. 집계와 다르면 다른 시점 결과라 판단 불가.
+    model_version은 지금 모델 버전. 쌍 CSV는 내보낸 서버의 변환 규칙을 따라서(v3 서버는 가족력 모름 = 0, v4부터 "예" 비율),
+    같은 실행에서 쓴 집계의 모델 버전이 다르면 다른 규칙의 입력이라 판단 불가. None이면 버전을 보지 않음.
     """
     if summary is None:
         return SelectionBiasCheck(BiasStatus.NO_FILE)
     group = next((g for g in summary.get("diseases", []) if g.get("disease") == cfg.code), None)
     if group is None:
         return SelectionBiasCheck(BiasStatus.NO_DISEASE)
+    if model_version is not None and group.get("model_version") != model_version:
+        return SelectionBiasCheck(BiasStatus.VERSION_MISMATCH)
     if group.get("inputs") is None:
         return SelectionBiasCheck(BiasStatus.TOO_FEW_PAIRED)
     if group.get("n_paired") != n_paired:
@@ -1527,7 +1534,9 @@ def run_update_selection(
     rows, duplicates = drop_duplicate_pairs(rows)
     data = select_pairs(rows, cfg)
     counts = count_persons(data.person, data.y)
-    bias = check_selection_bias(bias_summary, cfg, n_paired=raw_persons)
+    bias = check_selection_bias(
+        bias_summary, cfg, n_paired=raw_persons, model_version=str(current_spec["model_version"])
+    )
     # 사람이 MIN_RECORD_PERSONS(30)명 미만이면 다시 뽑지 않고 빈 회차도 세지 않음 → 아래에서 사람 부족으로만 미룸.
     # 0명이면 다시 뽑을 수 없고(빈 배열 에러), 적으면 빈 회차 수가 한 사람의 정답 모양(0과 1이 섞였는지)을 드러냄 (#355 리뷰).
     # 30명 미만이면 위험, 정상 각 100명도 안 되니 판정은 같음
