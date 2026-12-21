@@ -1,7 +1,8 @@
 // 가짜 모드 짝꿍 데이터 (api.md 8-2~8-6). 새로고침하면 처음으로 돌아감
 // 시연용 초대 링크 : /invite/demo (받을 수 있음), /invite/used (이미 쓴 초대), /invite/expired (만료)
+// 메일 링크 : /invite#t=demo (받을 수 있음). 이메일 초대 거절 응답 : 내 이메일(users.ts MOCK_ME)이면 409
 import { ApiError } from './client'
-import type { CreatedInvite, InvitePreview, Pair, PairPartner } from './pairs'
+import type { CreatedInvite, InvitePreview, Pair, PairPartner, ReceivedInvite } from './pairs'
 
 const DAY = 24 * 60 * 60 * 1000
 const iso = (time: number) => new Date(time).toISOString()
@@ -23,9 +24,22 @@ export function partnerNickname(userId: number): string | null {
   return pairs.find((pair) => pair.status === 'ACCEPTED' && pair.partner?.user_id === userId)?.partner?.nickname ?? null
 }
 
-export function createInvite(): CreatedInvite {
+function checkInviteLimit() {
   if (pairs.filter((pair) => pair.status === 'PENDING').length >= 5)
     throw new ApiError(409, '보낸 초대가 많아요. 안 쓰는 초대를 먼저 취소해 주세요.')
+}
+
+export function createEmailInvite(email: string): CreatedInvite {
+  if (email.toLowerCase() === 'demo@example.com') throw new ApiError(409, '내 이메일로는 초대할 수 없어요.')
+  checkInviteLimit()
+  const pair_id = Math.max(0, ...pairs.map((pair) => pair.pair_id)) + 1
+  const created_at = iso(Date.now())
+  pairs.push({ pair_id, status: 'PENDING', partner: null, invite_url: null, created_at })
+  return { pair_id, invite_code: null, invite_url: `${window.location.origin}/invite#t=mock`, status: 'PENDING', created_at }
+}
+
+export function createInvite(): CreatedInvite {
+  checkInviteLimit()
   const code = crypto.randomUUID().replace(/-/g, '')
   const pair_id = Math.max(0, ...pairs.map((pair) => pair.pair_id)) + 1
   const created_at = iso(Date.now())
@@ -36,14 +50,16 @@ export function createInvite(): CreatedInvite {
   return { pair_id, invite_code: code, invite_url: inviteUrl(code), status: 'PENDING', created_at }
 }
 
-export function readInvite(code: string): InvitePreview {
-  const invite = invites[code]
+const findInvite = (received: ReceivedInvite) => invites['token' in received ? received.token : received.code]
+
+export function readInvite(received: ReceivedInvite): InvitePreview {
+  const invite = findInvite(received)
   if (!invite) throw new ApiError(404, '초대를 찾을 수 없어요.')
   return { requester_nickname: invite.requester.nickname, status: invite.status, expires_at: iso(invite.createdAt + 7 * DAY) }
 }
 
-export function acceptInvite(code: string): { pair_id: number; partner: PairPartner } {
-  const invite = invites[code]
+export function acceptInvite(received: ReceivedInvite): { pair_id: number; partner: PairPartner } {
+  const invite = findInvite(received)
   if (!invite) throw new ApiError(404, '초대를 찾을 수 없어요.')
   if (invite.status === 'EXPIRED') throw new ApiError(410, '초대 링크가 만료됐어요. 새 링크를 받아 주세요.')
   if (invite.status !== 'PENDING') throw new ApiError(409, '이미 사용된 초대예요.')

@@ -5,6 +5,7 @@ import { afterLoginPath, fromState, guardRedirect } from './redirect'
 describe('afterLoginPath', () => {
   it('원래 주소가 있으면 거기로 (쿼리 포함)', () => {
     expect(afterLoginPath('/records/meals?date=2026-11-25', true)).toBe('/records/meals?date=2026-11-25')
+    expect(afterLoginPath('/invite#t=Q2w', true)).toBe('/invite#t=Q2w') // 초대 메일 링크의 토큰
   })
 
   it('없으면 설문 여부로 홈 / 설문', () => {

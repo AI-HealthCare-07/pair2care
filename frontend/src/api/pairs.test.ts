@@ -1,6 +1,36 @@
-import { describe, expect, it } from 'vitest'
-import { ApiError } from './client'
-import { isFinalAcceptError, isPairStatusChanged } from './pairs'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, apiFetch } from './client'
+import { acceptInvite, createEmailInvite, isFinalAcceptError, isPairStatusChanged, readInvite } from './pairs'
+
+vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<typeof import('./client')>()), apiFetch: vi.fn() }))
+
+beforeEach(() => vi.mocked(apiFetch).mockReset().mockImplementation(async () => new Response('{}', { status: 200 })))
+
+describe('이메일 초대 요청 (8-2, 8-3b, 8-4b)', () => {
+  const signal = new AbortController().signal
+  const call = () => vi.mocked(apiFetch).mock.calls[0]
+
+  it('초대 만들기는 이메일을 본문으로 보냄', async () => {
+    await createEmailInvite('friend@example.com')
+    expect(call()).toEqual(['/pairs/invites', { method: 'POST', body: '{"email":"friend@example.com"}' }])
+  })
+
+  it('메일 토큰은 주소가 아니라 본문으로 보냄', async () => {
+    await readInvite({ token: 'Q2w' }, signal)
+    expect(call()).toEqual(['/pairs/invites/preview', { method: 'POST', body: '{"token":"Q2w"}', signal }])
+    vi.mocked(apiFetch).mockClear()
+    await acceptInvite({ token: 'Q2w' })
+    expect(call()).toEqual(['/pairs/invites/accept', { method: 'POST', body: '{"token":"Q2w"}' }])
+  })
+
+  it('공유 링크 코드는 지금처럼 주소로 보냄', async () => {
+    await readInvite({ code: 'Xk3' }, signal)
+    expect(call()).toEqual(['/pairs/invites/Xk3', { signal }])
+    vi.mocked(apiFetch).mockClear()
+    await acceptInvite({ code: 'Xk3' })
+    expect(call()).toEqual(['/pairs/invites/Xk3/accept', { method: 'POST' }])
+  })
+})
 
 describe('isFinalAcceptError (수락 연타 막기)', () => {
   it('다시 눌러도 같은 실패면 true : 내 초대 400, 없음 404, 이미 사용 409, 만료 410', () => {

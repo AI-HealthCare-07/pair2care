@@ -63,6 +63,7 @@ export const router = createBrowserRouter([
           { path: '/games/:gameId?', element: <GamesPage /> },   // S-28 미니게임 (홈에서 들어감, 하단 탭 없음)
           { path: '/chat', element: <ChatPage /> },   // 건강 도우미 챗봇 (탭 화면 오른쪽 아래 버튼에서, 하단 탭 없음, 12/11)
           { path: '/invite/:code', element: <InvitePage /> },   // S-16 초대 링크를 연 사람 (M17, 하단 탭 없음, 로그인 뒤 돌아옴)
+          { path: '/invite', element: <InvitePage /> },   // S-16 초대 메일의 링크 /invite#t=토큰 (api.md 8-3b, 8-4b)
           { element: <TabLayout />,
             children: [
               { path: '/home', element: <HomePage /> },

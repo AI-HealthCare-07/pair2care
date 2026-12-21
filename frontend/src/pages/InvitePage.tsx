@@ -1,13 +1,14 @@
 // frontend/src/pages/InvitePage.tsx
 // 초대 링크를 연 사람의 화면 S-16 (Figma M17, api.md 8-3 미리보기, 8-4 수락) (12/4)
+//  - 초대 메일의 링크(/invite#t=토큰)도 이 화면. 초대받은 이메일로 가입한 계정에서만 보임 (8-3b, 8-4b) (12/21)
 //  - 로그인해야 들어옴. 로그인 안 했으면 로그인 뒤 이 주소로 돌아옴 (RequireAuth)
 //  - 거절 버튼은 따로 없음 (8-4 : 링크를 무시하면 됨). "다음에 할게요"는 홈으로
 //  - 이미 쓴 초대, 만료된 초대는 미리보기 status로 바로 알려 줌. 수락 중 서버 409, 410 문구는 그대로 보여 줌
 //  - 다시 눌러도 같은 실패(내 초대 400, 404, 409, 410)면 수락 버튼을 없앰 (연타 막기, 4주차 멘토링 13번)
-import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
-import { clearPendingInvite } from '../auth/pendingInvite'
+import { clearPendingInvite, inviteTokenFromHash } from '../auth/pendingInvite'
 import { acceptInvite, isFinalAcceptError, isPairChallengeEnabled, isPairEnabled, readInvite, type InvitePreview, type PairPartner } from '../api/pairs'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
@@ -30,14 +31,21 @@ const CLOSED_TEXT: Partial<Record<InvitePreview['status'], string>> = {
 }
 
 export default function InvitePage() {
-  const { code = '' } = useParams()
+  const { code } = useParams()
+  const { hash } = useLocation()
+  // 토큰이 없거나 모양이 깨진 메일 링크는 빈 값 → 서버에 묻지 않고 없는 초대로 안내
+  const token = code === undefined ? (inviteTokenFromHash(hash) ?? '') : undefined
   // 코드가 바뀌면 화면 상태를 통째로 새로 시작 (앞 초대의 이름과 수락 버튼이 남지 않게, 앞 수락 결과는 버려짐, #283 CodeRabbit)
-  return <Invite key={code} code={code} />
+  return <Invite key={code ?? `#${token}`} code={code} token={token} />
 }
 
-function Invite({ code }: { code: string }) {
+const NOT_FOUND_TEXT = '없는 초대 링크예요. 주소를 다시 확인해 주세요.'
+const EMAIL_NOT_FOUND_TEXT = '초대를 찾을 수 없어요. 초대받은 이메일로 가입한 계정인지 확인해 주세요.'
+
+function Invite({ code, token }: { code?: string; token?: string }) {
   const navigate = useNavigate()
-  const [view, setView] = useState<View>({ kind: 'loading' })
+  const received = useMemo(() => (code !== undefined ? { code } : { token: token ?? '' }), [code, token])
+  const [view, setView] = useState<View>(token === '' ? { kind: 'error', message: NOT_FOUND_TEXT, retryable: false } : { kind: 'loading' })
   const [accepting, setAccepting] = useState(false)
   const [acceptError, setAcceptError] = useState<string | null>(null)
   const [acceptClosed, setAcceptClosed] = useState(false) // 다시 눌러도 같은 실패면 true → 버튼 없앰
@@ -52,9 +60,9 @@ function Invite({ code }: { code: string }) {
   }, [])
 
   useEffect(() => {
-    if (!isPairEnabled) return
+    if (!isPairEnabled || token === '') return
     const controller = new AbortController()
-    readInvite(code, controller.signal)
+    readInvite(received, controller.signal)
       .then((invite) => {
         if (controller.signal.aborted) return
         // 초대를 봤으니 S-09의 "짝꿍 초대가 와 있어요" 카드는 더 안 띄움 (pendingInvite.ts)
@@ -68,12 +76,12 @@ function Invite({ code }: { code: string }) {
         if (notFound) clearPendingInvite() // 없는 초대는 다시 열어도 같아서 지움
         setView({
           kind: 'error',
-          message: notFound ? '없는 초대 링크예요. 주소를 다시 확인해 주세요.' : errorText(problem, '초대를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'),
+          message: notFound ? (token ? EMAIL_NOT_FOUND_TEXT : NOT_FOUND_TEXT) : errorText(problem, '초대를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'),
           retryable: !notFound,
         })
       })
     return () => controller.abort()
-  }, [code, loadKey])
+  }, [received, token, loadKey])
 
   function retryLoad() {
     setView({ kind: 'loading' })
@@ -85,7 +93,7 @@ function Invite({ code }: { code: string }) {
     setAccepting(true)
     setAcceptError(null)
     try {
-      const { partner } = await acceptInvite(code)
+      const { partner } = await acceptInvite(received)
       if (mounted.current) setView({ kind: 'accepted', partner })
     } catch (problem) {
       if (!mounted.current) return
