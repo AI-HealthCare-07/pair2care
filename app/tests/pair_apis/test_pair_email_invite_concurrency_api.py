@@ -137,10 +137,11 @@ class TestPairEmailInviteConcurrency(TruncationTestCase):
             target = await self.login(invitee, "race-to@example.com")
             with (
                 patch.object(config, "FRONTEND_BASE_URL", TEST_FRONTEND_BASE_URL),
-                patch("app.services.pairs.send_mail", AsyncMock()),
+                patch("app.services.pairs.send_mail", AsyncMock()) as mail,
             ):
                 created = (await inviter.post(INVITES_URL, json={"email": "race-to@example.com"})).json()
-            token = created["invite_url"].split("#t=", 1)[1]
+            assert mail.await_args is not None
+            token = mail.await_args.kwargs["body"].split("#t=", 1)[1].split()[0]
             responses = await asyncio.gather(
                 invitee.post(ACCEPT_URL, json={"token": token}), invitee.post(ACCEPT_URL, json={"token": token})
             )

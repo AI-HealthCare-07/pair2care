@@ -16,6 +16,10 @@ describe('nextActions', () => {
     })
   })
 
+  it('영양소 건강 정보 답 뒤에도 오늘의 한 가지 꼬리 질문 ("나트륨을 줄이려면?", 12/21 QA)', () => {
+    expect(nextActions({ holdReason: null, tools: ['nutrient_guide'] })).toEqual({ links: [], followUps: [DAILY_ACTION_QUESTION] })
+  })
+
   it('오늘의 한 가지를 이미 답했으면 같은 질문을 다시 권하지 않음', () => {
     expect(nextActions({ holdReason: null, tools: ['record_review', 'daily_action'] }).followUps).toEqual([])
   })

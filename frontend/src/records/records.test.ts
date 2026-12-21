@@ -18,8 +18,10 @@ import {
   chartLines,
   chartTicks,
   dayPosition,
+  isTodayKst,
   logTimeLabel,
   nowInSeoulInput,
+  recentRange,
   RECORD_CARD_ID,
   tabScrollStep,
   toRecordCard,
@@ -215,5 +217,26 @@ describe('tabScrollStep (기록 항목 탭 ‹ › 버튼, 12/15 팀 의견)', (
 describe('toRecordCard (맨 위 카드 "○○ 기록 보기" → 아래 기록 카드로, 12/15 성은 배포 점검)', () => {
   it('같은 주소에 기록 카드 id를 hash로 붙임 (ScrollRestoration이 그 카드로 내려감)', () => {
     expect(toRecordCard('/records/blood-glucose')).toEqual({ pathname: '/records/blood-glucose', hash: `#${RECORD_CARD_ID}` })
+  })
+})
+
+describe('isTodayKst', () => {
+  const today = '2027-01-01'
+
+  it('자정 직전과 자정을 서울 날짜로 구분함', () => {
+    expect(isTodayKst('2026-12-31T14:59:59.999Z', today)).toBe(false)
+    expect(isTodayKst('2026-12-31T15:00:00Z', today)).toBe(true)
+    expect(isTodayKst('2027-01-01T23:59:59+09:00', today)).toBe(true)
+    expect(isTodayKst('2027-01-02T00:00:00+09:00', today)).toBe(false)
+  })
+
+  it('해가 바뀌어도 조회 기간은 오늘을 포함한 14일임', () => {
+    expect(recentRange(today)).toEqual({ from: '2026-12-19', to: today })
+  })
+
+  it('그래프의 날짜는 이미 서울 기준이므로 그대로 비교함', () => {
+    expect(isTodayKst('2026-12-31', today)).toBe(false)
+    expect(isTodayKst(today, today)).toBe(true)
+    expect(isTodayKst('2027-01-02', today)).toBe(false)
   })
 })

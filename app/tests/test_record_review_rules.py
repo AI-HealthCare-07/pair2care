@@ -181,6 +181,24 @@ def test_facts_compare_last_week_without_condition() -> None:
     assert facts["vs_last_week"] == {"STEPS": {"average": {"direction": "UP", "difference": 1000.0}}}
 
 
+def test_facts_say_which_types_had_nothing_to_compare() -> None:
+    # 월요일에 "지난주보다 혈압 좋아졌어?" : 지난주 같은 요일까지 혈압이 없으면 비교를 조용히 빼지 않고 한 문장으로 알림 (12/21 운영 확인)
+    last = [log(HealthLogType.STEPS, 23, "5000"), log(HealthLogType.CONDITION, 23, "0")]
+    facts = review_facts(this_week_rows(), last, THIS_MONDAY, TODAY, "this_week", None).facts
+
+    # 걸음 수는 비교됨, 컨디션은 원래 비교 안 함. not_counted라 LLM은 안 보고 서버가 답 끝에 그대로 붙임
+    assert facts["not_counted"] == ["지난주 같은 요일까지는 혈압 기록이 없어서 비교할 수 없어요."]
+
+
+def test_facts_not_compared_note_for_last_week_and_absent_when_all_compared() -> None:
+    rows = [log(HealthLogType.BLOOD_PRESSURE, 30, "128", "82"), log(HealthLogType.STEPS, 30, "6000")]
+    last_week = review_facts(rows, [], THIS_MONDAY, TODAY, "last_week", None).facts
+    assert last_week["not_counted"] == ["그 전 주는 혈압, 걸음 수 기록이 없어서 비교할 수 없어요."]
+
+    both = [log(HealthLogType.BLOOD_PRESSURE, 23, "130", "84"), log(HealthLogType.STEPS, 23, "5000")]
+    assert "not_counted" not in review_facts(rows, both, THIS_MONDAY, TODAY, "this_week", None).facts
+
+
 def test_facts_glucose_alert_counts_match_record_screen() -> None:
     # 기록 화면(#349 recordTypes.ts)과 같은 기준 : 300 이상, 70 미만
     rows = [

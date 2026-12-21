@@ -65,12 +65,14 @@ export const fromFood = (f: Food): Choice => ({
  */
 export function selectedChoice(
   userChoice: Choice | null,
-  meal: Pick<MealDetail, 'food' | 'candidates'>,
+  meal: Pick<MealDetail, 'food' | 'candidates' | 'nutrients' | 'portion'>,
 ): Choice | null {
   if (userChoice) return userChoice
   const { food } = meal
   if (!food) return null
   const hit = meal.candidates?.find((c) => c.food_id === food.id)
   if (hit) return fromCandidate(hit)
-  return { food_id: food.id, label: foodName(food), serving_size: food.serving_size, serving_unit: food.serving_unit, kcal: null }
+  // 후보 밖에서 고른 음식은 응답에 1인분 kcal이 없어, 저장된 kcal(1인분 × 인분)을 인분으로 나눔
+  const kcal = meal.nutrients?.kcal == null ? null : meal.nutrients.kcal / meal.portion
+  return { food_id: food.id, label: foodName(food), serving_size: food.serving_size, serving_unit: food.serving_unit, kcal }
 }

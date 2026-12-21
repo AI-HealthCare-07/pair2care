@@ -3,6 +3,7 @@
 // 라이브러리 없이 SVG polyline 하나: 값 개수가 적고(2주) 상호작용이 없어서 충분함
 // 왼쪽 세로축 숫자(최댓값·가운데·최솟값)와 연한 가로선: 숫자 없이는 10 떨어진 것도 평평해 보여서 (11/30 현영 데모 점검 6번)
 
+import { TODAY_AVERAGE } from '../../records/labels'
 import { chartLines, chartTicks, type ChartPoint } from '../../records/recordView'
 
 const WIDTH = 300
@@ -12,10 +13,11 @@ const PAD = 8 // chartLines 기본 여백과 같음 (가로선·숫자 위치를
 interface Props {
   series: { label: string; points: ChartPoint[] }[]
   summary: string // 스크린리더용 한 줄 ("최근 2주 혈압 기록 5개, 마지막 132/84 mmHg")
+  todayAverage?: string
   unusualNote?: string // 빨간 점 설명 + 날짜와 값 (화면에도, 화면 읽기에도 보임)
 }
 
-export default function RecordChart({ series, summary, unusualNote }: Props) {
+export default function RecordChart({ series, summary, todayAverage, unusualNote }: Props) {
   const lines = chartLines(
     series.map((line) => line.points),
     WIDTH,
@@ -46,6 +48,7 @@ export default function RecordChart({ series, summary, unusualNote }: Props) {
           ))}
         </div>
         <div className="record-chart__canvas">
+          {todayAverage && <div className="record-chart__today-guide" aria-hidden="true" style={{ right: `${(PAD / WIDTH) * 100}%` }} />}
           <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={summary} preserveAspectRatio="none">
             {ticks.length > 0 &&
               gridYs.map((y) => <line key={y} x1={0} y1={y} x2={WIDTH} y2={y} className="record-chart__grid" />)}
@@ -56,8 +59,15 @@ export default function RecordChart({ series, summary, unusualNote }: Props) {
                     preserveAspectRatio="none"이라 circle은 타원으로 늘어나서, 길이 0인 선의 둥근 끝(non-scaling-stroke)으로 그림 */}
                 {points.split(' ').filter(Boolean).map((xy, j) => {
                   const [x, y] = xy.split(',')
-                  const mark = series[i].points[j]?.flag !== undefined ? 'record-chart__dot-mark is-unusual' : 'record-chart__dot-mark'
-                  return <line key={xy} x1={x} y1={y} x2={x} y2={y} className={mark} />
+                  const point = series[i].points[j]
+                  const mark = point.flag !== undefined ? 'record-chart__dot-mark is-unusual' : 'record-chart__dot-mark'
+                  const coords = { x1: x, y1: y, x2: x, y2: y }
+                  return point.isToday ? (
+                    <g key={xy} className="record-chart__today">
+                      <line {...coords} className="record-chart__dot-mark record-chart__ring" />
+                      <line {...coords} className={mark} />
+                    </g>
+                  ) : <line key={xy} {...coords} className={mark} />
                 })}
               </g>
             ))}
@@ -75,14 +85,17 @@ export default function RecordChart({ series, summary, unusualNote }: Props) {
         </div>
       </div>
       {unusualNote && <p className="record-chart__note">{unusualNote}</p>}
-      {series.length > 1 && (
+      {(series.length > 1 || todayAverage) && (
         <figcaption className="record-chart__legend">
-          {series.map((line, i) => (
+          {series.length > 1 && series.map((line, i) => (
             <span key={line.label}>
               <i className={`record-chart__dot record-chart__dot--${i}`} aria-hidden="true" />
               {line.label}
             </span>
           ))}
+          {todayAverage && (
+            <span className="record-chart__today-average">{TODAY_AVERAGE} <strong>{todayAverage}</strong></span>
+          )}
         </figcaption>
       )}
     </figure>

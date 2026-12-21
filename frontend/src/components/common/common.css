@@ -113,7 +113,8 @@
   line-height: 27px;
 }
 
-.ui-field__input::placeholder { color: var(--color-muted); }
+/* 입력한 글자와 헷갈리지 않게 연하게. 흰 바탕 대비 4.5:1을 지키는 가장 연한 쪽 (12/21 QA) */
+.ui-field__input::placeholder { color: #6f7594; opacity: 1; }
 /* iOS Safari는 날짜 칸에 자체 최소 폭을 줘서 width 100%를 넘어 화면 밖으로 삐져나감 (12/8 챌린지 만들기에서 확인)
    → 기본 모양을 끄고 최소 폭 0, 글자는 다른 칸처럼 왼쪽 */
 .ui-field__input[type='date'],
@@ -139,7 +140,8 @@
 .ui-field__toggle[aria-pressed='true'] { color: var(--color-primary); }
 .ui-field__toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .ui-field__input.has-error { border-color: var(--ui-error, #b3261e); }
-.ui-field__note { margin: 6px 0 0; font-size: 15px; line-height: 22px; color: var(--color-muted); }
+.ui-field__note { margin: 8px 0 0; font-size: 15px; line-height: 22px; color: var(--color-muted); white-space: pre-line; } /* 안내 글의 \n에서 줄 바꿈 */
+.ui-field .ui-field__note { margin-top: 8px; } /* 화면 CSS(.pair-page p { margin: 0 } 등)가 입력칸과의 간격을 지우지 않게 */
 .ui-field__note.is-error { color: var(--ui-error, #b3261e); }
 
 /* ───── ChallengeRow ───── */
@@ -226,6 +228,27 @@ button.ui-row__body { cursor: pointer; }
 .ui-check__input:focus-visible + .ui-check__box { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .ui-check__label { flex: 1; min-width: 0; font-size: 18px; line-height: 27px; color: var(--color-text); }
 .ui-check--strong .ui-check__label { font-weight: 700; }
+
+/* ───── Switch ───── (글자 왼쪽, 토글 오른쪽. 끔 색은 흰 바탕과 3:1 이상) */
+.ui-switch { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 44px; cursor: pointer; }
+.ui-switch:has(.ui-check__input:disabled) { cursor: default; }
+.ui-switch__track { position: relative; flex-shrink: 0; width: 52px; height: 32px; border-radius: 16px; background: #868ca8; transition: background 0.15s; }
+.ui-switch__track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.ui-check__input:checked + .ui-switch__track { background: var(--color-primary); }
+.ui-check__input:checked + .ui-switch__track::after { transform: translateX(20px); }
+.ui-check__input:disabled + .ui-switch__track { opacity: 0.4; }
+.ui-check__input:focus-visible + .ui-switch__track { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .ui-switch__track, .ui-switch__track::after { transition: none; } }
 
 /* ───── Select ───── (Figma "Select": 56px, 반경 12px, 테두리 1.5px, 왼쪽 16px·오른쪽 12px) */
 .ui-select { position: relative; min-width: 0; }

@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { logout } from '../api/auth'
+import { clearSentInvites } from '../pair/sentInvites'
 import { getLatestCheckup, type CheckupRecord } from '../api/checkups'
 import { ApiError } from '../api/client'
 import { getConsents, saveConsent } from '../api/consents'
@@ -14,11 +15,11 @@ import { TERMS_TEXT } from '../auth/termsText'
 import { useAuth } from '../auth/useAuth'
 import { ShieldIcon } from '../components/common/Icons'
 import Button from '../components/common/Button'
-import Checkbox from '../components/common/Checkbox'
 import HomeScreenGuide from '../components/common/HomeScreenGuide'
+import Switch from '../components/common/Switch'
 import { checkupValueTexts } from '../checkup/checkupFields'
 import { needsHomeScreenHere, needsSafariFirst } from '../notifications/homeScreen'
-import { currentSubscription, disablePush, enablePush, isPushSupported } from '../notifications/push'
+import { currentSubscription, disablePush, enablePush, isPushSupported, pushState } from '../notifications/push'
 import ReminderSetting from '../notifications/ReminderSetting'
 import { canInstall, promptInstall, subscribeInstall } from '../notifications/install'
 import { profileAnswers, profileSummary } from '../survey/profileSummary'
@@ -27,9 +28,9 @@ import '../components/home/home.css'
 type PushNotice = 'guide' | 'soon' | 'unsupported' | 'denied' | 'enabled' | 'disabled' | 'error'
 
 const PUSH_NOTICE_TEXT: Record<Exclude<PushNotice, 'guide'>, string> = {
-  soon: '알림 켜기는 준비 중이에요. 곧 이 버튼으로 켤 수 있어요.',
+  soon: '알림은 준비 중이에요. 곧 여기서 켤 수 있어요.',
   unsupported: '이 브라우저에서는 알림을 받을 수 없어요. 크롬이나 사파리로 열어 주세요.',
-  denied: '알림이 막혀 있어요. 기기 설정에서 Pair n Care 알림을 허용한 뒤 다시 눌러 주세요.',
+  denied: '알림이 막혀 있어요. 기기 설정에서 Pair n Care 알림을 허용한 뒤 다시 켜 주세요.',
   enabled: '알림을 켰어요. 짝꿍 소식과 챌린지 알림이 이 기기로 와요.',
   disabled: '이 기기 알림을 껐어요.',
   error: '알림 설정을 바꾸지 못했어요. 잠시 뒤 다시 시도해 주세요.',
@@ -44,9 +45,9 @@ export default function MyPage() {
   const [consentError, setConsentError] = useState<string | null>(null)
   const [consentSaved, setConsentSaved] = useState<boolean | null>(null) // 방금 저장한 값 (켬·끔 확인 문구용, 다시 누르면 지움)
   const [pushNotice, setPushNotice] = useState<PushNotice | null>(null)
-  const [isPushOn, setIsPushOn] = useState(false) // 이 기기에 구독이 있으면 "알림 끄기"
+  const [isPushOn, setIsPushOn] = useState(false) // 이 기기에서 알림을 받고 있으면 켬
   const [pushBusy, setPushBusy] = useState(false)
-  const pushButtonRef = useRef<HTMLButtonElement>(null) // 안내를 닫으면 포커스를 이 버튼으로 돌려줌 (#184 리뷰)
+  const pushSwitchRef = useRef<HTMLInputElement>(null) // 안내를 닫으면 포커스를 이 토글로 돌려줌 (#184 리뷰)
   const installable = useSyncExternalStore(subscribeInstall, canInstall) // 크롬이 설치 조건을 줬을 때만 true
   const [profile, setProfile] = useState<HealthProfile | null>(null)
   const [profileError, setProfileError] = useState<string | null>(null)
@@ -54,16 +55,24 @@ export default function MyPage() {
   const [checkup, setCheckup] = useState<CheckupRecord | null>(null) // 최근 검진 (없거나 못 불러오면 줄을 안 보임)
   const summary = profile ? profileSummary(profile) : null
 
-  // 이 기기에 이미 구독이 있으면 버튼을 "알림 끄기"로
+  // 이 기기에서 알림을 받고 있으면 토글을 켬으로, 기기에서 막았으면 안내까지. 기기 설정에 다녀와도 다시 봄
   useEffect(() => {
     let alive = true
-    currentSubscription()
-      .then((subscription) => {
-        if (alive) setIsPushOn(subscription !== null)
-      })
-      .catch(() => {})
+    function refresh() {
+      if (document.visibilityState !== 'visible') return
+      pushState()
+        .then((state) => {
+          if (!alive) return
+          setIsPushOn(state === 'on')
+          setPushNotice((prev) => (state === 'blocked' ? 'denied' : prev === 'denied' ? null : prev))
+        })
+        .catch(() => {})
+    }
+    refresh()
+    document.addEventListener('visibilitychange', refresh)
     return () => {
       alive = false
+      document.removeEventListener('visibilitychange', refresh)
     }
   }, [])
 
@@ -123,7 +132,7 @@ export default function MyPage() {
     }
   }
 
-  async function handlePushClick() {
+  async function handlePushChange() {
     if (needsHomeScreenHere()) return setPushNotice('guide') // 아이폰 사파리 탭은 홈 화면 앱에서만 받음 (C-03)
     if (!isPushSupported()) return setPushNotice('unsupported')
     setPushBusy(true)
@@ -155,6 +164,7 @@ export default function MyPage() {
       // 서버가 안 받아도 이 기기에서는 로그아웃 (메모리 토큰은 logout()이 비움)
     } finally {
       await subscription?.unsubscribe().catch(() => false)
+      clearSentInvites() // 이 기기에 적어 둔 초대 받는 사람 이메일
       clear() // 가드가 /login으로 보냄 (직접 로그아웃이라 "로그인 뒤 돌아올 주소"는 안 붙음)
     }
   }
@@ -278,15 +288,16 @@ export default function MyPage() {
           알림
         </h2>
         <p className="home-muted">앱을 닫아 두어도 챌린지와 짝꿍 소식을 알려 드려요.</p>
-        <Button ref={pushButtonRef} variant="secondary" disabled={pushBusy} onClick={() => void handlePushClick()}>
-          {isPushOn ? '알림 끄기' : '알림 켜기'}
-        </Button>
+        {/* 권한을 거절했거나 홈 화면 앱이 아니면 켜지지 않고 아래에 이유를 보여 줌 (checked는 실제 상태만 따름) */}
+        <Switch ref={pushSwitchRef} checked={isPushOn} disabled={pushBusy} onChange={() => void handlePushChange()}>
+          알림 받기
+        </Switch>
         {pushNotice === 'guide' && (
           <HomeScreenGuide
             openInSafariFirst={needsSafariFirst(navigator.userAgent)}
             onClose={() => {
               setPushNotice(null)
-              pushButtonRef.current?.focus()
+              pushSwitchRef.current?.focus()
             }}
           />
         )}
@@ -307,15 +318,15 @@ export default function MyPage() {
         <h2 id="my-data-title" className="home-section-title">
           데이터 활용
         </h2>
-        <Checkbox
+        <Switch
           checked={modelImprovement === true}
           disabled={modelImprovement === null || consentSaving}
           onChange={() => void toggleModelImprovement()}
         >
           예측 모델 개선에 내 데이터 활용
-        </Checkbox>
+        </Switch>
         <p className="home-muted">
-          동의한 뒤의 설문과 검진만 이름 없이 학습에 사용해요. 체크를 해제하면 다음 학습부터 사용하지 않아요.
+          동의한 뒤의 설문과 검진만 이름 없이 학습에 사용해요. 끄면 다음 학습부터 사용하지 않아요.
         </p>
         {/* status 문단은 항상 두고 글자만 바꿈: 문단이 글자와 같이 새로 생기면 VoiceOver가 안 읽을 때가 있음 (#193 현지 리뷰) */}
         <p className="home-muted home-live" role="status">

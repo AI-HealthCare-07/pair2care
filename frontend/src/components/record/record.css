@@ -175,3 +175,42 @@
 .record-chip { align-self: flex-start; text-decoration: none; }
 /* 맨 위 카드 링크로 내려올 때 위의 항목 탭 줄도 보이게 (12/15) */
 #record-card { scroll-margin-top: 72px; }
+
+/* 오늘은 점 크기와 흰 테두리로 구분하고 기존 경고색을 유지함 */
+.record-chart__today-guide {
+  position: absolute;
+  inset-block: 0;
+  border-right: 1px dashed var(--color-primary);
+  opacity: 0.4;
+  pointer-events: none;
+}
+.record-chart__today-guide + svg { position: relative; }
+.record-chart__today .record-chart__dot-mark { stroke-width: 11; }
+.record-chart__today .record-chart__ring { stroke: var(--color-surface); stroke-width: 15; }
+.record-chart__legend:has(.record-chart__today-average) { flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.record-chart__today-average { margin-left: auto; color: var(--color-primary); font-variant-numeric: tabular-nums; }
+.record-chart__today-average strong { margin-left: 3px; }
+.record-list__row.is-today {
+  align-items: center;
+  padding-inline: 10px;
+  margin-inline: -10px;
+  background: var(--color-bg);
+  border-radius: 10px;
+  border-top: 0;
+  font-variant-numeric: tabular-nums;
+}
+.record-list__row.is-today + .record-list__row { border-top: 0; }
+.record-list__row.is-today + .is-today { margin-top: 4px; }
+.record-list__row.is-today time { color: var(--color-text); white-space: nowrap; }
+.record-list__row.is-today strong { color: var(--color-primary); }
+.record-list__today {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+  background: var(--color-primary);
+  color: var(--color-surface);
+}

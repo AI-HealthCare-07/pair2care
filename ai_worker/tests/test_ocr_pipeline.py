@@ -4,6 +4,7 @@ import os
 import sys
 from datetime import date
 from decimal import Decimal
+from math import cos, radians, sin
 from types import SimpleNamespace
 from typing import Any
 from unittest import IsolatedAsyncioTestCase, TestCase
@@ -91,6 +92,30 @@ class LayoutMaskRegexTests(TestCase):
 
     def test_regex_reads_values_not_reference_ranges(self) -> None:
         assert extract(mask_lines(group_lines(table_words(ROWS)))) == EXPECTED
+
+    def test_tilted_photo_keeps_rows(self) -> None:
+        # 4도만 기울어도 옆 줄 값과 묶이던 것 (12/21 노이즈 실험). 양쪽 15도까지
+        for degree in (0, 4, -4, 8, -8, 15, -15):
+            angle = radians(degree)
+            fields = [
+                {
+                    "inferText": word.text,
+                    "boundingPoly": {
+                        "vertices": [
+                            {"x": x * cos(angle) - y * sin(angle), "y": x * sin(angle) + y * cos(angle)}
+                            for x, y in (
+                                (word.x0, word.y0),
+                                (word.x1, word.y0),
+                                (word.x1, word.y1),
+                                (word.x0, word.y1),
+                            )
+                        ]
+                    },
+                }
+                for word in table_words(ROWS)
+            ]
+            words = words_from_response({"images": [{"inferResult": "SUCCESS", "fields": fields}]})
+            assert extract(mask_lines(group_lines(words))) == EXPECTED, degree
 
     def test_regex_split_blood_pressure_and_similar_tests(self) -> None:
         lines = ["이완기 혈압 82 mmHg", "수축기 혈압 128 mmHg", "식후혈당 160", "공복 혈당 99", "LDL 140", "TG 210"]

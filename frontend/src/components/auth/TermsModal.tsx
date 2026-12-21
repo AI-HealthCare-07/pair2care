@@ -3,7 +3,7 @@
 //  - <dialog>.showModal() : 맨 위 층에 떠서 z-index가 필요 없고, 포커스가 안에 갇히고 Esc로 닫힘
 //  - 닫을 땐 close()를 먼저 불러야 브라우저가 "보기" 버튼으로 포커스를 돌려줌
 
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import type { Agreement } from '../../api/auth'
 import { TERMS_TEXT } from '../../auth/termsText'
 import Button from '../common/Button'
@@ -14,9 +14,11 @@ export default function TermsModal({ agreement, onClose }: { agreement: Agreemen
   const dialogRef = useRef<HTMLDialogElement>(null)
   const doc = TERMS_TEXT[agreement]
 
-  useEffect(() => {
+  // 화면에서 사라지기 직전에도 close() : 뒤로 가기로 닫혀도 "보기" 버튼으로 포커스가 돌아감 (layout effect라야 떼기 전에 불림)
+  useLayoutEffect(() => {
     const dialog = dialogRef.current
     if (dialog && !dialog.open) dialog.showModal()
+    return () => dialog?.close()
   }, [])
 
   const close = () => {

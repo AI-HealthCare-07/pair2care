@@ -31,7 +31,7 @@ async def preview_email_invite(
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[PairService, Depends(PairService)],
 ) -> dict[str, Any]:
-    """8-3b 이메일 초대 미리보기 (초대 대상 본인만, 토큰은 본문으로)."""
+    """8-3b 이메일 초대 미리보기 (메일을 받은 사람만, 토큰은 본문으로)."""
     return await service.preview_email_invite(user, data.token)
 
 
@@ -41,7 +41,7 @@ async def accept_email_invite(
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[PairService, Depends(PairService)],
 ) -> dict[str, Any]:
-    """8-4b 이메일 초대 수락 (초대 대상 본인만)."""
+    """8-4b 이메일 초대 수락 (메일을 받은 사람만)."""
     return await service.accept_email_invite(user, data.token)
 
 

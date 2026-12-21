@@ -35,6 +35,7 @@ INVITE_MAIL_BODY: Final = (
     "{nickname}님이 Pair n Care에서 짝꿍이 되어 달라고 초대했어요.\n"
     "아래 링크를 열고 로그인하면 초대를 확인할 수 있어요. 링크는 7일 동안 쓸 수 있어요.\n\n"
     "{url}\n\n"
+    "처음이라면 이 링크에서 회원가입과 건강 설문을 마친 뒤 초대를 볼 수 있어요.\n"
     "초대받을 일이 없다면 이 메일은 무시해 주세요."
 )
 
@@ -89,7 +90,7 @@ def one_line(text: str) -> str:
 
 
 def confirmed_invitee(found: dict[str, Any] | None, locked: dict[int, dict[str, Any]]) -> tuple[int | None, str | None]:
-    """잠근 시점에도 활성이고 처음 찾은 이메일 그대로인 회원만 (대상 id, 받는 주소). 아니면 미가입과 똑같이 (None, None)."""
+    """잠근 시점에도 활성이고 처음 찾은 이메일 그대로인 회원만 (대상 id, 저장된 주소). 아니면 미가입과 똑같이 (None, None)."""
     if found is None:
         return None, None
     row = locked.get(found["id"])
@@ -143,9 +144,10 @@ class PairService:
         판단 순서: 내 이메일 409 → 5개 409 → 하루 10번 429. 대상 조회 결과는 내 이메일 판단 말고는 응답에 안 씀.
         대상 조회는 트랜잭션 밖에서 먼저 함: 잠금 전에 읽으면 그 시점 스냅샷이 고정돼 동시에 커밋된 초대를 못 셈.
         트랜잭션 첫 문장은 나와 대상의 users 행 잠금 (id 순서, 서로 초대해도 교착 없음). 잠근 값으로 대상이 아직
-        활성이고 이메일이 그대로인지 다시 맞춰 보고, 아니면 미가입과 똑같이 처리 (대상 null, 메일 없음).
-        받는 주소도 잠근 값을 씀: 커밋 뒤에는 DB를 다시 읽지 않아서 응답은 늘 같음.
-        토큰 원문은 응답·메일에만 쓰고 저장하지 않음 (token_hash만). 메일은 응답 뒤 가입·활성 회원에게만.
+        활성이고 이메일이 그대로인지 다시 맞춰 보고, 아니면 미가입과 똑같이 처리 (대상 null).
+        메일은 가입 전인 사람에게도 보냄 : 링크로 가입해서 수락하게 (12/21 팀장). 회원이면 저장된 주소, 아니면 입력한 주소로.
+        토큰 원문은 메일에만 쓰고 저장하지 않음 (token_hash만). 보낸 사람에게도 안 줌 : 미가입 초대는 링크를 가진
+        사람이면 열 수 있어서, 보낸 사람이 다른 계정으로 열어 보면 가입 여부를 알 수 있음.
         """
         found = await self._pairs.find_active_invitee(email)
         if (found is not None and found["id"] == user.id) or email.casefold() == user.email.casefold():
@@ -167,13 +169,11 @@ class PairService:
             pair = await self._pairs.create_email_invite(
                 user.id, placeholder_code, hash_invite_token(token), invitee_user_id, conn
             )
-        url = email_invite_url(token)
-        if to is not None:
-            background_tasks.add_task(send_invite_mail, to, user.nickname, url, pair.id)
+        background_tasks.add_task(send_invite_mail, to or email, user.nickname, email_invite_url(token), pair.id)
         return {
             "pair_id": pair.id,
             "invite_code": None,
-            "invite_url": url,
+            "invite_url": None,
             "status": pair.status,
             "created_at": as_kst(pair.created_at).isoformat(),
         }
@@ -200,9 +200,9 @@ class PairService:
         return preview_body(invite)
 
     async def preview_email_invite(self, user: User, token: str) -> dict[str, Any]:
-        """8-3b. 초대 대상 본인만. 없음·대상 null·대상 아님(보낸 본인 포함)은 상태와 상관없이 같은 404."""
+        """8-3b. 메일을 받은 사람만. 없음·대상 아님·보낸 본인은 상태와 상관없이 같은 404."""
         invite = await self._pairs.find_email_invite_preview(hash_invite_token(token))
-        if invite is None or invite["invitee_user_id"] != user.id:
+        if invite is None or not can_open_email_invite(invite, user.id):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
         return preview_body(invite)
 
@@ -210,7 +210,7 @@ class PairService:
         """8-4b. 행을 잠근 뒤 대상 확인(잠근 값으로) → 404, 그 뒤는 8-4와 같은 검사·갱신."""
         async with in_transaction() as conn:
             invite = await self._pairs.lock_email_invite(hash_invite_token(token), conn)
-            if invite is None or invite["invitee_user_id"] != user.id:
+            if invite is None or not can_open_email_invite(invite, user.id):
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
             return await self._accept_locked(user, invite, conn)
 
@@ -290,6 +290,13 @@ class PairService:
             if pair["status"] == PairStatus.ACCEPTED:  # 대기 중 초대(PENDING) 취소엔 묶인 챌린지가 없음
                 await leave_pair_challenges(pair_id, user.id, now, conn)
         return {"pair_id": pair_id, "status": PairStatus.ENDED}
+
+
+def can_open_email_invite(invite: dict[str, Any], user_id: int) -> bool:
+    """보낼 때 회원이었으면 그 회원만. 가입 전이었으면(대상 null) 메일의 링크를 가진 사람, 보낸 본인은 빼고 (12/21)."""
+    if invite["invitee_user_id"] is not None:
+        return bool(invite["invitee_user_id"] == user_id)
+    return bool(invite["requester_id"] != user_id)
 
 
 def can_end_pair(pair: dict[str, Any], user_id: int) -> bool:

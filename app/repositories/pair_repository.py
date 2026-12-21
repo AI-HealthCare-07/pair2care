@@ -124,11 +124,11 @@ class PairRepository:
         return invite
 
     async def find_email_invite_preview(self, token_hash: str) -> dict[str, Any] | None:
-        """8-3b 이메일 초대 미리보기 값 + 대상 확인용 invitee_user_id. 없으면 None."""
+        """8-3b 이메일 초대 미리보기 값 + 열 수 있는 사람 확인용 requester_id·invitee_user_id. 없으면 None."""
         return await (
             self._model.filter(token_hash=token_hash, is_email_invite=True)
             .first()
-            .values("status", "created_at", "invitee_user_id", requester_nickname="requester__nickname")
+            .values("status", "created_at", "requester_id", "invitee_user_id", requester_nickname="requester__nickname")
         )
 
     async def lock_invite(self, invite_code: str, using_db: BaseDBAsyncClient) -> dict[str, Any] | None:
