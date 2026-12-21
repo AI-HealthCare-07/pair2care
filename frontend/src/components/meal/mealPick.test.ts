@@ -47,24 +47,31 @@ describe('selectedChoice', () => {
   const food = (id: number, model_label: string) =>
     ({ id, model_label, serving_size: 500, serving_unit: 'ML' }) as MealDetail['food']
 
+  const unsaved = { nutrients: null, portion: 1 as const }
+
   it('후보만 있으면 아무것도 선택하지 않음 (첫 후보가 틀려도 확인 없이 저장되지 않게)', () => {
-    expect(selectedChoice(null, { food: null, candidates })).toBeNull()
-    expect(selectedChoice(null, { food: null, candidates: null })).toBeNull()
+    expect(selectedChoice(null, { food: null, candidates, ...unsaved })).toBeNull()
+    expect(selectedChoice(null, { food: null, candidates: null, ...unsaved })).toBeNull()
   })
 
   it('이미 저장한 음식이 있으면 그 음식 (후보 밖에서 검색으로 고른 음식도)', () => {
-    expect(selectedChoice(null, { food: food(2, '닭개장'), candidates })).toEqual(fromCandidate(candidates[1]))
-    expect(selectedChoice(null, { food: food(9, '짬뽕'), candidates })).toMatchObject({ food_id: 9, label: '짬뽕', kcal: null })
+    expect(selectedChoice(null, { food: food(2, '닭개장'), candidates, ...unsaved })).toEqual(fromCandidate(candidates[1]))
+    expect(selectedChoice(null, { food: food(9, '짬뽕'), candidates, ...unsaved })).toMatchObject({ food_id: 9, label: '짬뽕', kcal: null })
+  })
+
+  it('후보 밖 음식을 다시 열면 저장된 kcal에서 1인분 kcal을 보여 줌 (12/21 현지 QA)', () => {
+    const nutrients = { kcal: 1096 } as MealDetail['nutrients']
+    expect(selectedChoice(null, { food: food(9, '짬뽕'), candidates, nutrients, portion: 2 })).toMatchObject({ kcal: 548 })
   })
 
   it('저장한 검색용 음식(model_label이 null)을 다시 열어도 이름이 나옴', () => {
     const pizza = { id: 19, name: '콤비네이션피자', model_label: null, serving_size: 200, serving_unit: 'G' } as MealDetail['food']
-    expect(selectedChoice(null, { food: pizza, candidates })).toMatchObject({ food_id: 19, label: '콤비네이션피자' })
+    expect(selectedChoice(null, { food: pizza, candidates, ...unsaved })).toMatchObject({ food_id: 19, label: '콤비네이션피자' })
   })
 
   it('직접 누른 음식이 저장한 음식보다 먼저', () => {
     const picked = fromCandidate(candidates[0])
-    expect(selectedChoice(picked, { food: food(2, '닭개장'), candidates })).toBe(picked)
+    expect(selectedChoice(picked, { food: food(2, '닭개장'), candidates, ...unsaved })).toBe(picked)
   })
 })
 

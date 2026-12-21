@@ -163,7 +163,7 @@ export default function MealResultPage() {
 
         <Button onClick={goList}>확인</Button>
         {/* 저장한 식단을 고치는 길 : 고른 음식과 인분이 선택된 채로 S-22가 열림 (12/21 QA 17번) */}
-        <Button variant="secondary" onClick={() => navigate(`/records/meals/${meal.id}`)}>
+        <Button variant="secondary" onClick={() => navigate(`/records/meals/${meal.id}`, { replace: true })}>
           음식이나 인분 고치기
         </Button>
       </div>

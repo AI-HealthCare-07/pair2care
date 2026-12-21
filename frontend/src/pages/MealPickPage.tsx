@@ -131,7 +131,7 @@ export default function MealPickPage() {
     setActionError(null)
     try {
       await mealsApi.updateMeal(mealId, { food_id: choice.food_id, portion: portion as Portion })
-      navigate(afterSavePath(mealId))
+      navigate(afterSavePath(mealId), { replace: true }) // 결과에서 뒤로 가면 고르기가 또 나오지 않고 목록으로 (12/21 현지 QA)
     } catch (err) {
       setActionError(err instanceof MealApiError ? err.message : '저장하지 못했어요. 잠시 후 다시 시도해 주세요.')
       if (err instanceof MealApiError && err.status === 409) void load() // 아직 분석 중
