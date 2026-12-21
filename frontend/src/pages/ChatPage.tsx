@@ -18,7 +18,8 @@ import { INDEX_NAME } from '../prediction/labels'
 import '../components/chat/chat.css'
 
 const MAX_QUESTION_LENGTH = 300 // 13-1
-const EXAMPLES = ['이번 주 혈압 어땠어?', '오늘 나트륨 얼마나 먹었어?', '챌린지 몇 번 채웠어?']
+// 범위 밖 안내(fixed_answers.py out_of_scope)의 예시와 같음
+const EXAMPLES = ['나 오늘 너무 짜게 먹었나?', '요즘 내 혈압 괜찮아?', '짬뽕이랑 냉면 중에 뭐가 더 짜?']
 // AI 기본법(2026-01-22 시행) 제31조 생성형 AI 사전 고지 (#373 현영 리뷰). 처음 안내는 첫 질문 뒤 사라져서 고정 줄에 둠
 const AI_NOTICE = 'AI가 내 기록으로 만든 답이에요.'
 // 서버 CRISIS_NOTICE, EMERGENCY_NOTICE의 title, phone과 같음 (13-1, 13-2는 message만 answer로 줌)

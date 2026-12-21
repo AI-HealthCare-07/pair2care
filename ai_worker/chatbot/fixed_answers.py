@@ -25,7 +25,11 @@ FIXED_ANSWERS: Final[dict[str, str]] = {
     "crisis": CRISIS_NOTICE["message"],
     "emergency": EMERGENCY_NOTICE["message"],
     "prompt_attack": SCOPE_TEXT,
-    "out_of_scope": f"{SCOPE_TEXT}\n이런 걸 물어볼 수 있어요: 오늘 나트륨 얼마나 먹었어?",
+    # 예시는 사람들이 평소에 할 법한 말로, 챗봇이 답할 수 있는 것만 (12/21 지연). 셋째는 기록이 없어도 답함. 화면 ChatPage EXAMPLES와 같음
+    "out_of_scope": (
+        f"{SCOPE_TEXT}\n\n이런 걸 물어볼 수 있어요\n"
+        "• 나 오늘 너무 짜게 먹었나?\n• 요즘 내 혈압 괜찮아?\n• 짬뽕이랑 냉면 중에 뭐가 더 짜?"
+    ),
     "medical": "약이나 치료는 담당 의료진과 상담해 주세요. 기록은 제가 같이 볼 수 있어요.",
     "llm_error": "지금은 답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요.",
 }

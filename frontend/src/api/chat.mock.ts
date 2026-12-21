@@ -22,8 +22,8 @@ export async function askQuestion(question: string): Promise<ChatAnswer> {
   if (/체중/.test(text)) return { answer: '이번 주 체중 기록이 없어요.', holdReason: 'no_evidence', tools: ['record_review'] }
   if (/혈압/.test(text))
     return { answer: '지난주 혈압은 2번 재서 평균 130.5/85예요.\n그 전 주보다 수축기는 3.5 줄었고, 이완기는 0.3 줄었어요.', holdReason: null, tools: ['record_review'] }
-  if (/나트륨|식단|먹었/.test(text))
+  if (/나트륨|식단|먹었|짜/.test(text))
     return { answer: '12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.', holdReason: null, tools: ['meal_record'] }
   if (/챌린지/.test(text)) return { answer: '이번 주 "점심 먹고 10분 걷기"는 목표 3번 중 2번 채웠어요.', holdReason: null, tools: ['challenge_progress'] }
-  return { answer: `${SCOPE}\n이런 걸 물어볼 수 있어요: 오늘 나트륨 얼마나 먹었어?`, holdReason: 'out_of_scope' }
+  return { answer: `${SCOPE}\n\n이런 걸 물어볼 수 있어요\n• 나 오늘 너무 짜게 먹었나?\n• 요즘 내 혈압 괜찮아?\n• 짬뽕이랑 냉면 중에 뭐가 더 짜?`, holdReason: 'out_of_scope' }
 }
