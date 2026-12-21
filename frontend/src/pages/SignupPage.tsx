@@ -2,7 +2,7 @@
 // S-02 회원가입 + S-03 약관 동의 (Figma M01은 한 화면). 가입되면 바로 로그인 상태 → S-06 가입 설문으로
 
 import { useId, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import AuthLayout from '../components/auth/AuthLayout'
 import Button from '../components/common/Button'
 import Checkbox from '../components/common/Checkbox'
@@ -48,6 +48,7 @@ const MONTHS = Array.from({ length: 12 }, (_, i) => String(i + 1))
 
 export default function SignupPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { reload } = useAuth()
   const genderLabelId = useId()
   const genderErrorId = useId()
@@ -62,7 +63,8 @@ export default function SignupPage() {
   const [month, setMonth] = useState('')
   const [day, setDay] = useState('')
   const [agreed, setAgreed] = useState<Record<Agreement, boolean>>(NONE_AGREED)
-  const [openTerm, setOpenTerm] = useState<Agreement | null>(null)
+  // 열린 약관을 방문 기록에 둠 : 휴대폰 뒤로 가기를 누르면 가입 화면을 나가지 않고 약관만 닫힘 (12/21 QA 02번)
+  const openTerm = TERMS.find((t) => t.key === (location.state as { term?: unknown } | null)?.term)?.key ?? null
   const [errors, setErrors] = useState<Errors>({})
   const [alert, setAlert] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -342,7 +344,7 @@ export default function SignupPage() {
                 className="auth__view"
                 aria-haspopup="dialog"
                 aria-label={`${t.label} 전문 보기`}
-                onClick={() => setOpenTerm(t.key)}
+                onClick={() => navigate('.', { state: { ...location.state, term: t.key }, preventScrollReset: true })}
               >
                 보기
               </button>
@@ -352,7 +354,7 @@ export default function SignupPage() {
         {errors.terms && <p className="auth__hint is-error" role="alert">{errors.terms}</p>}
       </div>
       {/* 전문은 다른 화면으로 넘어가지 않고 모달로 : 넘어가면 입력한 값이 날아감 (12/17) */}
-      {openTerm && <TermsModal agreement={openTerm} onClose={() => setOpenTerm(null)} />}
+      {openTerm && <TermsModal agreement={openTerm} onClose={() => navigate(-1)} />}
     </AuthLayout>
   )
 }
