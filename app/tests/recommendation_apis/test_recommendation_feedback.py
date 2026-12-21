@@ -73,6 +73,8 @@ class TestRecommendationFeedback(TestCase):
             (user_id, 4, "다시 보여 줌 [1]", None),  # 다시 봤지만 안 누름 → 별로예요는 그대로, 순서만 뒤로
             (user_id, 3, "안 누름 [1]", None),
             (user_id, 2, "마음 바뀜 [1]", True),
+            (user_id, 2, "지난 추천을 나중에 바꿈 [1]", True),
+            (user_id, 6, "지난 추천을 나중에 바꿈 [1]", False),  # 날짜는 앞이지만 나중에 저장한 의견
             (user_id, 0, "오늘 [1]", False),
             (other_id, 1, "다른 사람 [1]", False),
         ]
@@ -80,7 +82,11 @@ class TestRecommendationFeedback(TestCase):
             rec = await make_rec(owner, target_on=today - timedelta(days=days_ago), content=content)
             if is_helpful is not None:
                 await repo.upsert(rec.id, owner, is_helpful, None)
-        assert await repo.disliked_contents(user_id, today) == ["오래전 [1]", "다시 보여 줌 [1]"]
+        assert await repo.disliked_contents(user_id, today) == [
+            "오래전 [1]",
+            "다시 보여 줌 [1]",
+            "지난 추천을 나중에 바꿈 [1]",
+        ]
 
     async def test_not_helpful_without_reason_is_ok(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

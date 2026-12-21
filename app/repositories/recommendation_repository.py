@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from uuid import UUID
 
 from tortoise import BaseDBAsyncClient
@@ -74,7 +74,7 @@ class RecommendationFeedbackRepository:
     async def disliked_contents(user_id: int, target_on: date) -> list[str]:
         """target_on 전에 별로예요를 남긴 오늘의 한 가지 문장, 마지막으로 보여 준 지 오래된 순 (api.md 11-1).
 
-        같은 문장에 여러 번 남겼으면 마지막 것만 봄
+        같은 문장에 여러 번 남겼으면 마지막에 저장한 의견만 봄
         """
         rows = (
             await Recommendation.filter(
@@ -84,13 +84,16 @@ class RecommendationFeedbackRepository:
                 target_on__lt=target_on,
             )
             .order_by("target_on")
-            .values_list("content", "feedback__is_helpful")
+            .values_list("content", "feedback__is_helpful", "feedback__updated_at")
         )
-        opinions: dict[str, bool | None] = {}
-        for content, is_helpful in rows:
-            previous = opinions.pop(content, None)  # 뺐다 다시 넣어서 마지막으로 보여 준 순서를 지킴
-            opinions[content] = previous if is_helpful is None else is_helpful
-        return [content for content, is_helpful in opinions.items() if is_helpful is not None and not is_helpful]
+        shown: dict[str, None] = {}  # 마지막으로 보여 준 순서
+        opinions: dict[str, tuple[datetime, bool]] = {}
+        for content, is_helpful, saved_at in rows:
+            shown.pop(content, None)
+            shown[content] = None
+            if saved_at is not None and (content not in opinions or saved_at >= opinions[content][0]):
+                opinions[content] = (saved_at, bool(is_helpful))
+        return [content for content in shown if content in opinions and not opinions[content][1]]
 
     @staticmethod
     async def find(recommendation_id: int) -> RecommendationFeedback | None:

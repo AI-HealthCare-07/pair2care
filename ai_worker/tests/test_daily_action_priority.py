@@ -204,3 +204,16 @@ async def test_disliked_guide_is_skipped_for_next_tier(facts, disliked, expected
         "DAILY_ACTION", facts, selector=FirstSelector(), disliked=[shown(guide_id) for guide_id in disliked]
     )
     assert result.content == shown(expected)
+
+
+@pytest.mark.asyncio
+async def test_fallback_keeps_earlier_guardrail_checks():
+    # 남는 후보가 없어 되돌릴 때도 첫 검색에서 걸린 기록(G-IN-3 이미 걷고 있음)이 로그에 남음
+    result = await generate_recommendation(
+        "DAILY_ACTION",
+        {"is_current_smoker": True, "has_zero_walk_days": True, "walk_days_this_week": 3},
+        selector=FirstSelector(),
+        disliked=[shown("prevention_tobacco_support")],
+    )
+    assert result.content == shown("prevention_tobacco_support")
+    assert ("prevention_walk",) in [check.detail for check in result.guardrails if check.rule_id == "G-IN-3"]

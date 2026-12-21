@@ -407,13 +407,14 @@ async def generate_recommendation(
     candidates, candidate_checks = select_candidates_with_checks(
         kind, sanitized, [guide for guide in guides if _content(guide) not in disliked]
     )
+    checks.extend(candidate_checks)
     for content in disliked:
         if candidates:
             break
         candidates, candidate_checks = select_candidates_with_checks(
             kind, sanitized, [guide for guide in guides if _content(guide) == content]
         )
-    checks.extend(candidate_checks)
+        checks.extend(candidate_checks)
     if not sanitized or not candidates:
         checks.append(GuardrailCheck(G_IN_NO_EVIDENCE, "input", "blocked"))
         return RecommendationResult(
