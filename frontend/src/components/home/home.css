@@ -50,7 +50,7 @@
   line-height: 1.55;
 }
 .home-daily__why { margin: 0; font-size: 14px; line-height: 1.5; color: var(--color-muted); }
-.home-daily__why a { color: var(--color-primary); font-weight: 600; white-space: nowrap; }
+.home-daily__why a { color: var(--color-primary); font-size: 12px; font-weight: 600; white-space: nowrap; }
 
 /* 오늘의 한 가지 피드백 (11-9) */
 .home-feedback { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--color-line); }

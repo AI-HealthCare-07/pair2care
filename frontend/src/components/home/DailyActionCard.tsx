@@ -149,7 +149,7 @@ function DailyContent({ recommendation }: { recommendation: DailyRecommendation 
           {/^https:\/\//.test(source.url) ? (
             <a href={source.url} target="_blank" rel="noreferrer" title={source.title}>
               출처 보기
-              <span className="ui-visually-hidden"> ({source.title}, 새 창)</span> ↗
+              <span className="ui-visually-hidden"> ({source.title}, 새 창)</span>
             </a>
           ) : (
             <span>출처: {source.title}</span>
