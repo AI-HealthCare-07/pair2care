@@ -439,10 +439,36 @@ def food_rank(nutrient: FeedbackKey, order: RankOrder, catalog: Sequence[Catalog
 
 
 def food_reference() -> ChatFacts:
-    """하루 기준치 3개와 한 끼 3분의 1 기준 (10-9 근거)."""
+    """하루 기준치 3개와 한 끼 3분의 1 기준 (10-9 근거), 그 뜻을 설명하는 문장 (notes)."""
     items = [{"key": key, "daily_reference": float(DAILY_REFERENCE[key])} for key in FEEDBACK_KEYS]
-    facts = {"basis": "식약처 1일 영양성분 기준치", "items": items, "meal_high_percent": float(MEAL_HIGH_PERCENT)}
+    facts = {
+        "basis": "식약처 1일 영양성분 기준치",
+        "items": items,
+        "meal_high_percent": float(MEAL_HIGH_PERCENT),
+        "notes": reference_notes(),
+    }
     return ChatFacts("ok", facts)
+
+
+def reference_notes() -> dict[str, str]:
+    """기준치의 뜻 (운영 정답지 C1, C3, C4에서 비어 있던 것). LLM이 그대로 옮겨도 되게 금지어("진단" 등) 없이 씀.
+
+    - percent_meaning : 105% 같은 값의 뜻. 하루 넘음은 누적 % 초과 (10-9 DAILY_OVER)
+    - meal_high : 한 끼 3분의 1 이상이면 결과 화면 강조. "이상"이라 "넘"을 안 씀 (JUDGMENT_MEAL_HIGH와 같은 이유)
+    - same_for_everyone : 질환별 값 차이 없음, 강조는 설문 진단 "예"만, 임신 중이면 강조 없음 (api.md 정할 것 17)
+    기본 문장(food_facts_fallback)에 셋 다 붙어도 답 길이 300자(OUT-1) 안이 되게 짧게 씀
+    """
+    return {
+        "percent_meaning": (
+            "내 식단의 하루 기준치 %는 기록한 끼니 합을 하루 기준치와 비교한 값이에요. "
+            f"{number(float(DAILY_OVER_PERCENT))}%보다 크면 기준치를 넘었다는 뜻이고, 병을 가리는 값은 아니에요."
+        ),
+        "meal_high": f"한 끼 값이 하루 기준치의 {number(float(MEAL_HIGH_PERCENT))}% 이상이면 결과 화면에서 강조해요.",
+        "same_for_everyone": (
+            "기준치는 모든 사용자에게 같은 값이에요. 설문에서 고혈압이 있다고 답하면 나트륨, "
+            "당뇨는 당류와 탄수화물을 먼저 강조할 뿐이에요(임신 중이면 강조 안 함)."
+        ),
+    }
 
 
 def find_food(name: str, catalog: Sequence[CatalogFood]) -> CatalogFood | None:
@@ -541,9 +567,8 @@ def food_facts_fallback(result: FactsResult) -> str:
         f"{NUTRIENT_LABELS[item['key']][0]} {number(item['daily_reference'])}{NUTRIENT_LABELS[item['key']][1]}"
         for item in facts["items"]
     )
-    return (
-        f"{facts['basis']}는 {references}이에요. 한 끼 기준은 하루 기준치의 {number(facts['meal_high_percent'])}%예요."
-    )
+    # 뜻 문장도 붙임 : "105%가 무슨 뜻이야?"에 LLM이 질문 속 105를 쓰면 숫자 대조에 걸려 여기로 옴
+    return " ".join([f"{facts['basis']}는 {references}이에요.", *facts["notes"].values()])
 
 
 def nutrient_parts(items: Sequence[Mapping[str, Any]], value_key: str) -> list[str]:
