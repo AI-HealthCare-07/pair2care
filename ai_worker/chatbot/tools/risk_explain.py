@@ -3,11 +3,14 @@
 조회는 5-2, 5-3 API와 같은 함수(PredictionQueryService.get_latest, get_detail)를 그대로 부르고, 문장은 화면 문구
 서버 사본(app/services/prediction/display_text.py)만 씀 → 화면과 다른 말을 하지 않게.
 넘기는 것 = 질환 이름, 단계(코드와 글자), 단계 한 줄, 건강 나이(10살 단위 글), 영향을 준 요인 문장과 구간(최대 3개),
+            요인마다 질병관리청 일반 건강정보 한 줄과 출처 이름(있는 요인만, resources/risk_factor_info.json, 12/21),
             지난번보다 높아짐, 낮아짐과 달라진 응답(change가 UP, DOWN일 때만), 검진 줄(앞에 검진 날짜), 병원 권유
 안 넘기는 것 = 점수 숫자(화면에 숫자가 안 보이고 통계 문구가 팀 결정 전, 12/12 성은), 검진 수치 원값, 실제 나이,
               건강 나이 계산값, 계수, 확률, user_id
 """
 
+import json
+from pathlib import Path
 from typing import Any, ClassVar, Final, Literal
 
 from fastapi import HTTPException, status
@@ -37,6 +40,26 @@ from app.services.prediction.service import PredictionQueryService
 
 DISEASE_ORDER: Final = ("HYPERTENSION", "DIABETES")  # 화면 카드 순서 (labels.ts DISEASE_ORDER)
 FACTOR_LIMIT: Final = 3  # 화면 요인 카드와 같게 (view.ts factorLines)
+# 요인별 질병관리청 국가건강정보포털 원문 한 줄 (12/21 원문 확인, 팀장님 요청). id = "질환.요인 묶음".
+# 원문에 "발생 위험" 문장이 없는 칸(당뇨 음주)은 넣지 않음. 링크 확인은 scripts/check_guide_links.py
+GENERAL_INFO_FILE: Final = Path(__file__).resolve().parents[2] / "resources" / "risk_factor_info.json"
+GENERAL_INFO: Final[dict[str, dict[str, str]]] = {
+    item["id"]: item for item in json.loads(GENERAL_INFO_FILE.read_text(encoding="utf-8"))
+}
+
+
+def factor_group(feature: str) -> str:
+    """5-3 요인 이름 → 근거 묶음. 음주 횟수와 양은 alcohol, 가족력은 누구 것이든 family_history."""
+    if feature.startswith("alcohol_"):
+        return "alcohol"
+    if feature.endswith("_history"):
+        return "family_history"
+    return feature
+
+
+def general_info(disease: str, feature: str) -> dict[str, str] | None:
+    """그 질환, 그 요인의 질병관리청 일반 건강정보 (text, title, url). 없으면 None."""
+    return GENERAL_INFO.get(f"{disease}.{factor_group(feature)}")
 
 
 class RiskExplainArgs(ToolArgs):
@@ -99,6 +122,12 @@ def disease_facts(
         years = years_text(factor.get("years"))
         if years is not None:
             line["years"] = years
+        # "왜 올려?"에 이유 없이 "직접 올린다고 말하기 어려워요"로 답하지 않게 일반 건강정보를 같이 (12/21).
+        # 내 점수의 원인이라는 뜻은 아님 → 프롬프트(chatbot_answer.txt)가 단정하지 않게 함
+        info = general_info(disease, factor["feature"])
+        if info is not None:
+            line["general_info"] = info["text"]
+            line["general_info_source"] = info["title"]
         factors.append(line)
     if factors:
         facts["factors"] = factors[:FACTOR_LIMIT]
@@ -211,6 +240,7 @@ class RiskExplainTool:
         "change : UP 지난번보다 높아짐, DOWN 낮아짐. change가 없으면 오르내림을 말하지 않고, "
         "말할 땐 change_text 문장(오르내림과 달라진 응답)을 줄이지 말고 같이 말해요. "
         "factors의 years는 같은 성별 평균인 사람보다 건강 나이를 더하거나 빼는 구간이에요. "
+        "factors의 general_info는 그 요인에 대한 질병관리청 일반 건강정보예요. "
         "점수 숫자나 확률은 없으니 말하지 않아요"
     )
     args_model: ClassVar[type[ToolArgs]] = RiskExplainArgs
@@ -253,6 +283,8 @@ class RiskExplainTool:
             for factor in item.get("factors", []):
                 years = factor.get("years")
                 lines.append(f"{factor['text']} (건강 나이 {years})." if years else f"{factor['text']}.")
+                if factor.get("general_info"):  # "왜" 질문에 대체 답변이 나가도 이유가 빠지지 않게 (12/21)
+                    lines.append(f"{factor['general_info']} (출처: {factor['general_info_source']})")
             lines += _sentences(item.get("checkup_lines", []))
             if item.get("checkup_advice"):  # 화면처럼 검진 줄 뒤에 (#384 CodeRabbit)
                 lines.append(f"{item['checkup_advice']}.")

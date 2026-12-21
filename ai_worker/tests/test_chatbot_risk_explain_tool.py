@@ -15,7 +15,13 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from ai_worker.chatbot.tool_base import ToolContext, ToolResult
-from ai_worker.chatbot.tools.risk_explain import RiskExplainArgs, RiskExplainTool, disease_facts
+from ai_worker.chatbot.tools.risk_explain import (
+    GENERAL_INFO,
+    RiskExplainArgs,
+    RiskExplainTool,
+    disease_facts,
+    general_info,
+)
 from app.services.prediction.display_text import (
     CHECKUP_ADVICE,
     HIGH_MESSAGE_WITH_NORMAL_CHECKUP,
@@ -86,6 +92,45 @@ def test_smoking_factor_follows_the_row_model_version() -> None:
     new = disease_facts("DIABETES", detail(51, factors=smoking, model_version="diabetes_risk:v3"), None, None)
     assert old["factors"][0]["text"] == "지금 일반담배를 피우지 않아요"
     assert new["factors"][0]["text"] == "지금 담배(궐련형 전자담배 포함)를 피우지 않아요"
+
+
+def test_smoking_reason_for_diabetes_is_kdca_general_info() -> None:
+    # "담배가 왜 당뇨지수를 올려?"에 "직접 올린다고 말하기 어려워요"로 시작하던 문제 (12/21 팀장님 확인)
+    # → 요인 줄에 질병관리청 흡연 페이지 원문 한 줄을 일반 건강정보로 같이 넘김
+    smoking = [{"feature": "smoking_current", "direction": "UP", "years": 1}]
+    (line,) = disease_facts("DIABETES", detail(51, factors=smoking, model_version="diabetes_risk:v3"), None, None)[
+        "factors"
+    ]
+    assert "당뇨병 발생 위험을 높입니다" in line["general_info"]
+    assert line["general_info_source"] == "질병관리청 국가건강정보포털 흡연"
+
+
+def test_general_info_only_where_kdca_has_a_sentence() -> None:
+    # 당뇨 음주: 질병관리청 음주, 당뇨병 페이지에 발생 위험 문장이 없음(당뇨 환자 관리만) → 안 붙임
+    assert general_info("DIABETES", "alcohol_frequency") is None
+    assert general_info("DIABETES", "alcohol_amount") is None
+    # 고혈압 음주는 있음, 가족력은 누구 것이든 같은 문장
+    assert general_info("HYPERTENSION", "alcohol_amount") == general_info("HYPERTENSION", "alcohol_frequency")
+    assert general_info("HYPERTENSION", "mother_hypertension_history") == general_info(
+        "HYPERTENSION", "sibling_hypertension_history"
+    )
+    # 고혈압 흡연은 위험요인 목록과 "직접 원인 근거는 제한적" 문장을 같이 (모델도 오즈비 구간이 1을 걸침)
+    smoking = general_info("HYPERTENSION", "smoking_current")
+    assert smoking is not None and "근거는 제한적" in smoking["text"]
+
+
+def test_general_info_file_is_kdca_and_has_no_blocked_words() -> None:
+    # 출처는 질병관리청 국가건강정보포털만. 원문에 답 검사 금지어가 있으면 LLM이 옮겨 쓰다 막힘 (OUT-4)
+    # 흡연 페이지의 "2형 당뇨병 위험도가 30~40% 증가" 문장은 "위험도" 때문에 안 씀 (12/14 이름 결정)
+    blocked = (*COMMON_FORBIDDEN, *RiskExplainTool.forbidden_phrases)
+    for item_id, item in GENERAL_INFO.items():
+        disease, group = item_id.split(".")
+        assert disease in ("DIABETES", "HYPERTENSION")
+        assert group in ("bmi", "family_history", "smoking_current", "alcohol")
+        assert item["url"].startswith("https://health.kdca.go.kr/healthinfo/")
+        assert item["title"].startswith("질병관리청 국가건강정보포털")
+        for word in blocked:
+            assert word not in item["text"], (item_id, word)
 
 
 class RiskExplainToolTests(IsolatedAsyncioTestCase):
@@ -164,12 +209,25 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         self.assertEqual((item["level"], item["level_label"]), ("CAUTION", "주의"))
         self.assertEqual(item["level_message"], "생활습관을 조금씩 바꿔 보면 좋아요")
         self.assertEqual((item["health_age"], item["health_age_compare"]), ("50대 수준", "실제 나이보다 높게 나왔어요"))
-        # 요인은 화면처럼 최대 3개, years가 없으면 구간 없이 문장만
+        # 요인은 화면처럼 최대 3개, years가 없으면 구간 없이 문장만.
+        # 질병관리청 일반 건강정보가 있는 요인만 general_info, general_info_source (당뇨 음주는 발생 위험 문장이 없어 없음)
+        bmi, family = general_info("DIABETES", "bmi"), general_info("DIABETES", "father_diabetes_history")
+        assert bmi is not None and family is not None
         self.assertEqual(
             item["factors"],
             [
-                {"text": "체중(BMI)이 같은 성별 평균보다 높아요", "years": "+5~9살"},
-                {"text": "아버지 가족력이 있어요", "years": "+5~9살"},
+                {
+                    "text": "체중(BMI)이 같은 성별 평균보다 높아요",
+                    "years": "+5~9살",
+                    "general_info": bmi["text"],
+                    "general_info_source": bmi["title"],
+                },
+                {
+                    "text": "아버지 가족력이 있어요",
+                    "years": "+5~9살",
+                    "general_info": family["text"],
+                    "general_info_source": family["title"],
+                },
                 {"text": "술 마시는 횟수가 평균보다 적어요"},
             ],
         )
@@ -322,6 +380,10 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         self.assertIn("체중(BMI)이 같은 성별 평균보다 높아요 (건강 나이 +5~9살).", text)
         self.assertIn("아버지 가족력이 있어요 (건강 나이 +5~9살).", text)
         self.assertIn("술 마시는 횟수가 평균보다 적어요.", text)  # 구간이 없는 요인은 문장만
+        # "왜" 질문에 대체 답변이 나가도 이유가 빠지지 않게 일반 건강정보와 출처를 요인 줄 뒤에 (12/21)
+        bmi = general_info("DIABETES", "bmi")
+        assert bmi is not None
+        self.assertIn(f"{bmi['text']} (출처: {bmi['title']})", text)
         self.assertNotIn("담배", text)  # 요인은 화면처럼 3개까지 (FACTOR_LIMIT), 4번째 흡연은 안 나옴
 
     async def test_diseases_follow_screen_order(self) -> None:
