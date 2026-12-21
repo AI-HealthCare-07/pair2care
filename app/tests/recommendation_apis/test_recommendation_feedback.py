@@ -1,7 +1,7 @@
 """11-9 추천 피드백과 11-2·11-4 my_feedback (REQ-NFR-019)."""
 
 import asyncio
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from httpx import ASGITransport, AsyncClient
@@ -12,6 +12,7 @@ from app.main import app
 from app.models.recommendation_feedbacks import RecommendationFeedback
 from app.models.recommendations import GenerationStatus, Recommendation, RecommendationType
 from app.models.users import User
+from app.repositories.recommendation_repository import RecommendationFeedbackRepository
 from app.services.recommendations import KST, RecommendationService
 from app.tests.factories import make_signup_data
 
@@ -57,6 +58,29 @@ class TestRecommendationFeedback(TestCase):
         rows = await RecommendationFeedback.filter(recommendation_id=rec.id)
         assert len(rows) == 1  # 추천당 1행, 덮어씀
         assert rows[0].reason is None  # 도움 돼요로 바꾸면 이유 지움
+
+    async def test_disliked_contents_oldest_shown_first(self):
+        """별로예요 누른 추천 문장: 본인 것만, 마지막 의견으로, 마지막으로 보여 준 지 오래된 순. 기한 없음"""
+        repo = RecommendationFeedbackRepository()
+        today = date(2026, 12, 21)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            user_id, _ = await signup(client, "fb_disliked@example.com")
+            other_id, _ = await signup(client, "fb_disliked_other@example.com")
+        rows: list[tuple[int, int, str, bool | None]] = [
+            (user_id, 90, "다시 보여 줌 [1]", False),
+            (user_id, 60, "오래전 [1]", False),
+            (user_id, 5, "마음 바뀜 [1]", False),
+            (user_id, 4, "다시 보여 줌 [1]", None),  # 다시 봤지만 안 누름 → 별로예요는 그대로, 순서만 뒤로
+            (user_id, 3, "안 누름 [1]", None),
+            (user_id, 2, "마음 바뀜 [1]", True),
+            (user_id, 0, "오늘 [1]", False),
+            (other_id, 1, "다른 사람 [1]", False),
+        ]
+        for owner, days_ago, content, is_helpful in rows:
+            rec = await make_rec(owner, target_on=today - timedelta(days=days_ago), content=content)
+            if is_helpful is not None:
+                await repo.upsert(rec.id, owner, is_helpful, None)
+        assert await repo.disliked_contents(user_id, today) == ["오래전 [1]", "다시 보여 줌 [1]"]
 
     async def test_not_helpful_without_reason_is_ok(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
