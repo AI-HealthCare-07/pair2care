@@ -80,15 +80,34 @@ class PairRepository:
             using_db=using_db,
         )
 
-    async def find_active_user_id_by_email(self, email: str) -> int | None:
-        """8-2 받는 사람: 가입한 활성 회원의 id만 (다른 정보는 안 가져옴). users.email 콜레이션대로 대소문자 무시."""
-        row = await User.filter(email=email, is_active=True).first().values("id")
-        return None if row is None else row["id"]
+    async def find_active_invitee(self, email: str) -> dict[str, Any] | None:
+        """8-2 받는 사람: 가입한 활성 회원의 id·저장된 email만. users.email 콜레이션대로 대소문자 무시.
 
-    async def get_email(self, user_id: int) -> str | None:
-        """초대 메일 받는 주소 (저장된 주소 그대로)."""
-        row = await User.filter(id=user_id).first().values("email")
-        return None if row is None else row["email"]
+        잠금 전 조회라 잠근 뒤 `lock_users_in_id_order` 값으로 다시 맞춰 봄 (그 사이 탈퇴·이메일 변경).
+        """
+        return await User.filter(email=email, is_active=True).first().values("id", "email")
+
+    async def lock_users_in_id_order(
+        self, user_ids: set[int], using_db: BaseDBAsyncClient
+    ) -> dict[int, dict[str, Any]]:
+        """users 행을 id 작은 순서로 한 행씩 잠그고 잠근 시점의 email·is_active를 돌려줌 (없는 id는 빠짐).
+
+        서로 이메일 초대할 때 각자 자기 행만 잠그면 상대 행 FK 검사(공유 잠금)에서 교착이 남. 두 트랜잭션이
+        같은 순서로 잠그게 하려고 IN 한 문장(실행 계획에 맡김) 대신 id 순서대로 문장을 나눔.
+        `.values()`는 FOR UPDATE를 넘기지 않아서(Tortoise ValuesQuery) 모델 조회에 `.only()`로 칼럼만 줄임.
+        """
+        locked: dict[int, dict[str, Any]] = {}
+        for user_id in sorted(user_ids):
+            user = (
+                await User.filter(id=user_id)
+                .using_db(using_db)
+                .select_for_update()
+                .only("id", "email", "is_active")
+                .first()
+            )
+            if user is not None:
+                locked[user_id] = {"email": user.email, "is_active": user.is_active}
+        return locked
 
     async def find_invite_preview(self, invite_code: str) -> dict[str, Any] | None:
         """8-3 미리보기에 필요한 값만 (보낸 사람은 닉네임만 가져옴, REQ-PAIR-003). 없는 코드·이메일 초대면 None.

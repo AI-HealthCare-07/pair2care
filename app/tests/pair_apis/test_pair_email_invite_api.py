@@ -4,7 +4,7 @@ import hashlib
 import logging
 from datetime import datetime, timedelta
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from httpx import ASGITransport, AsyncClient
 from starlette import status
@@ -14,6 +14,7 @@ from app.core import config, default_logger
 from app.main import app
 from app.models.pairs import Pair, PairStatus
 from app.models.users import User
+from app.repositories.pair_repository import PairRepository
 from app.services.health_log_rules import KST
 from app.services.mail import MailSendError
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
@@ -187,6 +188,74 @@ class TestPairEmailInviteAPI(TestCase):
                     token = token_of(response.json()["invite_url"])
                     text = "\n".join(logs.output)
                     assert "fail-to@example.com" not in text and token not in text
+
+    async def test_mail_subject_folds_line_breaks_in_nickname(self) -> None:
+        """닉네임에 줄바꿈이 있어도 제목은 한 줄(공백으로)이라 메일이 실제 발송 단계까지 감. 본문 문구는 그대로.
+
+        공통 메일 모듈의 메시지 만들기까지 실제로 돌리고 SMTP 연결(_send_once)만 막음 (실제 발송 없음).
+        """
+        await self.signup("fold-to@example.com")
+        send_once = MagicMock()
+        async with new_client() as client:
+            me = await self.login(client, "fold-from@example.com")
+            await User.filter(id=me.id).update(nickname="민\r\n준 ")
+            with (
+                patch.object(config, "FRONTEND_BASE_URL", TEST_FRONTEND_BASE_URL),
+                patch.object(config, "SMTP_USER", "sender@example.com"),
+                patch("app.services.mail._send_once", send_once),
+            ):
+                response = await client.post(INVITES_URL, json={"email": "fold-to@example.com"})
+
+        assert response.status_code == status.HTTP_201_CREATED
+        send_once.assert_called_once()
+        message = send_once.call_args.args[0]
+        subject = str(message["Subject"])
+        assert "\n" not in subject and "\r" not in subject
+        assert "민 준님이 짝꿍 초대를 보냈어요" in subject
+        assert message["To"] == "fold-to@example.com"
+        assert response.json()["invite_url"] in message.get_content()
+
+    async def test_invitee_changed_before_lock_gets_no_invite(self) -> None:
+        """대상 조회 뒤 잠금 전에 대상이 비활성·이메일 변경·삭제되면 미가입과 똑같이: 201·같은 키, 대상 null, 메일 없음."""
+        lookup = PairRepository.find_active_invitee
+
+        async def deactivate(user_id: int) -> None:
+            await User.filter(id=user_id).update(is_active=False)
+
+        async def change_email(user_id: int) -> None:  # 탈퇴 처리와 같은 모양 (docs/operations.md)
+            await User.filter(id=user_id).update(email=f"deleted_{user_id}@invalid")
+
+        async def delete(user_id: int) -> None:
+            await User.filter(id=user_id).delete()
+
+        changes = {"inactive": deactivate, "email_changed": change_email, "deleted": delete}
+        async with new_client() as client:
+            await self.login(client, "change-from@example.com")
+            for name, change in changes.items():
+                with self.subTest(name):
+                    target = await self.signup(f"change-{name}@example.com")
+
+                    async def lookup_then_change(repository: PairRepository, email: str) -> Any:
+                        found = await lookup(repository, email)
+                        await change(target.id)  # noqa: B023 - subTest마다 그 자리에서 바로 씀
+                        return found
+
+                    mail = AsyncMock()
+                    with (
+                        patch.object(PairRepository, "find_active_invitee", lookup_then_change),
+                        patch.object(config, "FRONTEND_BASE_URL", TEST_FRONTEND_BASE_URL),
+                        patch(SEND_MAIL, mail),
+                    ):
+                        response = await client.post(INVITES_URL, json={"email": f"change-{name}@example.com"})
+
+                    assert response.status_code == status.HTTP_201_CREATED, response.text
+                    body = response.json()
+                    assert set(body) == {"pair_id", "invite_code", "invite_url", "status", "created_at"}
+                    assert body["invite_code"] is None and body["status"] == "PENDING"
+                    row = (await Pair.filter(id=body["pair_id"]).values("invitee_user_id", "is_email_invite"))[0]
+                    assert row["is_email_invite"] is True and row["invitee_user_id"] is None
+                    mail.assert_not_awaited()
+                    await Pair.filter(id=body["pair_id"]).update(status=PairStatus.ENDED)  # 5개 상한 피함
 
     async def test_daily_limit(self) -> None:
         """KST 하루 이메일 초대 10번(취소 포함) → 11번째 429. 공유 링크는 안 셈, 어제 것도 안 셈."""

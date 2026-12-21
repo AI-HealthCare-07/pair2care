@@ -83,12 +83,27 @@ def kst_day_start(now: datetime) -> datetime:
     return as_kst(now).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def one_line(text: str) -> str:
+    """메일 제목용: 줄바꿈·연속 공백을 공백 하나로 (헤더에 줄바꿈이 있으면 메시지를 만들 수 없음). 닉네임은 길이만 검사함."""
+    return " ".join(text.split())
+
+
+def confirmed_invitee(found: dict[str, Any] | None, locked: dict[int, dict[str, Any]]) -> tuple[int | None, str | None]:
+    """잠근 시점에도 활성이고 처음 찾은 이메일 그대로인 회원만 (대상 id, 받는 주소). 아니면 미가입과 똑같이 (None, None)."""
+    if found is None:
+        return None, None
+    row = locked.get(found["id"])
+    if row is None or not row["is_active"] or row["email"] != found["email"]:
+        return None, None
+    return found["id"], row["email"]
+
+
 async def send_invite_mail(to: str, nickname: str, url: str, pair_id: int) -> None:
     """응답 뒤 BackgroundTasks로 보냄. 어떤 예외든 여기서 잡음 (주소·토큰은 로그에 안 남김, send_mail이 가린 주소만)."""
     try:
         await send_mail(
             to=to,
-            subject=INVITE_MAIL_SUBJECT.format(nickname=nickname),
+            subject=INVITE_MAIL_SUBJECT.format(nickname=one_line(nickname)),
             body=INVITE_MAIL_BODY.format(nickname=nickname, url=url),
         )
     except Exception as error:  # noqa: BLE001 - 응답은 이미 나갔고, 실패를 보낸 사람에게 알리지 않음 (가입 여부 비노출)
@@ -127,15 +142,20 @@ class PairService:
 
         판단 순서: 내 이메일 409 → 5개 409 → 하루 10번 429. 대상 조회 결과는 내 이메일 판단 말고는 응답에 안 씀.
         대상 조회는 트랜잭션 밖에서 먼저 함: 잠금 전에 읽으면 그 시점 스냅샷이 고정돼 동시에 커밋된 초대를 못 셈.
+        트랜잭션 첫 문장은 나와 대상의 users 행 잠금 (id 순서, 서로 초대해도 교착 없음). 잠근 값으로 대상이 아직
+        활성이고 이메일이 그대로인지 다시 맞춰 보고, 아니면 미가입과 똑같이 처리 (대상 null, 메일 없음).
+        받는 주소도 잠근 값을 씀: 커밋 뒤에는 DB를 다시 읽지 않아서 응답은 늘 같음.
         토큰 원문은 응답·메일에만 쓰고 저장하지 않음 (token_hash만). 메일은 응답 뒤 가입·활성 회원에게만.
         """
-        invitee_user_id = await self._pairs.find_active_user_id_by_email(email)
-        if invitee_user_id == user.id or email.casefold() == user.email.casefold():
+        found = await self._pairs.find_active_invitee(email)
+        if (found is not None and found["id"] == user.id) or email.casefold() == user.email.casefold():
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=OWN_EMAIL_DETAIL)
         token = secrets.token_urlsafe(INVITE_CODE_BYTES)
         placeholder_code = EMAIL_INVITE_CODE_PREFIX + secrets.token_urlsafe(INVITE_CODE_BYTES)  # 토큰과 무관
+        lock_ids = {user.id} if found is None else {user.id, found["id"]}
         async with in_transaction() as conn:
-            await self._lock_and_check_valid_limit(user.id, conn)
+            locked = await self._pairs.lock_users_in_id_order(lock_ids, conn)
+            await self._check_valid_limit(user.id, conn)
             sent_today = await self._pairs.count_email_invites_since(user.id, kst_day_start(now_kst()), conn)
             if sent_today >= EMAIL_INVITE_DAILY_LIMIT:
                 raise AppError(
@@ -143,14 +163,13 @@ class PairService:
                     detail=EMAIL_INVITE_DAILY_LIMIT_DETAIL,
                     code=ErrorCode.PAIR_INVITE_DAILY_LIMIT,
                 )
+            invitee_user_id, to = confirmed_invitee(found, locked)
             pair = await self._pairs.create_email_invite(
                 user.id, placeholder_code, hash_invite_token(token), invitee_user_id, conn
             )
         url = email_invite_url(token)
-        if invitee_user_id is not None:
-            to = await self._pairs.get_email(invitee_user_id)
-            if to is not None:
-                background_tasks.add_task(send_invite_mail, to, user.nickname, url, pair.id)
+        if to is not None:
+            background_tasks.add_task(send_invite_mail, to, user.nickname, url, pair.id)
         return {
             "pair_id": pair.id,
             "invite_code": None,
@@ -160,8 +179,12 @@ class PairService:
         }
 
     async def _lock_and_check_valid_limit(self, user_id: int, conn: BaseDBAsyncClient) -> None:
-        """트랜잭션 첫 문장으로 내 User 행을 잠근 뒤 만료 전 PENDING(공유·이메일 합산)이 5개면 409."""
+        """트랜잭션 첫 문장으로 내 User 행을 잠근 뒤 5개 상한 검사 (공유 링크 8-2)."""
         await self._pairs.lock_requester(user_id, conn)
+        await self._check_valid_limit(user_id, conn)
+
+    async def _check_valid_limit(self, user_id: int, conn: BaseDBAsyncClient) -> None:
+        """내 User 행을 잠근 뒤에 부름. 만료 전 PENDING(공유·이메일 합산)이 5개면 409."""
         valid_count = await self._pairs.count_valid_invites(user_id, expired_on_or_before(now_kst()), conn)
         if valid_count >= MAX_VALID_INVITES:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TOO_MANY_INVITES_DETAIL)

@@ -79,6 +79,57 @@ class TestPairEmailInviteConcurrency(TruncationTestCase):
         assert sorted(counts) == [EMAIL_INVITE_DAILY_LIMIT - 1, EMAIL_INVITE_DAILY_LIMIT]
         assert await Pair.filter(requester_id=me.id, is_email_invite=True).count() == EMAIL_INVITE_DAILY_LIMIT
 
+    async def test_mutual_email_invites_do_not_deadlock(self) -> None:
+        """가입 회원 A·B가 동시에 서로를 이메일 초대 → 둘 다 201, 초대 2행, 메일 2통 (교착으로 한쪽이 실패하지 않음).
+
+        잠금 직후(5개 세기) 서로를 기다리게 함. 각자 자기 행만 잠그면 둘 다 여기까지 와서 상대 행 FK 검사에서 교착이 남.
+        id 순서로 둘 다 잠그면 늦은 쪽은 첫 잠금에서 기다리므로 여기서 만나지 못하고 기다림 시간만 지나 차례로 끝남.
+        """
+        arrived: list[int] = []
+        both_locked = asyncio.Event()
+        count_valid = PairRepository.count_valid_invites
+
+        async def count_then_wait(
+            repository: PairRepository, requester_id: int, created_after: datetime, using_db: BaseDBAsyncClient
+        ) -> int:
+            valid = await count_valid(repository, requester_id, created_after, using_db)
+            arrived.append(requester_id)
+            if len(arrived) == 2:
+                both_locked.set()
+            try:
+                await asyncio.wait_for(both_locked.wait(), OVERLAP_WAIT_SECONDS)
+            except TimeoutError:
+                pass
+            return valid
+
+        mail = AsyncMock()
+        async with new_client() as client_a, new_client() as client_b:
+            user_a = await self.login(client_a, "mutual-a@example.com")
+            user_b = await self.login(client_b, "mutual-b@example.com")
+            with (
+                patch.object(PairRepository, "count_valid_invites", count_then_wait),
+                patch.object(config, "FRONTEND_BASE_URL", TEST_FRONTEND_BASE_URL),
+                patch("app.services.pairs.send_mail", mail),
+            ):
+                responses = await asyncio.gather(
+                    client_a.post(INVITES_URL, json={"email": "mutual-b@example.com"}),
+                    client_b.post(INVITES_URL, json={"email": "mutual-a@example.com"}),
+                    return_exceptions=True,
+                )
+
+        assert [getattr(response, "status_code", response) for response in responses] == [
+            status.HTTP_201_CREATED,
+            status.HTTP_201_CREATED,
+        ]
+        rows = await Pair.filter(is_email_invite=True).order_by("id").values("requester_id", "invitee_user_id")
+        assert sorted((row["requester_id"], row["invitee_user_id"]) for row in rows) == sorted(
+            [(user_a.id, user_b.id), (user_b.id, user_a.id)]
+        )
+        assert sorted(call.kwargs["to"] for call in mail.await_args_list) == [
+            "mutual-a@example.com",
+            "mutual-b@example.com",
+        ]
+
     async def test_concurrent_accepts_of_email_invite(self) -> None:
         """대상 본인이 같은 이메일 초대를 동시에 두 번 수락 → 200 하나·409 하나, 1행 ACCEPTED."""
         async with new_client() as inviter, new_client() as invitee:
