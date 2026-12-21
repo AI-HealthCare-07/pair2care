@@ -15,7 +15,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from pydantic import ValidationError
 
-from ai_worker.chatbot.llm import INTENT_PROMPT, ToolCall
+from ai_worker.chatbot.answer_check import forbidden_hits
+from ai_worker.chatbot.llm import INTENT_PROMPT, TOOLS_PROMPT, ToolCall
 from ai_worker.chatbot.pipeline import answer_question, not_counted_lines
 from ai_worker.chatbot.tool_base import ToolContext, ToolResult
 from ai_worker.chatbot.tools.food_facts import FoodFactsArgs, FoodFactsTool
@@ -23,7 +24,7 @@ from ai_worker.chatbot.tools.meal_record import MealRecordArgs, MealRecordTool
 from ai_worker.tests.test_chatbot_pipeline import StubLLM
 from app.models.meals import MealStatus
 from app.services.health_log_rules import KST
-from app.services.meal_chat_rules import JUDGMENT_DAILY_OVER, MEAL_FORBIDDEN_PHRASES
+from app.services.meal_chat_rules import JUDGMENT_DAILY_OVER, MEAL_FORBIDDEN_PHRASES, food_reference
 
 RECORD_MODULE = "ai_worker.chatbot.tools.meal_record"
 FACTS_MODULE = "ai_worker.chatbot.tools.food_facts"
@@ -323,6 +324,62 @@ def test_food_facts_tool_shape() -> None:
     assert tool.forbidden_phrases == MEAL_FORBIDDEN_PHRASES
     assert "meal_record" in tool.description
     assert "1인분 기준" in tool.description
+
+
+def test_food_reference_notes_pass_answer_check() -> None:
+    """기준치 설명 문장을 LLM이 그대로 옮겨도 금지어에 걸리지 않음 (정답지 C1, C3, C4)."""
+    notes = " ".join(food_reference().facts["notes"].values())
+
+    assert forbidden_hits(notes, [FoodFactsTool.name], MEAL_FORBIDDEN_PHRASES) == []
+
+
+def test_food_facts_description_routes_reference_and_food_kinds() -> None:
+    """기준치 뜻, 한 끼 기준, 질환별 차이는 reference로, 종류 이름은 foods에 그대로 (정답지 C1, C3, C4, D3 같은 질문)."""
+    description = FoodFactsTool.description
+
+    assert "기준치 120%면 어떤 의미야?" in description
+    assert "고혈압이면 기준이 낮아져?" in description
+    assert "종류 이름" in description
+    assert "'이상이면'으로 말해요" in description  # 한 끼 33.3%는 "이상" (JUDGMENT_MEAL_HIGH와 같은 규칙)
+
+
+# 운영 정답지에서 틀린 질문. 그대로 넣으면 다시 물었을 때 외운 답이 되어 나아졌는지 알 수 없음
+ANSWER_KEY_QUESTIONS = (
+    "하루 기준치 105%가 무슨 뜻이야?",
+    "한 끼 기준 넘음",
+    "당뇨 있으면 당류 기준이 달라져?",
+    "국수 중에 뭐가 나아?",
+)
+
+
+@pytest.mark.parametrize("question", ANSWER_KEY_QUESTIONS)
+def test_answer_key_questions_are_not_in_prompts(question: str) -> None:
+    """정답지 질문 그대로는 프롬프트와 도구 설명에 넣지 않음."""
+    assert question not in INTENT_PROMPT.read_text(encoding="utf-8")
+    assert question not in TOOLS_PROMPT.read_text(encoding="utf-8")
+    assert question not in FoodFactsTool.description
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "기준치 120%면 어떤 의미야?",
+        "한 끼에 얼마나 먹으면 결과 화면에서 강조돼?",
+        "고혈압이면 나트륨 기준이 더 낮아져?",
+        "찌개 종류 중에 어떤 게 좋아?",
+    ],
+)
+def test_intent_prompt_has_reference_examples(question: str) -> None:
+    """정답지 C1, C3, C4, D3 같은 질문이 범위 밖으로 막히지 않게 비슷한 다른 문장을 하이쿠 분류 예시에 넣음."""
+    assert f"\n{question} → HEALTH_RECORD\n" in INTENT_PROMPT.read_text(encoding="utf-8")
+
+
+def test_tools_prompt_routes_reference_questions() -> None:
+    """기준치 뜻 질문에 meal_record(내 기록)를 고르지 않게 (C1에서 내 합계로 답함)."""
+    text = TOOLS_PROMPT.read_text(encoding="utf-8")
+
+    assert "food_facts의 reference" in text
+    assert "종류 이름" in text
 
 
 def test_prompts_do_not_say_food_count() -> None:

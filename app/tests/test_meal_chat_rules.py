@@ -549,6 +549,37 @@ def test_food_reference_gives_daily_references_and_meal_share() -> None:
     assert result.facts["meal_high_percent"] == 33.3
 
 
+def test_food_reference_explains_percent_meal_share_and_same_value() -> None:
+    """정답지 C1, C3, C4 : %의 뜻, 한 끼 기준이 화면에 주는 것, 질환과 상관없이 같은 기준치를 문장으로 넘김 (api.md 10-9)."""
+    notes = food_reference().facts["notes"]
+
+    assert "기록한 끼니" in notes["percent_meaning"] and "100%" in notes["percent_meaning"]
+    assert "33.3%" in notes["meal_high"] and "강조" in notes["meal_high"]
+    # 33.3%는 "이상"이라 "넘었어요"로 읽히지 않게 (JUDGMENT_MEAL_HIGH와 같은 이유)
+    assert "넘" not in notes["meal_high"]
+    assert "모든 사용자에게 같은 값" in notes["same_for_everyone"]
+    assert "임신 중이면 강조 안 함" in notes["same_for_everyone"]  # 진단 "예"여도 임신 중이면 강조 없음 (10-9)
+
+
+def test_food_reference_fallback_says_notes() -> None:
+    """LLM 답이 질문 속 숫자(105%)로 숫자 대조에 걸려도 기본 문장이 뜻을 답함."""
+    result = food_reference()
+
+    text = food_facts_fallback(result)
+
+    assert all(note in text for note in result.facts["notes"].values())
+    assert len(text) <= 300  # 답 확인 실패 경로는 기본 문장 길이를 다시 보지 않음 (OUT-1 300자)
+
+
+def test_food_values_with_food_kind_name_lists_similar_foods() -> None:
+    """정답지 D3 "국수 중에 뭐가 나아?" : 종류 이름은 음식이 아니라서 비슷한 음식 이름을 알려 줌."""
+    result = food_values(["국수"], Decimal("1.0"), None, CATALOG)
+
+    assert result.status == "no_data"
+    assert "칼국수" in result.facts["similar_foods"]
+    assert "칼국수" in food_facts_fallback(result)
+
+
 def numbers_in(value: Any) -> set[Decimal]:
     """facts 안 숫자 전부 (문자열 속 숫자도, #318 4장 1번). 공통 틀 숫자 대조를 흉내 냄."""
     if isinstance(value, bool):
