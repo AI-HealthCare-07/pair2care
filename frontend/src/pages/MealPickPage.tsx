@@ -39,6 +39,14 @@ export default function MealPickPage() {
   const searchMissingRef = useRef<HTMLParagraphElement>(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  // 저장을 기다리는 동안 화면을 떠났으면 결과 화면으로 끌고 가지 않음 (#552 CodeRabbit)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   const load = useCallback(async () => {
     try {
@@ -131,7 +139,7 @@ export default function MealPickPage() {
     setActionError(null)
     try {
       await mealsApi.updateMeal(mealId, { food_id: choice.food_id, portion: portion as Portion })
-      navigate(afterSavePath(mealId), { replace: true }) // 결과에서 뒤로 가면 고르기가 또 나오지 않고 목록으로 (12/21 현지 QA)
+      if (mounted.current) navigate(afterSavePath(mealId), { replace: true }) // 결과에서 뒤로 가면 고르기가 또 나오지 않고 목록으로 (12/21 현지 QA)
     } catch (err) {
       setActionError(err instanceof MealApiError ? err.message : '저장하지 못했어요. 잠시 후 다시 시도해 주세요.')
       if (err instanceof MealApiError && err.status === 409) void load() // 아직 분석 중
