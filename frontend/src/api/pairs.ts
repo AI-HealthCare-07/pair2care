@@ -28,7 +28,7 @@ export interface Pair {
 
 export interface CreatedInvite {
   pair_id: number
-  invite_code: string | null // 이메일 초대는 null
+  invite_code: string
   invite_url: string
   status: 'PENDING'
   created_at: string
@@ -50,8 +50,8 @@ export async function createInvite(): Promise<CreatedInvite> {
   return response.json()
 }
 
-/** 8-2 이메일 초대. 받는 사람이 가입했는지는 응답으로 알 수 없음 (201이어도 메일이 안 갔을 수 있음) */
-export async function createEmailInvite(email: string): Promise<CreatedInvite> {
+/** 8-2 이메일 초대. 가입 전인 사람에게도 메일이 감. 링크는 메일로만 가고 응답엔 없음 (invite_url null, 12/21) */
+export async function createEmailInvite(email: string): Promise<Pick<CreatedInvite, 'pair_id'>> {
   if (isChallengeDemo) return (await loadMock()).createEmailInvite(email)
   const response = await apiFetch('/pairs/invites', { method: 'POST', body: JSON.stringify({ email }) })
   if (!response.ok) throw await toApiError(response)

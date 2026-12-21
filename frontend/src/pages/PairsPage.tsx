@@ -3,10 +3,10 @@
 //  - 위에서부터 내 짝꿍 → 초대 링크 만들기 → 보낸 초대. 짝꿍에게 보이는 건 닉네임과 완료 여부뿐이라고 먼저 알려 줌 (REQ-PAIR-003)
 //  - 짝꿍 API가 서버에 생기기 전(PAIR_API_READY = false)엔 실서버에서 "준비 중"만 보여 주고, 가짜 모드에선 화면이 다 열림
 //  - 링크는 복사하거나, 휴대폰이면 공유 시트로 보냄. 받은 사람은 /invite/<코드>에서 수락 (InvitePage)
-//  - 이메일 초대는 이미 가입한 사람에게만 메일이 감. 서버가 가입 여부를 알려 주지 않아서 문구로 미리 안내함 (8-2, 12/21)
+//  - 이메일 초대는 가입 전인 사람에게도 메일이 감. 메일의 링크로 가입하면 설문 뒤 초대로 이어짐 (8-2, pendingInvite.ts, 12/21)
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ApiError } from '../api/client'
+import { ApiError, getAuthGeneration } from '../api/client'
 import {
   createEmailInvite,
   createInvite,
@@ -24,6 +24,7 @@ import ComingSoon from '../components/common/ComingSoon'
 import { useConfirm } from '../components/common/useConfirm'
 import { PairIcon } from '../components/common/NavIcons'
 import { copyText, copyWhenReady } from '../pair/copyText'
+import { keepSentInvites, readSentInvites, saveSentInvite } from '../pair/sentInvites'
 import { INDEX_NAME } from '../prediction/labels'
 import '../components/pair/pair.css'
 import Skeleton from '../components/common/Skeleton'
@@ -36,6 +37,10 @@ const DAY = 24 * 60 * 60 * 1000
 const TOAST_MS = 2500
 const monthDay = (iso: string, plusDays = 0) =>
   new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' }).format(new Date(new Date(iso).getTime() + plusDays * DAY))
+
+// 보낸 초대가 여러 개일 때 언제 보낸 것인지로도 구분하게 (12/21 QA)
+const dayTime = (iso: string) =>
+  new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
 
 export default function PairsPage() {
   if (!isPairEnabled)
@@ -53,6 +58,7 @@ function Pairs() {
   const [ask, confirmDialog] = useConfirm()
   const [partners, setPartners] = useState<Load>({ kind: 'loading' })
   const [sent, setSent] = useState<Load>({ kind: 'loading' })
+  const [sentEmails, setSentEmails] = useState<Record<string, string>>({}) // pair_id → 내가 입력한 받는 이메일 (이 기기에만)
   const [reloadKey, setReloadKey] = useState(0)
   const [newLink, setNewLink] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -73,10 +79,13 @@ function Pairs() {
 
   useEffect(() => {
     const controller = new AbortController()
+    const known = Object.keys(readSentInvites())
     const load = (status: 'ACCEPTED' | 'PENDING', set: (value: Load) => void, fallback: string) =>
       listPairs(status, controller.signal)
         .then((items) => {
-          if (!controller.signal.aborted) set({ kind: 'ready', items })
+          if (controller.signal.aborted) return
+          if (status === 'PENDING') setSentEmails(keepSentInvites(items.map((item) => item.pair_id), known))
+          set({ kind: 'ready', items })
         })
         .catch((problem: unknown) => {
           if (!controller.signal.aborted) set({ kind: 'error', message: errorText(problem, fallback) })
@@ -117,13 +126,16 @@ function Pairs() {
     if (sending) return
     const to = email.trim()
     if (!EMAIL_RULE.test(to)) return setEmailError('이메일 형식을 확인해 주세요.')
+    const generation = getAuthGeneration()
     setSending(true)
     setEmailError(undefined)
     setMessage(null)
     try {
-      await createEmailInvite(to)
+      const invite = await createEmailInvite(to)
+      // 기다리는 사이 로그아웃했으면 받는 이메일을 이 기기에 다시 남기지 않음 (#554 CodeRabbit)
+      if (generation === getAuthGeneration()) saveSentInvite(invite.pair_id, to)
       setEmail('')
-      setMessage({ text: '초대했어요. 가입한 이메일이면 메일이 가요.', isError: false })
+      setMessage({ text: '초대했어요. 곧 메일이 도착해요.', isError: false })
       reload()
     } catch (problem) {
       const isFormatError = problem instanceof ApiError && problem.status === 422
@@ -157,7 +169,7 @@ function Pairs() {
       ? `${pair.partner.nickname}님과 짝꿍을 해제할까요?` +
         // 남은 사람이 고르는 건 8-8이 생긴 뒤라 짝꿍 챌린지가 열릴 때만 안내
         (isPairChallengeEnabled ? ' 함께하던 챌린지는 남은 사람이 계속할지 고르게 돼요.' : '')
-      : '이 초대를 취소할까요? 보낸 링크는 더 이상 쓸 수 없어요.'
+      : `${sentEmails[pair.pair_id] ? `${sentEmails[pair.pair_id]}에 보낸` : '이'} 초대를 취소할까요? 보낸 링크는 더 이상 쓸 수 없어요.`
     if (!(await ask({ message: question, confirmLabel: pair.partner ? '해제하기' : '초대 취소', cancelLabel: '그대로 두기' }))) return
     setMessage(null)
     // 이 초대 링크는 더 못 씀 (취소, 그사이 수락, 이미 없음) : 띄워 둔 링크와 늦게 끝난 복사 실패를 같이 치움 (#338 CodeRabbit 리뷰)
@@ -299,7 +311,7 @@ function Pairs() {
             inputMode="email"
             maxLength={255}
             placeholder="example@email.com"
-            hint="이미 가입한 사람에게만 메일이 가요. 아직 가입 전이면 위의 초대 링크를 보내 주세요."
+            hint={'아직 가입 전인 사람도 초대할 수 있어요.\n메일의 링크로 가입하면 초대가 이어져요.\n메일이 안 보이면 스팸함도 확인해 달라고 전해 주세요.'}
             value={email}
             error={emailError}
             onChange={(event) => {
@@ -343,14 +355,19 @@ function Pairs() {
                     ?
                   </span>
                   <span>
-                    <span className="pair-row__name">{pair.invite_url ? '수락 기다리는 중' : '이메일로 보낸 초대'}</span>
+                    <span className="pair-row__name">{sentEmails[pair.pair_id] ?? (pair.invite_url ? '초대 링크' : '이메일로 보낸 초대')}</span>
+                    {pair.created_at && (
+                      <span className="pair-muted">
+                        {dayTime(pair.created_at)}에 {pair.invite_url ? '만듦' : '초대함'}
+                      </span>
+                    )}
                     {pair.created_at && <span className="pair-muted">{monthDay(pair.created_at, 7)}까지 쓸 수 있어요</span>}
                     {pair.invite_url && <span className="pair-row__hint">눌러서 링크 복사</span>}
                   </span>
                 </button>
                 <Button
                   variant="secondary"
-                  aria-label={pair.created_at ? `${monthDay(pair.created_at, 7)}까지인 초대 취소` : '초대 취소'}
+                  aria-label={`${sentEmails[pair.pair_id] ?? (pair.created_at ? `${dayTime(pair.created_at)}에 보낸` : '보낸')} 초대 취소`}
                   onClick={() => void end(pair)}>
                   취소
                 </Button>
