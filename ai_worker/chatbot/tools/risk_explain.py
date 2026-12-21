@@ -46,6 +46,10 @@ GENERAL_INFO_FILE: Final = Path(__file__).resolve().parents[2] / "resources" / "
 GENERAL_INFO: Final[dict[str, dict[str, str]]] = {
     item["id"]: item for item in json.loads(GENERAL_INFO_FILE.read_text(encoding="utf-8"))
 }
+# 대체 답변은 프롬프트를 안 거쳐 "내 점수 원인으로 단정하지 않음" 규칙이 없음 → 일반 건강정보 줄 뒤에 한 번 붙임 (#566 CodeRabbit)
+GENERAL_INFO_NOTICE: Final = (
+    f"위 질병관리청 내용은 일반 건강정보예요. 내 {INDEX_NAME}가 그 요인으로 정해졌다는 뜻은 아니에요."
+)
 
 
 def factor_group(feature: str) -> str:
@@ -272,6 +276,7 @@ class RiskExplainTool:
                 return "\n".join(result.facts["lines"])
             return NO_DATA_TEXT[str(result.reason)]  # 설문 없음, 임신 중, 검진 줄 없는 나이 범위 밖
         lines: list[str] = []
+        has_notice = False
         for item in result.facts["diseases"]:
             lines.append(f"{item['index_name']}는 '{item['level_label']}' 단계예요. {item['level_message']}.")
             change_text = item.get("change_text")
@@ -285,6 +290,9 @@ class RiskExplainTool:
                 lines.append(f"{factor['text']} (건강 나이 {years})." if years else f"{factor['text']}.")
                 if factor.get("general_info"):  # "왜" 질문에 대체 답변이 나가도 이유가 빠지지 않게 (12/21)
                     lines.append(f"{factor['general_info']} (출처: {factor['general_info_source']})")
+            if not has_notice and any(factor.get("general_info") for factor in item.get("factors", [])):
+                lines.append(GENERAL_INFO_NOTICE)  # 두 질환 다 붙어도 한 번만
+                has_notice = True
             lines += _sentences(item.get("checkup_lines", []))
             if item.get("checkup_advice"):  # 화면처럼 검진 줄 뒤에 (#384 CodeRabbit)
                 lines.append(f"{item['checkup_advice']}.")

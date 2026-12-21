@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from ai_worker.chatbot.tool_base import ToolContext, ToolResult
 from ai_worker.chatbot.tools.risk_explain import (
     GENERAL_INFO,
+    GENERAL_INFO_NOTICE,
     RiskExplainArgs,
     RiskExplainTool,
     disease_facts,
@@ -103,6 +104,12 @@ def test_smoking_reason_for_diabetes_is_kdca_general_info() -> None:
     ]
     assert "당뇨병 발생 위험을 높입니다" in line["general_info"]
     assert line["general_info_source"] == "질병관리청 국가건강정보포털 흡연"
+
+
+def test_general_info_notice_has_no_forbidden_words() -> None:
+    # 대체 답변 안내 문장도 공통 금지어, 위험도 Tool 금지어("확률", "걸릴", "위험도"), "때문"을 쓰지 않음
+    for word in (*COMMON_FORBIDDEN, *RiskExplainTool.forbidden_phrases, "때문"):
+        assert word not in GENERAL_INFO_NOTICE
 
 
 def test_general_info_only_where_kdca_has_a_sentence() -> None:
@@ -385,6 +392,22 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         assert bmi is not None
         self.assertIn(f"{bmi['text']} (출처: {bmi['title']})", text)
         self.assertNotIn("담배", text)  # 요인은 화면처럼 3개까지 (FACTOR_LIMIT), 4번째 흡연은 안 나옴
+        # 대체 답변은 프롬프트를 안 거침 → "내 점수 원인 아님" 안내를 그 질환 요인 줄들 바로 뒤에 한 번 (#566 CodeRabbit)
+        self.assertIn(f"술 마시는 횟수가 평균보다 적어요.\n{GENERAL_INFO_NOTICE}", text)
+        self.assertEqual(text.count(GENERAL_INFO_NOTICE), 1)
+
+    async def test_general_info_notice_once_for_both_diseases(self) -> None:
+        # 두 질환 다 일반 건강정보가 붙어도 안내는 한 번만 (같은 문장 반복 안 함)
+        result = await self.run_tool(latest(), {51: detail(51), 52: detail(52)})
+        text = RiskExplainTool().fallback_text(result)
+        self.assertEqual(text.count(GENERAL_INFO_NOTICE), 1)
+
+    async def test_no_general_info_notice_without_general_info(self) -> None:
+        # 당뇨 음주처럼 일반 건강정보가 없는 요인만 있으면 안내도 없음
+        alcohol = [{"feature": "alcohol_frequency", "direction": "UP", "years": None}]
+        result = await self.run_tool(latest(), {51: detail(51, factors=alcohol)}, disease="DIABETES")
+        text = RiskExplainTool().fallback_text(result)
+        self.assertNotIn(GENERAL_INFO_NOTICE, text)
 
     async def test_diseases_follow_screen_order(self) -> None:
         # 결과 화면 카드는 고혈압 → 당뇨 (labels.ts DISEASE_ORDER, #384 리뷰 대조)
