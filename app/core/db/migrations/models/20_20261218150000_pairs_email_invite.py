@@ -21,6 +21,8 @@ async def downgrade(db: BaseDBAsyncClient) -> str:
     """이메일 초대가 하나라도 있으면 멈춤 (컬럼을 지우면 대상·토큰 해시가 사라지고 그 행이 공유 링크처럼 보임).
 
     운영 롤백은 앱 이미지만 되돌리고 이 마이그레이션은 그대로 둠. 이메일 초대가 없을 때만 컬럼을 지움 (값이 모두 비어 있어 잃는 데이터 없음).
+    아래 개수 확인은 잠금이 없고 MySQL은 DDL 전에 자동 커밋함: 확인부터 컬럼 삭제까지의 새 쓰기는 막지 못함.
+    그래서 이메일 초대를 만들 수 있는 앱을 멈춘 뒤에만 실행함 (순서는 docs/operations.md 3-2).
     """
     rows = await db.execute_query_dict(EMAIL_INVITE_ROWS_SQL)
     if rows[0]["cnt"]:
