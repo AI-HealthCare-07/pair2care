@@ -1362,7 +1362,7 @@ def screen_change_rate(
 
 @dataclass(frozen=True)
 class HealthAgeRecord:
-    """④⑤ 건강 나이 기록만 (판정 없음). current는 지금 모델(v3) 값."""
+    """④⑤ 건강 나이 기록만 (판정 없음). current는 지금 모델 값."""
 
     factor_max: float
     current_factor_max: float
