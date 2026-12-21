@@ -10,7 +10,7 @@
 .pair-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .pair-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 12px; padding: 16px; border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-surface); }
 .pair-row__actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
-.pair-row__name { font-size: 17px; font-weight: 700; }
+.pair-row__name { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; } /* 긴 이메일 */
 .pair-avatar { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); font-size: 18px; font-weight: 700; }
 .pair-link { box-sizing: border-box; width: 100%; border: 1px solid var(--color-line); font: inherit; padding: 12px; border-radius: 12px; background: var(--color-bg); font-size: 14px; line-height: 1.4; word-break: break-all; }
 .pair-actions { display: flex; flex-wrap: wrap; gap: 8px; }

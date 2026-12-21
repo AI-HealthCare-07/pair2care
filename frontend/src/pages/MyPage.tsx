@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { logout } from '../api/auth'
+import { clearSentInvites } from '../pair/sentInvites'
 import { getLatestCheckup, type CheckupRecord } from '../api/checkups'
 import { ApiError } from '../api/client'
 import { getConsents, saveConsent } from '../api/consents'
@@ -155,6 +156,7 @@ export default function MyPage() {
       // 서버가 안 받아도 이 기기에서는 로그아웃 (메모리 토큰은 logout()이 비움)
     } finally {
       await subscription?.unsubscribe().catch(() => false)
+      clearSentInvites() // 이 기기에 적어 둔 초대 받는 사람 이메일
       clear() // 가드가 /login으로 보냄 (직접 로그아웃이라 "로그인 뒤 돌아올 주소"는 안 붙음)
     }
   }
