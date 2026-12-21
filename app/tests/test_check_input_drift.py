@@ -147,6 +147,36 @@ def test_group_continuous_uses_all_users_sd() -> None:
     assert row.smd == pytest.approx((60 - 50) / all_sd)
 
 
+def test_group_family_with_unknown_rate_uses_all_users_sd() -> None:
+    # v4부터 가족력 모름은 0.1381 같은 "예" 비율 → 0/1 공식 p(1−p)로 나누면 퍼짐을 크게 잡아 SMD가 작게 나옴 (#564 리뷰)
+    # 전체 1,000명 중 모름 100명, 쌍 300명 중 모름 60명, 나머지 아니요: 실제 표준편차로 나누면 약 0.33 (0/1 공식은 0.097로 통과)
+    rate = 0.1381
+    all_inputs = [user_row(father_diabetes_history=rate)] * 100 + [user_row()] * 900
+    paired = [user_row(father_diabetes_history=rate)] * 60 + [user_row()] * 240
+    row = next(r for r in compare_groups(all_inputs, paired) if r.feature == "father_diabetes_history")
+    all_mean, all_sd = mean_and_sd([rate] * 100 + [0.0] * 900)
+    assert row.smd == pytest.approx((rate * 60 / 300 - all_mean) / all_sd)
+    assert row.smd == pytest.approx(0.333, abs=0.001)
+    assert row.is_flagged
+
+
+def test_group_family_with_only_yes_no_keeps_proportion_formula() -> None:
+    # 모름이 없으면(0, 1만) 지금처럼 두 비율 공식 (흡연, 성별과 같음)
+    all_inputs = [user_row(father_diabetes_history=1)] * 4 + [user_row()] * 6
+    paired = [user_row(father_diabetes_history=1)] + [user_row()] * 4
+    row = next(r for r in compare_groups(all_inputs, paired) if r.feature == "father_diabetes_history")
+    assert row.smd == pytest.approx(proportion_smd(0.4, 0.2))
+
+
+def test_family_with_unknown_rate_against_train_uses_user_sd() -> None:
+    # 학습 쪽은 모델 파일에 평균만 있어서, 나이, BMI처럼 사용자 쪽 표준편차로 나눔 (참고값)
+    values = [0.1381] * 3 + [0.0] * 7
+    row = compare_feature("father_diabetes_history", 0.1, values)
+    user_mean, user_sd = mean_and_sd(values)
+    assert (row.train_mean, row.user_mean) == pytest.approx((0.1, user_mean))
+    assert row.smd == pytest.approx((user_mean - 0.1) / user_sd)
+
+
 def test_group_report_needs_enough_paired_users_and_shows_coverage() -> None:
     small = group_report(Disease.DIABETES, 300, MIN_USERS - 1, [])
     assert "비교하지 않음" in small and "|" not in small

@@ -1,6 +1,5 @@
 """5-2·5-3 응답 만들기 (DB 없이 도는 순수 테스트)."""
 
-import dataclasses
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -232,7 +231,8 @@ def test_direction_uses_model_meaning_not_raw_code() -> None:
 def test_old_v3_row_with_unknown_family_and_same_answers_is_same() -> None:
     # v3 행은 가족력 모름(9)을 0으로 계산해 저장됨. 직전 응답도 그 행의 버전(v3) 규칙으로 다시 계산해야
     # 답이 같을 때 SAME. 지금 규칙(v4, 모름 = "예" 비율)으로 바꾸면 응답이 같은데 높아짐, 낮아짐이 나옴
-    v3_model = dataclasses.replace(load_model(Disease.DIABETES), model_version="diabetes_risk:v3")
+    v3_model = load_archived_model("diabetes_risk:v3", Disease.DIABETES)  # 운영처럼 보관한 v3 계수 (#564 현영 리뷰)
+    assert v3_model is not None
     inputs = {
         **BASE_INPUTS,
         "father_diabetes_history": 9,
