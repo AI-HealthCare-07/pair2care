@@ -2,7 +2,7 @@
 // 정한 시각에 오늘 아직 체크 안 한 챌린지가 있으면 알림이 옴. 요일 없이 매일 (12/18 결정)
 
 import { useEffect, useRef, useState } from 'react'
-import Checkbox from '../components/common/Checkbox'
+import Switch from '../components/common/Switch'
 import Select from '../components/common/Select'
 import {
   getNotificationSettings,
@@ -57,9 +57,9 @@ export default function ReminderSetting() {
   if (!reminder) return <p className="home-muted home-live" role="status">{message}</p>
   return (
     <>
-      <Checkbox checked={reminder.is_enabled} disabled={isSaving} onChange={() => void save({ is_enabled: !reminder.is_enabled })}>
+      <Switch checked={reminder.is_enabled} disabled={isSaving} onChange={() => void save({ is_enabled: !reminder.is_enabled })}>
         챌린지 리마인더
-      </Checkbox>
+      </Switch>
       <p className="home-muted">정한 시각에 오늘 아직 체크하지 않은 챌린지가 있으면 알려 드려요.</p>
       {reminder.is_enabled && (
         <Select
