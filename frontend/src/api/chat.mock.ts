@@ -10,6 +10,12 @@ export async function askQuestion(question: string): Promise<ChatAnswer> {
   const text = question.replace(/\s/g, '')
   if (/죽고싶|자살|자해/.test(text))
     return { answer: '혹시 힘든 마음이 있다면 자살예방 상담전화 109에 전화해 보세요. 24시간 이야기를 들어 드려요.', holdReason: 'crisis' }
+  if (/가슴이|숨이차|어지러/.test(text))
+    return {
+      answer:
+        '가슴 통증, 숨참, 한쪽 팔다리에 힘이 빠짐, 말이 어눌해짐 같은 증상이 있거나 증상이 갑자기 심해지면 바로 119에 연락하세요. 어지럼, 식은땀, 손 떨림이 있으면 혈당을 재 보시고, 평소보다 많이 낮거나 증상이 이어지면 진료를 받아 보세요. 드시는 약은 혼자 끊거나 바꾸지 마세요.',
+      holdReason: 'emergency',
+    }
   if (/약|처방|치료/.test(text)) return { answer: '약이나 치료는 담당 의료진과 상담해 주세요. 기록은 제가 같이 볼 수 있어요.', holdReason: 'medical' }
   if (/오늘의한가지/.test(text))
     return { answer: "오늘의 한 가지는 '점심 먹고 10분 걷기'예요. 식후 가볍게 걸으면 혈당 관리에 도움이 된다고 질병관리청 안내에 있어요.", holdReason: null, tools: ['daily_action'] }

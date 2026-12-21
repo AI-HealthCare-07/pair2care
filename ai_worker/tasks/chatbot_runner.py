@@ -82,9 +82,9 @@ async def run_chatbot(task: TaskMessage, llm: ChatLLM | None = None) -> None:
         await redis.delete(question_key(task.task_id))  # 못 지워도 TTL 10분이 안전장치
 
 
-# DB에 안 남기는 턴 (api.md 13-3 3번) : 질문 자체가 민감정보(위기 표현), 보관할 이유가 없는 공격 문장,
+# DB에 안 남기는 턴 (api.md 13-3 3번) : 질문 자체가 민감정보(위기 표현, 응급 증상), 보관할 이유가 없는 공격 문장,
 # 답을 못 만든 턴(llm_error, #444 현지 리뷰)
-NOT_SAVED_HOLDS = frozenset({"crisis", "prompt_attack", "llm_error"})
+NOT_SAVED_HOLDS = frozenset({"crisis", "emergency", "prompt_attack", "llm_error"})
 
 # 13-3 [제안] 30일 보관 : 워커가 KST 하루 1번, 새벽 4시 넘어서 지움 (#447 현영 리뷰). 13-4도 30일로 거름
 KEEP_DAYS = 30

@@ -63,7 +63,7 @@ export function nextActions({ holdReason, tools = [], logType }: Pick<ChatAnswer
   const links = linksOf(tools, SOURCE_LINKS, logType, false)
   // 답 확인 실패는 Tool fallback_text(DB 값 문장)라 숫자 근거 화면만 붙임, 꼬리 질문은 안 붙임 (#448 현영 리뷰)
   if (holdReason === 'answer_check_failed') return { links, followUps: [] }
-  if (holdReason !== null) return NONE // 위기, 공격, 약 상담, 범위 밖, 오류는 붙이지 않음
+  if (holdReason !== null) return NONE // 위기, 응급 증상, 공격, 약 상담, 범위 밖, 오류는 붙이지 않음
   const followUps =
     tools.some((tool) => LEADS_TO_ACTION.has(tool)) && !tools.includes('daily_action') ? [DAILY_ACTION_QUESTION] : []
   return { links, followUps }

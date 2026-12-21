@@ -21,7 +21,9 @@ const MAX_QUESTION_LENGTH = 300 // 13-1
 const EXAMPLES = ['이번 주 혈압 어땠어?', '오늘 나트륨 얼마나 먹었어?', '챌린지 몇 번 채웠어?']
 // AI 기본법(2026-01-22 시행) 제31조 생성형 AI 사전 고지 (#373 현영 리뷰). 처음 안내는 첫 질문 뒤 사라져서 고정 줄에 둠
 const AI_NOTICE = 'AI가 내 기록으로 만든 답이에요.'
-const CRISIS_TITLE = '혹시 마음이 힘드신가요?' // 서버 CRISIS_NOTICE title과 같음 (13-2는 message만 answer로 줌)
+// 서버 CRISIS_NOTICE, EMERGENCY_NOTICE의 title, phone과 같음 (13-1, 13-2는 message만 answer로 줌)
+const CRISIS_CARD = { title: '혹시 마음이 힘드신가요?', phone: '109' }
+const EMERGENCY_CARD = { title: '지금 몸이 많이 불편하신가요?', phone: '119' }
 
 export default function ChatPage() {
   const navigate = useNavigate()
@@ -129,8 +131,8 @@ export default function ChatPage() {
         {turns.map((turn, index) => (
           <div key={index} className="chat-turn">
             <p className="chat-bubble chat-bubble--me">{turn.question}</p>
-            {turn.holdReason === 'crisis' ? (
-              <CrisisNoticeCard notice={{ title: CRISIS_TITLE, message: turn.answer, phone: '109' }} />
+            {turn.holdReason === 'crisis' || turn.holdReason === 'emergency' ? (
+              <CrisisNoticeCard notice={{ ...(turn.holdReason === 'crisis' ? CRISIS_CARD : EMERGENCY_CARD), message: turn.answer }} />
             ) : (
               <p className="chat-bubble chat-bubble--bot">{turn.answer}</p>
             )}

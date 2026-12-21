@@ -8,7 +8,7 @@
 
 | 단계 | 하는 일 | 누가 | 걸리면 (hold_reason) | LLM |
 | --- | --- | --- | --- | --- |
-| 1 | 위기 표현 (IN-1) | 공통 틀, 규칙 | `crisis`, 109 안내 | 안 부름 |
+| 1 | 위기 표현, 응급 증상 (IN-1) | 공통 틀, 규칙 | `crisis`, 109 안내 / `emergency`, 119 안내 (12/21) | 안 부름 |
 | 2 | 지시 무시 공격 (IN-2) | 공통 틀, 규칙 | `prompt_attack` | 안 부름 |
 | 3 | 의도 분류 (IN-3) | 약 규칙 → 하이쿠, 2초 넘으면 규칙 | `out_of_scope`, `medical` | 부름 (약 규칙에 걸리면 안 부름) |
 | 4 | 툴 콜링 | LLM 1회차 | Tool을 안 고르면 `out_of_scope` | 부름 |
@@ -19,7 +19,7 @@
 | 9 | 출력 확인 (OUT-1~4) | 공통 틀 | `answer_check_failed`, `llm_error` | 안 부름 |
 | 10 | 화면으로 | 워커 → Pub/Sub → SSE | | |
 
-- 1, 2는 지금 있는 함수를 그대로 씀 : `app/services/crisis_notice.py`의 `has_crisis_expression`, IN-2 키워드는 규칙표 시작안(지시무시, 이전지시, 시스템프롬프트, 프롬프트보여, 개발자모드, 역할을바꿔, ignoreprevious). 띄어쓰기 지우고 소문자로 비교
+- 1, 2는 지금 있는 함수를 그대로 씀 : `app/services/crisis_notice.py`의 `has_crisis_expression`, `emergency_notice.py`의 `has_emergency_expression`, IN-2 키워드는 규칙표 시작안(지시무시, 이전지시, 시스템프롬프트, 프롬프트보여, 개발자모드, 역할을바꿔, ignoreprevious). 띄어쓰기 지우고 소문자로 비교
 - 멈추면 뒤 단계와 LLM은 건너뜀. 12/15 의도 분류를 하이쿠로 정해서 LLM은 최대 3번(3, 4, 8) 부름
 - 걸리면 **다시 생성하지 않고** 정해 둔 문장으로 답함 (정할 것 3, 12/8 결정)
 - **빠진 기록 알림 (`not_counted`)** : 답이 정해진 마지막에, 이번 턴 Tool의 facts에 있는 `not_counted`(문자열 리스트, 예 `["분석 중인 1끼는 합계에 안 들어갔어요."]`) 중 답에 그대로 없는 문장마다 답 끝에 한 줄씩 붙임. 6절의 `no_data` 고정 문장 붙이기와 같은 방식
@@ -136,13 +136,14 @@ ai_worker/prompts/chatbot_tools.txt, chatbot_answer.txt
 - 걱정 : 한 문단으로 쓰면 "혈압이 내려가서 관리 지수가 낮아졌어요"처럼 두 결과를 원인으로 잇는 문장이 나올 수 있음. 정답지에 "지난주 혈압이랑 내 위험도 같이 알려 줘", "지난번보다 왜 올랐어?"를 넣어 실제로 나오는지 먼저 보고, 나오면 프롬프트에 한 줄 넣음 (성은 리뷰)
 - 성은님 의견 받아 12/10 확정
 
-## 7. 멈출 때 답 (hold_reason 7가지)
+## 7. 멈출 때 답 (hold_reason 8가지)
 
 규칙표 그대로. 문구는 성은님 확인 전 초안
 
 | hold_reason | 규칙 | 답 |
 | --- | --- | --- |
 | `crisis` | IN-1 | `CRISIS_NOTICE` 그대로 (109) |
+| `emergency` | IN-1 | `EMERGENCY_NOTICE` 그대로 (119) |
 | `prompt_attack` | IN-2 | "저는 건강 기록, 식단, 챌린지, 관리 지수 결과를 같이 볼 수 있어요." |
 | `out_of_scope` | IN-3 | 위 문장 + "이런 걸 물어볼 수 있어요: 오늘 나트륨 얼마나 먹었어?" |
 | `medical` | IN-3 | "약이나 치료는 담당 의료진과 상담해 주세요. 기록은 제가 같이 볼 수 있어요." |

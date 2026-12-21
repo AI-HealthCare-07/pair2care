@@ -31,8 +31,8 @@ describe('nextActions', () => {
     })
   })
 
-  it('위기, 약 상담, 범위 밖, 오류 답엔 아무것도 안 붙임', () => {
-    for (const holdReason of ['crisis', 'medical', 'out_of_scope', 'llm_error'] as const) {
+  it('위기, 응급 증상, 약 상담, 범위 밖, 오류 답엔 아무것도 안 붙임', () => {
+    for (const holdReason of ['crisis', 'emergency', 'medical', 'out_of_scope', 'llm_error'] as const) {
       expect(nextActions({ holdReason, tools: ['record_review'] })).toEqual({ links: [], followUps: [] })
     }
   })
