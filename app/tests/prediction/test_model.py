@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from app.models.risk_predictions import Disease, RiskLevel
-from app.services.prediction.features import FEATURE_NAMES, unknown_family_as_rate
+from app.services.prediction.features import FEATURE_NAMES, unknown_family_as_rate, unknown_family_rates
 from app.services.prediction.health_age import load_archived_sex_means, parse_means_by_sex
 from app.services.prediction.model import (
     ARCHIVE_DIR,
@@ -124,6 +124,13 @@ def test_model_files_follow_unknown_family_rule_of_features() -> None:
     # 비율로 바꾼 입력에 v3 계수를 곱하게 되므로, 지금 모델 파일이 그 규칙의 버전인지 머지 전에 막음
     for disease in Disease:
         assert unknown_family_as_rate(load_model(disease).model_version)
+
+
+def test_rates_without_version_are_the_current_model_rates() -> None:
+    # 저장, 시뮬레이션, 학습은 버전 없이(None) 가장 최근 비율표를 쓰고, 5-3 비교는 행의 버전으로 표를 고름.
+    # 비율표에 다음 버전을 먼저 더하고 모델 파일은 그대로 두면, 같은 답인데 높아짐, 낮아짐이 나오므로 머지 전에 막음
+    for disease in Disease:
+        assert unknown_family_rates(None) == unknown_family_rates(load_model(disease).model_version)
 
 
 def test_model_file_means_by_sex_are_valid() -> None:
