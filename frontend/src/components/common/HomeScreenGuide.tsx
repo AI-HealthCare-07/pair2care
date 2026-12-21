@@ -1,5 +1,5 @@
 // frontend/src/components/common/HomeScreenGuide.tsx
-// C-03 홈 화면 추가 안내 (Figma 131:698). 아이폰에서 알림 켜기를 눌렀는데 홈 화면 앱이 아닐 때
+// C-03 홈 화면 추가 안내 (Figma 131:698). 아이폰에서 알림 받기를 켰는데 홈 화면 앱이 아닐 때
 
 import Button from './Button'
 
@@ -26,7 +26,7 @@ export default function HomeScreenGuide({ openInSafariFirst, onClose }: Props) {
           {/* iOS 버전에 따라 공유 창 첫 목록에 없고 "더 보기" 안에 있음 (12/18 지연 아이폰 확인) */}
           <span className="home-screen-guide__hint">목록에 없으면 "더 보기"를 눌러 찾아 주세요</span>
         </li>
-        <li>홈 화면의 Pair n Care로 열고 알림 켜기</li>
+        <li>홈 화면의 Pair n Care로 열고 '알림 받기' 켜기</li>
       </ol>
       <Button variant="secondary" fullWidth onClick={onClose}>
         알겠어요
