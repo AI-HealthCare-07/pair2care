@@ -10,8 +10,8 @@ export const CHAT_API_READY = true
 /** 챗봇 버튼과 화면을 열어도 되는지 */
 export const isChatEnabled = isChallengeDemo || CHAT_API_READY
 
-/** 공통 틀 7절 멈출 때 7가지 */
-export type HoldReason = 'crisis' | 'prompt_attack' | 'out_of_scope' | 'medical' | 'no_evidence' | 'answer_check_failed' | 'llm_error'
+/** 공통 틀 7절 멈출 때 8가지 */
+export type HoldReason = 'crisis' | 'emergency' | 'prompt_attack' | 'out_of_scope' | 'medical' | 'no_evidence' | 'answer_check_failed' | 'llm_error'
 
 export interface ChatAnswer {
   answer: string
@@ -38,8 +38,8 @@ export const FAILED_TEXT = '지금은 답을 만들지 못했어요. 잠시 뒤 
 /** 아직 PENDING일 때. 실패가 아니라 늦는 것이라 같은 질문을 다시 보내게 하지 않음 */
 export const LATE_TEXT = '답이 늦어지고 있어요. 잠시 뒤 다시 확인해 주세요.'
 
-/** history에 넣지 않는 턴 : 위기, 공격(13-1 현지 리뷰), 답을 못 만든 턴(FAILED 문장이 다음 질문 맥락에 들어가지 않게, #373 현영 리뷰) */
-const SKIP_IN_HISTORY: ReadonlySet<HoldReason | null> = new Set(['crisis', 'prompt_attack', 'llm_error'])
+/** history에 넣지 않는 턴 : 위기, 응급 증상, 공격(13-1 현지 리뷰), 답을 못 만든 턴(FAILED 문장이 다음 질문 맥락에 들어가지 않게, #373 현영 리뷰) */
+const SKIP_IN_HISTORY: ReadonlySet<HoldReason | null> = new Set(['crisis', 'emergency', 'prompt_attack', 'llm_error'])
 
 /** 13-1 history : 최근 3턴, 오래된 것부터. 답은 화면 글(answer)이 아니라 history_answer (#498) */
 export function historyOf(turns: ChatTurn[]): { question: string; answer: string }[] {

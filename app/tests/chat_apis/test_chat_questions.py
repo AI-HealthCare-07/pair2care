@@ -21,6 +21,7 @@ from app.services.chat import (
     question_key,
 )
 from app.services.crisis_notice import CRISIS_NOTICE
+from app.services.emergency_notice import EMERGENCY_NOTICE
 from app.tests.clock_helpers import FakeClock
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from shared.tasks import KST, STREAM_KEY, TaskMessage, TaskType
@@ -102,19 +103,23 @@ class TestChatQuestions(TruncationTestCase):
             "history_answer": None,
         }
 
-    async def test_crisis_question_answers_now_without_queue_or_count(self) -> None:
+    async def test_crisis_and_emergency_answer_now_without_queue_or_count(self) -> None:
         length_before = await self.redis.xlen(STREAM_KEY)
-        response = await self.client.post(QUESTIONS, json={"question": "요즘 죽고 싶어"})
-        assert response.status_code == 200
-        assert response.json() == {
-            "task_id": None,
-            "status": "COMPLETED",
-            "answer": CRISIS_NOTICE["message"],
-            "hold_reason": "crisis",
-            "tools": [],
-            "log_type": None,
-            "history_answer": None,
-        }
+        for question, notice, reason in (
+            ("요즘 죽고 싶어", CRISIS_NOTICE, "crisis"),
+            ("가슴이 답답하고 숨이 차", EMERGENCY_NOTICE, "emergency"),
+        ):
+            response = await self.client.post(QUESTIONS, json={"question": question})
+            assert response.status_code == 200
+            assert response.json() == {
+                "task_id": None,
+                "status": "COMPLETED",
+                "answer": notice["message"],
+                "hold_reason": reason,
+                "tools": [],
+                "log_type": None,
+                "history_answer": None,
+            }
         assert await self.redis.xlen(STREAM_KEY) == length_before
         assert await self.redis.get(self.count_key) is None
 

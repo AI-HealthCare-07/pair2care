@@ -2017,7 +2017,7 @@ S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatb
 - 질문은 **워커**가 처리함 (공통 틀 5절). LLM을 최대 2번(의도 분류를 후보 B 하이쿠로 고르면 3번) 불러 몇 초 걸려서 추천(11장)과 같은 길: API → Redis Stream → 워커 → `ai:results` → 공통 SSE(12-6)
 - **대화는 DB `chat_messages`에 저장함** (12/16 스크럼 결정, 12/15 멘토링 의견. 이전 1차는 저장 안 함). 질문과 답 전달은 그대로 Redis(10분)로 하고, 워커가 `COMPLETED` 답을 낼 때 한 행을 같이 저장 (13-3 3번). 지난 대화 보기는 13-4, 전체 지우기는 13-5. 세부는 정할 것 37번
   - [제안] 보관 30일 : AI 워커가 KST 하루 1번(새벽 4시) `created_at`이 30일 지난 행을 지움
-  - [제안] 저장 안 하는 턴 : `crisis`(위기 표현, 질문 자체가 민감정보라 6-1 위기 표현과 같은 규칙), `prompt_attack`(보관할 이유 없음), `llm_error`와 `FAILED`(답을 못 만든 턴, #444 현지 리뷰)
+  - [제안] 저장 안 하는 턴 : `crisis`(위기 표현, 질문 자체가 민감정보라 6-1 위기 표현과 같은 규칙), `emergency`(응급 증상, 같은 이유), `prompt_attack`(보관할 이유 없음), `llm_error`와 `FAILED`(답을 못 만든 턴, #444 현지 리뷰)
   - 탈퇴(2-8)는 `users` 행을 남기고 비활성으로만 바꿔서 FK 삭제 연쇄가 안 돎 → 2-8 즉시 삭제 목록에 넣음 (#444 현지 리뷰)
   - [제안] 동의 : 새 동의 항목 없이 민감정보(건강) 동의 범위로 봄. 가입 화면 민감정보 동의 전문(준비 중)과 처리방침에 "챗봇 질문과 답, 30일 보관"을 넣음
   - [제안] 처리방침 "챗봇 질문과 답, 30일" 줄에 함께 적을 것 : 기록을 6-3으로 지워도 그 숫자가 든 챗봇 답은 30일 남고, 13-5 전체 지우기로 바로 지울 수 있음. 질문에 설문 답(가족력, 음주, 흡연, 진단, 임신)이 들어갈 수 있음 (#444 현영 리뷰, #457)
@@ -2041,10 +2041,10 @@ S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatb
   - **[제안] 최근 3턴은 화면이 보냄** (공통 틀 8절 "화면이 보내기 vs Redis TTL" 중 화면). 워커가 여러 대라도 상태를 안 나눠 가져도 되고, 새로 고침하면 대화가 비는 것도 "저장 안 함"과 맞음
   - `history`는 LLM 문맥으로만 씀: 4단계(Tool 고르기)와 8단계(답 쓰기)에 넣음. "그럼 어제는?" 같은 이어 묻기를 처리하려는 것. 3단계 의도 분류는 이번 질문만 봄 (짧은 이어 묻기가 범위 밖으로 걸리는지는 의도 분류 재측정 질문에 넣어 확인, 현지 리뷰)
   - 숫자 대조는 **이번 턴 Tool의 facts만** 봄 (공통 틀 4절 1번) → 화면이 `answer`를 바꿔 보내도 그 숫자는 답에 못 씀. 단 4절 3번의 안 보는 숫자(날짜, 시각, "2끼"처럼 단위가 붙은 숫자)는 이력에서 옮겨 와도 대조로 못 막음 (CodeRabbit 리뷰)
-  - IN-1(위기), IN-2(공격)은 **이번 질문에만** 멈춤. `history`에서 걸리는 턴은 멈추지 않고 그 턴만 빼고 계속함 (한 번 위기 표현을 쓰면 3턴 동안 109만 반복되는 걸 막으려는 것, 현지 리뷰). 화면도 `hold_reason`이 `crisis`, `prompt_attack`인 턴은 `history`에 안 넣음. 답을 못 만든 `llm_error`(FAILED 포함) 턴도 안 넣음 (12/11 #373 현영 리뷰)
+  - IN-1(위기, 응급 증상), IN-2(공격)은 **이번 질문에만** 멈춤. `history`에서 걸리는 턴은 멈추지 않고 그 턴만 빼고 계속함 (한 번 위기 표현을 쓰면 3턴 동안 109만 반복되는 걸 막으려는 것, 현지 리뷰). 화면도 `hold_reason`이 `crisis`, `emergency`, `prompt_attack`인 턴은 `history`에 안 넣음. 답을 못 만든 `llm_error`(FAILED 포함) 턴도 안 넣음 (12/11 #373 현영 리뷰)
 
 **처리 순서**
-1. **[제안] 위기 표현(IN-1)은 API에서 바로 봄** : `question`에 위기 표현이 있으면 큐에 넣지 않고 **200** + 109 안내. 워커가 멈춰 있어도 위기 안내는 나가게 하려는 것 (`has_crisis_expression`, REQ-NFR-015)
+1. **[제안] 위기 표현(IN-1)은 API에서 바로 봄** : `question`에 위기 표현이 있으면 큐에 넣지 않고 **200** + 109 안내. 워커가 멈춰 있어도 위기 안내는 나가게 하려는 것 (`has_crisis_expression`, REQ-NFR-015). 가슴 통증, 숨참, 저혈당 의심 같은 **응급 증상도 같은 방식**으로 200 + 119 안내, `hold_reason: "emergency"` (`app/services/emergency_notice.py`, 위기 표현이 먼저, 12/21)
 2. **[제안] 하루 질문 수 제한** : 사용자당 KST 하루 50번. 넘으면 **429** `"오늘 질문할 수 있는 횟수를 다 썼어요. 내일 다시 물어봐 주세요."` + `code: CHAT_DAILY_LIMIT` (LLM 비용 보호, nginx IP 제한과 따로). 위기 안내(1번), 큐 등록 실패(503), `FAILED`로 끝난 질문은 세지 않음 (워커가 `FAILED`를 낼 때 1 줄임)
 3. `task_id`를 만들고 질문과 `history`를 Redis `chat:q:{task_id}`(TTL 10분)에, `{user_id, status: PENDING}`을 `chat:a:{task_id}`(TTL 10분)에 둔 뒤 `TaskMessage(task_type = CHATBOT_ANSWER, user_id, target_id = 0)`을 `ai:tasks`에 등록. **메시지에는 질문 글을 넣지 않음** (11-6과 같은 규칙, 질문에 건강 수치가 들 수 있음)
 4. 큐 등록 실패면 **503** `{ "detail": "작업을 시작하지 못했어요. 잠시 후 다시 시도해 주세요." }` (10-1, 11-5와 같음). 3번에서 둔 `chat:q`, `chat:a`를 지우고 하루 횟수도 되돌림 (지희 리뷰)
@@ -2083,11 +2083,11 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | 필드 | 값 |
 |---|---|
 | `status` | `PENDING`(워커 처리 중) / `COMPLETED` / `FAILED` |
-| `answer` | 화면에 그대로 보여 줄 문장. LLM 답, 또는 멈출 때 문장(공통 틀 7절): `crisis`, `prompt_attack`, `out_of_scope`, `medical`, `llm_error`는 고정 문장, `no_evidence`, `answer_check_failed`는 Tool의 `fallback_text`로 만든 영역별 문장(고정 문구로 비교하지 않음, 성은 리뷰). `PENDING`, `FAILED`면 `null` |
-| `hold_reason` | 통과면 `null`. 멈추면 공통 틀 7절의 7가지 중 하나 (`crisis`, `prompt_attack`, `out_of_scope`, `medical`, `no_evidence`, `answer_check_failed`, `llm_error`). 화면은 `crisis`일 때만 109 카드 모양으로 바꾸고, 나머지는 `answer`를 그대로 보여 줌 |
+| `answer` | 화면에 그대로 보여 줄 문장. LLM 답, 또는 멈출 때 문장(공통 틀 7절): `crisis`, `emergency`, `prompt_attack`, `out_of_scope`, `medical`, `llm_error`는 고정 문장, `no_evidence`, `answer_check_failed`는 Tool의 `fallback_text`로 만든 영역별 문장(고정 문구로 비교하지 않음, 성은 리뷰). `PENDING`, `FAILED`면 `null` |
+| `hold_reason` | 통과면 `null`. 멈추면 공통 틀 7절의 8가지 중 하나 (`crisis`, `emergency`, `prompt_attack`, `out_of_scope`, `medical`, `no_evidence`, `answer_check_failed`, `llm_error`). 화면은 `crisis`면 109, `emergency`면 119 카드 모양으로 바꾸고, 나머지는 `answer`를 그대로 보여 줌 |
 | `tools` | 이번 턴에 부른 Tool 이름 (0~2개). 이름은 `meal_record`, `food_facts`, `nutrient_guide`, `record_review`, `risk_explain`, `daily_action`, `challenge_progress`, `survey_answers`, `health_criteria`, `national_stats`(전국 건강통계, 12/18, `docs/chatbot-tool-contract.md` 12절). 화면에 글자로 보여 주지는 않고, 마지막 답 아래 다음 행동 버튼(근거 화면, 기록하러 가기, 꼬리 질문)을 고르는 데 씀 (12/16, `frontend/src/components/chat/nextActions.ts`). 디버깅과 화면 테스트에도 씀 |
 | `log_type` | 기록 Tool(`record_review`)을 한 종류로 불렀으면 그 종류(`BLOOD_PRESSURE`, `BLOOD_GLUCOSE`, `STEPS`, `WEIGHT`, `ALCOHOL`, `EXERCISE`, `CONDITION`), 아니면 `null`. 기록이 없어 `no_evidence`여도 내려 줌. 화면이 "기록하러 가기", "기록 탭에서 보기"를 그 기록 화면으로 바로 보내는 데 씀 (12/17, #448 후속). 값은 서버 기록 종류 그대로이고, 화면이 기록 화면 주소(`/records/blood-pressure`처럼 소문자 하이픈)로 바꿔서 씀. `CONDITION`은 기록 화면이 없어서 화면이 정함. 여러 종류를 한 번에 봤거나 다른 Tool만 불렀으면 `null`. 한 턴에 `record_review`를 다른 종류로 두 번 부르면 **첫 종류만** 들어감. 배포 전에 저장된 답도 `null` |
-| `history_answer` | 다음 질문 13-1 `history`에 `answer` 대신 넣을 답 (#498). 통과면 LLM이 쓴 답만(뒤에 붙은 `not_counted`, 기록 없음 문장, 설문 진단 같은 서버 글은 뺌). `out_of_scope`, `medical`은 고정 문장 그대로. `no_evidence`, `answer_check_failed`는 서버가 DB 값으로 쓴 글이라 `"(앱이 저장된 값으로 바로 보여 준 답이라 내용은 넣지 않았어요)"` 한 줄(질문은 남겨 이어 묻기 문맥 유지). `crisis`, `prompt_attack`, `llm_error`, `PENDING`, `FAILED`, 배포 전 답은 `null`이고 화면은 그 턴을 history에서 뺌. 이유 : 설문 전체, 진단, 임신 여부(설문 Tool 서버 글)처럼 LLM에 보내지 않은 건강 정보가 다음 턴 툴 콜링, 답 쓰기로 외부 LLM에 넘어가지 않게 |
+| `history_answer` | 다음 질문 13-1 `history`에 `answer` 대신 넣을 답 (#498). 통과면 LLM이 쓴 답만(뒤에 붙은 `not_counted`, 기록 없음 문장, 설문 진단 같은 서버 글은 뺌). `out_of_scope`, `medical`은 고정 문장 그대로. `no_evidence`, `answer_check_failed`는 서버가 DB 값으로 쓴 글이라 `"(앱이 저장된 값으로 바로 보여 준 답이라 내용은 넣지 않았어요)"` 한 줄(질문은 남겨 이어 묻기 문맥 유지). `crisis`, `emergency`, `prompt_attack`, `llm_error`, `PENDING`, `FAILED`, 배포 전 답은 `null`이고 화면은 그 턴을 history에서 뺌. 이유 : 설문 전체, 진단, 임신 여부(설문 Tool 서버 글)처럼 LLM에 보내지 않은 건강 정보가 다음 턴 툴 콜링, 답 쓰기로 외부 LLM에 넘어가지 않게 |
 
 - `FAILED` : 워커 오류(재시도 3번 실패). `answer`는 `null`, 화면은 "지금은 답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요."를 직접 보여 줌. 다시 묻기는 13-1을 새로 부름 (`FAILED`는 하루 횟수에서 빠짐)
 - 응답에 Tool facts, 숫자 대조 결과, 근거 글은 넣지 않음
@@ -2096,7 +2096,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 1. `chat:q:{task_id}`를 읽음 (지우지 않음: 워커 재시도 3번이나 XAUTOCLAIM으로 다른 워커가 다시 처리할 때 다시 읽어야 함, 지희 리뷰). 없으면(10분 지남) `chat:a`는 쓰지 않고 `ai:results`에 `FAILED`만 발행하고 끝 → 같은 `task_id` 조회는 13-2대로 404 (CodeRabbit 리뷰)
 2. 공통 틀 1절 1~9단계 (IN-1부터 출력 확인, `not_counted` 붙이기까지)
 3. 결과를 `chat:a:{task_id}`(TTL 10분, `user_id` 유지)에 쓰고 `ai:results`에 `COMPLETED` 또는 `FAILED` 발행. 이때 `chat:q:{task_id}`를 지움 (못 지워도 TTL 10분이 안전장치)
-   - **`COMPLETED`이고 `hold_reason`이 `crisis`, `prompt_attack`, `llm_error`가 아니면 `chat_messages`에 한 행 저장** (`chat:a`를 쓰기 전에. 저장이 실패하면 재시도 3번 규칙대로 다시 처리)
+   - **`COMPLETED`이고 `hold_reason`이 `crisis`, `emergency`, `prompt_attack`, `llm_error`가 아니면 `chat_messages`에 한 행 저장** (`chat:a`를 쓰기 전에. 저장이 실패하면 재시도 3번 규칙대로 다시 처리)
    - 같은 `task_id`는 한 행(`task_id` 유니크). 저장 뒤 `chat:a` 쓰기가 실패해 다시 처리하면 **새 답으로 덮어씀** → DB와 13-2가 같은 답 (CodeRabbit #447)
    - 3번 다 실패해 `FAILED`로 끝나면 그 `task_id` 행을 지움 (앞 시도에서 저장만 되고 끝난 행이 남지 않게, CodeRabbit #447)
 4. 가드레일 한 줄(공통 틀 8절), LLM 호출별 `llm_usage_logs`. 질문 원문, 답 원문, 건강 값은 로그에 안 남김
@@ -2117,7 +2117,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
   "next_cursor": null
 }
 ```
-- `hold_reason` : 13-2와 같은 값 (`crisis`, `prompt_attack`, `llm_error`는 저장 안 해서 안 나옴). 화면은 13-2처럼 `answer`를 그대로 보여 줌
+- `hold_reason` : 13-2와 같은 값 (`crisis`, `emergency`, `prompt_attack`, `llm_error`는 저장 안 해서 안 나옴). 화면은 13-2처럼 `answer`를 그대로 보여 줌
 
 ### 13-5. 대화 전체 지우기 `DELETE /api/v1/chat/messages` → 204
 
@@ -2267,4 +2267,4 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | 34 | 식단 사진 저장소 (10-1) | ✅ 12/4 확정: S3 제공 안 됨 → 운영은 Cloudflare R2 `pair2care-meals`(비공개, 김지연 계정, 무료 범위), 로컬은 디스크. `meals.image_url`엔 저장 키, 응답엔 10분 서명 URL. 공통 함수 `app/services/meal_storage.py` | 이지희(10-1 연동)·김지연(R2 계정) |
 | 35 | 종료일 지난 챌린지 (8-9) | 12/10 초안 (지연 제안): DB `status`는 그대로, 목록 `view=ACTIVE/PAST`로 조회 때 날짜로 나눔. 목록에 `starts_on`, `ends_on` 추가. PAST는 JOINED만. 8-8 `end`는 SOLO 먼저. 7-3 요약 카드도 같은 기준(그 주에 끝난 것은 그 주까지). 중도 종료는 `ended_at` 따로 두고 `ends_on` 유지, PAST에 `end_type`, 끝난 챌린지 상세에 다시 도전하기와 `my_started_on`(내 참여 시작일) | 이지희(8장), 7-3 최현영 |
 | 36 | 기록 있는 챌린지 정리 (8-8) | 12/15 초안 (지연, 지희 질문에 답): 실제 삭제는 체크 0개, 함께하는 분 없을 때만(DELETE). 기록이 있으면 혼자든 짝꿍, 그룹이든 지우지 않고 `POST /challenges/{id}/hide`로 내 참여 행에 `hidden_at`만 남겨 내 목록에서 뺌 (다른 사람 기록, 7-3 지난주 대비, 재학습 보존). 지난 챌린지만 숨김, 다시 보이기는 1차에 없음. 중단한 챌린지 이어서 하기는 동결(12/20) 전이라 만들지 않고 다시 도전하기(#395)로 대신 | 이지희(8장) |
-| 37 | 챗봇 대화 저장 (13-4, 13-5) | 12/16 스크럼 결정 : 저장함. 탈퇴(2-8) 즉시 삭제 목록에 넣음. [제안] 30일 보관 뒤 AI 워커가 하루 1번 지움, `crisis`, `prompt_attack`, `llm_error`, `FAILED` 턴은 저장 안 함, 새 동의 항목 없이 민감정보(건강) 동의 범위로 보고 동의 전문과 처리방침에 "챗봇 질문과 답, 30일" 추가, 한 턴씩 지우기 없음, 이어 묻기는 오늘 턴만 | 전원 |
+| 37 | 챗봇 대화 저장 (13-4, 13-5) | 12/16 스크럼 결정 : 저장함. 탈퇴(2-8) 즉시 삭제 목록에 넣음. [제안] 30일 보관 뒤 AI 워커가 하루 1번 지움, `crisis`, `emergency`, `prompt_attack`, `llm_error`, `FAILED` 턴은 저장 안 함, 새 동의 항목 없이 민감정보(건강) 동의 범위로 보고 동의 전문과 처리방침에 "챗봇 질문과 답, 30일" 추가, 한 턴씩 지우기 없음, 이어 묻기는 오늘 턴만 | 전원 |

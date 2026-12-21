@@ -20,6 +20,7 @@ from app.core.exceptions import AppError, ErrorCode
 from app.core.logger import default_logger as logger
 from app.dtos.chat import ChatQuestionRequest
 from app.services.crisis_notice import CRISIS_NOTICE, has_crisis_expression
+from app.services.emergency_notice import EMERGENCY_NOTICE, has_emergency_expression
 from shared.tasks import KST, STREAM_KEY, TaskMessage, TaskType
 
 CHAT_TTL_SEC = 600  # 질문과 답을 Redis에 두는 시간 (10분)
@@ -56,17 +57,24 @@ def open_redis() -> Redis:
 
 class ChatService:
     async def ask(self, user_id: int, data: ChatQuestionRequest) -> tuple[int, dict[str, Any]]:
-        # 1. 위기 표현은 큐에 안 넣고 바로 109 안내 (워커가 멈춰도 나가게, 하루 횟수에도 안 셈)
+        # 1. 위기 표현은 109, 응급 증상은 119 안내를 큐에 안 넣고 바로 (워커가 멈춰도 나가게, 하루 횟수에도 안 셈)
+        notice, hold_reason = None, None
         if has_crisis_expression(data.question):
-            logger.info("위기 표현 안내 1건 (챗봇 질문)")  # 내용은 남기지 않음
+            notice, hold_reason = CRISIS_NOTICE, "crisis"
+        elif has_emergency_expression(data.question):
+            notice, hold_reason = EMERGENCY_NOTICE, "emergency"
+        if notice is not None:
+            logger.info(
+                "%s 안내 1건 (챗봇 질문)", "위기 표현" if hold_reason == "crisis" else "응급 증상"
+            )  # 내용은 남기지 않음
             return status.HTTP_200_OK, {
                 "task_id": None,
                 "status": "COMPLETED",
-                "answer": CRISIS_NOTICE["message"],
-                "hold_reason": "crisis",
+                "answer": notice["message"],
+                "hold_reason": hold_reason,
                 "tools": [],
                 "log_type": None,
-                "history_answer": None,  # 위기 턴은 history에 안 넣음
+                "history_answer": None,  # 위기, 응급 턴은 history에 안 넣음
             }
 
         task_id = str(uuid4())

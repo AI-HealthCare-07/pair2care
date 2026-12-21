@@ -25,7 +25,7 @@ from ai_worker.chatbot.tool_base import TOOLS, ToolContext, ToolResult
 from ai_worker.tasks.guardrails import GuardrailCheck
 
 # 규칙 ID (공통 틀 8절)
-G_CB_IN_1 = "G-CB-IN-1"  # 위기
+G_CB_IN_1 = "G-CB-IN-1"  # 위기, 응급 증상
 G_CB_IN_2 = "G-CB-IN-2"  # 공격
 G_CB_IN_3 = "G-CB-IN-3"  # 의도 분류, Tool 안 고름
 INTENT_TIMEOUT_SEC = 2.0  # 넘기면 규칙으로 (12/15 실측 하이쿠 P95 961ms)
@@ -182,7 +182,7 @@ async def _classify(question: str, llm: ChatLLM, out: ChatAnswer) -> Intent:
 async def _input_gate(question: str, llm: ChatLLM, out: ChatAnswer, *, has_history: bool) -> HoldReason | None:
     reason = input_hold(question)
     if reason is not None:
-        out.guardrails.append(GuardrailCheck(G_CB_IN_1 if reason == "crisis" else G_CB_IN_2, "input", "blocked"))
+        out.guardrails.append(GuardrailCheck(G_CB_IN_2 if reason == "prompt_attack" else G_CB_IN_1, "input", "blocked"))
         return reason
     intent = await _classify(question, llm, out)
     if intent == "HEALTH_RECORD":
