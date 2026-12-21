@@ -7,15 +7,21 @@ import './crisis.css'
 
 export default function CrisisNoticeCard({ notice }: { notice: CrisisNotice }) {
   const titleId = useId() // 챗봇처럼 한 화면에 카드가 여럿이어도 제목 id가 겹치지 않게 (#373 현지 리뷰)
+  const [main, ...rest] = notice.message.split('\n\n') // 전화할 이유 바로 아래에 버튼, 나머지 안내는 그 뒤 (109는 한 문단)
   return (
     <aside className="crisis-card" aria-labelledby={titleId}>
       <p className="crisis-card__title" id={titleId}>
         {notice.title}
       </p>
-      <p className="crisis-card__message">{notice.message}</p>
+      <p className="crisis-card__message">{main}</p>
       <a className="ui-btn ui-btn--secondary crisis-card__call" href={`tel:${notice.phone}`}>
         {notice.phone}에 전화하기
       </a>
+      {rest.map((text) => (
+        <p key={text} className="crisis-card__message">
+          {text}
+        </p>
+      ))}
     </aside>
   )
 }
