@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from tortoise.contrib.test import TestCase
 
+from ai_worker.tasks.meal_candidates import MODEL_VERSION
 from app.core import default_logger
 from app.core.config import Env
 from app.models.challenge_checks import ChallengeCheck
@@ -27,6 +28,7 @@ from scripts.seed_demo import (
     BUDDY_EMAIL,
     DEMO_EMAIL,
     DEMO_MEAL_FOODS,
+    MEAL_MODEL_VERSION,
     check_seed_allowed,
     read_demo_password,
     seed,
@@ -154,6 +156,11 @@ class TestSeedDemo(TestCase):
             measured_at__gte=datetime(2026, 11, 23, tzinfo=KST),
         ).count()
         assert this_week == 1
+
+
+def test_demo_meals_use_the_serving_model_version() -> None:
+    """데모 식단의 model_version이 운영 워커 모델 버전과 같아야 백오피스와 상세 화면에 옛 버전이 안 보임."""
+    assert MEAL_MODEL_VERSION == MODEL_VERSION
 
 
 def test_read_demo_password_stops_without_env() -> None:

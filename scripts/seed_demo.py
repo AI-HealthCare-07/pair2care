@@ -406,7 +406,7 @@ async def seed_custom_challenge(user: User, now: datetime) -> None:
 
 # 지난 일주일 점심 (6일 전 → 오늘). 국물 음식에서 점점 덜 짠 음식으로 (혈압 주의 페르소나, 기록 탭 나트륨·당류 카드와 챗봇 나트륨 질문용)
 DEMO_MEAL_FOODS: Final = ("김치찌개", "짬뽕", "순두부찌개", "칼국수", "된장찌개", "콩나물국", "잔치국수")
-MEAL_MODEL_VERSION: Final = "food-cls-v2"
+MEAL_MODEL_VERSION: Final = "food-cls-v3"  # 워커 MODEL_VERSION과 같게 (테스트가 확인)
 
 
 async def seed_meals(user: User, now: datetime) -> int:
