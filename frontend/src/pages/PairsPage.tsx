@@ -6,7 +6,7 @@
 //  - 이메일 초대는 가입 전인 사람에게도 메일이 감. 메일의 링크로 가입하면 설문 뒤 초대로 이어짐 (8-2, pendingInvite.ts, 12/21)
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ApiError } from '../api/client'
+import { ApiError, getAuthGeneration } from '../api/client'
 import {
   createEmailInvite,
   createInvite,
@@ -24,7 +24,7 @@ import ComingSoon from '../components/common/ComingSoon'
 import { useConfirm } from '../components/common/useConfirm'
 import { PairIcon } from '../components/common/NavIcons'
 import { copyText, copyWhenReady } from '../pair/copyText'
-import { keepSentInvites, saveSentInvite } from '../pair/sentInvites'
+import { keepSentInvites, readSentInvites, saveSentInvite } from '../pair/sentInvites'
 import { INDEX_NAME } from '../prediction/labels'
 import '../components/pair/pair.css'
 import Skeleton from '../components/common/Skeleton'
@@ -79,11 +79,12 @@ function Pairs() {
 
   useEffect(() => {
     const controller = new AbortController()
+    const known = Object.keys(readSentInvites())
     const load = (status: 'ACCEPTED' | 'PENDING', set: (value: Load) => void, fallback: string) =>
       listPairs(status, controller.signal)
         .then((items) => {
           if (controller.signal.aborted) return
-          if (status === 'PENDING') setSentEmails(keepSentInvites(items.map((item) => item.pair_id)))
+          if (status === 'PENDING') setSentEmails(keepSentInvites(items.map((item) => item.pair_id), known))
           set({ kind: 'ready', items })
         })
         .catch((problem: unknown) => {
@@ -125,12 +126,14 @@ function Pairs() {
     if (sending) return
     const to = email.trim()
     if (!EMAIL_RULE.test(to)) return setEmailError('이메일 형식을 확인해 주세요.')
+    const generation = getAuthGeneration()
     setSending(true)
     setEmailError(undefined)
     setMessage(null)
     try {
       const invite = await createEmailInvite(to)
-      saveSentInvite(invite.pair_id, to)
+      // 기다리는 사이 로그아웃했으면 받는 이메일을 이 기기에 다시 남기지 않음 (#554 CodeRabbit)
+      if (generation === getAuthGeneration()) saveSentInvite(invite.pair_id, to)
       setEmail('')
       setMessage({ text: '초대했어요. 곧 메일이 도착해요.', isError: false })
       reload()

@@ -39,10 +39,12 @@ export function saveSentInvite(pairId: number, email: string, store: Store | nul
   write({ ...readSentInvites(store), [pairId]: email }, store)
 }
 
-/** 아직 남아 있는 초대의 주소만 두고 나머지는 지움. 남은 것을 돌려줌 */
-export function keepSentInvites(pairIds: number[], store: Store | null = localStore()): Record<string, string> {
+/** 목록에 없는 초대의 주소를 지우고 남은 것을 돌려줌.
+ *  known : 목록을 부르기 전에 있던 pair_id. 부르는 사이 다른 탭에서 보낸 초대는 이 목록에 없어도 지우지 않음 (#554 CodeRabbit) */
+export function keepSentInvites(pairIds: number[], known: string[], store: Store | null = localStore()): Record<string, string> {
   const alive = new Set(pairIds.map(String))
-  const kept = Object.fromEntries(Object.entries(readSentInvites(store)).filter(([id]) => alive.has(id)))
+  const ended = new Set(known.filter((id) => !alive.has(id)))
+  const kept = Object.fromEntries(Object.entries(readSentInvites(store)).filter(([id]) => !ended.has(id)))
   write(kept, store)
   return kept
 }

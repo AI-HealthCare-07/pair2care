@@ -23,10 +23,18 @@ describe('sentInvites', () => {
     const store = fakeStore()
     saveSentInvite(21, 'a@example.com', store)
     saveSentInvite(22, 'b@example.com', store)
-    expect(keepSentInvites([22, 30], store)).toEqual({ 22: 'b@example.com' })
+    expect(keepSentInvites([22, 30], ['21', '22'], store)).toEqual({ 22: 'b@example.com' })
     expect(readSentInvites(store)).toEqual({ 22: 'b@example.com' })
-    keepSentInvites([], store)
+    keepSentInvites([], ['22'], store)
     expect(store.data.size).toBe(0)
+  })
+
+  it('목록을 부르는 사이 다른 탭에서 보낸 초대의 주소는 남김', () => {
+    const store = fakeStore()
+    saveSentInvite(21, 'a@example.com', store)
+    const known = Object.keys(readSentInvites(store))
+    saveSentInvite(22, 'b@example.com', store)
+    expect(keepSentInvites([], known, store)).toEqual({ 22: 'b@example.com' })
   })
 
   it('로그아웃하면 모두 지움', () => {
