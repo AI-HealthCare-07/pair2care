@@ -102,6 +102,8 @@ class TestAdminDeletionAPI(TestCase):
             requester=target, partner=buddy, invite_code="c1", pair_key="k1", status=PairStatus.ACCEPTED
         )
         invite = await Pair.create(requester=target, invite_code="c2")
+        received = await Pair.create(requester=buddy, invitee_user=target, invite_code="c4", is_email_invite=True)
+        others_invite = await Pair.create(requester=buddy, invitee_user=third, invite_code="c5", is_email_invite=True)
         others_pair = await Pair.create(
             requester=buddy, partner=third, invite_code="c3", pair_key="k3", status=PairStatus.ACCEPTED
         )
@@ -154,9 +156,12 @@ class TestAdminDeletionAPI(TestCase):
         assert await self.status_of(shared, buddy) == JOINED and await self.status_of(shared, target) == LEFT
         await pair.refresh_from_db()
         await invite.refresh_from_db()
+        await received.refresh_from_db()
         await others_pair.refresh_from_db()
+        await others_invite.refresh_from_db()
         assert (pair.status, invite.status) == (PairStatus.ENDED, PairStatus.ENDED)
-        assert others_pair.status == PairStatus.ACCEPTED
+        assert received.status == PairStatus.ENDED  # 수락 전 받은 이메일 초대도 끝내 보낸 사람의 5개 제한에서 빠짐
+        assert (others_pair.status, others_invite.status) == (PairStatus.ACCEPTED, PairStatus.PENDING)
         # 1:N은 먼저 들어온 사람이 호스트, 아무도 안 남으면 끝남
         await group.refresh_from_db()
         await lonely_group.refresh_from_db()

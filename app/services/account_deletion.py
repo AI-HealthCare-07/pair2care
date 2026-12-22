@@ -244,9 +244,9 @@ async def erase_rows(user_id: int, now: datetime, conn: BaseDBAsyncClient) -> No
 
 
 async def leave_pairs(user_id: int, now: datetime, conn: BaseDBAsyncClient) -> None:
-    """모든 짝꿍과 보낸 초대를 8-6 끊기와 같이 처리. 1:1 챌린지는 상대가 "종료 / 혼자 계속"을 고름."""
+    """모든 짝꿍, 보낸 초대, 받은 이메일 초대를 8-6 끊기와 같이 처리. 1:1 챌린지는 상대가 "종료 / 혼자 계속"을 고름."""
     pairs = (
-        await Pair.filter(Q(requester_id=user_id) | Q(partner_id=user_id))
+        await Pair.filter(Q(requester_id=user_id) | Q(partner_id=user_id) | Q(invitee_user_id=user_id))
         .exclude(status=PairStatus.ENDED)
         .using_db(conn)
         .select_for_update()
