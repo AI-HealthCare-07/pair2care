@@ -1,7 +1,9 @@
 // frontend/src/records/weekSummary.test.ts
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { recordTypeOf } from './recordTypes'
-import { compareQuestion, vsLastWeekLabel, weekCells } from './weekSummary'
+import { averageText, compareQuestion, vsLastWeekLabel, weekCells } from './weekSummary'
+
+const weight = recordTypeOf('weight')!
 
 const bp = recordTypeOf('blood-pressure')!
 const steps = recordTypeOf('steps')!
@@ -59,5 +61,13 @@ describe('weekCells (M07 그래프 위 이번 주 요약)', () => {
 
   it('챗봇 칩 질문', () => {
     expect(compareQuestion(bp)).toBe('지난주랑 비교해서 이번 주 혈압 어땠어?')
+  })
+})
+
+describe('averageText (그래프 아래 오늘 평균)', () => {
+  it('이번 주 평균과 같은 반올림 : 혈압, 혈당, 걸음은 정수, 체중은 소수 한 자리 (12/22 QA, 오늘 평균 122.7과 이번 주 평균 122가 같은 카드에 섞임)', () => {
+    expect(averageText(bp, 122.6667, 80)).toBe('123/80 mmHg')
+    expect(averageText(steps, 6120.4, null)).toBe('6,120 보')
+    expect(averageText(weight, 68.55, null)).toBe('68.6 kg')
   })
 })
