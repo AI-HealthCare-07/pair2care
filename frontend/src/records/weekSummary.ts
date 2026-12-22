@@ -14,7 +14,8 @@ export interface WeekCell {
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] // getUTCDay 순서
 const ARROW: Record<WeekChange['direction'], string> = { UP: '↑', DOWN: '↓', SAME: '' }
 const TOTAL_TYPES = new Set(['ALCOHOL', 'EXERCISE'])
-const ROUND_TYPES = new Set(['BLOOD_PRESSURE', 'BLOOD_GLUCOSE', 'STEPS'])
+/** 평균과 그래프 눈금을 정수로 보여 주는 기록 */
+export const ROUND_TYPES = new Set(['BLOOD_PRESSURE', 'BLOOD_GLUCOSE', 'STEPS'])
 
 /** 128.0 → "128", 3.5 → "3.5", 6120 → "6,120" */
 function num(n: number): string {

@@ -85,6 +85,9 @@ describe('chartTicks (세로축, 데모 점검 6번)', () => {
     expect(chartTicks([[{ x: 0, y: 70 }]])).toEqual(['70'])
     expect(chartTicks([[]])).toEqual([])
   })
+  it('혈압, 혈당, 걸음은 평균 칸처럼 정수 (12/22 QA, 122.7과 101.4)', () => {
+    expect(chartTicks([[{ x: 0, y: 122.6667 }], [{ x: 0, y: 80 }]], true)).toEqual(['123', '101', '80'])
+  })
 })
 
 describe('dayPosition (빠진 날은 간격이 벌어짐, #139 리뷰)', () => {

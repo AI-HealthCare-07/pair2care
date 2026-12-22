@@ -65,6 +65,7 @@
   background: var(--color-surface);
 }
 .record-card__head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.record-card__head > .record-muted { flex-shrink: 0; } /* 제목이 길어도 "이번 주"가 두 줄로 안 끊기게 (12/22 QA) */
 .record-card__title { margin: 0; font-size: 18px; font-weight: 700; }
 
 .record-muted { margin: 0; color: var(--color-muted); font-size: 15px; }

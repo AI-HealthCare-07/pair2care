@@ -14,17 +14,18 @@ interface Props {
   series: { label: string; points: ChartPoint[] }[]
   summary: string // 스크린리더용 한 줄 ("최근 2주 혈압 기록 5개, 마지막 132/84 mmHg")
   todayAverage?: string
+  isWhole?: boolean // 눈금을 정수로 (혈압, 혈당, 걸음)
   unusualNote?: string // 빨간 점 설명 + 날짜와 값 (화면에도, 화면 읽기에도 보임)
 }
 
-export default function RecordChart({ series, summary, todayAverage, unusualNote }: Props) {
+export default function RecordChart({ series, summary, todayAverage, isWhole, unusualNote }: Props) {
   const lines = chartLines(
     series.map((line) => line.points),
     WIDTH,
     HEIGHT,
     PAD,
   )
-  const ticks = chartTicks(series.map((line) => line.points))
+  const ticks = chartTicks(series.map((line) => line.points), isWhole)
   // 평소 범위를 크게 벗어난 점 : 빨간 점 + 값 (멘토링 8번). 값 글자는 svg가 가로로 늘어나 찌그러지니 HTML로 올림
   const flags = lines.flatMap((points, i) =>
     points
