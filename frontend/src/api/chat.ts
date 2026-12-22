@@ -1,5 +1,5 @@
 // frontend/src/api/chat.ts
-// 건강 도우미 챗봇 질문과 답 (api.md 13장, REQ-LLM-006). 대화는 저장하지 않음 → 최근 3턴은 화면이 보냄 (13-1 history)
+// 건강 도우미 챗봇 질문과 답 (api.md 13장, REQ-LLM-006). 답은 서버에 30일 저장 (13-3). 이어 묻기용 최근 3턴은 화면이 보냄 (13-1 history)
 import { apiFetch, toApiError } from './client'
 import { isChallengeDemo } from './challenges'
 import { waitForTask } from './events'
@@ -115,4 +115,37 @@ export async function askQuestion(question: string, turns: ChatTurn[], signal?: 
   const body: AnswerBody = await response.json()
   if (body.status !== 'PENDING' || !body.task_id) return toAnswer(body)
   return waitAnswer(body.task_id, signal)
+}
+
+/** 지난 대화 한 턴 (13-4). 이어 묻기 history에는 안 넣음 : DB의 답에는 서버가 쓴 설문 글이 섞일 수 있어서 (#498) */
+export interface PastTurn {
+  id: number
+  question: string
+  answer: string
+  createdAt: string
+}
+
+export interface PastPage {
+  /** 오래된 것부터 (화면에 그리는 순서) */
+  turns: PastTurn[]
+  nextCursor: number | null
+}
+
+/** 13-4 : 서버는 최신부터 20개씩 주고, 화면은 오래된 것부터 그림 */
+export async function getPastTurns(cursor: number | null, signal?: AbortSignal): Promise<PastPage> {
+  if (isChallengeDemo) return (await import('./chat.mock')).getPastTurns(cursor)
+  const response = await apiFetch('/chat/messages' + (cursor === null ? '' : `?cursor=${cursor}`), { signal })
+  if (!response.ok) throw await toApiError(response)
+  const body: { items: { id: number; question: string; answer: string; created_at: string }[]; next_cursor: number | null } = await response.json()
+  return {
+    turns: body.items.map(({ id, question, answer, created_at }) => ({ id, question, answer, createdAt: created_at })).reverse(),
+    nextCursor: body.next_cursor,
+  }
+}
+
+/** 13-5 : 내 대화를 모두 지움. 되돌릴 수 없어서 화면이 먼저 물어봄 */
+export async function clearPastTurns(): Promise<void> {
+  if (isChallengeDemo) return (await import('./chat.mock')).clearPastTurns()
+  const response = await apiFetch('/chat/messages', { method: 'DELETE' })
+  if (!response.ok) throw await toApiError(response)
 }

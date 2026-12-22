@@ -21,7 +21,7 @@ from app.main import app
 from app.models.chat_messages import ChatMessage
 from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
 from app.models.users import User
-from app.services.chat import answer_key, daily_count_key, question_key
+from app.services.chat import answer_key, cleared_key, daily_count_key, question_key
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from shared.tasks import GROUP_NAME, KST, RESULT_CHANNEL, STREAM_KEY
 
@@ -44,7 +44,7 @@ class TestChatWorker(TruncationTestCase):
         )
         await ensure_group(self.redis)
         self.count_key = daily_count_key(self.user.id, datetime.now(KST))
-        await self.redis.delete(self.count_key)
+        await self.redis.delete(self.count_key, cleared_key(self.user.id))
         self.enterContext(
             patch.dict(
                 "ai_worker.chatbot.pipeline.TOOLS", {"meal_record": FakeTool("meal_record", MEAL_OK)}, clear=True
@@ -52,7 +52,7 @@ class TestChatWorker(TruncationTestCase):
         )
 
     async def asyncTearDown(self) -> None:
-        await self.redis.delete(self.count_key)
+        await self.redis.delete(self.count_key, cleared_key(self.user.id))
         await super().asyncTearDown()
 
     async def ask_and_read(self, question: str) -> tuple[str, str, dict[str, str]]:
@@ -125,6 +125,19 @@ class TestChatWorker(TruncationTestCase):
             "BLOOD_PRESSURE",
         )
         assert answer["history_answer"] == HISTORY_SERVER_ANSWER  # 서버 문장 대신 한 줄 (#498)
+
+    async def test_answer_asked_before_clear_is_shown_but_not_saved(self) -> None:
+        # 13-5 : 다른 기기에서 지운 뒤에 끝난 답은 보여 주기만 하고, 지운 뒤에 한 질문은 다시 저장함
+        llm = StubLLM([ToolCall("meal_record")], "오늘 나트륨은 1,820mg이에요.")
+        before, message_id, fields = await self.ask_and_read("오늘 나트륨 얼마나 먹었어?")
+        assert (await self.client.delete("/api/v1/chat/messages")).status_code == 204
+        assert await self.process(message_id, fields, llm) == "COMPLETED"
+        assert (await self.client.get(f"/api/v1/chat/answers/{before}")).json()["status"] == "COMPLETED"
+        assert not await ChatMessage.exists(task_id=before)
+
+        after, message_id, fields = await self.ask_and_read("오늘 나트륨 얼마나 먹었어?")
+        assert await self.process(message_id, fields, llm) == "COMPLETED"
+        assert await ChatMessage.exists(task_id=after)
 
     async def test_retry_overwrites_row_left_by_earlier_attempt(self) -> None:
         # 저장 뒤 chat:a 쓰기가 실패해 다시 처리하면 새 답으로 덮어씀 → DB와 13-2가 같음 (CodeRabbit #447)
