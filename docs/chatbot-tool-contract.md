@@ -197,7 +197,7 @@ description = (
 | `index_name` | 항상 | "혈당 관리 지수" (고혈압은 "혈압 관리 지수"). 답에서 점수 이름은 이것으로 (12/14 "위험도" 대신, display_text.py `INDEX_NAME_BY_DISEASE`) | labels.ts `INDEX_NAME_BY_DISEASE` |
 | `level_message` | 항상 | 단계 한 줄. 모델 HIGH인데 그 질환 검진 기준(`CHECKUP_CRITERIA` 행)이 LOW면 바뀐 문장. 기준표 행은 `checkup_bands`가 있을 때만 씀(1년 넘은 검진이면 null, `view.ts` criteriaOf) | `view.ts` levelMessage |
 | `health_age`, `health_age_compare` | 5-3 `health_age`가 있을 때. 범위 밖이면 "30세 미만 수준", "69세 초과 수준" | "50대 수준", "실제 나이보다 높게 나왔어요" | 건강 나이 카드 |
-| `factors[]` | 문장이 있는 요인이 하나라도 있을 때, 최대 3개 | `{"text": "체중(BMI)이 같은 성별 평균보다 높아요", "years": "+5~9살"}`. 5-3 `years`가 없으면 `text`만 | 요인 카드 |
+| `factors[]` | 문장이 있는 요인이 하나라도 있을 때, 최대 3개 | `{"text": "체중(BMI)이 같은 성별 평균보다 높아요", "years": "+5~9살", "general_info": "비만은 당뇨병과 밀접한 관련이 있습니다.", "general_info_source": "질병관리청 국가건강정보포털 당뇨병"}`. 요인 방향(5-3 UP, DOWN)은 facts에 넣지 않고 `RiskExplainResult.factor_directions`(facts 밖, 대체 답변 전용)에만 둠. facts에 넣으면 LLM이 "(UP)", "끊고 계신"처럼 facts에 없는 말을 함(#566 리뷰, 12/22 Haiku 비교). 5-3 `years`가 없으면 `years` 없음. `general_info`(질병관리청 국가건강정보포털 원문 한 줄)와 `general_info_source`(페이지 이름)는 `ai_worker/resources/risk_factor_info.json`에 그 질환, 그 요인 문장이 있을 때만 (당뇨 음주는 "당뇨병전단계" 글에서 찾아 12/22 추가, 지금은 두 질환 모든 요인에 있음). "위험도"가 들어간 원문은 쓰지 않음 | 요인 카드 (일반 건강정보는 화면에 없음) |
 | `change`, `change_text` | 5-3 `previous.change`가 UP, DOWN일 때만. SAME, null이면 둘 다 없음. 오르내림과 달라진 응답을 한 문장으로 묶음(따로 넘기면 LLM이 오르내림만 말함, 12/14 운영 확인). 달라진 응답이 없으면 오르내림만 | `DOWN`, "지난번보다 관리 지수가 낮아졌어요. 달라진 응답: 체중 80 → 78.2kg" | 지난번 비교 (REQ-NFR-003, S-09) |
 | `checkup_lines` | 그 질환 검진 값이 있을 때 | 고혈압 = 혈압 한 줄, 당뇨 = 넣은 값마다 (공복혈당 → 당화혈색소). 검진 날짜가 있으면 줄마다 앞에 "2026년 5월 10일 검진 수치 기준으로 " | `view.ts` checkupLines, 날짜는 `labels.ts` checkupHeading |
 | `checkup_advice` | 그 질환 검진 기준(위와 같이 `checkup_bands`가 있을 때만)이 LOW, 없음이 아니고, 모델이 HIGH가 아니고, 고혈압 혈압 매우 높음이 아닐 때 | "보건소나 병원에서 한 번 확인해 보길 권해요" | `view.ts` shouldShowAdvice |
@@ -212,7 +212,7 @@ description = (
 | --- | --- |
 | `no_data` + `lines` 있음 | `lines`를 줄마다 |
 | `no_data` | 그 이유의 화면 문장 (`NO_DATA_TEXT`) |
-| `ok` | 질환마다 "혈당 관리 지수는 '주의' 단계예요. (단계 한 줄)." + `change_text`(있을 때) + 건강 나이 줄 + 요인 줄(최대 3개, 구간 있으면 "(건강 나이 +5~9살)") + 검진 줄 + `checkup_advice`(있을 때, #384 리뷰), 끝에 "자세한 내용은 결과 화면에서 볼 수 있어요." (`not_counted`는 공통 틀이 붙이므로 안 넣음) |
+| `ok` | 질환마다 "혈당 관리 지수는 '주의' 단계예요. (단계 한 줄)." + `change_text`(있을 때) + 건강 나이 줄 + 요인 줄(최대 3개, 구간 있으면 "(건강 나이 +5~9살)", 그 요인 방향(`factor_directions`)이 UP이고 `general_info`가 있으면 다음 줄에 "(문장) (출처: 페이지 이름)", 이미 나온 문장은 빼고) + 검진 줄 + `checkup_advice`(있을 때, #384 리뷰), 일반 건강정보 줄이 하나라도 있으면 끝 문장 바로 앞에 "위 질병관리청 내용은 일반 건강정보예요. 내 관리 지수가 그 요인으로 정해졌다는 뜻은 아니에요."를 한 번(대체 답변은 질문을 모르고 프롬프트를 거치지 않아서, #566 리뷰), 끝에 "자세한 내용은 결과 화면에서 볼 수 있어요." (`not_counted`는 공통 틀이 붙이므로 안 넣음) |
 
 - `forbidden_phrases` : "확률", "걸릴" (개인 판정, 앞날 예측 말. 12/11 법률 검토)
 - "관리 지수", "위험 단계", "건강 나이"는 이 Tool 답에서는 써도 됨 (7번 금지 목록 참고). "위험도"는 12/14부터 이 Tool 답에서도 금지(답에 나오면 대체 문장), 점수 이름은 facts `index_name`(혈당 관리 지수, 혈압 관리 지수)
@@ -275,7 +275,7 @@ description = (
 - 인자 : `nutrient: Literal["sodium_mg", "sugar_g", "carbs_g"]` (식단 Tool과 같은 키)
 - 근거 : 새 문장을 만들지 않음. 오늘의 한 가지와 같은 `ai_worker/resources/health_guides.json`에서 `signals`에 그 영양소 키가 있는 가이드만 (나트륨 2개, 당류 1개, 탄수화물 1개, 모두 질병관리청 국가건강정보포털). 가이드를 늘리면 이 Tool도 같이 늘어남
 - facts : `nutrient`(한국어 이름), `daily_reference`와 `unit`(식약처 1일 영양성분 기준치, 식단 화면과 같은 값), `basis`, `guides[]` = `{summary, action, source}`. url, id, signals는 안 넘김
-- 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "나트륨 하루 기준치는 2,000mg예요 (식약처 1일 영양성분 기준치). (첫 가이드 action) 출처 : (첫 가이드 이름)"
+- 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "나트륨 하루 기준치는 2,000mg예요 (식약처 1일 영양성분 기준치). (첫 가이드 action) 출처 : (첫 가이드 이름)". 화면에는 공통 틀이 "출처"부터 새 줄로 내림
 - 음식별 값, 순위는 `food_facts`(현지), 내가 먹은 양은 `meal_record`(현지)로 감. description에 적어 둠
 - 의도 분류 : `chatbot_intent.txt` HEALTH_RECORD에 "왜 조심해야 하는지, 어떻게 줄이는지 묻는 건강 정보 질문" 한 줄과 예시 3개, 규칙 폴백 `HEALTH_WORDS`에 "소금", "설탕", "염분"
 - `forbidden_phrases` : 식단 Tool과 같은 `MEAL_FORBIDDEN_PHRASES` (음식 판정 말 막기)와 "오늘의 한 가지". 가이드 action을 홈 추천 이름으로 부르면 내 맞춤 추천처럼 들려서 (12/17 실제 하이쿠 답에서 나옴). 가이드에 없는 병 이름 "뇌졸중", "심장병", "심혈관", "비만"도 막음 (하이쿠가 "왜 안 좋아?"를 아는 내용으로 채우지 않게, #485 현지 리뷰. "당뇨"는 출처 이름에 있어서 못 넣음)
@@ -289,7 +289,7 @@ description = (
 - 인자 : `measure: Literal["blood_pressure", "fasting_glucose", "hba1c"]`
 - 근거 : 새 기준을 만들지 않음. 검진 화면 구간 `app/services/prediction/checkup_bands.py`와 같은 값 (질병관리청 국가건강정보포털, 고혈압 진료지침 분류, 12/1 성은 원문 확인). 테스트가 경계값을 `checkup_bands` 함수와 대조하고, 범위 글 속 숫자도 모두 실제 경계값인지 봐서 한쪽만 바뀌거나 글에 오타가 나면 깨짐. 공복혈당 낮은 편은 "(검진 기준, 기록 알림은 70 미만)"을 붙임 (#500 현영 리뷰)
 - facts : `measure`(한국어 이름), `unit`, `bands[]` = `{band, range}`(구간 이름은 검진 화면 문구와 같게), `basis`, `note`("한 번 잰 값으로 정하지 않고 여러 번 잰 값과 의료진 확인이 필요해요")
-- 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "혈압 기준(mmHg)은 (구간 범위, ...)예요. (note). 출처 : (basis)"
+- 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "혈압 기준(mmHg)은 (구간 범위, ...)예요. (note). 출처 : (basis)". 출처는 위와 같이 새 줄
 - 내 값이 어느 구간인지는 `record_review`(현영), `risk_explain`(성은)으로 감. description에 적어 둠
 - 의도 분류 : `chatbot_intent.txt` HEALTH_RECORD에 "기준, 정상 범위 질문은 병 이름이 있어도 약 질문이 아님" 한 줄과 예시 4개, 규칙 폴백 `HEALTH_WORDS`에 "당화혈색소"
 - `forbidden_phrases` : 없음 (공통 금지어 진단, 치료 등으로 충분)

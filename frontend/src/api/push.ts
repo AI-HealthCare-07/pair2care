@@ -3,7 +3,7 @@
 
 import { apiFetch, toApiError } from './client'
 
-/** 서비스 워커 구독에 쓰는 공개키. 서버에 키가 없으면 503 ("준비 중") */
+/** 서비스 워커 구독에 쓰는 공개키. 서버에 키가 없으면 503 */
 export async function getVapidPublicKey(): Promise<string> {
   const res = await apiFetch('/push-subscriptions/vapid-public-key')
   if (!res.ok) throw await toApiError(res)

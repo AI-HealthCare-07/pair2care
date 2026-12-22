@@ -85,6 +85,15 @@ describe('chartTicks (세로축, 데모 점검 6번)', () => {
     expect(chartTicks([[{ x: 0, y: 70 }]])).toEqual(['70'])
     expect(chartTicks([[]])).toEqual([])
   })
+  it('혈압, 혈당, 걸음은 평균 칸처럼 정수 (12/22 QA, 122.7과 101.4)', () => {
+    expect(chartTicks([[{ x: 0, y: 122.6667 }], [{ x: 0, y: 80 }]], true)).toEqual(['123', '101', '80'])
+  })
+  it('범위가 좁아 같은 숫자가 되는 눈금은 한 번만 (#574 현영 리뷰)', () => {
+    expect(chartTicks([[{ x: 0, y: 98 }, { x: 1, y: 99 }]], true)).toEqual(['99', '98'])
+    expect(chartTicks([[{ x: 0, y: 98.6 }, { x: 1, y: 98.7 }]], true)).toEqual(['99'])
+    expect(chartTicks([[{ x: 0, y: 64.2 }, { x: 1, y: 64.3 }]])).toEqual(['64.3', '64.2'])
+    expect(chartTicks([[{ x: 0, y: 98 }, { x: 1, y: 100 }]], true)).toEqual(['100', '99', '98'])
+  })
 })
 
 describe('dayPosition (빠진 날은 간격이 벌어짐, #139 리뷰)', () => {
