@@ -4,7 +4,9 @@
 """
 
 import json
+import re
 from datetime import date, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest import IsolatedAsyncioTestCase
@@ -119,6 +121,29 @@ def test_general_info_notice_has_no_forbidden_words() -> None:
     # 대체 답변 안내 문장도 공통 금지어, 위험도 Tool 금지어("확률", "걸릴", "위험도"), "때문"을 쓰지 않음
     for word in (*COMMON_FORBIDDEN, *RiskExplainTool.forbidden_phrases, "때문"):
         assert word not in GENERAL_INFO_NOTICE
+
+
+def answer_prompt_line(word: str) -> str:
+    prompt = (Path(__file__).parents[1] / "prompts" / "chatbot_answer.txt").read_text(encoding="utf-8")
+    (line,) = [line for line in prompt.splitlines() if word in line]
+    return line
+
+
+def test_answer_prompt_keeps_age_words_for_health_age_only() -> None:
+    # "혈당 관리 지수는 50대 수준"처럼 관리 지수를 나이로 말하던 문제 (12/22)
+    line = answer_prompt_line("[health_age_compare]")
+    assert "건강 나이에만 쓰는 말" in line
+    assert "관리 지수가 몇 살이냐고 물어도" in line
+    # 예시에 실제 값을 넣으면 Haiku가 facts 대신 예시를 베껴도 알 수 없음
+    assert re.search(r"\d", line) is None
+    assert not any(label in line for label in ("낮음", "주의", "높음"))
+
+
+def test_answer_prompt_does_not_name_whose_record() -> None:
+    # "제 기록", "제 점수"는 챗봇 자기 것처럼 들림 → 누구 것인지 빼고 말함 (#576 팀장님)
+    assert "누구 것인지 빼고" in answer_prompt_line('"회원님"')
+    # 프롬프트에 "내 점수"가 있으면 "제 점수를 올렸다고 단정할 수 없어요"로 따라 씀 (12/22 비교)
+    assert "내 점수" not in answer_prompt_line("factors의 general_info는")
 
 
 def test_general_info_by_factor_group() -> None:
