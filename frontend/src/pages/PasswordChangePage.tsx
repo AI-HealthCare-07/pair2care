@@ -43,7 +43,7 @@ export default function PasswordChangePage() {
       await changePassword(current, next)
       setIsDone(true)
     } catch (err) {
-      if (err instanceof ApiError && err.status === 403) showErrors({ current: err.message })
+      if (err instanceof ApiError && [403, 429].includes(err.status)) showErrors({ current: err.message })
       else setAlert('비밀번호를 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.')
     } finally {
       setLoading(false)

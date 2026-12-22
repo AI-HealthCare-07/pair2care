@@ -95,6 +95,22 @@ class TestPasswordChange(PasswordTestCase):
         assert weak.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert await self.login(DEFAULT_PASSWORD) == status.HTTP_200_OK
 
+    async def test_five_wrong_current_locks_change_but_not_login(self) -> None:
+        codes = [(await self.change("Wrong-pass1!", NEW_PASSWORD)).status_code for _ in range(5)]
+        assert codes == [403, 403, 403, 403, 429]
+        locked = await self.change(DEFAULT_PASSWORD, NEW_PASSWORD)  # 맞는 비밀번호도 잠긴 동안은 안 됨
+        assert locked.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+        assert locked.json()["detail"] == "현재 비밀번호를 5번 틀려서 10분 뒤에 다시 시도할 수 있어요."
+        assert await self.login(DEFAULT_PASSWORD) == status.HTTP_200_OK
+
+    async def test_right_current_resets_wrong_count(self) -> None:
+        for _ in range(4):
+            await self.change("Wrong-pass1!", NEW_PASSWORD)
+        changed = await self.change(DEFAULT_PASSWORD, NEW_PASSWORD)
+        assert changed.status_code == status.HTTP_200_OK
+        self.headers = {"Authorization": f"Bearer {changed.json()['access_token']}"}
+        assert (await self.change("Wrong-pass1!", DEFAULT_PASSWORD)).status_code == status.HTTP_403_FORBIDDEN
+
     async def test_login_required(self) -> None:
         response = await self.client.patch(CHANGE, json={"current_password": "a", "new_password": NEW_PASSWORD})
         assert response.status_code == status.HTTP_401_UNAUTHORIZED

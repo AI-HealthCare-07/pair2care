@@ -14,7 +14,7 @@ from app.core import default_logger
 from app.core.utils.security import hash_password, verify_password
 from app.models.users import User
 from app.repositories.user_repository import UserRepository
-from app.services.auth import LOGIN_FAIL_KEY_PREFIX
+from app.services.auth import LOGIN_FAIL_KEY_PREFIX, LOGIN_FAIL_LIMIT, LOGIN_LOCK_SECONDS
 from app.services.events import redis_client
 from app.services.mail import send_mail
 from app.services.password_email import password_html
@@ -33,6 +33,7 @@ EXPIRED_DETAIL: Final = "인증번호가 만료됐어요. 다시 요청해 주�
 WRONG_CODE_DETAIL: Final = "인증번호가 맞지 않아요."
 TOO_MANY_DETAIL: Final = "인증번호를 다시 요청해 주세요."
 WRONG_CURRENT_DETAIL: Final = "현재 비밀번호가 맞지 않아요."
+CHANGE_LOCKED_DETAIL: Final = "현재 비밀번호를 5번 틀려서 10분 뒤에 다시 시도할 수 있어요."
 
 MAIL_SUBJECT: Final = "[Pair n Care] 인증번호 {code}"
 MAIL_BODY: Final = (
@@ -59,8 +60,22 @@ class PasswordService:
         self._users = UserRepository()
 
     async def change(self, user: User, current_password: str, new_password: str) -> None:
-        if not await run_in_threadpool(verify_password, current_password, user.hashed_password):
-            raise HTTPException(status.HTTP_403_FORBIDDEN, WRONG_CURRENT_DETAIL)
+        """토큰을 가진 사람이 현재 비밀번호를 계속 대입하지 못하게 5번 틀리면 10분 잠금 (2-2와 같은 규칙, 횟수는 로그인과 따로)."""
+        key = _key("change", user.email)
+        async with redis_client() as redis:
+            # 비교하기 전에 먼저 셈 (confirm_reset과 같은 이유)
+            async with redis.pipeline(transaction=True) as pipe:
+                pipe.incr(key)
+                pipe.expire(key, LOGIN_LOCK_SECONDS)
+                tries, _ = await pipe.execute()
+            is_right = tries <= LOGIN_FAIL_LIMIT and await run_in_threadpool(
+                verify_password, current_password, user.hashed_password
+            )
+            if not is_right:
+                if tries < LOGIN_FAIL_LIMIT:
+                    raise HTTPException(status.HTTP_403_FORBIDDEN, WRONG_CURRENT_DETAIL)
+                raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, CHANGE_LOCKED_DETAIL)
+            await redis.delete(key)
         await self._save(user, new_password)
 
     async def request_reset(self, email: str, background_tasks: BackgroundTasks) -> None:
@@ -107,7 +122,7 @@ class PasswordService:
                 raise HTTPException(status.HTTP_410_GONE, EXPIRED_DETAIL)
             await self._save(user, new_password)
             # 로그인을 5번 틀려 잠긴 채로 찾기를 온 사람이 바로 로그인할 수 있게
-            await redis.delete(f"{LOGIN_FAIL_KEY_PREFIX}{email.lower()}")
+            await redis.delete(f"{LOGIN_FAIL_KEY_PREFIX}{email.lower()}", _key("change", email))
 
     async def _save(self, user: User, new_password: str) -> None:
         # bcrypt는 느린 동기 계산이라 별도 스레드에서 (가입과 같은 이유)
