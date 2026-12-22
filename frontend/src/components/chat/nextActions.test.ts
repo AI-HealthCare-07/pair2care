@@ -31,6 +31,12 @@ describe('nextActions', () => {
     })
   })
 
+  it('영양소 건강 정보만 쓴 답은 답 확인에 걸려도 꼬리 질문을 붙임, 기록이 섞이면 안 붙임 (12/22 QA)', () => {
+    expect(nextActions({ holdReason: 'answer_check_failed', tools: ['nutrient_guide'] }).followUps).toEqual([DAILY_ACTION_QUESTION])
+    expect(nextActions({ holdReason: 'answer_check_failed', tools: ['nutrient_guide', 'meal_record'] }).followUps).toEqual([])
+    expect(nextActions({ holdReason: 'answer_check_failed', tools: [] }).followUps).toEqual([])
+  })
+
   it('위기, 응급 증상, 약 상담, 범위 밖, 오류 답엔 아무것도 안 붙임', () => {
     for (const holdReason of ['crisis', 'emergency', 'medical', 'out_of_scope', 'llm_error'] as const) {
       expect(nextActions({ holdReason, tools: ['record_review'] })).toEqual({ links: [], followUps: [] })
