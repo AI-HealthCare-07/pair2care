@@ -107,6 +107,14 @@ def test_smoking_reason_for_diabetes_is_kdca_general_info() -> None:
     assert line["general_info_source"] == "질병관리청 국가건강정보포털 흡연"
 
 
+def test_general_info_texts_have_no_numbers() -> None:
+    # 숫자 대조(OUT-2)는 그 턴 facts의 숫자를 모두 허용함. 근거 문장에 "3.5배" 같은 집단 통계 숫자가 있으면
+    # LLM이 그 숫자를 개인 수치처럼 써도 통과함 (#566 CodeRabbit) → 근거 문장은 숫자 없는 원문만 씀.
+    # 당뇨 가족력은 같은 페이지 유전적 요인 칸의 숫자 없는 문장으로 (우리 모델 오즈비 1.4~1.6배와 "3.5배"가 달라 오해도 막음)
+    for item in GENERAL_INFO.values():
+        assert not any(char.isdigit() for char in item["text"]), item["id"]
+
+
 def test_general_info_notice_has_no_forbidden_words() -> None:
     # 대체 답변 안내 문장도 공통 금지어, 위험도 Tool 금지어("확률", "걸릴", "위험도"), "때문"을 쓰지 않음
     for word in (*COMMON_FORBIDDEN, *RiskExplainTool.forbidden_phrases, "때문"):
@@ -405,6 +413,11 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         last_source = text.rfind("(출처: ")
         self.assertNotEqual(last_source, -1)
         self.assertGreater(text.index(GENERAL_INFO_NOTICE), last_source)
+        # 두 질환 출처가 각각 나와야 "두 질환을 다 덮는다"가 확인됨 (#566 CodeRabbit)
+        for disease in ("HYPERTENSION", "DIABETES"):
+            info = general_info(disease, "bmi")
+            assert info is not None
+            self.assertIn(f"(출처: {info['title']})", text)
 
     async def test_fallback_general_info_only_for_up_factors(self) -> None:
         # "담배를 피우지 않아요" 뒤에 "당뇨병 발생 위험을 높입니다"가 붙던 것 (#566 팀장님 리뷰) → 대체 답변은 올린(UP) 요인에만
