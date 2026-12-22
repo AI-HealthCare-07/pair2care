@@ -44,7 +44,7 @@
 | `challenge_participants` | 챌린지 참여자 (개인 1명, 1:1 짝꿍 2명, 1:N 2~4명) | challenge_id, user_id, status(INVITED/JOINED/LEFT), times_per_week(개인 목표, null이면 챌린지 값), joined_at(수락 시각), hidden_at(내 목록에서 숨긴 시각, null 가능, 12/15 초안) | PAIR-002 |
 | `challenge_checks` | 날짜별 완료 체크. 연속 달성·달성률 계산 | challenge_id, user_id, checked_on (challenge_id+user_id+checked_on 유니크) | CHAL-002~003, PAIR-003 |
 | `pairs` | 짝꿍 관계 | requester_id, partner_id(null 가능), invite_code, pair_key(작은 id:큰 id, unique), status(PENDING/ACCEPTED/ENDED), accepted_at, 이메일 초대용 invitee_user_id·token_hash(SHA-256, unique)·is_email_invite (모두 null 가능, 12/18) | PAIR-001 |
-| `cheers` | 응원 | from_user_id, to_user_id, challenge_id, message | PAIR-004 |
+| `cheers` | 짝꿍 응원, 챌린지마다 하루 1번 (12/22) | from_user_id, to_user_id, challenge_id, message, sent_on(보낸 날짜 KST) (challenge_id+from_user_id+sent_on 유니크) | PAIR-004 |
 
 ### 건강 기록 — 이지희
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
@@ -135,7 +135,7 @@ erDiagram
   users ||--o{ challenge_checks : "완료"
   users ||--o{ cheers : "보낸 응원"
   users ||--o{ cheers : "받은 응원"
-  challenges |o--o{ cheers : "응원한 챌린지"
+  challenges ||--o{ cheers : "응원한 챌린지"
   users ||--o{ health_logs : "기록"
   users ||--o{ meals : "식단"
   foods |o--o{ meals : "선택한 음식"

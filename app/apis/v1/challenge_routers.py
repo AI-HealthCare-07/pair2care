@@ -7,11 +7,18 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response, status
 from fastapi.responses import ORJSONResponse
 
 from app.dependencies.security import get_request_user
-from app.dtos.challenges import ChallengeCheckRequest, ChallengeCreateRequest, ChallengeJoinRequest, ChallengeView
+from app.dtos.challenges import (
+    ChallengeCheckRequest,
+    ChallengeCreateRequest,
+    ChallengeJoinRequest,
+    ChallengeView,
+    CheerRequest,
+)
 from app.models.challenges import ChallengeStatus
 from app.models.users import User
-from app.services.challenge_notifications import notify_after_check, notify_invites
+from app.services.challenge_notifications import notify_after_check, notify_cheer, notify_invites
 from app.services.challenges import ChallengeService
+from app.services.pair_today import PairTodayService
 
 challenge_router = APIRouter(
     prefix="/challenges",
@@ -151,3 +158,27 @@ async def uncheck_challenge(
     """8-10. 완료 체크 취소."""
     await service.uncheck(user, challenge_id, checked_on)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@challenge_router.get("/{challenge_id}/cheers")
+async def get_cheers(
+    challenge_id: int,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairTodayService, Depends(PairTodayService)],
+) -> dict[str, Any]:
+    """8-12. 고를 수 있는 응원 말과 오늘 주고받은 응원. 404"""
+    return await service.get_cheers(user, challenge_id)
+
+
+@challenge_router.post("/{challenge_id}/cheers", status_code=status.HTTP_201_CREATED)
+async def send_cheer(
+    challenge_id: int,
+    data: CheerRequest,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairTodayService, Depends(PairTodayService)],
+    background_tasks: BackgroundTasks,
+) -> dict[str, str]:
+    """8-12. 짝꿍에게 응원 보내기 (챌린지마다 하루 1번). 푸시는 응답 뒤에. 404·409·422·429"""
+    partner_id = await service.cheer(user, challenge_id, data.message)
+    background_tasks.add_task(notify_cheer, partner_id, user.nickname, challenge_id, data.message)
+    return {"sent_cheer": data.message}
