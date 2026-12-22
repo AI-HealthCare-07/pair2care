@@ -275,7 +275,7 @@ description = (
 - 인자 : `nutrient: Literal["sodium_mg", "sugar_g", "carbs_g"]` (식단 Tool과 같은 키)
 - 근거 : 새 문장을 만들지 않음. 오늘의 한 가지와 같은 `ai_worker/resources/health_guides.json`에서 `signals`에 그 영양소 키가 있는 가이드만 (나트륨 2개, 당류 1개, 탄수화물 1개, 모두 질병관리청 국가건강정보포털). 가이드를 늘리면 이 Tool도 같이 늘어남
 - facts : `nutrient`(한국어 이름), `daily_reference`와 `unit`(식약처 1일 영양성분 기준치, 식단 화면과 같은 값), `basis`, `guides[]` = `{summary, action, source}`. url, id, signals는 안 넘김
-- 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "나트륨 하루 기준치는 2,000mg예요 (식약처 1일 영양성분 기준치). (첫 가이드 action) 출처 : (첫 가이드 이름)"
+- 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "나트륨 하루 기준치는 2,000mg예요 (식약처 1일 영양성분 기준치). (첫 가이드 action) 출처 : (첫 가이드 이름)". 화면에는 공통 틀이 "출처"부터 새 줄로 내림
 - 음식별 값, 순위는 `food_facts`(현지), 내가 먹은 양은 `meal_record`(현지)로 감. description에 적어 둠
 - 의도 분류 : `chatbot_intent.txt` HEALTH_RECORD에 "왜 조심해야 하는지, 어떻게 줄이는지 묻는 건강 정보 질문" 한 줄과 예시 3개, 규칙 폴백 `HEALTH_WORDS`에 "소금", "설탕", "염분"
 - `forbidden_phrases` : 식단 Tool과 같은 `MEAL_FORBIDDEN_PHRASES` (음식 판정 말 막기)와 "오늘의 한 가지". 가이드 action을 홈 추천 이름으로 부르면 내 맞춤 추천처럼 들려서 (12/17 실제 하이쿠 답에서 나옴). 가이드에 없는 병 이름 "뇌졸중", "심장병", "심혈관", "비만"도 막음 (하이쿠가 "왜 안 좋아?"를 아는 내용으로 채우지 않게, #485 현지 리뷰. "당뇨"는 출처 이름에 있어서 못 넣음)
@@ -289,7 +289,7 @@ description = (
 - 인자 : `measure: Literal["blood_pressure", "fasting_glucose", "hba1c"]`
 - 근거 : 새 기준을 만들지 않음. 검진 화면 구간 `app/services/prediction/checkup_bands.py`와 같은 값 (질병관리청 국가건강정보포털, 고혈압 진료지침 분류, 12/1 성은 원문 확인). 테스트가 경계값을 `checkup_bands` 함수와 대조하고, 범위 글 속 숫자도 모두 실제 경계값인지 봐서 한쪽만 바뀌거나 글에 오타가 나면 깨짐. 공복혈당 낮은 편은 "(검진 기준, 기록 알림은 70 미만)"을 붙임 (#500 현영 리뷰)
 - facts : `measure`(한국어 이름), `unit`, `bands[]` = `{band, range}`(구간 이름은 검진 화면 문구와 같게), `basis`, `note`("한 번 잰 값으로 정하지 않고 여러 번 잰 값과 의료진 확인이 필요해요")
-- 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "혈압 기준(mmHg)은 (구간 범위, ...)예요. (note). 출처 : (basis)"
+- 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "혈압 기준(mmHg)은 (구간 범위, ...)예요. (note). 출처 : (basis)". 출처는 위와 같이 새 줄
 - 내 값이 어느 구간인지는 `record_review`(현영), `risk_explain`(성은)으로 감. description에 적어 둠
 - 의도 분류 : `chatbot_intent.txt` HEALTH_RECORD에 "기준, 정상 범위 질문은 병 이름이 있어도 약 질문이 아님" 한 줄과 예시 4개, 규칙 폴백 `HEALTH_WORDS`에 "당화혈색소"
 - `forbidden_phrases` : 없음 (공통 금지어 진단, 치료 등으로 충분)
