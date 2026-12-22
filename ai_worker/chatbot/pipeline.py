@@ -19,7 +19,13 @@ from ai_worker.chatbot.answer_check import (
     is_bad_shape,
     unknown_number_units,
 )
-from ai_worker.chatbot.disease_guess import CONSULT_LINES, TREATED_AS_DIAGNOSED, guessed_diseases, treats_as_diagnosed
+from ai_worker.chatbot.disease_guess import (
+    CONSULT_LINES,
+    TREATED_AS_DIAGNOSED,
+    guessed_diseases,
+    states_disease,
+    treats_as_diagnosed,
+)
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, HoldReason, input_hold
 from ai_worker.chatbot.intent import Intent, classify_intent, is_medical
 from ai_worker.chatbot.llm import ChatFormatError, ChatLLM, ToolCall, Usage
@@ -123,9 +129,13 @@ def answer_facts(
     return facts
 
 
-def is_guess_turn(guessed: list[str], history: list[dict[str, str]]) -> bool:
+def is_guess_turn(question: str, guessed: list[str], history: list[dict[str, str]]) -> bool:
     """이번 질문이나 앞 질문이 병을 짐작만 했는지. 이어 묻기("그럼 라면은?")도 봄, 상담 문장은 이번 질문만 (12/22 현지 님)."""
-    return bool(guessed) or any(guessed_diseases(turn["question"]) for turn in history)
+    if guessed:
+        return True
+    if states_disease(question):  # 이번 질문이 "고혈압 있는데"면 앞의 짐작보다 이 말을 따름 (#585 코드래빗)
+        return False
+    return any(guessed_diseases(turn["question"]) for turn in history)
 
 
 def _join(*parts: str | list[str]) -> str:
@@ -303,7 +313,7 @@ async def _answer(
     if is_bad_shape(answer):
         out.guardrails.append(GuardrailCheck(G_CB_OUT_1, "output", "blocked", ("length",)))
         return hold("llm_error")
-    if _failed_checks(answer, ok, out, is_guess=is_guess_turn(guessed, history)):
+    if _failed_checks(answer, ok, out, is_guess=is_guess_turn(question, guessed, history)):
         fallback = [TOOLS[result.tool].fallback_text(result) for result in ok]
         return hold("answer_check_failed", _join(fallback, not_counted_lines(" ".join(fallback), ok), empty_lines))
 

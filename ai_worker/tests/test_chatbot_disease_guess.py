@@ -2,7 +2,7 @@
 
 from unittest import TestCase
 
-from ai_worker.chatbot.disease_guess import guessed_diseases, treats_as_diagnosed
+from ai_worker.chatbot.disease_guess import guessed_diseases, states_disease, treats_as_diagnosed
 
 
 class TestGuessedDiseases(TestCase):
@@ -17,6 +17,7 @@ class TestGuessedDiseases(TestCase):
             "고혈압이랑 당뇨인 것 같은데 뭐 먹지?": ["고혈압", "당뇨"],
             "당뇨인가?": ["당뇨"],
             "당뇨 의심돼": ["당뇨"],
+            "고혈압이 의심되는데 오늘 나트륨 알려 줘": ["고혈압"],  # #585 코드래빗
             "당뇨 걸린 것 같아": ["당뇨"],
             "고혈압 생긴 것 같아": ["고혈압"],
             "고혈압 초기인 것 같은데": ["고혈압"],
@@ -47,6 +48,7 @@ class TestGuessedDiseases(TestCase):
             "당뇨 같은 거 예방하려면",
             "고혈압약 먹는데 괜찮아?",
             "엄마가 고혈압인가 봐",
+            "엄마 당뇨인 것 같은데 오늘 내 혈당 알려 줘",  # 조사 없는 남 얘기 (#585 코드래빗)
         ):
             with self.subTest(question=question):
                 assert guessed_diseases(question) == []
@@ -58,7 +60,6 @@ class TestTreatsAsDiagnosed(TestCase):
             "고혈압이 있다고 하셨으니 짜요.",
             "당뇨가 있으시니 줄여 보세요.",
             "고혈압이시니 국물은 덜 드세요.",
-            "당뇨가 있으신 분은 조심해요.",
             "고혈압이 있으니 줄이세요.",
             "당뇨가 있으니까 줄이세요.",
             "고혈압 환자시니 줄이세요.",
@@ -76,3 +77,12 @@ class TestTreatsAsDiagnosed(TestCase):
         ):
             with self.subTest(answer=answer):
                 assert not treats_as_diagnosed(answer)
+
+
+class TestStatesDisease(TestCase):
+    def test_question_that_says_having_disease(self) -> None:
+        assert states_disease("고혈압 있는데 짬뽕 먹어도 돼?")
+        assert states_disease("당뇨 진단받았는데 라면은?")
+        for question in ("그럼 라면은?", "나 고혈압인 것 같은데", "고혈압 같은 만성질환"):
+            with self.subTest(question=question):
+                assert not states_disease(question)

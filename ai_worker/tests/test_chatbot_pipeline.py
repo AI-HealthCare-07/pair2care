@@ -585,3 +585,10 @@ class DiseaseGuessTests(IsolatedAsyncioTestCase):
         assert result.hold_reason is None
         result = await self.ask(GUESS, StubLLM([ToolCall("meal_record")], "기록이 있으시니 1,820mg이에요."))
         assert result.hold_reason is None
+
+    async def test_current_question_saying_disease_overrides_earlier_guess(self) -> None:
+        # 앞에서 짐작했어도 이번 질문이 "고혈압 있는데"면 그 말을 따름 (#585 코드래빗)
+        history = [{"question": GUESS, "answer": "짬뽕 나트륨은 1,820mg이에요."}]
+        said = "고혈압이 있다고 하셨으니 나트륨은 1,820mg으로 많은 편이에요."
+        result = await self.ask("고혈압 있는데 짬뽕 먹어도 돼?", StubLLM([ToolCall("meal_record")], said), history)
+        assert result.hold_reason is None
