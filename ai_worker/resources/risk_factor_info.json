@@ -1,0 +1,44 @@
+[
+  {
+    "id": "DIABETES.bmi",
+    "title": "질병관리청 국가건강정보포털 당뇨병",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5305",
+    "text": "비만은 당뇨병과 밀접한 관련이 있습니다."
+  },
+  {
+    "id": "DIABETES.family_history",
+    "title": "질병관리청 국가건강정보포털 당뇨병",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5305",
+    "text": "여러가지 유전자들이 당뇨병의 발생 위험에 영향을 주는 것으로 알려져 있습니다."
+  },
+  {
+    "id": "DIABETES.smoking_current",
+    "title": "질병관리청 국가건강정보포털 흡연",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6764",
+    "text": "흡연은 스트레스 호르몬과 염증 및 산화 스트레스 등을 높여 인슐린 저항성을 초래하며, 당뇨병 발생 위험을 높입니다."
+  },
+  {
+    "id": "HYPERTENSION.bmi",
+    "title": "질병관리청 국가건강정보포털 고혈압",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6765",
+    "text": "주요 위험요인으로는 가족력, 나이 증가, 비만(특히 복부비만), 과도한 염분 섭취, 운동 부족, 과음, 흡연, 스트레스, 수면무호흡증, 이상지질혈증, 당뇨병 등이 알려져 있습니다."
+  },
+  {
+    "id": "HYPERTENSION.family_history",
+    "title": "질병관리청 국가건강정보포털 고혈압",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6765",
+    "text": "대부분의 고혈압은 여러 유전적 요인과 생활습관이 함께 작용해 발생하는 본태성(일차성) 고혈압으로, 가족력이 흔하고 다인성 유전 형태를 보입니다."
+  },
+  {
+    "id": "HYPERTENSION.smoking_current",
+    "title": "질병관리청 국가건강정보포털 고혈압",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6765",
+    "text": "주요 위험요인으로는 가족력, 나이 증가, 비만(특히 복부비만), 과도한 염분 섭취, 운동 부족, 과음, 흡연, 스트레스, 수면무호흡증, 이상지질혈증, 당뇨병 등이 알려져 있습니다. 흡연과 스트레스는 일시적으로 혈압을 올릴 수 있으나, 만성 고혈압의 직접 원인이라는 근거는 제한적입니다."
+  },
+  {
+    "id": "HYPERTENSION.alcohol",
+    "title": "질병관리청 국가건강정보포털 음주",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5297",
+    "text": "음주는 고혈압의 위험요인입니다."
+  }
+]
