@@ -41,5 +41,7 @@ def require_admin_role(*roles: AdminRole) -> Callable[[User], Awaitable[User]]:
 
 # 사진, 회원처럼 개인 데이터를 보는 기능: 총괄과 운영 관리자만 (조회 관리자는 집계만)
 get_operator = require_admin_role(AdminRole.SUPER_ADMIN, AdminRole.ADMIN)
+# 계정 삭제처럼 되돌릴 수 없는 처리: 총괄만
+get_super_admin = require_admin_role(AdminRole.SUPER_ADMIN)
 # 개수 같은 집계: 세 역할 모두 (조회 관리자 포함)
 get_any_admin = require_admin_role(AdminRole.SUPER_ADMIN, AdminRole.ADMIN, AdminRole.VIEWER)

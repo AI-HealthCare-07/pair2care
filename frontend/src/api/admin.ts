@@ -83,6 +83,8 @@ export interface AdminSummary {
   labeled_meals: number
   food_candidates: number
   candidates_without_nutrition: number
+  /** 아직 안 끝난 계정 삭제 요청 */
+  deletion_requests: number
 }
 
 export async function getAdminSummary(): Promise<AdminSummary> {
@@ -101,4 +103,29 @@ export async function putFoodCandidate(name: string, body: FoodNutrition): Promi
     method: 'PUT',
     body: JSON.stringify(body),
   })
+}
+
+// ─────────────────────────────────────────────
+// 14-5, 14-6 계정 삭제 요청 (총괄만)
+// ─────────────────────────────────────────────
+
+export interface DeletionRequest {
+  id: number
+  user_id: number
+  /** 요청한 사람과 맞춰 볼 때 씀. 지운 뒤에는 null */
+  masked_email: string | null
+  /** INCOMPLETE : 계정은 지웠는데 사진 삭제나 완료 메일이 남음. 다시 처리하면 이어서 함 */
+  status: 'REQUESTED' | 'INCOMPLETE' | 'DONE'
+  requested_at: string
+  erased_at: string | null
+}
+
+export async function listDeletionRequests(): Promise<DeletionRequest[]> {
+  const data = await request<{ items: DeletionRequest[] }>('/admin/deletion-requests')
+  return data.items
+}
+
+/** 계정, 건강 기록, 사진을 지우고 완료 메일을 보냄. 되돌릴 수 없음 */
+export async function processDeletionRequest(id: number): Promise<DeletionRequest> {
+  return request<DeletionRequest>(`/admin/deletion-requests/${id}/process`, { method: 'POST' })
 }

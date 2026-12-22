@@ -24,7 +24,7 @@ const useMock = import.meta.env.VITE_USE_MOCK === 'true'
 // 가짜 모드(백엔드 없이 화면 볼 때)에서도 가드가 /login으로 막지 않게 고정값
 const MOCK_ME: Me = {
   id: 1, email: 'demo@example.com', nickname: '데모', gender: 'MALE',
-  birthday: '1980-01-01', region: null, has_health_profile: true, admin_role: 'ADMIN', created_at: '2026-11-25T00:00:00+09:00',
+  birthday: '1980-01-01', region: null, has_health_profile: true, admin_role: 'SUPER_ADMIN', created_at: '2026-11-25T00:00:00+09:00',
 }
 
 export async function fetchMe(): Promise<Me> {
@@ -32,4 +32,11 @@ export async function fetchMe(): Promise<Me> {
   const res = await apiFetch('/users/me')
   if (!res.ok) throw await toApiError(res) // 401이면 apiFetch가 refresh까지 시도한 뒤라 진짜 로그아웃 상태
   return (await res.json()) as Me
+}
+
+/** 2-9 계정 삭제 요청. 팀에 알림만 가고 계정은 바로 지워지지 않음. 메일을 못 보내면 503 */
+export async function requestAccountDeletion(): Promise<void> {
+  if (useMock) return
+  const res = await apiFetch('/users/me/deletion-request', { method: 'POST' })
+  if (!res.ok) throw await toApiError(res)
 }

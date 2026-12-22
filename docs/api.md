@@ -211,6 +211,12 @@ S-27 · REQ-USER-003
 - **이미 로그인한 기기**: `is_active = false`가 커밋되면 다음 요청부터 로그인이 필요한 모든 API와 토큰 갱신(2-3)이 401. 이미 열린 실시간 연결(12-6 SSE)은 끊지 않음 (작업 ID와 상태만 보냄)
 - 삭제 범위·보관 기간은 개인정보 처리방침과 맞춰야 함 → 정할 것 26번
 - 응답 뒤 refresh 쿠키 삭제
+- **구현하지 않음** (12/15 멘토링). 대신 2-9로 요청을 받아 총괄 관리자가 백오피스에서 처리함 (14-6)
+
+### 2-9. 계정 삭제 요청 `POST /api/v1/users/me/deletion-request` → 204
+S-27 · REQ-USER-003 · 본문 없음
+- 계정을 바로 지우거나 막지 않음. 요청을 `account_deletion_requests`에 저장하고(한 사람에 한 행), 지우는 일은 총괄 관리자가 14-6으로 함
+- 처음 요청일 때만 응답을 보낸 뒤 팀 Gmail로 `user_id`만 적은 알림 메일을 보냄. 다시 눌러도 204이고 메일은 더 안 감. 메일이 실패해도 요청은 목록(14-5)에 남음
 
 ---
 
@@ -2132,7 +2138,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 
 - 왜 : 모델이 틀린 사진(멘토님 쫀득이 사진 → 육개장)에 운영자가 정답을 달아 두면 그대로 평가, 재학습 데이터가 됨 (12/16 멘토링 "휴먼 인 더 루프", meal-model-evaluation.md "직접 찍은 사진에 사람이 라벨")
 - 누가 : `users.admin_role`로 나눔 (12/17 권한 개편안). 역할은 운영 DB에서만 지정 (operations.md 2장, 초대 화면은 다음 단계)
-  - `SUPER_ADMIN` 총괄 1명 : 운영 전반, 역할 지정과 회수
+  - `SUPER_ADMIN` 총괄 1명 : 운영 전반, 역할 지정과 회수, 계정 삭제 요청 처리(14-5, 14-6, 되돌릴 수 없어서 총괄만)
   - `ADMIN` 운영 관리자 : 사진 라벨링(14-1, 14-2) 등 운영에 필요한 조회와 허용된 수정
   - `VIEWER` 조회 관리자 : 개인을 알 수 없는 집계만. 사진, 회원 상세는 403
   - 일반 회원(null)과 위 범위 밖 역할은 403 `{"detail": "이 기능을 쓸 권한이 없어요."}`
@@ -2148,11 +2154,12 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 어드민 메인(`/admin`) 숫자 카드. 개수만이라 세 역할(`SUPER_ADMIN`, `ADMIN`, `VIEWER`) 모두 볼 수 있음 (조회 관리자 = 개인을 알 수 없는 집계). 일반 회원은 403
 
 ```json
-{ "unlabeled_meals": 12, "mismatch_meals": 3, "labeled_meals": 40, "food_candidates": 5, "candidates_without_nutrition": 2 }
+{ "unlabeled_meals": 12, "mismatch_meals": 3, "labeled_meals": 40, "food_candidates": 5, "candidates_without_nutrition": 2, "deletion_requests": 1 }
 ```
 - `unlabeled_meals`, `labeled_meals` : 14-1과 같은 대상(팀 테스트 계정의 분석 끝난 식단)에서 라벨 없는 것, 있는 것
 - `mismatch_meals` : 라벨 없는 것 중 사용자가 고른 음식이 모델 1위와 다른 것 (14-1 `mismatch`와 같은 기준, 먼저 볼 사진)
 - `food_candidates`, `candidates_without_nutrition` : 14-3 목록의 개수와 그중 영양 정보가 없는 것
+- `deletion_requests` : 14-5에서 아직 안 끝난 요청 수 (12/22)
 
 ### 14-1. 라벨링할 사진 목록 `GET /api/v1/admin/meals?labeled=unlabeled&before_id=` → 200 / 403
 
@@ -2219,7 +2226,28 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - 다시 보내면 덮어씀 (`updated_by` = 로그인한 관리자). 사진으로 알아보는 음식(`model_label`) 이름이면 409 `이미 사진으로 알아보는 음식이에요.`, 그 이름의 라벨도 후보도 없으면 404
 - 서비스 화면(10장)에는 쓰지 않음. 분류 음식(`foods.model_label`)으로 실제로 넣는 건 분류 모델을 다시 학습할 때 `seed_foods.py` 흐름으로 (여현지 확인)
 
-### 14-5. 나중에 (이번 범위 밖)
+### 14-5. 계정 삭제 요청 목록 `GET /api/v1/admin/deletion-requests` → 200 / 403
+
+총괄(`SUPER_ADMIN`)만 (12/22). 안 끝난 요청이 먼저(오래된 순), 그 뒤에 끝난 요청(최근 순). 쪽 나누기 없음
+
+```json
+{"items": [
+  {"id": 3, "user_id": 41, "masked_email": "ab***@gmail.com", "status": "REQUESTED", "requested_at": "2026-12-22T10:00:00+09:00", "erased_at": null}
+]}
+```
+- `status` : `REQUESTED`(아직 처리 안 함) / `INCOMPLETE`(DB는 지웠는데 사진 삭제나 완료 메일이 남음, 14-6을 다시 부르면 이어서 함) / `DONE`(완료 메일까지 보냄)
+- `masked_email` : 요청한 사람과 맞춰 볼 때 쓰는 앞 두 글자와 도메인. 지운 뒤에는 null
+
+### 14-6. 계정 삭제 처리 `POST /api/v1/admin/deletion-requests/{id}/process` → 200 / 403 / 404 / 409 / 503
+
+총괄만. **되돌릴 수 없음.** 본문 없음, 응답은 14-5의 한 줄과 같은 모양
+1. 한 트랜잭션에서 `users` 행을 잠그고 2-8의 처리 1~3번 (짝꿍 끊기, 1:N 나가기와 호스트 넘기기, 건강 정보와 동의, 알림 정보 지우기, 계정 가리기). `users` 행은 남김. 1:N에 남은 JOINED가 없으면 챌린지를 끝냄. 혼자 하던 챌린지와 체크는 이름을 가린 채 남음
+2. 커밋한 뒤 식단 사진 삭제 (`meal_storage.delete_user`)
+3. 가입했던 이메일로 완료 메일 (지운 날짜, 지운 것, 남는 것). 주소는 1번에서 `notify_email`에 옮겨 두고 메일을 보내면 비움
+- 2번이나 3번이 실패하면 503이고 `INCOMPLETE`로 남음. 다시 부르면 남은 것부터 함 (사진이 남아 있으면 메일은 안 보냄)
+- 이미 끝난 요청 409 `"이미 처리한 요청이에요."`, 관리자 역할이 있는 계정 409 `"관리자 계정이에요. 역할을 회수한 뒤에 지울 수 있어요."`, 없는 요청 404 `"삭제 요청을 찾을 수 없어요."`
+
+### 14-7. 나중에 (이번 범위 밖)
 
 - 이메일 초대와 수락(24시간 일회용 링크), 관리자 관리 화면, 총괄 이전, 역할 변경 이력 (12/17 권한 개편안). 지금은 메일 발송과 가입 이메일 인증이 없어서 역할을 DB에서 직접 지정
 

@@ -232,3 +232,9 @@
   line-height: 1.5;
   word-break: keep-all;
 }
+
+/* 계정 삭제 요청 카드 */
+.admin-deletion {
+  gap: 12px;
+  padding: 16px;
+}

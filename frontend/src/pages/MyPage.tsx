@@ -1,5 +1,5 @@
 // frontend/src/pages/MyPage.tsx
-// S-27 마이 (Figma M18). 내 건강 정보(가입, 최근 설문 답 요약, 12/10)·건강 정보(검진 수치 입력·설문 고치기)·데이터 활용(선택 동의 켜기·끄기, 2-6)·알림(아이폰이면 C-03 홈 화면 추가 안내, 크롬이 설치 조건을 주면 앱 설치 버튼)·계정(내 정보 + 로그아웃). 짝꿍 묶음은 화면이 생기면 붙임
+// S-27 마이 (Figma M18). 내 건강 정보(가입, 최근 설문 답 요약, 12/10)·건강 정보(검진 수치 입력·설문 고치기)·데이터 활용(선택 동의 켜기·끄기, 2-6)·알림(아이폰이면 C-03 홈 화면 추가 안내, 크롬이 설치 조건을 주면 앱 설치 버튼)·계정(내 정보 + 로그아웃 + 삭제 요청). 짝꿍 묶음은 화면이 생기면 붙임
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
@@ -14,6 +14,7 @@ import { termsPath } from '../auth/termsRoute'
 import { TERMS_TEXT } from '../auth/termsText'
 import { useAuth } from '../auth/useAuth'
 import { ShieldIcon } from '../components/common/Icons'
+import AccountDeletionRequest from '../components/common/AccountDeletionRequest'
 import Button from '../components/common/Button'
 import HomeScreenGuide from '../components/common/HomeScreenGuide'
 import Switch from '../components/common/Switch'
@@ -371,6 +372,7 @@ export default function MyPage() {
         <Button variant="secondary" loading={loggingOut} onClick={() => void handleLogout()}>
           {loggingOut ? '로그아웃하고 있어요' : '로그아웃'}
         </Button>
+        <AccountDeletionRequest />
       </section>
     </section>
   )
