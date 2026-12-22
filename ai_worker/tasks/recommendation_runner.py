@@ -144,31 +144,36 @@ async def _generate_and_save(task: TaskMessage, task_id: UUID) -> None:
     if guardrail_line or result.hold_reason:
         default_logger.info("추천 가드레일 rec_id=%s hold=%s %s", rec.id, result.hold_reason, guardrail_line)
 
+    usage: dict[str, Any] = {
+        "feature": rec.rec_type.value,
+        "model": MODEL,
+        "input_tokens": result.input_tokens,
+        "output_tokens": result.output_tokens,
+        "cache_creation_tokens": result.cache_creation_tokens,
+        "cache_read_tokens": result.cache_read_tokens,
+        "estimated_cost_usd": _estimated_cost(result),
+        "is_success": True,
+    }
+    has_usage = result.called_model and not skip_usage_logs()  # 모킹 중엔 안 쌓음 (llm_mock)
     async with in_transaction(Recommendation._meta.default_connection) as conn:
-        rec = await query.using_db(conn).select_for_update().first()
-        if rec is None or rec.status != GenerationStatus.PROCESSING:
+        current = await query.using_db(conn).select_for_update().first()
+        if current is not None:
+            if current.status != GenerationStatus.PROCESSING:
+                return
+            current.content = result.content
+            current.sources = result.sources
+            current.model = result.model
+            current.prompt_version = result.prompt_version
+            current.status = GenerationStatus.COMPLETED
+            await current.save(using_db=conn)
+            if has_usage:
+                await LlmUsageLog.create(
+                    using_db=conn, user_id=rec.user_id, recommendation_id=rec.id, meal_id=rec.meal_id, **usage
+                )
             return
-        rec.content = result.content
-        rec.sources = result.sources
-        rec.model = result.model
-        rec.prompt_version = result.prompt_version
-        rec.status = GenerationStatus.COMPLETED
-        await rec.save(using_db=conn)
-        if result.called_model and not skip_usage_logs():  # 모킹 중엔 안 쌓음 (llm_mock)
-            await LlmUsageLog.create(
-                using_db=conn,
-                user_id=rec.user_id,
-                recommendation_id=rec.id,
-                meal_id=rec.meal_id,
-                feature=rec.rec_type.value,
-                model=MODEL,
-                input_tokens=result.input_tokens,
-                output_tokens=result.output_tokens,
-                cache_creation_tokens=result.cache_creation_tokens,
-                cache_read_tokens=result.cache_read_tokens,
-                estimated_cost_usd=_estimated_cost(result),
-                is_success=True,
-            )
+    # 모델을 부르는 사이 추천이 지워짐 (계정 삭제 등) : 결과는 버리고 이미 쓴 사용량만 남김
+    if has_usage:
+        await save_usage_log(rec.user_id, meal_id=rec.meal_id, **usage)
 
 
 async def recommendation_status(task: TaskMessage, *, mark_failed: bool = False) -> GenerationStatus | None:

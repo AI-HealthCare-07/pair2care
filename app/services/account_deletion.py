@@ -13,6 +13,7 @@ from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
 
 from app.core import config, default_logger
+from app.core.config import Env
 from app.models.account_deletion_requests import AccountDeletionRequest
 from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
 from app.models.challenges import Challenge, ChallengeStatus
@@ -89,14 +90,6 @@ DONE_MAIL_BODY: Final = """안녕하세요, Pair n Care예요.
 """
 
 
-async def request_account_deletion(user_id: int, background_tasks: BackgroundTasks) -> None:
-    """2-9 요청 저장. 처음 요청일 때만 팀 메일로 알림 (다시 눌러도 받은 것으로 답함)."""
-    request, is_new = await AccountDeletionRequest.get_or_create(user_id=user_id)
-    if is_new:
-        default_logger.info("계정 삭제 요청 : user_id=%s", user_id)
-        background_tasks.add_task(alert_team, request.user_id)
-
-
 async def alert_team(user_id: int) -> None:
     """메일이 실패해도 요청은 백오피스 목록에 남아 있어서 넘어감 (실패 로그는 send_mail이 남김)."""
     try:
@@ -111,6 +104,13 @@ async def alert_team(user_id: int) -> None:
 
 
 class AccountDeletionService:
+    async def request(self, user_id: int, background_tasks: BackgroundTasks) -> None:
+        """2-9 요청 저장. 처음 요청일 때만 팀 메일로 알림 (다시 눌러도 받은 것으로 답함)."""
+        request, is_new = await AccountDeletionRequest.get_or_create(user_id=user_id)
+        if is_new:
+            default_logger.info("계정 삭제 요청 : user_id=%s", user_id)
+            background_tasks.add_task(alert_team, request.user_id)
+
     async def summary(self) -> dict[str, int]:
         """14-0 숫자 카드용 : 아직 안 끝난 요청 수."""
         return {"deletion_requests": await AccountDeletionRequest.filter(notified_at__isnull=True).count()}
@@ -192,9 +192,13 @@ class AccountDeletionService:
 
     async def _notify(self, request: AccountDeletionRequest, claimed_at: datetime) -> None:
         assert request.erased_at is not None and request.notify_email is not None  # _erase_account가 채움
+        if config.ENV != Env.LOCAL and not config.SMTP_USER:
+            # send_mail이 보낸 척만 하고 끝나면 주소가 지워져 다시 보낼 수 없음 → 덜 끝남으로 남김
+            default_logger.warning("계정 삭제 완료 메일 못 보냄 (SMTP_USER 없음) : request_id=%s", request.id)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED_DETAIL)
         mine = AccountDeletionRequest.filter(id=request.id, processing_started_at=claimed_at)
         async with in_transaction() as conn:
-            # 막기 직전에 인증을 통과한 짧은 저장(검진, 동의, 닉네임 등)이 커밋 뒤에 끼어들었을 수 있어 한 번 더 지움
+            # 저장하는 쪽도 users 행을 잠그고 탈퇴를 확인하지만(active_user.py), 빠뜨린 곳이 있을 때를 대비해 한 번 더 지움
             await User.filter(id=request.user_id).using_db(conn).select_for_update().get()
             await erase_rows(request.user_id, datetime.now(KST), conn)
             if not await mine.using_db(conn).update(mail_started_at=datetime.now(KST)):

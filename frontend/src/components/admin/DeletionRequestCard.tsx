@@ -80,7 +80,8 @@ export default function DeletionRequestCard({ item, onChanged }: Props) {
           운영 문서 1-4를 보고 팀 Gmail의 보낸편지함을 확인해 주세요.
         </p>
       )}
-      {error && (
+      {/* 처리는 됐는데 응답만 못 받은 경우 : 다시 읽어 완료면 앞의 오류는 안 보임 */}
+      {error && item.status !== 'DONE' && (
         <p className="meal-status meal-status--error" role="alert">
           {error}
         </p>

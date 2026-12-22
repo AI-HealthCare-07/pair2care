@@ -1,6 +1,6 @@
 // frontend/src/pages/AdminDeletionsPage.tsx
 // 백오피스 계정 삭제 요청 (api.md 14-5, 14-6, 12/22). 총괄만 (서버가 403이면 홈으로)
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { DeletionRequest } from '../api/admin'
 import { adminApi } from '../api/adminApi'
@@ -16,14 +16,18 @@ export default function AdminDeletionsPage() {
   const [items, setItems] = useState<DeletionRequest[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const isMounted = useRef(true) // 화면을 떠난 뒤 온 응답이 다른 화면을 홈으로 바꾸지 않게
+
   const load = useCallback(
     () =>
       adminApi.listDeletionRequests().then(
         (list) => {
+          if (!isMounted.current) return
           setItems(list)
           setError(null)
         },
         (err: unknown) => {
+          if (!isMounted.current) return
           if (err instanceof MealApiError && err.status === 403) navigate('/home', { replace: true }) // 관리자 화면이 있다는 것도 안 알림
           else setError(err instanceof MealApiError ? err.message : '요청을 불러오지 못했어요.')
         },
@@ -32,7 +36,11 @@ export default function AdminDeletionsPage() {
   )
 
   useEffect(() => {
+    isMounted.current = true
     void load()
+    return () => {
+      isMounted.current = false
+    }
   }, [load])
 
   return (

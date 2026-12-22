@@ -1,27 +1,43 @@
 """14-5, 14-6 계정 삭제 요청 목록과 처리."""
 
-from datetime import date, datetime, timedelta
+import asyncio
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from httpx import ASGITransport, AsyncClient
 from starlette import status
 from tortoise.contrib.test import TestCase
 
+from app.core import config
+from app.core.config import Env
+from app.dtos.auth import ConsentItem
+from app.dtos.challenges import ChallengeCreateRequest
+from app.dtos.checkup_records import CheckupRecordCreateRequest, CheckupRecordUpdateRequest
 from app.dtos.health_logs import HealthLogCreateRequest, WeeklyLogRequest
+from app.dtos.notification_settings import NotificationSettingsUpdateRequest
+from app.dtos.push_subscriptions import PushSubscriptionRequest
+from app.dtos.recommendations import FeedbackRequest
+from app.dtos.users import UserUpdateRequest
 from app.main import app
 from app.models.account_deletion_requests import AccountDeletionRequest
 from app.models.challenge_checks import ChallengeCheck
 from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
 from app.models.challenges import Challenge, ChallengeStatus
+from app.models.checkup_records import CheckupRecord
 from app.models.health_logs import HealthLog, HealthLogType
 from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
 from app.models.meals import Meal, MealStatus
 from app.models.pairs import Pair, PairStatus
-from app.models.user_consents import UserConsent
+from app.models.push_subscriptions import PushSubscription
+from app.models.recommendation_feedbacks import RecommendationFeedback
+from app.models.recommendations import GenerationStatus, Recommendation, RecommendationType
+from app.models.user_consents import Agreement, UserConsent
 from app.models.users import AdminRole, User
+from app.repositories.notification_setting_repository import NotificationSettingRepository
+from app.repositories.push_subscription_repository import PushSubscriptionRepository
 from app.services.account_deletion import (
     ADMIN_ACCOUNT_DETAIL,
     ALREADY_DONE_DETAIL,
@@ -32,11 +48,20 @@ from app.services.account_deletion import (
     PHOTO_FAILED_DETAIL,
     UPLOADING_DETAIL,
 )
+from app.services.challenges import ChallengeService
+from app.services.checkup_records import CheckupRecordService
+from app.services.consents import ConsentService
+from app.services.events import redis_client
 from app.services.health_log_rules import KST
 from app.services.health_logs import HealthLogService
 from app.services.llm_usage import save_usage_log
 from app.services.mail import MailSendError
-from app.services.meal_upload import mark_uploading
+from app.services.meal_upload import UPLOADING_KEY_PREFIX, is_uploading, mark_uploading
+from app.services.notification_settings import NotificationSettingService
+from app.services.pairs import PairService
+from app.services.push_subscriptions import PushSubscriptionService
+from app.services.recommendations import RecommendationService
+from app.services.users import UserManageService
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 
 URL = "/api/v1/admin/deletion-requests"
@@ -249,6 +274,54 @@ class TestAdminDeletionAPI(TestCase):
         self.mail.assert_not_awaited()
         assert (await self.client.post(url, headers=admin)).json()["status"] == "DONE"
 
+    async def test_long_or_cancelled_upload_still_counts(self) -> None:
+        """10분 넘게 걸려도 표시를 새로 쓰고, 요청이 취소되면 저장 스레드가 남아 있어 표시를 지우지 않음."""
+        user_id = 987654321  # Redis에만 쓰는 번호
+        key = f"{UPLOADING_KEY_PREFIX}{user_id}"
+        async with redis_client() as redis:
+            await redis.delete(key)
+            try:
+                with patch("app.services.meal_upload.UPLOADING_REFRESH_SECONDS", 0.05):
+                    async with mark_uploading(user_id):
+                        [upload_id] = await redis.zrange(key, 0, -1)
+                        await redis.zadd(key, {upload_id: 0})  # 오래전에 시작한 것처럼
+                        assert not await is_uploading(user_id)
+                        async with asyncio.timeout(5):
+                            while not await is_uploading(user_id):
+                                await asyncio.sleep(0.02)
+                assert not await is_uploading(user_id)  # 끝나면 바로 지움
+
+                started = asyncio.Event()
+
+                async def uploading() -> None:
+                    async with mark_uploading(user_id):
+                        started.set()
+                        await asyncio.Event().wait()
+
+                task = asyncio.create_task(uploading())
+                await started.wait()
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+                assert await is_uploading(user_id)
+            finally:
+                await redis.delete(key)
+
+    async def test_missing_mail_setting_is_not_done(self) -> None:
+        """운영에서 SMTP_USER가 비면 완료로 적지 않고, 설정한 뒤 다시 누르면 원래 주소로 보냄."""
+        target, _ = await self.signup("target")
+        _, admin = await self.signup("boss", AdminRole.SUPER_ADMIN)
+        request = await AccountDeletionRequest.create(user=target)
+        url = f"{URL}/{request.id}/process"
+        with patch("app.services.account_deletion.config", MagicMock(ENV=Env.PROD, SMTP_USER="")):
+            refused = await self.client.post(url, headers=admin)
+        assert (refused.status_code, refused.json()["detail"]) == (503, MAIL_FAILED_DETAIL)
+        self.mail.assert_not_awaited()
+        listed = (await self.client.get(URL, headers=admin)).json()["items"]
+        assert listed[0]["status"] == "INCOMPLETE"
+        assert (await self.client.post(url, headers=admin)).json()["status"] == "DONE"
+        assert self.mail.await_args.args[0] == target.email
+
     async def test_rows_written_during_processing_are_erased_before_mail(self) -> None:
         """막기 직전에 인증을 통과한 저장이 커밋 뒤에 끼어든 경우."""
         target, _ = await self.signup("target")
@@ -280,6 +353,60 @@ class TestAdminDeletionAPI(TestCase):
                 await saving
             assert caught.value.status_code == status.HTTP_401_UNAUTHORIZED
         assert not await HealthLog.filter(user_id=stale_user.id).exists()
+
+        # 프로필, 검진, 동의, 알림, 푸시, 피드백, 짝꿍, 챌린지도 같음 (#572 코드래빗)
+        buddy, _ = await self.signup("buddy")
+        await Pair.create(requester=buddy, invite_code="late")
+        checkup = await CheckupRecord.create(user=stale_user, checked_on=self.now.date(), systolic_bp=120)
+        rec = await Recommendation.create(
+            user=stale_user,
+            rec_type=RecommendationType.DAILY_ACTION,
+            target_on=self.now.date(),
+            status=GenerationStatus.COMPLETED,
+            content="걷기",
+            sources=[{"number": 1}],
+        )
+        consent_count = await UserConsent.filter(user_id=stale_user.id).count()
+        bp = {"systolic_bp": 130, "diastolic_bp": 80}
+        push = PushSubscriptionRequest.model_validate(
+            {"endpoint": "https://fcm.googleapis.com/fcm/send/late", "keys": {"p256dh": "p", "auth": "a"}}
+        )
+        pairs = PairService()
+        for name, saving in {
+            "프로필": UserManageService().update_user(stale_user, UserUpdateRequest(nickname="늦은이름")),
+            "검진 추가": CheckupRecordService().create(
+                stale_user, CheckupRecordCreateRequest(checked_on=self.now.date(), **bp)
+            ),
+            "검진 수정": CheckupRecordService().update(stale_user, checkup.id, CheckupRecordUpdateRequest(**bp)),
+            "동의": ConsentService().save_consent(
+                stale_user.id,
+                ConsentItem(agreement=Agreement.MODEL_IMPROVEMENT, version=config.TERMS_VERSION, is_agreed=True),
+            ),
+            "알림 설정": NotificationSettingService(NotificationSettingRepository()).update(
+                stale_user, NotificationSettingsUpdateRequest(quiet_start=time(22), quiet_end=time(7))
+            ),
+            "푸시": PushSubscriptionService(PushSubscriptionRepository()).subscribe(stale_user.id, push, None),
+            "피드백": RecommendationService().put_feedback(stale_user.id, rec.id, FeedbackRequest(is_helpful=True)),
+            "초대 링크": pairs.create_invite(stale_user),
+            "이메일 초대": pairs.create_email_invite(stale_user, buddy.email, BackgroundTasks()),
+            "초대 수락": pairs.accept_invite(stale_user, "late"),
+            "챌린지": ChallengeService().create(
+                stale_user, ChallengeCreateRequest(title="걷기", times_per_week=3, mode="SOLO")
+            ),
+        }.items():
+            with pytest.raises(HTTPException) as caught:
+                await saving
+            assert caught.value.status_code == status.HTTP_401_UNAUTHORIZED, name
+        await stale_user.refresh_from_db()
+        assert stale_user.nickname != "늦은이름" and stale_user.quiet_start is None
+        await checkup.refresh_from_db()
+        assert checkup.systolic_bp == 120 and await CheckupRecord.filter(user_id=stale_user.id).count() == 1
+        assert await UserConsent.filter(user_id=stale_user.id).count() == consent_count
+        for model in (PushSubscription, RecommendationFeedback):
+            assert not await model.filter(user_id=stale_user.id).exists(), model.__name__
+        assert not await Pair.filter(requester_id=stale_user.id).exists()
+        assert (await Pair.get(invite_code="late")).status == PairStatus.PENDING
+        assert not await Challenge.filter(created_by_id=stale_user.id).exists()
 
         await save_usage_log(stale_user.id, meal_id=5, feature=LlmFeature.CHATBOT_ANSWER, model="m", input_tokens=3)
         log = (await LlmUsageLog.all().values("user_id", "meal_id", "input_tokens"))[0]

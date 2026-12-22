@@ -17,6 +17,7 @@ from app.models.risk_predictions import PredictionMethod, RiskPrediction
 from app.models.users import User
 from app.repositories.health_profile_repository import HealthProfileRepository, to_answer_values
 from app.repositories.risk_prediction_repository import RiskPredictionRepository
+from app.services.active_user import lock_active_user
 from app.services.prediction.checkup_bands import build_checkup_bands
 from app.services.prediction.criteria import (
     CheckupValues,
@@ -69,6 +70,7 @@ class PredictionService:
             snapshot = build_input_snapshot(user.gender.value, age, to_answer_values(profile))
 
         async with in_transaction() as conn:
+            await lock_active_user(user.id, conn)
             checkup, checkup_values = await latest_checkup(self.prediction_repo, user.id, using_db=conn)
             judgements = {
                 judgement.disease: judgement for judgement in judge_checkup(checkup_values, reference_on=surveyed_on)
@@ -129,6 +131,8 @@ class PredictionService:
 
         try:
             rows = await self.predict(user, profile, plan, age, surveyed_on)
+        except HTTPException:  # 그사이 탈퇴한 계정의 401은 그대로
+            raise
         except Exception as error:
             logger.exception("다시 계산 실패 health_profile_id=%s", profile.id)
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=RETRY_FAILED_DETAIL) from error

@@ -16,6 +16,7 @@ from app.dtos.pairs import PairEndExpectedStatus
 from app.models.pairs import PairStatus
 from app.models.users import User
 from app.repositories.pair_repository import PairRepository, is_pair_key_conflict
+from app.services.active_user import lock_active_user
 from app.services.health_log_rules import KST
 from app.services.invite_email import invite_html
 from app.services.mail import send_mail
@@ -131,7 +132,8 @@ class PairService:
         """
         invite_code = secrets.token_urlsafe(INVITE_CODE_BYTES)
         async with in_transaction() as conn:
-            await self._lock_and_check_valid_limit(user.id, conn)
+            await lock_active_user(user.id, conn)
+            await self._check_valid_limit(user.id, conn)
             pair = await self._pairs.create_invite(user.id, invite_code, conn)
         return {
             "pair_id": pair.id,
@@ -160,6 +162,7 @@ class PairService:
         lock_ids = {user.id} if found is None else {user.id, found["id"]}
         async with in_transaction() as conn:
             locked = await self._pairs.lock_users_in_id_order(lock_ids, conn)
+            await lock_active_user(user.id, conn)  # 이미 잠근 행, 탈퇴했으면 401
             await self._check_valid_limit(user.id, conn)
             sent_today = await self._pairs.count_email_invites_since(user.id, kst_day_start(now_kst()), conn)
             if sent_today >= EMAIL_INVITE_DAILY_LIMIT:
@@ -180,11 +183,6 @@ class PairService:
             "status": pair.status,
             "created_at": as_kst(pair.created_at).isoformat(),
         }
-
-    async def _lock_and_check_valid_limit(self, user_id: int, conn: BaseDBAsyncClient) -> None:
-        """트랜잭션 첫 문장으로 내 User 행을 잠근 뒤 5개 상한 검사 (공유 링크 8-2)."""
-        await self._pairs.lock_requester(user_id, conn)
-        await self._check_valid_limit(user_id, conn)
 
     async def _check_valid_limit(self, user_id: int, conn: BaseDBAsyncClient) -> None:
         """내 User 행을 잠근 뒤에 부름. 만료 전 PENDING(공유·이메일 합산)이 5개면 409."""
@@ -212,6 +210,7 @@ class PairService:
     async def accept_email_invite(self, user: User, token: str) -> dict[str, Any]:
         """8-4b. 행을 잠근 뒤 대상 확인(잠근 값으로) → 404, 그 뒤는 8-4와 같은 검사·갱신."""
         async with in_transaction() as conn:
+            await lock_active_user(user.id, conn)  # 잠금 순서는 계정 삭제와 같이 users → pairs
             invite = await self._pairs.lock_email_invite(hash_invite_token(token), conn)
             if invite is None or not can_open_email_invite(invite, user.id):
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
@@ -226,6 +225,7 @@ class PairService:
         partner는 수락한 나 기준 상대방(초대한 사람)의 user_id·닉네임만.
         """
         async with in_transaction() as conn:
+            await lock_active_user(user.id, conn)  # 잠금 순서는 계정 삭제와 같이 users → pairs
             invite = await self._pairs.lock_invite(invite_code, conn)
             if invite is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)

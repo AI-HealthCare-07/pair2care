@@ -30,10 +30,6 @@ class PairRepository:
     def __init__(self) -> None:
         self._model = Pair
 
-    async def lock_requester(self, user_id: int, using_db: BaseDBAsyncClient) -> None:
-        """같은 사람의 초대 만들기를 한 줄로 세움 (트랜잭션 안에서 User 행 잠금, health_logs와 같은 방식)."""
-        await User.filter(id=user_id).using_db(using_db).select_for_update().first()
-
     async def count_valid_invites(self, requester_id: int, created_after: datetime, using_db: BaseDBAsyncClient) -> int:
         """만료 전(created_at > created_after) PENDING만. 만료·ACCEPTED·ENDED는 세지 않음.
 
