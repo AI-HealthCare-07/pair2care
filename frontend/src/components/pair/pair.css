@@ -46,3 +46,9 @@
 .pair-row__hint { margin-top: 2px; font-size: 14px; color: var(--color-primary); }
 /* 성공 팝업 읽기 영역 : 늘 있지만 자리는 차지하지 않게 (grid 칸, gap 안 생김) */
 .pair-live { position: absolute; }
+
+/* 받은 초대 버튼 (홈, S-09) */
+.pair-received {
+  display: grid;
+  gap: 8px;
+}

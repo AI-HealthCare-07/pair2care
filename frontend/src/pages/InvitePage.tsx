@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { clearPendingInvite, inviteTokenFromHash } from '../auth/pendingInvite'
-import { acceptInvite, isFinalAcceptError, isPairChallengeEnabled, isPairEnabled, readInvite, type InvitePreview, type PairPartner } from '../api/pairs'
+import { acceptInvite, claimInvite, isFinalAcceptError, isPairChallengeEnabled, isPairEnabled, readInvite, type InvitePreview, type PairPartner } from '../api/pairs'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import { INDEX_NAME } from '../prediction/labels'
@@ -31,20 +31,23 @@ const CLOSED_TEXT: Partial<Record<InvitePreview['status'], string>> = {
 }
 
 export default function InvitePage() {
-  const { code } = useParams()
+  const { code, pairId } = useParams()
   const { hash } = useLocation()
   // 토큰이 없거나 모양이 깨진 메일 링크는 빈 값 → 서버에 묻지 않고 없는 초대로 안내
-  const token = code === undefined ? (inviteTokenFromHash(hash) ?? '') : undefined
+  const token = code === undefined && pairId === undefined ? (inviteTokenFromHash(hash) ?? '') : undefined
   // 코드가 바뀌면 화면 상태를 통째로 새로 시작 (앞 초대의 이름과 수락 버튼이 남지 않게, 앞 수락 결과는 버려짐, #283 CodeRabbit)
-  return <Invite key={code ?? `#${token}`} code={code} token={token} />
+  return <Invite key={code ?? pairId ?? `#${token}`} code={code} token={token} pairId={pairId} />
 }
 
 const NOT_FOUND_TEXT = '없는 초대 링크예요. 주소를 다시 확인해 주세요.'
 const EMAIL_NOT_FOUND_TEXT = '초대를 찾을 수 없어요. 초대받은 이메일로 가입한 계정인지 확인해 주세요.'
 
-function Invite({ code, token }: { code?: string; token?: string }) {
+function Invite({ code, token, pairId }: { code?: string; token?: string; pairId?: string }) {
   const navigate = useNavigate()
-  const received = useMemo(() => (code !== undefined ? { code } : { token: token ?? '' }), [code, token])
+  const received = useMemo(
+    () => (code !== undefined ? { code } : pairId !== undefined ? { pairId: Number(pairId) } : { token: token ?? '' }),
+    [code, token, pairId],
+  )
   const [view, setView] = useState<View>(token === '' ? { kind: 'error', message: NOT_FOUND_TEXT, retryable: false } : { kind: 'loading' })
   const [accepting, setAccepting] = useState(false)
   const [acceptError, setAcceptError] = useState<string | null>(null)
@@ -105,6 +108,13 @@ function Invite({ code, token }: { code?: string; token?: string }) {
   }
 
   const goHome = () => navigate('/home', { replace: true })
+
+  // 메일로 받은 초대는 내 계정에 연결해 두고 홈으로 → 홈 카드에 남아서 나중에 수락할 수 있음
+  // 열기만 했을 땐 연결하지 않음 : 다른 계정으로 잘못 열면 진짜 받을 사람이 못 열게 됨
+  async function later() {
+    if (token) await claimInvite(token).catch(() => undefined) // 실패해도 메일 링크로 다시 열 수 있음
+    goHome()
+  }
 
   return (
     <div className="pair-screen">
@@ -176,7 +186,7 @@ function Invite({ code, token }: { code?: string; token?: string }) {
                 <Button variant="accent" fullWidth loading={accepting} onClick={() => void accept()}>
                   {accepting ? '수락하고 있어요' : '짝꿍 되기'}
                 </Button>
-                <Button variant="ghost" fullWidth onClick={goHome}>
+                <Button variant="ghost" fullWidth disabled={accepting} onClick={() => void later()}>
                   다음에 할게요
                 </Button>
               </>

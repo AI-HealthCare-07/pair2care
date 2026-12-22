@@ -1,0 +1,52 @@
+// frontend/src/pair/useReceivedInvites.ts
+// 받은 짝꿍 초대 (홈 카드, S-09 카드)
+//  - 메일 링크로 가입한 사람은 이 탭에 저장된 초대(auth/pendingInvite.ts)를 먼저 내 계정에 연결(8-4c)하고 목록(8-5b)을 읽음
+//    → 탭을 닫거나 다시 로그인해도 수락하거나 만료될 때까지 남음 (12/22, 가입 뒤 다시 들어오면 초대가 사라짐)
+//  - 공유 링크(/invite/코드)는 누구나 받을 수 있는 초대라 연결하지 않고 전처럼 탭에만 둠
+import { useEffect, useState } from 'react'
+import { ApiError } from '../api/client'
+import { claimInvite, isPairEnabled, listReceivedInvites, type LinkedInvite } from '../api/pairs'
+import { clearPendingInvite, inviteTokenFromHash, readPendingInvite } from '../auth/pendingInvite'
+
+export interface InviteLink {
+  to: string
+  nickname: string | null // 탭에만 있는 초대는 열어 보기 전엔 누가 보냈는지 모름
+}
+
+export function inviteLinks(linked: LinkedInvite[], pendingPath: string | null): InviteLink[] {
+  const links: InviteLink[] = linked.map((invite) => ({ to: `/invite/received/${invite.pair_id}`, nickname: invite.requester_nickname }))
+  return pendingPath ? [{ to: pendingPath, nickname: null }, ...links] : links
+}
+
+/** 탭에 저장된 메일 초대를 내 계정에 연결. 됐거나 다시 해도 안 되는 초대(404)면 탭에서 지움. 잠깐 실패하면 남겨서 다음에 다시 */
+export async function linkPendingInvite(): Promise<void> {
+  const path = readPendingInvite()
+  const token = path?.startsWith('/invite#') ? inviteTokenFromHash(path.slice('/invite'.length)) : null
+  if (!token) return
+  try {
+    await claimInvite(token)
+  } catch (problem) {
+    if (!(problem instanceof ApiError && problem.status === 404)) return
+  }
+  if (readPendingInvite() === path) clearPendingInvite()
+}
+
+export function useReceivedInvites(): InviteLink[] {
+  const [links, setLinks] = useState(() => (isPairEnabled ? inviteLinks([], readPendingInvite()) : []))
+  useEffect(() => {
+    if (!isPairEnabled) return
+    let ignore = false
+    void linkPendingInvite()
+      .then(() => listReceivedInvites())
+      .then(
+        (linked) => {
+          if (!ignore) setLinks(inviteLinks(linked, readPendingInvite()))
+        },
+        () => undefined, // 보조 카드라 못 불러와도 오류를 띄우지 않음
+      )
+    return () => {
+      ignore = true
+    }
+  }, [])
+  return links
+}

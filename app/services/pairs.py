@@ -214,6 +214,43 @@ class PairService:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
             return await self._accept_locked(user, invite, conn)
 
+    async def claim_email_invite(self, user: User, token: str) -> None:
+        """8-4c 받은 초대를 내 계정에 연결 → 탭을 닫거나 다시 로그인해도 8-5b에 남음. 수락은 아님.
+
+        못 하는 이유(없음·남의 것·보낸 본인·끝남·만료)는 모두 같은 404.
+        """
+        now = now_kst()
+        if not await self._pairs.claim_email_invite(hash_invite_token(token), user.id, now, expired_on_or_before(now)):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
+
+    async def list_received_invites(self, user: User) -> dict[str, Any]:
+        """8-5b 내가 받은 만료 전 이메일 초대. 이미 짝꿍인 사람이 보낸 건 수락할 수 없어서 뺌."""
+        invites = await self._pairs.list_received(user.id, expired_on_or_before(now_kst()))
+        if not invites:
+            return {"items": []}
+        accepted = await self._pairs.list_accepted(user.id)
+        partner_ids = {pair["requester_id"] for pair in accepted} | {pair["partner_id"] for pair in accepted}
+        return {
+            "items": [
+                {
+                    "pair_id": invite["id"],
+                    "requester_nickname": invite["requester_nickname"],
+                    "status": PairStatus.PENDING,
+                    "expires_at": (as_kst(invite["created_at"]) + INVITE_TTL).isoformat(),
+                }
+                for invite in invites
+                if invite["requester_id"] not in partner_ids
+            ]
+        }
+
+    async def accept_received_invite(self, user: User, pair_id: int) -> dict[str, Any]:
+        """8-4d 내 계정에 연결된 초대를 토큰 없이 수락. 행을 잠근 뒤 8-4와 같은 검사·갱신."""
+        async with in_transaction() as conn:
+            invite = await self._pairs.lock_received(pair_id, user.id, conn)
+            if invite is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
+            return await self._accept_locked(user, invite, conn)
+
     async def accept_invite(self, user: User, invite_code: str) -> dict[str, Any]:
         """8-4 초대 수락. 한 트랜잭션에서 초대 행을 잠근 뒤 검사하고 기존 행을 갱신.
 
