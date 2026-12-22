@@ -147,6 +147,7 @@ class PipelineTests(IsolatedAsyncioTestCase):
     def test_source_starts_on_a_new_line(self) -> None:
         assert _join("남겨 보는 건 어때요? 출처 : 질병관리청") == "남겨 보는 건 어때요?\n출처 : 질병관리청"
         assert _join("답이에요.", ["출처 : 질병관리청"]) == "답이에요.\n출처 : 질병관리청"
+        assert _join("건강 정보예요.출처 : 질병관리청") == "건강 정보예요.\n출처 : 질병관리청"
         assert _join("체중이 높아요 (출처: 질병관리청)") == "체중이 높아요 (출처: 질병관리청)"
 
     async def test_number_only_in_not_counted_line_is_not_allowed(self) -> None:
