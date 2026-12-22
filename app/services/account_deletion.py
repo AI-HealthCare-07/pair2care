@@ -116,6 +116,11 @@ class AccountDeletionService:
         """14-0 숫자 카드용 : 아직 안 끝난 요청 수."""
         return {"deletion_requests": await AccountDeletionRequest.filter(notified_at__isnull=True).count()}
 
+    async def mail_check_count(self) -> int:
+        """14-0 총괄용 : 안 끝난 요청 중 완료 메일이 갔는지 사람이 확인할 것 (14-5의 MAIL_CHECK)."""
+        rows = await AccountDeletionRequest.filter(notified_at__isnull=True, mail_started_at__isnull=False)
+        return sum(is_mail_unknown(row) for row in rows)
+
     async def list_requests(self) -> dict[str, Any]:
         """14-5 안 끝난 요청 먼저(오래된 순), 그 뒤에 끝난 요청(최근 순)."""
         # shortcut: 쪽 나누기 없이 전부 줌, 요청이 수백 건이 되면 before_id를 붙일 것

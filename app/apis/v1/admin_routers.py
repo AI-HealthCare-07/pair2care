@@ -1,28 +1,52 @@
-"""14장 백오피스 API (api.md 14-0~14-6). 14-0 요약은 세 역할 모두, 삭제 요청은 총괄만, 나머지는 총괄, 운영 관리자만 (일반 회원은 403)."""
+"""14장 백오피스 API (api.md 14-0~14-10). 14-0 요약은 세 역할 모두, 삭제 요청과 회원, 관리자 현황은 총괄만, 나머지는 총괄, 운영 관리자만 (일반 회원은 403)."""
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Path, Query, Response
 
 from app.dependencies.security import get_any_admin, get_operator, get_super_admin
-from app.dtos.admin import FoodCandidateRequest, LabeledFilter, MealLabelRequest
-from app.models.users import User
+from app.dtos.admin import (
+    FoodCandidateRequest,
+    LabeledFilter,
+    MealLabelRequest,
+    MemberListQuery,
+    MemberSearchRequest,
+)
+from app.models.users import AdminRole, User
 from app.services.account_deletion import AccountDeletionService
 from app.services.admin_foods import AdminFoodService
+from app.services.admin_managers import AdminManagerService
 from app.services.admin_meals import AdminMealService
+from app.services.admin_members import AdminMemberService
 
 admin_router = APIRouter(prefix="/admin", tags=["admin"])
 
 
+def no_store(response: Response) -> None:
+    """회원 한 사람 한 사람이 보이는 응답은 브라우저가 저장하지 않게."""
+    response.headers["Cache-Control"] = "no-store"
+
+
 @admin_router.get("/summary")
 async def get_summary(
-    _admin: Annotated[User, Depends(get_any_admin)],
+    admin: Annotated[User, Depends(get_any_admin)],
     meals: Annotated[AdminMealService, Depends(AdminMealService)],
     foods: Annotated[AdminFoodService, Depends(AdminFoodService)],
     deletions: Annotated[AccountDeletionService, Depends(AccountDeletionService)],
-) -> dict[str, int]:
-    """14-0 어드민 메인 숫자 카드. 개수만이라 조회 관리자도 봄."""
-    return {**await meals.summary(), **await foods.summary(), **await deletions.summary()}
+    members: Annotated[AdminMemberService, Depends(AdminMemberService)],
+    managers: Annotated[AdminManagerService, Depends(AdminManagerService)],
+) -> dict[str, Any]:
+    """14-0 대시보드 숫자. 개수만이라 조회 관리자도 봄. 관리자 인원과 메일 확인 건수는 총괄에게만 줌."""
+    summary: dict[str, Any] = {
+        **await meals.summary(),
+        **await foods.summary(),
+        **await deletions.summary(),
+        **await members.summary(),
+    }
+    if admin.admin_role == AdminRole.SUPER_ADMIN:
+        summary["mail_check_count"] = await deletions.mail_check_count()
+        summary["manager_counts"] = await managers.role_counts()
+    return summary
 
 
 @admin_router.get("/meals")
@@ -84,3 +108,44 @@ async def process_deletion_request(
 ) -> dict[str, Any]:
     """14-6 계정과 건강 기록, 사진을 지우고 완료 메일을 보냄. 되돌릴 수 없음."""
     return await service.process(request_id, admin)
+
+
+@admin_router.get("/members", dependencies=[Depends(no_store)])
+async def list_members(
+    _admin: Annotated[User, Depends(get_super_admin)],
+    query: Annotated[MemberListQuery, Query()],
+    service: Annotated[AdminMemberService, Depends(AdminMemberService)],
+) -> dict[str, Any]:
+    """14-7 회원 목록 (최근 가입순 20개)."""
+    return await service.list_members(query)
+
+
+@admin_router.post("/members/search", dependencies=[Depends(no_store)])
+async def search_members(
+    _admin: Annotated[User, Depends(get_super_admin)],
+    query: MemberSearchRequest,
+    service: Annotated[AdminMemberService, Depends(AdminMemberService)],
+) -> dict[str, Any]:
+    """14-8 회원 검색. 읽기만 하지만 검색어가 주소와 접근 로그에 남지 않게 POST로 받음."""
+    return await service.list_members(query)
+
+
+@admin_router.get("/members/{member_id}", dependencies=[Depends(no_store)])
+async def get_member(
+    member_id: Annotated[int, Path(ge=1)],
+    _admin: Annotated[User, Depends(get_super_admin)],
+    service: Annotated[AdminMemberService, Depends(AdminMemberService)],
+) -> dict[str, Any]:
+    """14-9 회원 상세."""
+    return await service.get_member(member_id)
+
+
+@admin_router.get("/managers", dependencies=[Depends(no_store)])
+async def list_managers(
+    _admin: Annotated[User, Depends(get_super_admin)],
+    service: Annotated[AdminManagerService, Depends(AdminManagerService)],
+    role: Annotated[AdminRole | None, Query()] = None,
+    cursor: Annotated[int | None, Query(ge=1)] = None,
+) -> dict[str, Any]:
+    """14-10 관리자 목록과 역할별 인원."""
+    return await service.list_managers(role, cursor)

@@ -10,9 +10,18 @@ import type {
   FoodCandidateItem,
   FoodNutrition,
   LabeledFilter,
+  Manager,
+  ManagerCounts,
+  ManagerList,
   MealLabelBody,
+  Member,
+  MemberDetail,
+  MemberList,
+  MemberQuery,
 } from './admin'
+import { dateInSeoul } from './challenges'
 import { MealApiError, type Food } from './meals'
+import { fetchMe, type AdminRole } from './users'
 
 const PAGE_SIZE = 4
 const wait = (ms = 250) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -104,6 +113,8 @@ let candidates: FoodCandidateItem[] = [
 export async function getAdminSummary(): Promise<AdminSummary> {
   await wait()
   const unlabeled = items.filter((item) => item.label === null)
+  const everyone = listOf({ kind: 'MEMBER' })
+  const isSuper = (await fetchMe()).admin_role === 'SUPER_ADMIN'
   return {
     unlabeled_meals: unlabeled.length,
     mismatch_meals: unlabeled.filter((item) => item.mismatch).length,
@@ -111,6 +122,12 @@ export async function getAdminSummary(): Promise<AdminSummary> {
     food_candidates: candidates.length,
     candidates_without_nutrition: candidates.filter((c) => c.nutrition === null).length,
     deletion_requests: deletions.filter((row) => row.status !== 'DONE').length,
+    member_count: everyone.length,
+    joined_today_count: everyone.filter((row) => seoulDay(row.created_at) === dateInSeoul()).length,
+    ...(isSuper && {
+      mail_check_count: deletions.filter((row) => row.status === 'MAIL_CHECK').length,
+      manager_counts: managerCounts(),
+    }),
   }
 }
 
@@ -163,4 +180,89 @@ export async function processDeletionRequest(id: number): Promise<DeletionReques
   deletions = deletions.map((row) => (row.id === id ? after : row))
   if (isMailFailed) throw new MealApiError(503, '계정과 사진은 지웠는데 완료 메일을 보내지 못했어요. 잠시 뒤 다시 눌러 주세요.')
   return after
+}
+
+// ─────────────────────────────────────────────
+// 14-7 ~ 14-10 회원 현황, 관리자 현황 (가짜). 41번과 52번은 위 삭제 요청과 같은 사람
+// ─────────────────────────────────────────────
+
+const LIST_SIZE = 20
+const NAMES = ['걷는 하루', '물 한 잔', '아침 산책', '저염 도전', '계단 오르기', '가벼운 저녁']
+const seoulDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' })
+
+const members: Member[] = Array.from({ length: 48 }, (_, i): Member => {
+  const id = 60 - i
+  const isTest = i % 12 === 5
+  return {
+    id,
+    nickname: id === 57 ? '매일아침일곱시에일어나서한강을따라천천히걷는사람입니다' : NAMES[id % NAMES.length],
+    email: `${id === 58 ? 'a.very.long.mailbox.name' : 'member'}${id}@${isTest ? 'example.com' : 'mail.test'}`,
+    kind: isTest ? 'TEST' : 'MEMBER',
+    // 두 사람씩 같은 시각에 가입. 0번과 1번은 오늘
+    created_at: new Date(Date.now() - Math.floor(i / 2) * 86_400_000).toISOString(),
+    last_login: id % 5 === 0 ? null : new Date(Date.now() - (i % 9) * 3_600_000).toISOString(),
+    status: id === 41 || id === 52 ? 'DELETION_REQUESTED' : 'ACTIVE',
+  }
+})
+
+const managers: Manager[] = [
+  { id: 9, nickname: '현황 보기', email: 'viewer@mail.test', admin_role: 'VIEWER', last_login: null, role_assigned_at: null },
+  { id: 6, nickname: '사진 담당', email: 'photo.manager@mail.test', admin_role: 'ADMIN', last_login: at(21, '18:20'), role_assigned_at: null },
+  { id: 4, nickname: '음식 담당', email: 'food@mail.test', admin_role: 'ADMIN', last_login: at(19, '09:05'), role_assigned_at: null },
+  { id: 1, nickname: '데모', email: 'demo@example.com', admin_role: 'SUPER_ADMIN', last_login: at(22, '09:00'), role_assigned_at: null },
+]
+
+function listOf(query: MemberQuery): Member[] {
+  return members.filter((row) => {
+    const deletion = deletions.find((d) => d.user_id === row.id)
+    const day = seoulDay(row.created_at)
+    return (
+      row.kind === query.kind &&
+      !deletion?.erased_at && // 지운 계정은 목록에 없음
+      (!query.joined_from || day >= query.joined_from) &&
+      (!query.joined_to || day <= query.joined_to) &&
+      (query.member_id === undefined || row.id === query.member_id) &&
+      (query.nickname === undefined || row.nickname.includes(query.nickname))
+    )
+  })
+}
+
+const managerCounts = (): ManagerCounts => {
+  const count = (role: AdminRole) => managers.filter((row) => row.admin_role === role).length
+  return { SUPER_ADMIN: count('SUPER_ADMIN'), ADMIN: count('ADMIN'), VIEWER: count('VIEWER') }
+}
+
+async function superOnly() {
+  await wait()
+  if ((await fetchMe()).admin_role !== 'SUPER_ADMIN') throw new MealApiError(403, '이 기능을 쓸 권한이 없어요.')
+}
+
+export async function listMembers(query: MemberQuery, cursor?: number | null): Promise<MemberList> {
+  await superOnly()
+  const rows = listOf(query).filter((row) => !cursor || row.id < cursor)
+  const page = rows.slice(0, LIST_SIZE)
+  return { items: page, next_cursor: rows.length > LIST_SIZE ? page[page.length - 1].id : null }
+}
+
+export async function getMember(id: number): Promise<MemberDetail> {
+  await superOnly()
+  const deletion = deletions.find((row) => row.user_id === id)
+  const member = members.find((row) => row.id === id)
+  if (!member || deletion?.erased_at) throw new MealApiError(404, '계정을 찾을 수 없어요.')
+  return {
+    ...member,
+    notifications_enabled: id % 3 !== 0,
+    has_push_subscription: id % 2 === 0,
+    deletion_request_id: deletion?.id ?? null,
+  }
+}
+
+export async function listManagers(role: AdminRole | null, cursor?: number | null): Promise<ManagerList> {
+  await superOnly()
+  return {
+    items: managers.filter((row) => (!role || row.admin_role === role) && (!cursor || row.id < cursor)),
+    next_cursor: null,
+    manager_counts: managerCounts(),
+    inactive_manager_count: 0,
+  }
 }

@@ -260,5 +260,7 @@ class TestAdminMealAPI(TestCase):
             "food_candidates": 1,
             "candidates_without_nutrition": 1,
             "deletion_requests": 0,
+            "member_count": 1,  # member만. 테스트 계정과 관리자는 안 셈
+            "joined_today_count": 1,
         }
         assert normal.status_code == status.HTTP_403_FORBIDDEN

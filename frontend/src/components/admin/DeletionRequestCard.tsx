@@ -49,7 +49,7 @@ export default function DeletionRequestCard({ item, onChanged }: Props) {
   }
 
   return (
-    <article className="admin-card admin-deletion">
+    <article id={`deletion-${item.id}`} tabIndex={-1} className="admin-card admin-deletion">
       <div className="admin-food__head">
         <h2 className="admin-card__title">{item.user_id}번 회원</h2>
         <span className={`admin-badge ${status.className}`}>{status.text}</span>

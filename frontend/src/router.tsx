@@ -25,7 +25,9 @@ import MyPage from './pages/MyPage'
 import NotFoundPage from './pages/NotFoundPage'
 import TermsPage from './pages/TermsPage'
 import AdminHomePage from './pages/AdminHomePage'
+import AdminManagersPage from './pages/AdminManagersPage'
 import AdminMealsPage from './pages/AdminMealsPage'
+import AdminMembersPage from './pages/AdminMembersPage'
 import AdminDeletionsPage from './pages/AdminDeletionsPage'
 import AdminFoodsPage from './pages/AdminFoodsPage'
 import RequireAuth from './auth/RequireAuth'
@@ -82,6 +84,8 @@ export const router = createBrowserRouter([
           { path: '/records/meals/:id/result', element: <MealResultPage /> },   // S-23 영양 결과 (M11, 하단 탭 없음)
           { path: '/records/:kind/new', element: <RecordFormPage /> },   // 기록 입력 (M07-c, 하단 탭 없음)
           { path: '/admin', element: <AdminHomePage /> },   // 백오피스 메인 (api.md 14-0, 관리자만, 일반 회원은 홈으로)
+          { path: '/admin/members/:id?', element: <AdminMembersPage /> },   // 백오피스 회원 현황과 상세 (api.md 14-7 ~ 14-9, 총괄만)
+          { path: '/admin/managers', element: <AdminManagersPage /> },   // 백오피스 관리자 현황 (api.md 14-10, 총괄만)
           { path: '/admin/meals', element: <AdminMealsPage /> },   // 백오피스 사진 라벨링 (api.md 14장, 관리자만, 하단 탭 없음)
           { path: '/admin/deletions', element: <AdminDeletionsPage /> },   // 백오피스 계정 삭제 요청 (api.md 14-5, 14-6, 총괄만)
           { path: '/admin/foods', element: <AdminFoodsPage /> },   // 백오피스 새 음식 후보 (api.md 14-3, 14-4)

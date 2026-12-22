@@ -1,7 +1,7 @@
 // frontend/src/pages/AdminDeletionsPage.tsx
 // 백오피스 계정 삭제 요청 (api.md 14-5, 14-6, 12/22). 총괄만 (서버가 403이면 홈으로)
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import type { DeletionRequest } from '../api/admin'
 import { adminApi } from '../api/adminApi'
 import { MealApiError } from '../api/meals'
@@ -13,6 +13,7 @@ import '../components/admin/admin.css'
 
 export default function AdminDeletionsPage() {
   const navigate = useNavigate()
+  const { hash } = useLocation()
   const [items, setItems] = useState<DeletionRequest[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -34,6 +35,14 @@ export default function AdminDeletionsPage() {
   useEffect(() => {
     void load()
   }, [load])
+
+  // 회원 상세의 "삭제 요청 보기"(#deletion-번호)로 왔으면 그 카드로. 목록을 받은 뒤 한 번만
+  const isLoaded = items !== null
+  useEffect(() => {
+    const card = isLoaded && hash ? document.getElementById(hash.slice(1)) : null
+    card?.scrollIntoView({ block: 'center' })
+    card?.focus({ preventScroll: true })
+  }, [isLoaded, hash])
 
   return (
     <div className="meal-screen admin-screen">

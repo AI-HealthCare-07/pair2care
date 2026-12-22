@@ -2138,7 +2138,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 
 - 왜 : 모델이 틀린 사진(멘토님 쫀득이 사진 → 육개장)에 운영자가 정답을 달아 두면 그대로 평가, 재학습 데이터가 됨 (12/16 멘토링 "휴먼 인 더 루프", meal-model-evaluation.md "직접 찍은 사진에 사람이 라벨")
 - 누가 : `users.admin_role`로 나눔 (12/17 권한 개편안). 역할은 운영 DB에서만 지정 (operations.md 2장, 초대 화면은 다음 단계)
-  - `SUPER_ADMIN` 총괄 1명 : 운영 전반, 역할 지정과 회수, 계정 삭제 요청 처리(14-5, 14-6, 되돌릴 수 없어서 총괄만)
+  - `SUPER_ADMIN` 총괄 1명 : 운영 전반, 역할 지정과 회수, 계정 삭제 요청 처리(14-5, 14-6, 되돌릴 수 없어서 총괄만), 회원과 관리자 현황 조회(14-7 ~ 14-10, 이메일이 보여서 총괄만)
   - `ADMIN` 운영 관리자 : 사진 라벨링(14-1, 14-2) 등 운영에 필요한 조회와 허용된 수정
   - `VIEWER` 조회 관리자 : 개인을 알 수 없는 집계만. 사진, 회원 상세는 403
   - 일반 회원(null)과 위 범위 밖 역할은 403 `{"detail": "이 기능을 쓸 권한이 없어요."}`
@@ -2154,12 +2154,17 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 어드민 메인(`/admin`) 숫자 카드. 개수만이라 세 역할(`SUPER_ADMIN`, `ADMIN`, `VIEWER`) 모두 볼 수 있음 (조회 관리자 = 개인을 알 수 없는 집계). 일반 회원은 403
 
 ```json
-{ "unlabeled_meals": 12, "mismatch_meals": 3, "labeled_meals": 40, "food_candidates": 5, "candidates_without_nutrition": 2, "deletion_requests": 1 }
+{ "unlabeled_meals": 12, "mismatch_meals": 3, "labeled_meals": 40, "food_candidates": 5, "candidates_without_nutrition": 2, "deletion_requests": 1,
+  "member_count": 120, "joined_today_count": 3,
+  "mail_check_count": 0, "manager_counts": { "SUPER_ADMIN": 1, "ADMIN": 2, "VIEWER": 1 } }
 ```
 - `unlabeled_meals`, `labeled_meals` : 14-1과 같은 대상(팀 테스트 계정의 분석 끝난 식단)에서 라벨 없는 것, 있는 것
 - `mismatch_meals` : 라벨 없는 것 중 사용자가 고른 음식이 모델 1위와 다른 것 (14-1 `mismatch`와 같은 기준, 먼저 볼 사진)
 - `food_candidates`, `candidates_without_nutrition` : 14-3 목록의 개수와 그중 영양 정보가 없는 것
 - `deletion_requests` : 14-5에서 아직 안 끝난 요청 수 (12/22)
+- `member_count` : 활성 일반 회원 수. 관리자와 팀 테스트 계정(`@example.com`)은 뺌. 삭제를 접수만 한 회원은 셈 (14-7 기본 목록과 같은 대상)
+- `joined_today_count` : 그중 한국 시간 오늘 가입한 회원. 가입한 날 탈퇴하거나 관리자가 되면 줄어듦
+- `mail_check_count`, `manager_counts` : **총괄에게만 줌** (다른 역할은 칸 자체가 없음). `mail_check_count`는 14-5의 `MAIL_CHECK` 수이고 `deletion_requests`에 이미 들어 있어서 더하지 않음. `manager_counts`는 활성 관리자의 역할별 인원
 
 ### 14-1. 라벨링할 사진 목록 `GET /api/v1/admin/meals?labeled=unlabeled&before_id=` → 200 / 403
 
@@ -2251,12 +2256,75 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - 기록을 저장할 때 `users` 행을 잠그는 API(6장 기록, 3-1 설문)와 챗봇 답 저장은 잠근 뒤 탈퇴 여부를 다시 확인함 (탈퇴했으면 401, 챗봇은 저장 안 함)
 - 이미 끝난 요청 409 `"이미 처리한 요청이에요."`, 관리자 역할이 있는 계정 409 `"관리자 계정이에요. 역할을 회수한 뒤에 지울 수 있어요."`, 없는 요청 404 `"삭제 요청을 찾을 수 없어요."`
 
-### 14-7. 나중에 (이번 범위 밖)
+### 14-7. 회원 목록 `GET /api/v1/admin/members?kind=MEMBER&joined_from=&joined_to=&cursor=` → 200 / 403 / 422
 
-- 이메일 초대와 수락(24시간 일회용 링크), 관리자 관리 화면, 총괄 이전, 역할 변경 이력 (12/17 권한 개편안). 지금은 메일 발송과 가입 이메일 인증이 없어서 역할을 DB에서 직접 지정
+총괄만, 조회만 (12/22). 활성 일반 회원을 최근 가입순으로 20개. 탈퇴한 계정과 관리자는 나오지 않음. 14-7 ~ 14-10 응답은 `Cache-Control: no-store`
+
+- `kind` : `MEMBER`(기본, 일반 회원) / `TEST`(팀 테스트 계정, 14장 사진과 같은 기준)
+- `joined_from`, `joined_to` : 가입한 한국 날짜 `YYYY-MM-DD`, 양 끝 포함. 시작이 끝보다 늦으면 422
+- `cursor` : 앞 응답의 `next_cursor` (마지막 회원 번호). 없는 번호면 422
+
+```json
+{
+  "items": [
+    {"id": 41, "nickname": "걷는 하루", "email": "member41@example.org", "kind": "MEMBER",
+     "created_at": "2026-12-20T09:10:00+09:00", "last_login": null, "status": "ACTIVE"}
+  ],
+  "next_cursor": 41
+}
+```
+- `email` : 문의한 사람을 찾아야 해서 가리지 않음 (12/22 결정)
+- `last_login` : 마지막 로그인. 로그인이 유지되면 바뀌지 않아서 최근 이용 시각이 아님. 없으면 null
+- `status` : `ACTIVE` / `DELETION_REQUESTED`(삭제를 접수했고 아직 지우기 전)
+
+### 14-8. 회원 검색 `POST /api/v1/admin/members/search` → 200 / 403 / 422
+
+총괄만. 읽기만 하지만 검색어가 주소와 접근 로그에 남지 않게 본문으로 받음. 응답은 14-7과 같음
+
+```json
+{"nickname": "걷는", "kind": "MEMBER", "joined_from": null, "joined_to": null, "cursor": null}
+```
+- `member_id`(정확히 일치)와 `nickname`(부분 일치, 앞뒤 공백을 빼고 1~50자) 중 **하나만**. 둘 다 있거나 없으면 422. `%`, `_`도 글자 그대로 찾음
+- 나머지 조건은 14-7과 같음
+
+### 14-9. 회원 상세 `GET /api/v1/admin/members/{member_id}` → 200 / 403 / 404
+
+총괄만. 14-7 한 줄에 아래 칸을 더한 것
+
+```json
+{"notifications_enabled": true, "has_push_subscription": false, "deletion_request_id": null}
+```
+- `notifications_enabled` : 알림 종류(12-0) 중 하나라도 켜짐. 저장한 설정이 없는 종류는 기본값(켜짐)으로 봄
+- `has_push_subscription` : 푸시를 받을 기기가 등록돼 있음 (실제로 받았다는 뜻은 아님)
+- `deletion_request_id` : 14-5의 `id`. 요청이 없으면 null
+- 탈퇴, 비활성, 관리자, 없는 번호는 모두 같은 404 `"계정을 찾을 수 없어요."`
+- 생년월일, 성별, 지역, 건강정보, 동의, 대화, 짝꿍, 푸시 주소는 주지 않음
+
+### 14-10. 관리자 목록 `GET /api/v1/admin/managers?role=&cursor=` → 200 / 403 / 422
+
+총괄만, 조회만. 활성 관리자를 회원 번호 큰 순으로 20개. `role`을 주면 그 역할만
+
+```json
+{
+  "items": [
+    {"id": 4, "nickname": "사진 담당", "email": "manager4@example.org", "admin_role": "ADMIN",
+     "last_login": "2026-12-21T18:20:00+09:00", "role_assigned_at": null}
+  ],
+  "next_cursor": null,
+  "manager_counts": {"SUPER_ADMIN": 1, "ADMIN": 2, "VIEWER": 1},
+  "inactive_manager_count": 0
+}
+```
+- `role_assigned_at` : 지정 기록이 아직 없어서 지금은 늘 null (가입일이나 수정일로 대신하지 않음)
+- `manager_counts` : `role`과 상관없이 전체 활성 관리자 기준
+- `inactive_manager_count` : 막힌 계정에 역할이 남은 수. 0이 아니거나 총괄이 1명이 아니면 화면이 확인하라고 알림 (operations.md 2장)
+
+### 14-11. 나중에 (이번 범위 밖)
+
+- 이메일 초대와 수락(24시간 일회용 링크), 역할 지정과 변경 화면, 총괄 이전, 역할 변경 이력 (12/17 권한 개편안). 지금은 역할을 DB에서 직접 지정 (operations.md 2장)
 
 - 라벨 모아 내보내기와 재학습 (여현지, meal-model-evaluation.md 확장 계획). 내보낼 때 동의를 다시 확인
-- 가입자 집계, 목록과 성별, 생년월일 수정 (12/10 가입자 어드민 제안)
+- 회원의 성별, 생년월일 수정 (12/10 가입자 어드민 제안). 집계와 목록은 14-0, 14-7에서 함
 
 ---
 

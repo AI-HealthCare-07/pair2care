@@ -2,6 +2,7 @@
 // api.md 14장 백오피스 (식단 사진 라벨링). 총괄, 운영 관리자만 (users.admin_role), 아니면 403.
 // 화면은 이 파일을 직접 부르지 않고 adminApi.ts를 씀 (가짜 모드 전환).
 import { request, type MealStatus, type ServingUnit } from './meals'
+import type { AdminRole } from './users'
 
 export type LabeledFilter = 'unlabeled' | 'labeled' | 'all'
 
@@ -75,7 +76,7 @@ export interface FoodCandidateItem {
   nutrition: (FoodNutrition & { updated_at: string }) | null
 }
 
-/** 14-0 어드민 메인 숫자 카드 (개수만이라 조회 관리자도 봄) */
+/** 14-0 대시보드 숫자 (개수만이라 조회 관리자도 봄) */
 export interface AdminSummary {
   unlabeled_meals: number
   /** 라벨 없는 것 중 사용자 선택이 모델 1위와 다른 것 */
@@ -85,6 +86,12 @@ export interface AdminSummary {
   candidates_without_nutrition: number
   /** 아직 안 끝난 계정 삭제 요청 */
   deletion_requests: number
+  /** 활성 일반 회원 (팀 테스트 계정과 관리자는 뺌) */
+  member_count: number
+  joined_today_count: number
+  /** 아래 둘은 총괄에게만 옴. deletion_requests의 일부라 더하지 않음 */
+  mail_check_count?: number
+  manager_counts?: ManagerCounts
 }
 
 export async function getAdminSummary(): Promise<AdminSummary> {
@@ -128,4 +135,83 @@ export async function listDeletionRequests(): Promise<DeletionRequest[]> {
 /** 계정, 건강 기록, 사진을 지우고 완료 메일을 보냄. 되돌릴 수 없음 */
 export async function processDeletionRequest(id: number): Promise<DeletionRequest> {
   return request<DeletionRequest>(`/admin/deletion-requests/${id}/process`, { method: 'POST' })
+}
+
+// ─────────────────────────────────────────────
+// 14-7 ~ 14-10 회원 현황, 관리자 현황 (총괄만, 조회만)
+// ─────────────────────────────────────────────
+
+export type MemberKind = 'MEMBER' | 'TEST'
+
+export interface Member {
+  id: number
+  nickname: string
+  email: string
+  kind: MemberKind
+  created_at: string
+  last_login: string | null
+  /** DELETION_REQUESTED : 삭제를 접수했고 아직 지우기 전 */
+  status: 'ACTIVE' | 'DELETION_REQUESTED'
+}
+
+export interface MemberDetail extends Member {
+  notifications_enabled: boolean
+  has_push_subscription: boolean
+  deletion_request_id: number | null
+}
+
+/** 날짜는 한국 날짜 YYYY-MM-DD, 양 끝 포함. member_id와 nickname은 둘 중 하나만 */
+export interface MemberQuery {
+  kind: MemberKind
+  joined_from?: string
+  joined_to?: string
+  member_id?: number
+  nickname?: string
+}
+
+export interface MemberList {
+  items: Member[]
+  next_cursor: number | null
+}
+
+/** 14-7 목록, 검색어가 있으면 14-8 검색 (검색어가 주소와 접근 로그에 남지 않게 본문으로 보냄) */
+export async function listMembers(query: MemberQuery, cursor?: number | null): Promise<MemberList> {
+  const body = cursor ? { ...query, cursor } : query
+  if (query.member_id !== undefined || query.nickname !== undefined)
+    return request<MemberList>('/admin/members/search', { method: 'POST', body: JSON.stringify(body) })
+  const params = new URLSearchParams(Object.entries(body).map(([key, value]) => [key, String(value)]))
+  return request<MemberList>(`/admin/members?${params}`)
+}
+
+/** 14-9 회원 상세. 탈퇴, 관리자, 없는 번호는 모두 404 */
+export async function getMember(id: number): Promise<MemberDetail> {
+  return request<MemberDetail>(`/admin/members/${id}`)
+}
+
+export type ManagerCounts = Record<AdminRole, number>
+
+export interface Manager {
+  id: number
+  nickname: string
+  email: string
+  admin_role: AdminRole
+  last_login: string | null
+  /** 지정 기록이 없으면 null */
+  role_assigned_at: string | null
+}
+
+export interface ManagerList {
+  items: Manager[]
+  next_cursor: number | null
+  manager_counts: ManagerCounts
+  /** 막힌 계정에 역할이 남은 수 (0이 아니면 점검) */
+  inactive_manager_count: number
+}
+
+/** 14-10 관리자 목록과 역할별 인원 */
+export async function listManagers(role: AdminRole | null, cursor?: number | null): Promise<ManagerList> {
+  const params = new URLSearchParams()
+  if (role) params.set('role', role)
+  if (cursor) params.set('cursor', String(cursor))
+  return request<ManagerList>(`/admin/managers?${params}`)
 }

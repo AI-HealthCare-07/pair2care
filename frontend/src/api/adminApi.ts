@@ -19,4 +19,9 @@ export const adminApi = {
   listDeletionRequests: () => (useMock ? loadMock().then((m) => m.listDeletionRequests()) : real.listDeletionRequests()),
   processDeletionRequest: (id: number) =>
     useMock ? loadMock().then((m) => m.processDeletionRequest(id)) : real.processDeletionRequest(id),
+  listMembers: (...args: Parameters<typeof real.listMembers>) =>
+    useMock ? loadMock().then((m) => m.listMembers(...args)) : real.listMembers(...args),
+  getMember: (id: number) => (useMock ? loadMock().then((m) => m.getMember(id)) : real.getMember(id)),
+  listManagers: (...args: Parameters<typeof real.listManagers>) =>
+    useMock ? loadMock().then((m) => m.listManagers(...args)) : real.listManagers(...args),
 }

@@ -129,23 +129,77 @@
 
 /* 백오피스 화면 사이 링크 */
 .admin-tabs {
+  margin-bottom: 16px;
+}
+
+.admin-tabs__toggle {
   display: flex;
-  gap: 16px;
-  margin-bottom: 12px;
-  border-bottom: 1px solid var(--color-line);
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--color-primary);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-tabs__toggle[aria-expanded='true'] img {
+  transform: rotate(180deg);
+}
+
+.admin-tabs__list {
+  display: none;
+  margin-top: 8px;
+  padding: 8px 0;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.admin-tabs__list.is-open {
+  display: block;
 }
 
 .admin-tabs__link {
-  padding: 8px 0;
-  border-bottom: 2px solid transparent;
+  display: block;
+  padding: 12px 16px;
   color: var(--color-muted);
   font-weight: 700;
   text-decoration: none;
 }
 
 .admin-tabs__link.active {
-  border-bottom-color: var(--color-primary);
   color: var(--color-primary);
+}
+
+@media (min-width: 900px) {
+  .admin-tabs__toggle {
+    display: none;
+  }
+
+  .admin-tabs__list {
+    display: flex;
+    gap: 16px;
+    margin: 0;
+    padding: 0;
+    border-width: 0 0 1px;
+    border-radius: 0;
+    background: none;
+  }
+
+  .admin-tabs__link {
+    padding: 8px 0;
+    border-bottom: 2px solid transparent;
+  }
+
+  .admin-tabs__link.active {
+    border-bottom-color: var(--color-primary);
+  }
 }
 
 /* 새 음식 후보 카드 */
@@ -237,4 +291,278 @@
 .admin-deletion {
   gap: 12px;
   padding: 16px;
+}
+
+/* 회원 상세에서 "삭제 요청 보기"로 온 카드 */
+.admin-deletion:focus {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* 대시보드 */
+.admin-section {
+  margin: 28px 0 12px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.admin-tabs + .admin-section {
+  margin-top: 0;
+}
+
+.admin-page__foot {
+  margin: 8px 0 0;
+}
+
+.admin-grid--pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.admin-grid--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.admin-grid--pair,
+.admin-grid--three {
+  gap: 8px;
+  align-items: stretch;
+}
+
+.admin-number {
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 16px;
+  color: var(--color-text);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.admin-number__label {
+  font-weight: 700;
+}
+
+.admin-number__value {
+  color: var(--color-primary);
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+a.admin-number:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* 회원 현황 조건 */
+.admin-filter {
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 16px;
+}
+
+.admin-filter__search {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.admin-filter__dates,
+.admin-filter__actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.admin-filter__actions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* 회원, 관리자 표. 폰에서는 한 줄이 카드 하나 */
+.admin-table,
+.admin-table tbody {
+  display: block;
+}
+
+.admin-table thead {
+  display: none;
+}
+
+.admin-table tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  margin-bottom: 12px;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 20px;
+  background: #fff;
+  font-size: 14px;
+}
+
+.admin-table td {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-table td[data-label] {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+}
+
+.admin-table td[data-label]::before {
+  content: attr(data-label);
+  color: var(--color-muted);
+}
+
+.admin-table td.admin-table__name {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.admin-table td.admin-table__status {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.admin-table .admin-badge {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.admin-table__open {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  border: 1.5px solid var(--color-primary);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--color-primary);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-check {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--color-warn-bg);
+  color: var(--color-warn-text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* 회원 상세 */
+.admin-member {
+  gap: 12px;
+  padding: 16px;
+}
+
+.admin-member__section {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.admin-member dd {
+  overflow-wrap: anywhere;
+}
+
+/* 열릴 때 초점만 옮기는 제목이라 테두리는 안 그림 */
+.admin-member h2:focus {
+  outline: none;
+}
+
+/* 폰에서 상세는 화면 전체 : 목록은 숨기기만 해서 돌아오면 그대로 */
+@media (max-width: 899px) {
+  .admin-page--detail .admin-split__list,
+  .admin-page--detail .admin-tabs {
+    display: none;
+  }
+}
+
+@media (min-width: 900px) {
+  .admin-page--detail .admin-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 16px;
+    align-items: start;
+  }
+
+  .admin-page--detail .admin-member {
+    position: sticky;
+    top: 72px; /* 상단바 56px 아래 */
+  }
+
+  .admin-filter__dates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-table {
+    display: table;
+    width: 100%;
+    border-collapse: collapse;
+    background: #fff;
+    font-size: 14px;
+  }
+
+  .admin-table thead {
+    display: table-header-group;
+  }
+
+  .admin-table tbody {
+    display: table-row-group;
+  }
+
+  .admin-table tr {
+    display: table-row;
+  }
+
+  .admin-table th,
+  .admin-table td,
+  .admin-table td.admin-table__name {
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--color-line);
+    font-size: 14px;
+    text-align: left;
+  }
+
+  .admin-table th {
+    color: var(--color-muted);
+    white-space: nowrap;
+  }
+
+  .admin-table td[data-label] {
+    display: table-cell;
+  }
+
+  .admin-table td[data-label]::before {
+    content: none;
+  }
+
+  .admin-split .admin-table td[data-label='이메일'] {
+    width: 150px;
+  }
+
+  .admin-table tr.is-selected {
+    background: var(--meal-select-bg);
+  }
+
+  .admin-table__open {
+    width: auto;
+    min-height: 36px;
+    margin: 0;
+    padding: 0 12px;
+    white-space: nowrap;
+  }
+
+  /* 상세가 옆에 뜨면 표가 좁아져서 날짜 두 칸은 상세에서 봄 */
+  .admin-page--detail .admin-table .admin-table__extra {
+    display: none;
+  }
 }

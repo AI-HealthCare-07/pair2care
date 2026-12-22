@@ -1,10 +1,11 @@
-"""14장 백오피스 요청 (api.md 14-1, 14-2)."""
+"""14장 백오피스 요청 (api.md 14장)."""
 
+from datetime import date
 from decimal import Decimal
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from app.models.foods import ServingUnit
 
@@ -45,3 +46,42 @@ class FoodCandidateRequest(BaseModel):
     sodium_mg: Amount | None = None
     protein_g: Amount | None = None
     fat_g: Amount | None = None
+
+
+class MemberKind(StrEnum):
+    """14-7 계정 구분: 일반 회원(기본), 팀 테스트 계정(`@example.com`)."""
+
+    MEMBER = "MEMBER"
+    TEST = "TEST"
+
+
+# 달력에 없는 먼 날짜는 하루를 더할 때 넘쳐서 막음
+JoinedDate = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2100, 12, 31))]
+
+
+class MemberListQuery(BaseModel):
+    """14-7 회원 목록 조건. 가입일은 한국 날짜로 양 끝을 포함함."""
+
+    kind: MemberKind = MemberKind.MEMBER
+    joined_from: JoinedDate | None = None
+    joined_to: JoinedDate | None = None
+    cursor: Annotated[int, Field(ge=1)] | None = None
+
+    @model_validator(mode="after")
+    def check_joined_range(self) -> Self:
+        if self.joined_from and self.joined_to and self.joined_from > self.joined_to:
+            raise ValueError("가입 기간의 시작이 끝보다 늦어요.")
+        return self
+
+
+class MemberSearchRequest(MemberListQuery):
+    """14-8 회원 검색. 회원 번호(정확히 일치)와 닉네임(부분 일치) 중 하나만."""
+
+    member_id: Annotated[int, Field(ge=1)] | None = None
+    nickname: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)] | None = None
+
+    @model_validator(mode="after")
+    def check_one_condition(self) -> Self:
+        if (self.member_id is None) == (self.nickname is None):
+            raise ValueError("회원 번호와 닉네임 중 하나만 보내 주세요.")
+        return self

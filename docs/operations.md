@@ -80,13 +80,14 @@ R2의 원본은 **지우지 않음**. 사용자가 자기 식단 기록에서 �
 
 ## 2. 백오피스 역할 지정 (담당 : 김지연)
 
-백오피스(api.md 14장)는 `users.admin_role`로 들어감. 초대 화면이 없어서 지금은 운영 DB에서 직접 지정함 (12/17).
+백오피스(api.md 14장)는 `users.admin_role`로 들어감. 초대 화면이 없어서 지금은 운영 DB에서 직접 지정함 (12/17).  
+지금 누가 어떤 역할인지는 총괄이 백오피스 > 관리자 관리에서 봄 (12/22, api.md 14-10). 화면이 "총괄이 1명이 아니에요"나 "막힌 계정에 역할이 남아 있어요"라고 알리면 아래 SQL로 확인하고 고침.
 
 마이그레이션 16번이 예전 `is_admin = 1` 계정을 `ADMIN`으로 옮김. `is_admin` 칸은 배포 중 옛 서버와 되돌리기를 위해 남겨 두고(쓰지 않음) 다음 배포에서 지움. 배포 뒤 아래 "지금 역할 확인"으로 보고, 총괄만 `SUPER_ADMIN`으로 올림.
 
 | 역할 | 누구 | 할 수 있는 것 |
 |---|---|---|
-| `SUPER_ADMIN` | 총괄 1명 (김지연) | 운영 전반, 역할 지정과 회수 |
+| `SUPER_ADMIN` | 총괄 1명 (김지연) | 운영 전반, 역할 지정과 회수, 계정 삭제 처리, 회원과 관리자 현황 조회 |
 | `ADMIN` | 운영에 필요한 사람 | 식단 사진 라벨링 등 |
 | `VIEWER` | 현황만 보는 사람 | 개인을 알 수 없는 집계만 |
 
@@ -104,7 +105,7 @@ UPDATE users SET admin_role = 'ADMIN' WHERE id = <user_id>;
 UPDATE users SET admin_role = NULL WHERE id = <user_id>;
 
 -- 지금 역할 확인
-SELECT id, nickname, admin_role FROM users WHERE admin_role IS NOT NULL;
+SELECT id, nickname, admin_role, is_active FROM users WHERE admin_role IS NOT NULL;
 ```
 
 ## 3. 이메일 짝꿍 초대 되돌리기 (마이그레이션 20번) (담당 : 이지희)
