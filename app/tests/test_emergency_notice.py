@@ -67,6 +67,8 @@ from app.services.emergency_notice import NUMBER_NOTICES, has_emergency_expressi
         "머리가 터질 것 같이 아파",
         "기절할 정도로 배가 아파",
         "숨이 턱턱 막히게 돼",
+        "기절할 정도로 배가 아픈데",
+        "머리가 터질 것 같이 아픈데 어떡해",
     ],
 )
 def test_emergency_symptoms_are_found(text: str) -> None:
