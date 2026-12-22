@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.services.emergency_notice import has_emergency_expression
+from app.services.emergency_notice import NUMBER_NOTICES, has_emergency_expression, number_notice
 
 
 @pytest.mark.parametrize(
@@ -115,3 +115,51 @@ def test_emergency_symptoms_are_found(text: str) -> None:
 )
 def test_everyday_questions_are_not_flagged(text: str) -> None:
     assert not has_emergency_expression(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("혈압이 190/120이야", "blood_pressure"),
+        ("혈압 170/125 나왔어", "blood_pressure"),  # 기록 카드처럼 둘 중 하나만 넘어도
+        ("방금 잰 혈압 185", "blood_pressure"),
+        ("혈압이 190에 120이야", "blood_pressure"),  # 빗금 없이 (#580 지연 리뷰)
+        ("혈당이 40이야", "glucose_low"),
+        ("공복혈당 65 나왔어", "glucose_low"),
+        ("식후 혈당이 320mg/dL이야", "glucose_high"),
+    ],
+)
+def test_danger_numbers_get_record_card_text(text: str, kind: str) -> None:
+    # 숫자는 기록 화면 카드와 같은 기준, 같은 문구 (#580 다음 PR, 12/22 지연)
+    assert number_notice(text) == NUMBER_NOTICES[kind]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "혈당이 120이야",
+        "혈당 70이면 괜찮아?",  # 70은 저혈당 아님 (기록 카드도 70 미만)
+        "혈당 299야",
+        "혈압이 130/85야",
+        "혈압 179/119",
+        "혈압약 200mg 먹어",
+        "당화혈색소 6.5야",
+        "혈압 재는 법 알려 줘",
+        # 기간, 횟수, 비교하는 말이 붙은 숫자는 잰 값이 아님 (#580 지연 리뷰)
+        "혈당 14일 평균 알려줘",
+        "혈당 12월 기록 보여 줘",
+        "혈당 30분 뒤에 재도 돼?",
+        "혈당이 10 떨어졌어",
+        "혈압 180/120 이상이면 위험해?",
+        "혈압 200 넘으면 어떻게 해?",
+        "혈당 300 이상이면 위험해?",
+    ],
+)
+def test_usual_numbers_get_no_notice(text: str) -> None:
+    assert number_notice(text) is None
+
+
+def test_number_notices_start_with_119_part() -> None:
+    # 화면은 첫 빈 줄 바로 아래에 119 버튼을 둬서, 첫 문단에 119가 있어야 함
+    for message in NUMBER_NOTICES.values():
+        assert "119" in message.split("\n\n")[0]
