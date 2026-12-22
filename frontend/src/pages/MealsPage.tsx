@@ -21,6 +21,7 @@ import {
   todayKst,
   type Slot,
 } from '../components/meal/mealSlots'
+import PhotoCropModal from '../components/meal/PhotoCropModal'
 import '../components/meal/meal.css'
 import { CameraIcon } from '../components/common/UiIcons'
 import Skeleton from '../components/common/Skeleton'
@@ -42,6 +43,7 @@ export default function MealsPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
+  const [picked, setPicked] = useState<{ file: File; url: string } | null>(null) // 음식 부분을 고르는 중인 사진
   // 서버에 식단 API가 아직 없음 (404) → 오류 대신 준비 중 안내, 올리기 막음
   const [unavailable, setUnavailable] = useState(false)
 
@@ -98,7 +100,7 @@ export default function MealsPage() {
     fileRef.current?.click()
   }
 
-  async function handleFile(e: ChangeEvent<HTMLInputElement>) {
+  function handleFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     e.target.value = '' // 같은 사진을 다시 골라도 change가 일어나도록
     if (!file) return
@@ -110,7 +112,17 @@ export default function MealsPage() {
       setUploadError('사진은 10MB까지 올릴 수 있어요.')
       return
     }
+    setUploadError(null)
+    setPicked({ file, url: URL.createObjectURL(file) })
+  }
 
+  function closeCrop() {
+    if (picked) URL.revokeObjectURL(picked.url)
+    setPicked(null)
+  }
+
+  async function upload(file: File) {
+    closeCrop()
     setUploading(true)
     setUploadError(null)
     try {
@@ -255,6 +267,10 @@ export default function MealsPage() {
           onChange={handleFile}
           hidden
         />
+
+        {picked && (
+          <PhotoCropModal file={picked.file} url={picked.url} onDone={(file) => void upload(file)} onClose={closeCrop} />
+        )}
 
         {uploadError && (
           <p className="meal-status meal-status--error" role="alert">
