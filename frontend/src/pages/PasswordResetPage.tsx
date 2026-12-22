@@ -18,7 +18,7 @@ type Step = 'email' | 'code' | 'done'
 type Errors = { email?: string; code?: string; password?: string }
 
 const GREETING: Record<Step, [string, string]> = {
-  email: ['비밀번호를', '다시 정해 드릴게요'],
+  email: ['비밀번호를', '잊으셨나요?'],
   code: ['메일로 온', '번호를 넣어 주세요'],
   done: ['비밀번호를', '바꿨어요'],
 }
