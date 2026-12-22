@@ -19,7 +19,7 @@ it('메일 초대는 계정에 연결하고 탭에서 지움', async () => {
   expect(saved).toBeNull()
 })
 
-it('못 쓰는 초대(404)는 지우고, 잠깐 실패하면 남겨서 다음에 다시', async () => {
+it('못 쓰는 초대(404)는 지우고, 잠깐 실패하면 탭에 남김', async () => {
   saved = '/invite#t=abc'
   vi.mocked(claimInvite).mockRejectedValueOnce(new ApiError(500, '잠시 후'))
   await linkPendingInvite()
