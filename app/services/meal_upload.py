@@ -165,6 +165,22 @@ async def delete_quietly(key: str) -> None:
         logger.warning("식단 사진 정리 실패: %s", type(error).__name__)
 
 
+async def _store(user_id: int, image: PrecheckedImage) -> str:
+    """사진 저장. 취소해도 저장 스레드는 못 멈춤 → 끝날 때까지 기다린 뒤 취소 (그동안 mark_uploading이 표시를 새로 씀)."""
+    storing = asyncio.create_task(run_in_threadpool(meal_storage.put, user_id, image.image_bytes, image.extension))
+    cancelled: asyncio.CancelledError | None = None
+    while not storing.done():
+        try:
+            await asyncio.wait([storing])
+        except asyncio.CancelledError as error:
+            cancelled = error
+    if cancelled is not None:
+        if not storing.cancelled() and (failure := storing.exception()) is not None:
+            logger.warning("취소된 식단 사진 저장 실패: %s", type(failure).__name__)
+        raise cancelled
+    return storing.result()
+
+
 async def _write_mark(key: str, upload_id: str) -> None:
     async with redis_client() as redis:
         await redis.zadd(key, {upload_id: time.time()})
@@ -202,7 +218,8 @@ async def mark_uploading(user_id: int) -> AsyncIterator[None]:
         keeper.cancel()
         await asyncio.wait([keeper])  # 지운 뒤에 다시 쓰지 않게 끝난 것을 보고 지움
         try:
-            # 요청이 취소돼도 저장 스레드는 끝까지 돎 → 표시를 남겨 UPLOADING_STALE_SECONDS 동안 삭제 완료를 미룸
+            # 저장은 _store가 끝까지 기다리지만, 서버 종료로 그 기다림까지 끊길 때를 대비해 취소되면 표시를 남김
+            # → UPLOADING_STALE_SECONDS 동안 삭제 완료를 미룸
             if not is_cancelled:
                 async with redis_client() as redis:
                     await redis.zrem(key, upload_id)
@@ -266,9 +283,7 @@ class MealUploadService:
                 if isinstance(prechecked, str):
                     raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=prechecked)
                 try:
-                    return await run_in_threadpool(
-                        meal_storage.put, user_id, prechecked.image_bytes, prechecked.extension
-                    )
+                    return await _store(user_id, prechecked)
                 except STORAGE_ERRORS as error:
                     logger.warning("식단 사진 저장 실패: %s", type(error).__name__)
                     raise HTTPException(

@@ -305,6 +305,51 @@ class TestMealUploadStorageAndUser(MealUploadCase):
         assert seen == [True]
         assert not await meal_upload.is_uploading(user.id)
 
+    async def test_cancelled_upload_is_marked_until_storage_ends(self) -> None:
+        """요청이 여러 번 취소돼도 저장 스레드가 끝날 때까지 표시를 새로 씀. 저장이 실패해도 취소로 끝남."""
+        user = await self.login()
+        key = f"{meal_upload.UPLOADING_KEY_PREFIX}{user.id}"
+        for error in (None, OSError("disk")):
+            storing, release = threading.Event(), threading.Event()
+
+            def slow_put(
+                *_: Any,
+                storing: threading.Event = storing,
+                release: threading.Event = release,
+                error: Exception | None = error,
+            ) -> str:
+                storing.set()
+                release.wait(10)
+                if error is not None:
+                    raise error
+                return "meals/1/x.jpg"
+
+            image = UploadFile(io.BytesIO(b"photo"), size=5)
+            with (
+                patch.object(meal_storage, "put", slow_put),
+                patch.object(meal_upload, "UPLOADING_REFRESH_SECONDS", 0.05),
+            ):
+                task = asyncio.create_task(meal_upload.MealUploadService().upload(user.id, image, None))
+                try:
+                    assert await asyncio.to_thread(storing.wait, 5)
+                    for _ in range(2):
+                        task.cancel()
+                        await asyncio.sleep(0.05)
+                    assert not task.done()
+                    async with meal_upload.redis_client() as redis:
+                        [upload_id] = await redis.zrange(key, 0, -1)
+                        await redis.zadd(key, {upload_id: 0})  # 마지막 갱신이 오래된 것처럼
+                    async with asyncio.timeout(5):
+                        while not await meal_upload.is_uploading(user.id):
+                            await asyncio.sleep(0.02)
+                finally:
+                    release.set()
+                    with pytest.raises(asyncio.CancelledError):
+                        await task
+                    async with meal_upload.redis_client() as redis:
+                        await redis.delete(key)
+        assert await Meal.all().count() == 0
+
     async def test_already_withdrawn_user_never_stores_photo(self) -> None:
         user = await self.login()
         await User.filter(id=user.id).update(is_active=False)
