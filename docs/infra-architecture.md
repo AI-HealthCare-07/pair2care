@@ -78,6 +78,36 @@ GitHub(develop, main) → Actions에서 이미지와 화면 빌드 → Docker Hu
 
 ## 알려진 한계, 확장 계획
 - **서버 한 대** : EC2가 멈추면 서비스 전체가 멈춤
-- **MySQL 백업 없음** : 데이터는 볼륨 `mysql_data`에만 있음. [제안] EBS 스냅샷이나 `mysqldump` 예약부터
+- **백업이 같은 서버에 있음** : DB 백업(아래)이 EC2 안에만 있어서, 실수로 지운 것은 되돌려도 서버가 고장 나면 같이 사라짐. [제안] 계속 운영하면 EBS 스냅샷이나 다른 저장소
 - **Redis 영속성** : `appendonly` 설정과 이름 있는 볼륨이 없음. 컨테이너를 다시 만들 때 아직 처리 안 된 작업이 남는지는 확인 못 함
 - **워커 늘리기** : 지금 병목은 워커 줄(`count=1`, [load-test.md](load-test.md)). 부하가 늘면 워커부터 여러 개로 (메모리 한도 1G 안에서)
+
+## DB 백업
+
+하루 한 번(새벽 4시) `scripts/backup_db_on_server.sh`가 서버 `~/backups`에 받고, 30일을 넘기기 전에(29일째) 지움. 배포 전에 손으로 받은 `pre-*.sql.gz`도 같은 폴더라 같이 지워짐. 보관 기간은 약관과 같게 맞춤 (12/22 결정).
+
+> 아직 서버에 켜지 않음 (12/22). 켜면 이 줄을 지움.
+
+**켜기 (한 번만)**
+1. 맥에서 서버로 복사
+   ```
+   scp -i ~/.ssh/<키 파일> scripts/backup_db_on_server.sh ubuntu@<EC2>:~/backup_db_on_server.sh
+   ```
+2. 서버에서 직접 한 번 돌려 "완료" 줄이 나오는지 확인
+   ```
+   ~/backup_db_on_server.sh
+   ```
+3. `timedatectl`로 서버 시간대를 보고 `crontab -e`에 한 줄 추가. UTC면 19시가 한국 새벽 4시
+   ```
+   0 19 * * * $HOME/backup_db_on_server.sh >> $HOME/backups/backup.log 2>&1
+   ```
+4. 다음 날 `tail ~/backups/backup.log`로 확인
+
+**확인** : 실패해도 알림은 오지 않음. 배포할 때마다 `tail -3 ~/backups/backup.log`에서 어제 날짜의 "완료"를 봄. 실패가 이어지면 옛 백업도 안 지워지니 30일을 넘기기 전에 고침.
+
+**되돌리기** : 지금 DB를 덮어쓰지 말고, 새 DB에 먼저 풀어 보고 필요한 행만 옮김.
+```
+docker exec mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -e "CREATE DATABASE restore_check CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"'
+gzip -dc ~/backups/<파일>.sql.gz | docker exec -i mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot restore_check'
+```
+다 쓰면 `restore_check`를 지움. **백업을 되돌리면 그 뒤에 삭제를 요청한 사람의 정보도 살아나니**, 삭제 처리 기록([operations.md](operations.md) 1절)을 보고 다시 지움.
