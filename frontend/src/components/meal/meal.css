@@ -596,6 +596,22 @@
 .meal-search__empty-title { margin: 0; font-size: 16px; font-weight: 700; }
 .meal-search__empty-desc { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--color-muted); }
 
+/* 기록 지우기 : 자주 누르는 버튼이 아니라 맨 아래에 글자로만 */
+.meal-delete { margin-top: 8px; text-align: center; }
+.meal-delete__button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--meal-error);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.meal-delete__button:disabled { color: var(--color-muted); cursor: default; }
+.meal-delete .meal-status { margin-top: 0; }
+
 /* 인분 칩 */
 .meal-chips {
   display: grid;
@@ -690,6 +706,7 @@
 
 /* 올리기 전에 음식 부분 고르기 (PhotoCropModal, 12/22). 모양은 .ui-confirm과 같게 */
 .meal-crop { box-sizing: border-box; width: min(400px, calc(100% - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 22px 20px 20px; border: 0; border-radius: 20px; background: var(--color-surface); color: var(--color-text); }
+.meal-crop:focus { outline: none; } /* 창 자체는 누르는 것이 아니라 테두리 없음 */
 .meal-crop[open] { display: grid; gap: 16px; }
 .meal-crop::backdrop { background: rgba(20, 26, 64, 0.45); }
 .meal-crop__title { margin: 0; font-size: 19px; word-break: keep-all; }

@@ -9,6 +9,7 @@ import { MealApiError, type MealDetail, type Portion } from '../api/meals'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import CandidateCard from '../components/meal/CandidateCard'
+import DeleteMealButton from '../components/meal/DeleteMealButton'
 import FoodSearch, { FoodSearchButton } from '../components/meal/FoodSearch'
 import MealPhoto from '../components/meal/MealPhoto'
 import { retryMessage, retryState } from '../components/meal/mealRetry'
@@ -316,6 +317,7 @@ export default function MealPickPage() {
         )}
 
         <MedicalNotice />
+        <DeleteMealButton mealId={mealId} disabled={busy} />
       </div>
     </div>
   )

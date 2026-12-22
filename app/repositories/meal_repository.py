@@ -30,6 +30,10 @@ class MealRepository:
         """내 식단만. 없거나 남의 id면 None → 404."""
         return await self._model.get_or_none(id=meal_id, user_id=user_id)
 
+    async def delete_owned(self, meal_id: int, user_id: int) -> bool:
+        """10-7 내 식단 지우기. 라벨(meal_labels)은 DB가 같이 지움. 지운 행이 없으면 False."""
+        return await self._model.filter(id=meal_id, user_id=user_id).delete() > 0
+
     async def list_on_day(self, user_id: int, start: datetime, end: datetime) -> list[Meal]:
         """10-3 [start, end)에 먹은 내 식단 전부 (분석 중·실패·고르기 전 포함). (eaten_at, id) 오름차순.
 
