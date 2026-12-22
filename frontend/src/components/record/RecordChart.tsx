@@ -38,7 +38,7 @@ export default function RecordChart({ series, summary, todayAverage, isWhole, un
         return [{ key: `${i}-${xy}`, x, y, text: chartTicks([[{ x: 0, y: flag }]])[0] }]
       }),
   )
-  const gridYs = ticks.length === 1 ? [HEIGHT / 2] : [PAD, HEIGHT / 2, HEIGHT - PAD]
+  const gridYs = ticks.length === 1 ? [HEIGHT / 2] : ticks.length === 2 ? [PAD, HEIGHT - PAD] : [PAD, HEIGHT / 2, HEIGHT - PAD]
   return (
     <figure className="record-chart">
       <div className="record-chart__plot">
