@@ -63,6 +63,9 @@ class PasswordService:
         """토큰을 가진 사람이 현재 비밀번호를 계속 대입하지 못하게 5번 틀리면 10분 잠금 (2-2와 같은 규칙, 횟수는 로그인과 따로)."""
         key = _key("change", user.email)
         async with redis_client() as redis:
+            # 잠겼으면 세지 않음 : 다시 누를 때마다 10분이 새로 시작되지 않게 (로그인과 같음, #569 현지 리뷰)
+            if int(await redis.get(key) or 0) >= LOGIN_FAIL_LIMIT:
+                raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, CHANGE_LOCKED_DETAIL)
             # 비교하기 전에 먼저 셈 (confirm_reset과 같은 이유)
             async with redis.pipeline(transaction=True) as pipe:
                 pipe.incr(key)

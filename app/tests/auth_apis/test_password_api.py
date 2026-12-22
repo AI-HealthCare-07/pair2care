@@ -98,7 +98,11 @@ class TestPasswordChange(PasswordTestCase):
     async def test_five_wrong_current_locks_change_but_not_login(self) -> None:
         codes = [(await self.change("Wrong-pass1!", NEW_PASSWORD)).status_code for _ in range(5)]
         assert codes == [403, 403, 403, 403, 429]
-        locked = await self.change(DEFAULT_PASSWORD, NEW_PASSWORD)  # 맞는 비밀번호도 잠긴 동안은 안 됨
+        async with redis_client() as redis:
+            [key] = [key async for key in redis.scan_iter(f"{KEY_PREFIX}change:*")]
+            await redis.expire(key, 60)  # 잠기고 9분이 지난 것처럼
+            locked = await self.change(DEFAULT_PASSWORD, NEW_PASSWORD)  # 맞는 비밀번호도 잠긴 동안은 안 됨
+            assert await redis.ttl(key) <= 60  # 다시 눌러도 10분이 새로 시작되지 않음
         assert locked.status_code == status.HTTP_429_TOO_MANY_REQUESTS
         assert locked.json()["detail"] == "현재 비밀번호를 5번 틀려서 10분 뒤에 다시 시도할 수 있어요."
         assert await self.login(DEFAULT_PASSWORD) == status.HTTP_200_OK
