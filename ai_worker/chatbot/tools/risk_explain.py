@@ -10,6 +10,8 @@
 """
 
 import json
+import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Final, Literal
 
@@ -46,10 +48,22 @@ GENERAL_INFO_FILE: Final = Path(__file__).resolve().parents[2] / "resources" / "
 GENERAL_INFO: Final[dict[str, dict[str, str]]] = {
     item["id"]: item for item in json.loads(GENERAL_INFO_FILE.read_text(encoding="utf-8"))
 }
-# 대체 답변은 프롬프트를 안 거쳐 "내 점수 원인으로 단정하지 않음" 규칙이 없음 → 일반 건강정보 줄 뒤에 한 번 붙임 (#566 CodeRabbit)
+# 대체 답변은 프롬프트를 안 거쳐 "내 점수 원인으로 단정하지 않음" 규칙이 없음 → 모든 일반 건강정보 줄 뒤에 한 번 (#566 CodeRabbit, 팀장님 리뷰)
 GENERAL_INFO_NOTICE: Final = (
     f"위 질병관리청 내용은 일반 건강정보예요. 내 {INDEX_NAME}가 그 요인으로 정해졌다는 뜻은 아니에요."
 )
+_SENTENCE_END: Final = re.compile(r"(?<=\.)\s+")
+
+
+@dataclass(frozen=True)
+class RiskExplainResult(ToolResult):
+    """facts는 LLM에 그대로 가서, 대체 답변만 쓰는 요인 방향(UP, DOWN)은 facts 밖에 둠 (#566 팀장님 리뷰).
+
+    방향을 facts 요인 줄에 넣었더니 Haiku가 "(UP)", "담배를 끊고 계신"처럼 facts에 없는 말을 했음(12/22 비교).
+    공통 틀은 run 결과를 그대로 fallback_text에 넘겨서 이 칸이 대체 답변까지 감. 질환 순서, 요인 순서는 facts와 같음
+    """
+
+    factor_directions: tuple[tuple[str, ...], ...] = ()
 
 
 def factor_group(feature: str) -> str:
@@ -64,6 +78,21 @@ def factor_group(feature: str) -> str:
 def general_info(disease: str, feature: str) -> dict[str, str] | None:
     """그 질환, 그 요인의 질병관리청 일반 건강정보 (text, title, url). 없으면 None."""
     return GENERAL_INFO.get(f"{disease}.{factor_group(feature)}")
+
+
+def _fallback_info_line(factor: dict[str, str], direction: str | None, seen: set[str]) -> str | None:
+    """대체 답변의 일반 건강정보 줄. 올린(UP) 요인만, 이미 나온 문장은 빼고 (#566 팀장님 리뷰).
+
+    대체 답변은 질문을 모르고 나가서 "담배를 피우지 않아요" 뒤에 "위험을 높입니다"가 붙거나,
+    고혈압 체중과 흡연에 같은 "주요 위험요인" 문장이 두 번 나왔음. LLM에 넘기는 facts는 그대로 둠
+    """
+    if direction != "UP" or not factor.get("general_info"):
+        return None
+    new = [sentence for sentence in _SENTENCE_END.split(factor["general_info"]) if sentence not in seen]
+    if not new:
+        return None
+    seen.update(new)
+    return f"{' '.join(new)} (출처: {factor['general_info_source']})"
 
 
 class RiskExplainArgs(ToolArgs):
@@ -100,6 +129,32 @@ def _general_checkup(latest: dict[str, Any]) -> list[str]:
     return _sentences(lines) + ([f"{CHECKUP_ADVICE}."] if advice else [])
 
 
+def _factor_rows(disease: str, detail: dict[str, Any]) -> list[tuple[dict[str, str], str]]:
+    """화면에 보이는 요인 줄(facts, 최대 3개)과 그 요인의 5-3 방향. 방향은 facts에 안 넣음 (RiskExplainResult)."""
+    rows: list[tuple[dict[str, str], str]] = []
+    for factor in detail.get("factors") or []:
+        text = factor_text(factor["feature"], factor["direction"], factor.get("years"), detail.get("model_version"))
+        if text is None:
+            continue
+        line = {"text": text}
+        years = years_text(factor.get("years"))
+        if years is not None:
+            line["years"] = years
+        # "왜 올려?"에 이유 없이 "직접 올린다고 말하기 어려워요"로 답하지 않게 일반 건강정보를 같이 (12/21).
+        # 내 점수의 원인이라는 뜻은 아님 → 프롬프트(chatbot_answer.txt)가 단정하지 않게 함
+        info = general_info(disease, factor["feature"])
+        if info is not None:
+            line["general_info"] = info["text"]
+            line["general_info_source"] = info["title"]
+        rows.append((line, factor["direction"]))
+    return rows[:FACTOR_LIMIT]
+
+
+def factor_directions(disease: str, detail: dict[str, Any]) -> tuple[str, ...]:
+    """facts 요인 줄과 같은 순서의 방향 (대체 답변 전용)."""
+    return tuple(direction for _, direction in _factor_rows(disease, detail))
+
+
 def disease_facts(
     disease: str, detail: dict[str, Any], checkup_level: str | None, bands: dict[str, Any] | None
 ) -> dict[str, Any]:
@@ -117,24 +172,9 @@ def disease_facts(
     if age is not None:
         facts["health_age"], facts["health_age_compare"] = age
 
-    factors: list[dict[str, str]] = []
-    for factor in detail.get("factors") or []:
-        text = factor_text(factor["feature"], factor["direction"], factor.get("years"), detail.get("model_version"))
-        if text is None:
-            continue
-        line = {"text": text}
-        years = years_text(factor.get("years"))
-        if years is not None:
-            line["years"] = years
-        # "왜 올려?"에 이유 없이 "직접 올린다고 말하기 어려워요"로 답하지 않게 일반 건강정보를 같이 (12/21).
-        # 내 점수의 원인이라는 뜻은 아님 → 프롬프트(chatbot_answer.txt)가 단정하지 않게 함
-        info = general_info(disease, factor["feature"])
-        if info is not None:
-            line["general_info"] = info["text"]
-            line["general_info_source"] = info["title"]
-        factors.append(line)
+    factors = [line for line, _ in _factor_rows(disease, detail)]
     if factors:
-        facts["factors"] = factors[:FACTOR_LIMIT]
+        facts["factors"] = factors
 
     # 오르내림은 change가 UP, DOWN일 때만 달라진 응답과 같이 (REQ-NFR-003, 화면 S-09와 같은 기준). SAME, null이면 안 넣음.
     # 둘을 따로 넘기면 하이쿠가 "낮아졌어요"만 골라 말해서(12/14 운영 확인) 화면처럼 한 문장으로 묶음
@@ -176,9 +216,10 @@ def _skipped_facts(latest: dict[str, Any]) -> dict[str, Any]:
 
 async def _collect(
     service: PredictionQueryService, user: User, latest: dict[str, Any], diseases: list[str]
-) -> tuple[list[dict[str, Any]], list[tuple[str, NoDataReason]]]:
-    """질환마다 결과 facts 한 칸, 또는 결과가 없는 이유."""
+) -> tuple[list[dict[str, Any]], list[tuple[str, ...]], list[tuple[str, NoDataReason]]]:
+    """질환마다 결과 facts 한 칸과 그 요인 방향(대체 답변 전용), 또는 결과가 없는 이유."""
     items: list[dict[str, Any]] = []
+    directions: list[tuple[str, ...]] = []
     missing: list[tuple[str, NoDataReason]] = []
     for disease in diseases:
         if disease in latest["managed_diseases"]:
@@ -190,7 +231,8 @@ async def _collect(
             continue
         detail = await service.get_detail(user, model_row["id"])
         items.append(disease_facts(disease, detail, _criteria_level(latest, disease), latest.get("checkup_bands")))
-    return items, missing
+        directions.append(factor_directions(disease, detail))
+    return items, directions, missing
 
 
 def _missing_lines(latest: dict[str, Any], missing: list[tuple[str, NoDataReason]]) -> list[str]:
@@ -265,10 +307,11 @@ class RiskExplainTool:
             return ToolResult(self.name, "no_data", _skipped_facts(latest), reason=latest["skipped_reason"])
 
         diseases: list[str] = [args.disease] if args.disease else list(DISEASE_ORDER)
-        items, missing = await _collect(service, user, latest, diseases)
+        items, directions, missing = await _collect(service, user, latest, diseases)
         if not items:
             return ToolResult(self.name, "no_data", {"lines": _no_result_lines(latest, missing)}, reason=missing[0][1])
-        return ToolResult(self.name, "ok", _ok_facts(items, _missing_lines(latest, missing)))
+        facts = _ok_facts(items, _missing_lines(latest, missing))
+        return RiskExplainResult(self.name, "ok", facts, factor_directions=tuple(directions))
 
     def fallback_text(self, result: ToolResult) -> str:
         if result.status == "no_data":
@@ -276,8 +319,11 @@ class RiskExplainTool:
                 return "\n".join(result.facts["lines"])
             return NO_DATA_TEXT[str(result.reason)]  # 설문 없음, 임신 중, 검진 줄 없는 나이 범위 밖
         lines: list[str] = []
-        has_notice = False
-        for item in result.facts["diseases"]:
+        seen_info: set[str] = set()  # 이미 넣은 질병관리청 문장 (두 질환에 걸쳐 한 번씩)
+        # 방향이 없으면(다른 곳에서 만든 ToolResult) 일반 건강정보를 안 붙임: 낮춘 요인에 "위험을 높입니다"가 붙는 것보다 나음
+        directions = result.factor_directions if isinstance(result, RiskExplainResult) else ()
+        for index, item in enumerate(result.facts["diseases"]):
+            item_directions = directions[index] if index < len(directions) else ()
             lines.append(f"{item['index_name']}는 '{item['level_label']}' 단계예요. {item['level_message']}.")
             change_text = item.get("change_text")
             if change_text:  # "지난번보다 올랐어?"에 대체 답변이 나가도 오르내림은 답하게 (12/14 운영 확인)
@@ -285,17 +331,19 @@ class RiskExplainTool:
             # 건강 나이, 요인도 description이 약속한 질문이라 대체 답변에 같이 (12/14, 화면 카드와 같은 글)
             if item.get("health_age"):
                 lines.append(f"건강 나이는 {item['health_age']}이고, {item['health_age_compare']}.")
-            for factor in item.get("factors", []):
+            for position, factor in enumerate(item.get("factors", [])):
                 years = factor.get("years")
                 lines.append(f"{factor['text']} (건강 나이 {years})." if years else f"{factor['text']}.")
-                if factor.get("general_info"):  # "왜" 질문에 대체 답변이 나가도 이유가 빠지지 않게 (12/21)
-                    lines.append(f"{factor['general_info']} (출처: {factor['general_info_source']})")
-            if not has_notice and any(factor.get("general_info") for factor in item.get("factors", [])):
-                lines.append(GENERAL_INFO_NOTICE)  # 두 질환 다 붙어도 한 번만
-                has_notice = True
+                # "왜" 질문에 대체 답변이 나가도 이유가 빠지지 않게 (12/21)
+                direction = item_directions[position] if position < len(item_directions) else None
+                info_line = _fallback_info_line(factor, direction, seen_info)
+                if info_line is not None:
+                    lines.append(info_line)
             lines += _sentences(item.get("checkup_lines", []))
             if item.get("checkup_advice"):  # 화면처럼 검진 줄 뒤에 (#384 CodeRabbit)
                 lines.append(f"{item['checkup_advice']}.")
+        if seen_info:  # 두 질환의 질병관리청 문장을 다 덮게 맨 끝 문장 바로 앞에 한 번 (#566 팀장님 리뷰)
+            lines.append(GENERAL_INFO_NOTICE)
         lines.append("자세한 내용은 결과 화면에서 볼 수 있어요.")
         return "\n".join(lines)
 

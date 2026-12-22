@@ -19,6 +19,7 @@ from ai_worker.chatbot.tools.risk_explain import (
     GENERAL_INFO,
     GENERAL_INFO_NOTICE,
     RiskExplainArgs,
+    RiskExplainResult,
     RiskExplainTool,
     disease_facts,
     general_info,
@@ -392,15 +393,55 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         assert bmi is not None
         self.assertIn(f"{bmi['text']} (출처: {bmi['title']})", text)
         self.assertNotIn("담배", text)  # 요인은 화면처럼 3개까지 (FACTOR_LIMIT), 4번째 흡연은 안 나옴
-        # 대체 답변은 프롬프트를 안 거침 → "내 점수 원인 아님" 안내를 그 질환 요인 줄들 바로 뒤에 한 번 (#566 CodeRabbit)
-        self.assertIn(f"술 마시는 횟수가 평균보다 적어요.\n{GENERAL_INFO_NOTICE}", text)
+        # 대체 답변은 프롬프트를 안 거침 → "내 점수 원인 아님" 안내를 끝 문장 바로 앞에 한 번 (#566 CodeRabbit, 팀장님 리뷰)
+        self.assertTrue(text.endswith(f"{GENERAL_INFO_NOTICE}\n자세한 내용은 결과 화면에서 볼 수 있어요."))
         self.assertEqual(text.count(GENERAL_INFO_NOTICE), 1)
 
-    async def test_general_info_notice_once_for_both_diseases(self) -> None:
-        # 두 질환 다 일반 건강정보가 붙어도 안내는 한 번만 (같은 문장 반복 안 함)
+    async def test_general_info_notice_after_last_kdca_line_for_both_diseases(self) -> None:
+        # 두 질환 다 붙으면 안내가 첫 질환 뒤에 있어서 둘째 질환 문장을 덮지 못했음 (#566 팀장님 리뷰) → 모든 질병관리청 문장 뒤에 한 번
         result = await self.run_tool(latest(), {51: detail(51), 52: detail(52)})
         text = RiskExplainTool().fallback_text(result)
         self.assertEqual(text.count(GENERAL_INFO_NOTICE), 1)
+        last_source = text.rfind("(출처: ")
+        self.assertNotEqual(last_source, -1)
+        self.assertGreater(text.index(GENERAL_INFO_NOTICE), last_source)
+
+    async def test_fallback_general_info_only_for_up_factors(self) -> None:
+        # "담배를 피우지 않아요" 뒤에 "당뇨병 발생 위험을 높입니다"가 붙던 것 (#566 팀장님 리뷰) → 대체 답변은 올린(UP) 요인에만
+        smoking = [{"feature": "smoking_current", "direction": "DOWN", "years": -1}]
+        body = detail(51, factors=smoking, model_version="diabetes_risk:v3")
+        result = await self.run_tool(latest(), {51: body}, disease="DIABETES")
+        text = RiskExplainTool().fallback_text(result)
+        self.assertIn("지금 담배(궐련형 전자담배 포함)를 피우지 않아요", text)
+        self.assertNotIn("출처:", text)
+        self.assertNotIn(GENERAL_INFO_NOTICE, text)
+        # LLM에 넘기는 facts는 고치기 전과 같음: 일반 건강정보는 그대로, 방향은 facts 밖(RiskExplainResult)에만.
+        # 방향을 facts에 넣었더니 Haiku가 "(UP)", "담배를 끊고 계신"처럼 facts에 없는 말을 했음 (12/22 비교)
+        (line,) = result.facts["diseases"][0]["factors"]
+        self.assertNotIn("direction", line)
+        self.assertIn("general_info", line)
+        assert isinstance(result, RiskExplainResult)
+        self.assertEqual(result.factor_directions, (("DOWN",),))
+
+    async def test_fallback_without_directions_adds_no_general_info(self) -> None:
+        # 방향을 모르는 ToolResult(공통 틀이 다시 만든 경우 등)면 일반 건강정보를 안 붙임: 낮춘 요인에 잘못 붙지 않게
+        result = await self.run_tool(latest(), {51: detail(51)}, disease="DIABETES")
+        plain = ToolResult(result.tool, result.status, result.facts, result.reason)
+        text = RiskExplainTool().fallback_text(plain)
+        self.assertNotIn("출처:", text)
+        self.assertNotIn(GENERAL_INFO_NOTICE, text)
+
+    async def test_fallback_same_kdca_sentence_only_once(self) -> None:
+        # 고혈압 체중, 흡연이 같은 "주요 위험요인으로는 ~" 문장을 두 번 넣던 것 (#566 팀장님 리뷰) → 이미 나온 문장은 빼고
+        factors = [
+            {"feature": "bmi", "direction": "UP", "years": 5},
+            {"feature": "smoking_current", "direction": "UP", "years": 1},
+        ]
+        body = detail(52, factors=factors, model_version="hypertension_risk:v3")
+        result = await self.run_tool(latest(), {52: body}, disease="HYPERTENSION")
+        text = RiskExplainTool().fallback_text(result)
+        self.assertEqual(text.count("주요 위험요인으로는"), 1)
+        self.assertIn("만성 고혈압의 직접 원인이라는 근거는 제한적입니다.", text)  # 흡연에만 있는 문장은 남김
 
     async def test_no_general_info_notice_without_general_info(self) -> None:
         # 당뇨 음주처럼 일반 건강정보가 없는 요인만 있으면 안내도 없음
