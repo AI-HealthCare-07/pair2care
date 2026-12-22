@@ -28,11 +28,22 @@ function change(name: string, value: WeekChange | undefined, unit = ''): string 
   return value.direction === 'SAME' ? `${prefix}같음` : `${prefix}${ARROW[value.direction]} ${num(value.difference)}${suffix}`
 }
 
+/** 평균 숫자 하나를 이번 주 평균 칸과 같은 반올림으로 (혈압, 혈당, 걸음은 정수, 그 밖은 소수 한 자리) */
+function averageNumber(type: RecordType, n: number): string {
+  return num(ROUND_TYPES.has(type.logType) ? Math.round(n) : n)
+}
+
+/** 그래프 아래 오늘 평균. 같은 카드의 이번 주 평균과 반올림을 맞춤 (12/22 QA, 122.7과 122가 섞여 보임) */
+export function averageText(type: RecordType, value: number, value2: number | null): string {
+  const main = value2 === null ? averageNumber(type, value) : `${averageNumber(type, value)}/${averageNumber(type, value2)}`
+  return `${main} ${type.unit}`
+}
+
 /** 이번 주 기록이 없으면 null (요약 줄을 숨김) */
 export function weekCells(type: RecordType, log: SummaryLog | undefined, today: string = todayKst()): WeekCell[] | null {
   if (!log) return null
   const isTotal = TOTAL_TYPES.has(type.logType) && log.total_value != null
-  const round = (n: number) => num(ROUND_TYPES.has(type.logType) ? Math.round(n) : n)
+  const round = (n: number) => averageNumber(type, n)
   const main =
     log.avg_value2 != null ? `${round(log.avg_value)}/${round(log.avg_value2)}` : round(isTotal ? log.total_value! : log.avg_value)
   const cells: WeekCell[] = [{ label: isTotal ? '이번 주 합계' : '이번 주 평균', lines: [`${main} ${type.unit}`] }]

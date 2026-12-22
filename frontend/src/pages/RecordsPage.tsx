@@ -23,7 +23,7 @@ import RiskTrendCard from '../components/record/RiskTrendCard'
 import WeeklySurveyCard from '../components/record/WeeklySurveyCard'
 import '../components/record/record.css'
 import { DEFAULT_RECORD_KIND, formatLogValue, isUnusualValue, recordTypeOf, type RecordType } from '../records/recordTypes'
-import { compareQuestion, weekCells } from '../records/weekSummary'
+import { averageText, compareQuestion, weekCells } from '../records/weekSummary'
 import { TODAY } from '../records/labels'
 import { dayPosition, isTodayKst, logTimeLabel, RECORD_CARD_ID, recentRange, seoulDate, unusualLogsByDay } from '../records/recordView'
 import Skeleton from '../components/common/Skeleton'
@@ -222,7 +222,7 @@ function RecordHistory({ type, logs, days, from, today }: { today: string; type:
     <>
       <RecordChart
         series={series}
-        todayAverage={average && formatLogValue(type, average.value, average.value2)}
+        todayAverage={average && averageText(type, average.value, average.value2 ?? null)}
         summary={`최근 2주 ${type.title} 기록 ${logs.length}개, 마지막 ${formatLogValue(type, last.value, last.value2)}`}
         unusualNote={
           unusual.size > 0
