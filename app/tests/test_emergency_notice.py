@@ -57,11 +57,16 @@ from app.services.emergency_notice import has_emergency_expression
         "갑자기 머리가 너무 아파",
         "머리가 터질 것 같아",
         "한쪽 눈이 안 보여",
+        "눈이 갑자기 안 보여",
         "눈앞이 캄캄해",
         "기절할 것 같아",
         "쓰러졌었어",
         "의식을 잃었어",
         "정신을 잃을 것 같아",
+        # 비유 말투지만 아프다는 말이 있으면 증상 (#580 지연 리뷰)
+        "머리가 터질 것 같이 아파",
+        "기절할 정도로 배가 아파",
+        "숨이 턱턱 막히게 돼",
     ],
 )
 def test_emergency_symptoms_are_found(text: str) -> None:
@@ -104,6 +109,8 @@ def test_emergency_symptoms_are_found(text: str) -> None:
         "가슴이 터질 것 같이 설레",
         "기절할 정도로 피곤해",
         "숨이 턱턱 막히는 날씨",
+        "팔다리에 힘이 생기는 운동 알려줘",
+        "턱걸이하고 팔이 아파",
     ],
 )
 def test_everyday_questions_are_not_flagged(text: str) -> None:
