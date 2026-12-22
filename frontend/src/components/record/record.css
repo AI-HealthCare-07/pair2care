@@ -156,6 +156,10 @@
 .checkup-photo-note { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--color-surface); border: 1px solid var(--color-line); color: var(--color-text); font-size: 15px; line-height: 1.5; word-break: keep-all; }
 .checkup-field--check .ui-field__input { border-color: var(--color-warn-line); background: var(--color-warn-bg); }
 .checkup-field--check .ui-field__note { color: var(--color-warn-text); }
+/* 확인 필요 칸 안의 "결과지와 같아요" 체크 (12/22). 글자는 화면 읽기에만, 누르는 자리는 44px */
+.checkup-same { position: relative; justify-content: center; gap: 0; width: 44px; height: 44px; }
+.checkup-same .ui-check__label { display: none; }
+.checkup-field--check .checkup-same .ui-check__box { border-color: var(--color-warn-text); }
 /* 화면 개선안 M03 (12/15) : 결과지 버튼 묶음, 확인 필요 요약, 직접 입력 구분 */
 .checkup-photo { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 16px; background: #eef1ff; border: 1px solid var(--color-line); }
 .checkup-photo__lead { margin: 0; font-size: 15px; font-weight: 700; color: var(--color-primary); word-break: keep-all; }
