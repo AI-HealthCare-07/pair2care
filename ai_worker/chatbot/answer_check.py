@@ -23,6 +23,13 @@ _INTERNAL_RE: Final = re.compile(
     r"(?<![A-Za-z])facts?(?![A-Za-z])|(?<![A-Za-z0-9_])[a-z]+(?:_[a-z]+)+(?![A-Za-z0-9_])", re.I
 )
 RISK_TOOL: Final = "risk_explain"
+# 한국어 답에 잘못 섞인 영어, 키릴, 일본어, 한자 (12/22 운영 "또는 이completed 이완기 90 이상")
+FOREIGN_WORD: Final = "외국어"
+_FOREIGN_RE: Final = re.compile(r"[A-Za-z]{2,}|[Ѐ-ӿぁ-ヿ一-鿿]+")
+# facts나 질문에 없어도 써도 되는 단위와 이름 (소문자로 비교. "hba"는 HbA1c)
+_KNOWN_FOREIGN: Final = frozenset(
+    ("mmhg", "mg", "dl", "kg", "cm", "ml", "km", "kcal", "bmi", "hba", "ldl", "hdl", "ai", "pair", "care")
+)
 
 # 숫자 + (천, 만) + 뒤에 붙은 글자. 소수, 쉼표 허용
 _NUMBER = re.compile(r"(?<![\d.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(천|만)?\s*([가-힣%a-zA-Z]*)")
@@ -112,6 +119,13 @@ def forbidden_hits(answer: str, tool_names: Iterable[str], tool_phrases: Iterabl
     if _INTERNAL_RE.search(answer):
         hits.add(INTERNAL_WORD)  # 걸린 단어 대신 "내부 말"만 기록
     return sorted(hits)
+
+
+def has_unknown_foreign(answer: str, facts_list: Iterable[dict[str, Any]], question: str) -> bool:
+    """단위도 아니고 facts(음식, 짝꿍 이름 등)나 질문에도 없는 외국어가 답에 있는지."""
+    sources = [question, *(value for facts in facts_list for value in _walk(facts) if isinstance(value, str))]
+    known = _KNOWN_FOREIGN | {word.lower() for source in sources for word in _FOREIGN_RE.findall(source)}
+    return any(word.lower() not in known for word in _FOREIGN_RE.findall(answer))
 
 
 def is_bad_shape(answer: str | None) -> bool:

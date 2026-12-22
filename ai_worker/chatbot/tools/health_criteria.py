@@ -9,6 +9,7 @@
 from typing import ClassVar, Final, Literal
 
 from ai_worker.chatbot.tool_base import TOOLS, ToolArgs, ToolContext, ToolResult
+from app.services.prediction.display_text import CHECKUP_ADVICE
 
 Measure = Literal["blood_pressure", "fasting_glucose", "hba1c"]
 
@@ -50,6 +51,9 @@ CRITERIA: Final[dict[str, tuple[str, str, list[tuple[str, str]]]]] = {
     ),
 }
 NOTE: Final = "한 번 잰 값으로 정하지 않고 여러 번 잰 값과 의료진 확인이 필요해요"
+# "높으면 병원 가야 해?"에 답할 말. 결과 화면 검진 안내와 같은 문구, 같은 시작점(전단계부터)
+VISIT_ADVICE: Final = f"전단계 범위부터는 {CHECKUP_ADVICE}"
+SEVERE_BP_ADVICE: Final = "매우 높음 범위면 가능한 빨리 진료를 받아 보세요"
 
 
 class HealthCriteriaArgs(ToolArgs):
@@ -60,10 +64,11 @@ class HealthCriteriaTool:
     name: ClassVar[str] = "health_criteria"
     description: ClassVar[str] = (
         "혈압, 공복혈당, 당화혈색소의 공식 기준 구간(정상, 전단계 등)을 돌려줘요. 내 기록은 읽지 않아요. "
-        "예 : '고혈압 기준이 뭐야?', '정상 혈압은 얼마야?', '공복혈당 정상 범위가 어떻게 돼?', '당화혈색소 몇부터 당뇨야?' "
+        "예 : '고혈압 기준이 뭐야?', '정상 혈압은 얼마야?', '공복혈당 정상 범위가 어떻게 돼?', '당화혈색소 몇부터 당뇨야?', "
+        "'혈압 높으면 병원 가야 해?', '혈당 높으면 병원 가야 하는 거야?' "
         "내 기록이나 검진 값이 어느 구간인지는 record_review나 risk_explain으로 가요. "
         "measure : blood_pressure 혈압, fasting_glucose 공복혈당, hba1c 당화혈색소. "
-        "돌려주는 값 : bands 구간 이름(band)과 범위(range), unit 단위, basis 출처, note 주의 문장. "
+        "돌려주는 값 : bands 구간 이름(band)과 범위(range), unit 단위, basis 출처, note 주의 문장, visit_advice 병원 확인 안내. "
         "bands에 없는 숫자, 병 이름, 약 얘기는 말하지 않고, 구간은 '~ 범위예요'처럼 말해요. note를 꼭 같이 말해요"
     )
     args_model: ClassVar[type[ToolArgs]] = HealthCriteriaArgs
@@ -78,6 +83,8 @@ class HealthCriteriaTool:
             "bands": [{"band": band, "range": range_text} for band, range_text in bands],
             "basis": BASIS,
             "note": NOTE,
+            "visit_advice": f"{VISIT_ADVICE}. {SEVERE_BP_ADVICE}" if args.measure == "blood_pressure" else VISIT_ADVICE,
+            "not_counted": [f"출처 : {BASIS}"],  # LLM이 빼먹지 않게 서버가 답 끝에 붙임
         }
         return ToolResult(self.name, "ok", facts)
 
