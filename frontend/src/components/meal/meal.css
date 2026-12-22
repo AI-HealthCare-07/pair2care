@@ -253,9 +253,10 @@
 .meal-photo {
   display: block;
   width: 100%;
-  aspect-ratio: 327 / 190;
+  aspect-ratio: 4 / 3;
   border-radius: 16px;
-  object-fit: cover;
+  object-fit: contain; /* AI는 사진 전체를 봄. 잘라 보여 주면 가운데만 본 것처럼 오해함 (12/22 QA) */
+  background: #dfe1f4;
 }
 
 .meal-photo--empty {
@@ -264,7 +265,6 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: #dfe1f4;
   color: var(--color-muted);
   font-size: 14px;
 }

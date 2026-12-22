@@ -222,7 +222,12 @@ export default function MealPickPage() {
         {meal.status === 'COMPLETED' && (
           <>
             <h2 className="meal-section">사진과 가장 비슷한 음식을 골라 주세요</h2>
-            <p className="meal-section__desc">AI가 고른 후보예요. 가능성 높은 순서예요. 맞는 걸 눌러 주세요.</p>
+            {/* 27가지 = 분류 모델이 아는 음식 수 (api.md 10장). 모델에 음식을 더하면 같이 고침 */}
+            <p className="meal-section__desc">
+              AI가 고른 후보예요. 가능성 높은 순서예요.
+              <br />
+              AI는 27가지 음식을 알아봐요.{!searchMissing && ' 맞는 게 없으면 직접 검색해 주세요.'}
+            </p>
           </>
         )}
 
