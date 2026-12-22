@@ -4,6 +4,8 @@ import StartPage from './pages/StartPage'
 import ChatPage from './pages/ChatPage'
 import SignupPage from './pages/SignupPage'
 import LoginPage from './pages/LoginPage'
+import PasswordResetPage from './pages/PasswordResetPage'
+import PasswordChangePage from './pages/PasswordChangePage'
 import SurveyPage from './pages/SurveyPage'
 import WeeklyRecordPage from './pages/WeeklyRecordPage'
 import PredictionPage from './pages/PredictionPage'
@@ -48,6 +50,7 @@ export const router = createBrowserRouter([
           { path: '/', element: <StartPage /> },
           { path: '/signup', element: <SignupPage /> },
           { path: '/login', element: <LoginPage /> },
+          { path: '/password-reset', element: <PasswordResetPage /> },   // S-05 비밀번호 찾기 (api.md 2-7)
         ],
       },
       {
@@ -58,6 +61,7 @@ export const router = createBrowserRouter([
           { path: '/survey/weekly', element: <SurveyPage kind="WEEKLY" /> },   // S-11 주간 재설문 (기록 탭 카드에서, 하단 탭 없음)
           { path: '/survey/weekly/records', element: <WeeklyRecordPage /> },   // S-11 뒷부분 주간 기록 6종 → S-09
           { path: '/prediction', element: <PredictionPage /> },   // S-09 예측 결과 (설문 저장 뒤, 하단 탭 없음)
+          { path: '/my/password', element: <PasswordChangePage /> },   // 비밀번호 변경 (마이에서, api.md 2-5, 하단 탭 없음)
           { path: '/checkup', element: <CheckupPage /> },   // S-07 검진 수치 입력 (?focus=칸 이름, 하단 탭 없음)
           { path: '/challenges/new', element: <ChallengeCreatePage /> },   // S-14 챌린지 만들기 (M06, 하단 탭 없음)
           { path: '/games/:gameId?', element: <GamesPage /> },   // S-28 미니게임 (홈에서 들어감, 하단 탭 없음)

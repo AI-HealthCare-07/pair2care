@@ -17,7 +17,6 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const { reload } = useAuth()
-  const [forgotOpen, setForgotOpen] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -54,18 +53,10 @@ export default function LoginPage() {
             {loading ? '로그인하고 있어요' : '로그인'}
           </Button>
           <div className="auth__links auth__links--spread">
-            {/* 비밀번호 찾기(S-05, P2) 화면이 생기기 전까지는 404 대신 준비 중 안내 */}
-            <button type="button" className="auth__link-button" aria-expanded={forgotOpen} onClick={() => setForgotOpen(true)}>
-              비밀번호를 잊으셨나요?
-            </button>
+            <Link to="/password-reset">비밀번호를 잊으셨나요?</Link>
             <span aria-hidden="true">|</span>
             <Link to="/signup">회원가입</Link>
           </div>
-          {forgotOpen && (
-            <p className="auth__note" role="status">
-              비밀번호 찾기는 준비 중이에요. 운영진에게 문의해 주세요.
-            </p>
-          )}
         </>
       }
     >
