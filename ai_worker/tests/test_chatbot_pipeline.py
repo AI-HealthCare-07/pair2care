@@ -353,6 +353,13 @@ class AnswerCheckTests(TestCase):
         assert not has_unknown_foreign("128/82mmHg, 126mg/dL, 520kcal, HbA1c 6.5%, BMI", facts, "기준 알려 줘")
         assert not has_unknown_foreign("bbq치킨을 minji님과 드셨어요", facts, "뭐 먹었어?")
         assert not has_unknown_foreign("DASH 식단은 기록에 없어요", facts, "dash 식단 먹었어?")
+        # 한자와 가나가 붙은 질문에서 한자만 답에 써도 통과 (#593 CodeRabbit)
+        assert not has_unknown_foreign("高血圧은 관리가 필요해요", facts, "高血圧が心配")
+
+    def test_unknown_foreign_covers_other_scripts(self) -> None:
+        for word in ("εντάξει", "хорошо", "علم", "ठीक", "สวัสดี", "Ｈｅｌｌｏ"):
+            with self.subTest(word=word):
+                assert has_unknown_foreign(f"혈압은 {word} 정상이에요", [], "혈압 어때?")
 
     def test_index_name_allowed_when_risk_and_daily_action_together(self) -> None:
         # 두 Tool을 같이 부르면 금지어가 합쳐짐 → daily_action 금지어에 화면 이름이 있으면 정상 답도 막힘 (#411 CodeRabbit)

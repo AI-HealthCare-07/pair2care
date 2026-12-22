@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from ai_worker.chatbot.answer_check import allowed_numbers, forbidden_hits, is_bad_shape, unknown_numbers
+from ai_worker.chatbot.answer_check import allowed_numbers, forbidden_hits, unknown_numbers
 from ai_worker.chatbot.intent import classify_intent, is_medical
 from ai_worker.chatbot.llm import INTENT_PROMPT
 from ai_worker.chatbot.tool_base import ToolContext
@@ -109,9 +109,10 @@ async def test_fallback_passes_answer_check(measure: str) -> None:
     text = tool.fallback_text(result)
 
     assert "출처 : 질병관리청" in text and result.facts["note"] in text
+    # LLM 답이 막혀도 병원 확인 안내는 나가야 함 (#593 CodeRabbit). 기본 문장은 300자 확인(OUT-1)을 다시 안 거침
+    assert result.facts["visit_advice"] in text
     assert unknown_numbers(text, allowed_numbers([result.facts])) == []
     assert forbidden_hits(text, [tool.name], tool.forbidden_phrases) == []
-    assert not is_bad_shape(text)
 
 
 @pytest.mark.parametrize("raw", [{}, {"measure": "weight"}, {"measure": "hba1c", "user_id": 1}])

@@ -23,9 +23,18 @@ _INTERNAL_RE: Final = re.compile(
     r"(?<![A-Za-z])facts?(?![A-Za-z])|(?<![A-Za-z0-9_])[a-z]+(?:_[a-z]+)+(?![A-Za-z0-9_])", re.I
 )
 RISK_TOOL: Final = "risk_explain"
-# 한국어 답에 잘못 섞인 영어, 키릴, 일본어, 한자 (12/22 운영 "또는 이completed 이완기 90 이상")
+# 한국어 답에 잘못 섞인 외국어 (12/22 운영 "또는 이completed 이완기 90 이상")
 FOREIGN_WORD: Final = "외국어"
-_FOREIGN_RE: Final = re.compile(r"[A-Za-z]{2,}|[Ѐ-ӿぁ-ヿ一-鿿]+")
+# 글자 종류마다 따로 끊음 : 질문 "高血圧が心配"의 高血圧을 답에 써도 막지 않게 (#593 CodeRabbit)
+_FOREIGN_RE: Final = re.compile(
+    r"[A-Za-z]{2,}"
+    r"|[\u0370-\u03ff]+"  # 그리스어
+    r"|[\u0400-\u04ff]+"  # 키릴
+    r"|[\u0590-\u0e7f]+"  # 히브리어, 아랍어, 힌디어 등 인도 문자, 태국어
+    r"|[\u3041-\u30ff]+"  # 일본어 가나
+    r"|[\u4e00-\u9fff]+"  # 한자
+    r"|[\uff21-\uff3a\uff41-\uff5a]+"  # 전각 영문
+)
 # facts나 질문에 없어도 써도 되는 단위와 이름 (소문자로 비교. "hba"는 HbA1c)
 _KNOWN_FOREIGN: Final = frozenset(
     ("mmhg", "mg", "dl", "kg", "cm", "ml", "km", "kcal", "bmi", "hba", "ldl", "hdl", "ai", "pair", "care")

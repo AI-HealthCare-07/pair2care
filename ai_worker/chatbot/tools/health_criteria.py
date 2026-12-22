@@ -92,7 +92,10 @@ class HealthCriteriaTool:
         """답 확인에 걸렸을 때. facts 값만 이어 붙임 (숫자 대조에 다시 걸리지 않게)."""
         facts = result.facts
         bands = ", ".join(f"{b['band']} {b['range']}" for b in facts["bands"])
-        return f"{facts['measure']} 기준({facts['unit']})은 {bands}예요. {facts['note']}. 출처 : {facts['basis']}"
+        return (
+            f"{facts['measure']} 기준({facts['unit']})은 {bands}예요. "
+            f"{facts['visit_advice']}. {facts['note']}. 출처 : {facts['basis']}"
+        )
 
 
 TOOLS[HealthCriteriaTool.name] = HealthCriteriaTool()
