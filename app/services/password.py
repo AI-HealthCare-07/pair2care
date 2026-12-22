@@ -17,6 +17,7 @@ from app.repositories.user_repository import UserRepository
 from app.services.auth import LOGIN_FAIL_KEY_PREFIX
 from app.services.events import redis_client
 from app.services.mail import send_mail
+from app.services.password_email import password_html
 
 KEY_PREFIX: Final = "password_reset:"  # password_reset:code|tries|wait|daily:<이메일>
 CODE_TTL_SECONDS: Final = 10 * 60
@@ -48,7 +49,7 @@ def _key(kind: str, email: str) -> str:
 async def send_code_mail(to: str, code: str) -> None:
     """응답 뒤 BackgroundTasks로 보냄. 실패해도 사용자에게 알리지 않음 (가입 여부 비노출). 1분 뒤 다시 요청할 수 있음."""
     try:
-        await send_mail(to, MAIL_SUBJECT.format(code=code), MAIL_BODY.format(code=code))
+        await send_mail(to, MAIL_SUBJECT.format(code=code), MAIL_BODY.format(code=code), html=password_html(code))
     except Exception as error:  # noqa: BLE001 - 응답은 이미 나갔음 (짝꿍 초대 메일과 같음)
         default_logger.warning("인증번호 메일 실패 : %s", type(error).__name__)
 
