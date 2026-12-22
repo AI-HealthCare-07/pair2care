@@ -496,33 +496,75 @@
   color: var(--color-muted);
 }
 
-/* 직접 검색 */
-.meal-link {
-  display: block;
-  margin: 16px 0 0;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: var(--color-primary);
+/* 직접 검색 (12/22 다시 다듬음) */
+.meal-find {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  margin: 12px 0 0;
+  padding: 10px 16px 10px 12px;
+  border: 1px solid #c9d0fa;
+  border-radius: 12px;
+  background: var(--meal-select-bg);
+  color: var(--color-text);
   font: inherit;
-  font-size: 15px;
-  font-weight: 700;
+  text-align: left;
   cursor: pointer;
 }
 
+.meal-find__icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--color-primary);
+}
+
+.meal-find__text { display: grid; flex: 1; gap: 1px; min-width: 0; word-break: keep-all; }
+.meal-find__lead { font-size: 13px; color: var(--color-muted); }
+.meal-find__label { font-size: 16px; font-weight: 700; color: var(--color-primary); }
+
 .meal-search {
-  margin-top: 16px;
-  padding: 16px;
+  margin-top: 12px;
+  padding: 8px 16px 0;
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: 16px;
   background: #fff;
 }
 
-.meal-search__list {
-  max-height: 280px;
-  margin: 12px 0 0;
+.meal-search__head { display: flex; align-items: center; justify-content: space-between; }
+.meal-search__title { margin: 0; font-size: 17px; font-weight: 700; }
+
+.meal-search__close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -12px;
   padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.meal-search__field { margin-top: 4px; }
+.meal-search__field input::-webkit-search-cancel-button { display: none; } /* 돋보기 자리와 겹침 */
+.meal-search__glyph { display: grid; place-items: center; width: 40px; color: var(--color-muted); pointer-events: none; }
+.meal-search__count { margin: 16px 0 4px; font-size: 13px; color: var(--color-muted); }
+.meal-search__count strong { color: var(--color-primary); }
+
+.meal-search__list {
+  max-height: 312px; /* 6줄 */
+  margin: 0 -16px;
+  padding: 0 16px;
   overflow-y: auto;
+  border-radius: 0 0 16px 16px;
   list-style: none;
 }
 
@@ -532,9 +574,10 @@
   justify-content: space-between;
   gap: 12px;
   width: 100%;
-  padding: 12px 4px;
+  min-height: 52px;
+  padding: 8px 0;
   border: 0;
-  border-bottom: 1px solid var(--color-line);
+  border-top: 1px solid var(--color-line);
   background: none;
   color: inherit;
   font: inherit;
@@ -542,21 +585,16 @@
   cursor: pointer;
 }
 
-.meal-search__name {
-  font-size: 15px;
-  font-weight: 500;
+.meal-search__name { font-size: 16px; font-weight: 500; word-break: keep-all; }
+.meal-search__detail { flex-shrink: 0; font-size: 13px; color: var(--color-muted); }
+
+@media (hover: hover) {
+  .meal-search__item:hover .meal-search__name { color: var(--color-primary); }
 }
 
-.meal-search__detail {
-  flex-shrink: 0;
-  font-size: 13px;
-  color: var(--color-muted);
-}
-
-.meal-search .meal-retry {
-  display: block;
-  margin: 12px 0 0;
-}
+.meal-search__empty { padding: 28px 0 32px; text-align: center; }
+.meal-search__empty-title { margin: 0; font-size: 16px; font-weight: 700; }
+.meal-search__empty-desc { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--color-muted); }
 
 /* 인분 칩 */
 .meal-chips {

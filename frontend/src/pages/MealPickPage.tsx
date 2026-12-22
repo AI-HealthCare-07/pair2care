@@ -9,7 +9,7 @@ import { MealApiError, type MealDetail, type Portion } from '../api/meals'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import CandidateCard from '../components/meal/CandidateCard'
-import FoodSearch from '../components/meal/FoodSearch'
+import FoodSearch, { FoodSearchButton } from '../components/meal/FoodSearch'
 import MealPhoto from '../components/meal/MealPhoto'
 import { retryMessage, retryState } from '../components/meal/mealRetry'
 import MedicalNotice from '../components/common/MedicalNotice'
@@ -279,9 +279,11 @@ export default function MealPickPage() {
               {searchMissingText(candidates.length)}
             </p>
           ) : (
-            <button type="button" className="meal-link" onClick={() => setSearching(true)}>
-              {retry === 'PICKED' ? '다른 음식 고르기' : meal.status === 'FAILED' ? '직접 고르기' : '목록에 없어요 → 직접 검색하기'}
-            </button>
+            <FoodSearchButton
+              lead={meal.status === 'FAILED' ? undefined : '찾는 음식이 없나요?'}
+              label={retry === 'PICKED' ? '다른 음식 고르기' : meal.status === 'FAILED' ? '직접 고르기' : '직접 검색하기'}
+              onClick={() => setSearching(true)}
+            />
           ))}
 
         {/* 인분 + 저장 */}
