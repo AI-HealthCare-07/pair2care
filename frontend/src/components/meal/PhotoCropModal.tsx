@@ -96,7 +96,7 @@ export default function PhotoCropModal({ file, url, onDone, onClose }: Props) {
       aria-labelledby="meal-crop-title"
       onCancel={(event) => {
         event.preventDefault()
-        onClose()
+        if (!busy) onClose() // 자르는 중에 닫으면 닫힌 뒤에 올라감 (#587 현지 리뷰)
       }}
     >
       <div>
@@ -143,7 +143,7 @@ export default function PhotoCropModal({ file, url, onDone, onClose }: Props) {
         </p>
       )}
       <div className="meal-crop__actions">
-        <Button variant="secondary" onClick={onClose}>취소</Button>
+        <Button variant="secondary" onClick={onClose} disabled={busy}>취소</Button>
         <Button onClick={() => void handleDone()} loading={busy} disabled={!ready}>
           {full ? '사진 올리기' : '이 부분만 올리기'}
         </Button>
