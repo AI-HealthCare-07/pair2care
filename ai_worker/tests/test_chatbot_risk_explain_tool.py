@@ -121,11 +121,13 @@ def test_general_info_notice_has_no_forbidden_words() -> None:
         assert word not in GENERAL_INFO_NOTICE
 
 
-def test_general_info_only_where_kdca_has_a_sentence() -> None:
-    # 당뇨 음주: 질병관리청 음주, 당뇨병 페이지에 발생 위험 문장이 없음(당뇨 환자 관리만) → 안 붙임
-    assert general_info("DIABETES", "alcohol_frequency") is None
-    assert general_info("DIABETES", "alcohol_amount") is None
-    # 고혈압 음주는 있음, 가족력은 누구 것이든 같은 문장
+def test_general_info_by_factor_group() -> None:
+    # 당뇨 음주: 음주, 당뇨병 페이지에는 없고 "당뇨병전단계" 글에 있음. 근거가 없을 때는 챗봇이
+    # "질병관리청 일반 건강정보는 제공되지 않아서"라고 틀리게 말했음 (12/22 운영 확인)
+    alcohol = general_info("DIABETES", "alcohol_frequency")
+    assert alcohol is not None and "음주는 특히 유의할 당뇨병의 위험요소입니다" in alcohol["text"]
+    assert general_info("DIABETES", "alcohol_amount") == alcohol
+    # 음주는 횟수와 양이 같은 문장, 가족력은 누구 것이든 같은 문장
     assert general_info("HYPERTENSION", "alcohol_amount") == general_info("HYPERTENSION", "alcohol_frequency")
     assert general_info("HYPERTENSION", "mother_hypertension_history") == general_info(
         "HYPERTENSION", "sibling_hypertension_history"
@@ -226,9 +228,10 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         self.assertEqual(item["level_message"], "생활습관을 조금씩 바꿔 보면 좋아요")
         self.assertEqual((item["health_age"], item["health_age_compare"]), ("50대 수준", "실제 나이보다 높게 나왔어요"))
         # 요인은 화면처럼 최대 3개, years가 없으면 구간 없이 문장만.
-        # 질병관리청 일반 건강정보가 있는 요인만 general_info, general_info_source (당뇨 음주는 발생 위험 문장이 없어 없음)
+        # 요인마다 질병관리청 일반 건강정보(general_info)와 출처 이름(general_info_source)
         bmi, family = general_info("DIABETES", "bmi"), general_info("DIABETES", "father_diabetes_history")
-        assert bmi is not None and family is not None
+        alcohol = general_info("DIABETES", "alcohol_frequency")
+        assert bmi is not None and family is not None and alcohol is not None
         self.assertEqual(
             item["factors"],
             [
@@ -244,7 +247,11 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
                     "general_info": family["text"],
                     "general_info_source": family["title"],
                 },
-                {"text": "술 마시는 횟수가 평균보다 적어요"},
+                {
+                    "text": "술 마시는 횟수가 평균보다 적어요",
+                    "general_info": alcohol["text"],
+                    "general_info_source": alcohol["title"],
+                },
             ],
         )
         for key in ("change", "change_text", "checkup_lines", "checkup_advice"):
@@ -457,9 +464,10 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         self.assertIn("만성 고혈압의 직접 원인이라는 근거는 제한적입니다.", text)  # 흡연에만 있는 문장은 남김
 
     async def test_no_general_info_notice_without_general_info(self) -> None:
-        # 당뇨 음주처럼 일반 건강정보가 없는 요인만 있으면 안내도 없음
+        # 일반 건강정보가 없는 요인만 있으면 안내도 없음 (지금은 모든 요인에 근거가 있어서 없는 경우를 만들어 봄)
         alcohol = [{"feature": "alcohol_frequency", "direction": "UP", "years": None}]
-        result = await self.run_tool(latest(), {51: detail(51, factors=alcohol)}, disease="DIABETES")
+        with patch(f"{MODULE}.general_info", return_value=None):
+            result = await self.run_tool(latest(), {51: detail(51, factors=alcohol)}, disease="DIABETES")
         text = RiskExplainTool().fallback_text(result)
         self.assertNotIn(GENERAL_INFO_NOTICE, text)
 

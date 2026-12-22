@@ -18,6 +18,12 @@
     "text": "흡연은 스트레스 호르몬과 염증 및 산화 스트레스 등을 높여 인슐린 저항성을 초래하며, 당뇨병 발생 위험을 높입니다."
   },
   {
+    "id": "DIABETES.alcohol",
+    "title": "질병관리청 국가건강정보포털 당뇨병전단계",
+    "url": "https://health.kdca.go.kr/healthinfo/biz/health/ntcnInfo/healthSourc/thtimtCntnts/thtimtCntntsView.do?thtimt_cntnts_sn=41",
+    "text": "허리둘레(체중), 흡연, 음주는 특히 유의할 당뇨병의 위험요소입니다."
+  },
+  {
     "id": "HYPERTENSION.bmi",
     "title": "질병관리청 국가건강정보포털 고혈압",
     "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6765",
