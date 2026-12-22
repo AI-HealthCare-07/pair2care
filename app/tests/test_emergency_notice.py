@@ -129,6 +129,9 @@ def test_everyday_questions_are_not_flagged(text: str) -> None:
         ("혈당이 40이야", "glucose_low"),
         ("공복혈당 65 나왔어", "glucose_low"),
         ("식후 혈당이 320mg/dL이야", "glucose_high"),
+        # 숫자 바로 뒤 마침표 (#586 지연 리뷰)
+        ("혈당이 40. 어떻게 해?", "glucose_low"),
+        ("혈당 320.", "glucose_high"),
     ],
 )
 def test_danger_numbers_get_record_card_text(text: str, kind: str) -> None:
@@ -162,6 +165,7 @@ def test_danger_numbers_get_record_card_text(text: str, kind: str) -> None:
         "혈당 30프로 줄이려면?",
         "혈당 10초 만에 재는 법",
         "혈당 300부터 위험해?",
+        "혈당 10.5%",  # 소수점은 혈당 값이 아님 (당화혈색소 등)
     ],
 )
 def test_usual_numbers_get_no_notice(text: str) -> None:
