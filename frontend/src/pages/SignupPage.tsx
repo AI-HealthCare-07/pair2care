@@ -27,7 +27,7 @@ const TERMS: { key: Agreement; label: string; required: boolean }[] = [
   { key: 'PRIVACY', label: '(필수) 개인정보 수집 및 이용', required: true },
   { key: 'SENSITIVE_HEALTH', label: '(필수) 건강정보(민감정보) 처리', required: true },
   // 기본 해제, 안 해도 가입됨. 마이에서 켜고 끌 수 있음 (2-6, docs/feedback-loop.md)
-  { key: 'MODEL_IMPROVEMENT', label: '(선택) 예측 모델 개선에 내 데이터 활용', required: false },
+  { key: 'MODEL_IMPROVEMENT', label: '(선택) 예측 모델과 식단 사진 분류 개선에 내 데이터 활용', required: false },
 ]
 const NONE_AGREED: Record<Agreement, boolean> = { TERMS: false, PRIVACY: false, SENSITIVE_HEALTH: false, MODEL_IMPROVEMENT: false }
 
