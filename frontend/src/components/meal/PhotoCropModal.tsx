@@ -36,7 +36,10 @@ export default function PhotoCropModal({ file, url, onDone, onClose }: Props) {
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current
-    if (dialog && !dialog.open) dialog.showModal()
+    if (dialog && !dialog.open) {
+      dialog.showModal()
+      dialog.focus() // useConfirm과 같은 이유
+    }
     return () => dialog?.close()
   }, [])
 
@@ -93,6 +96,7 @@ export default function PhotoCropModal({ file, url, onDone, onClose }: Props) {
     <dialog
       ref={dialogRef}
       className="meal-crop"
+      tabIndex={-1}
       aria-labelledby="meal-crop-title"
       onCancel={(event) => {
         event.preventDefault()

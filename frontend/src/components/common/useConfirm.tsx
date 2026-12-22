@@ -21,7 +21,9 @@ export function useConfirm() {
 
   useEffect(() => {
     const dialog = dialogRef.current
-    if (ask && dialog && !dialog.open) dialog.showModal()
+    if (!ask || !dialog || dialog.open) return
+    dialog.showModal()
+    dialog.focus() // 버튼에 두면 아이폰이 손으로 열어도 포커스 테두리를 그려 취소가 두 겹으로 보임 (12/22 QA)
   }, [ask])
 
   const open = useCallback((next: Ask) => new Promise<boolean>((resolve) => setAsk({ ...next, resolve })), [])
@@ -43,6 +45,7 @@ export function useConfirm() {
     <dialog
       ref={dialogRef}
       className="ui-confirm"
+      tabIndex={-1}
       aria-labelledby="ui-confirm-message"
       onCancel={(event) => {
         event.preventDefault()
@@ -54,7 +57,7 @@ export function useConfirm() {
         {detail && <span className="ui-confirm__detail">{detail}</span>}
       </p>
       <div className="ui-confirm__actions">
-        <Button variant="secondary" onClick={() => close(false)} autoFocus>
+        <Button variant="secondary" onClick={() => close(false)}>
           {ask.cancelLabel ?? '취소'}
         </Button>
         <Button onClick={() => close(true)}>{ask.confirmLabel ?? '확인'}</Button>
