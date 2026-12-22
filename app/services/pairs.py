@@ -17,6 +17,7 @@ from app.models.pairs import PairStatus
 from app.models.users import User
 from app.repositories.pair_repository import PairRepository, is_pair_key_conflict
 from app.services.health_log_rules import KST
+from app.services.invite_email import invite_html
 from app.services.mail import send_mail
 from app.services.meal_feedback_rules import as_kst
 from app.services.pair_challenge_exit import leave_pair_challenges
@@ -85,7 +86,7 @@ def kst_day_start(now: datetime) -> datetime:
 
 
 def one_line(text: str) -> str:
-    """메일 제목용: 줄바꿈·연속 공백을 공백 하나로 (헤더에 줄바꿈이 있으면 메시지를 만들 수 없음). 닉네임은 길이만 검사함."""
+    """메일에 넣을 닉네임용: 줄바꿈·연속 공백을 공백 하나로 (헤더에 줄바꿈이 있으면 메시지를 만들 수 없음). 닉네임은 길이만 검사함."""
     return " ".join(text.split())
 
 
@@ -101,11 +102,13 @@ def confirmed_invitee(found: dict[str, Any] | None, locked: dict[int, dict[str, 
 
 async def send_invite_mail(to: str, nickname: str, url: str, pair_id: int) -> None:
     """응답 뒤 BackgroundTasks로 보냄. 어떤 예외든 여기서 잡음 (주소·토큰은 로그에 안 남김, send_mail이 가린 주소만)."""
+    name = one_line(nickname)
     try:
         await send_mail(
             to=to,
-            subject=INVITE_MAIL_SUBJECT.format(nickname=one_line(nickname)),
-            body=INVITE_MAIL_BODY.format(nickname=nickname, url=url),
+            subject=INVITE_MAIL_SUBJECT.format(nickname=name),
+            body=INVITE_MAIL_BODY.format(nickname=name, url=url),
+            html=invite_html(name, url),
         )
     except Exception as error:  # noqa: BLE001 - 응답은 이미 나갔고, 실패를 보낸 사람에게 알리지 않음 (가입 여부 비노출)
         logger.warning("짝꿍 초대 메일 실패 : pair_id=%s %s", pair_id, type(error).__name__)

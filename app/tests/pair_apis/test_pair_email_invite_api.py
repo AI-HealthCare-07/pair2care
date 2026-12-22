@@ -195,7 +195,7 @@ class TestPairEmailInviteAPI(TestCase):
                     assert "fail-to@example.com" not in text and token not in text
 
     async def test_mail_subject_folds_line_breaks_in_nickname(self) -> None:
-        """닉네임에 줄바꿈이 있어도 제목은 한 줄(공백으로)이라 메일이 실제 발송 단계까지 감. 본문 문구는 그대로.
+        """닉네임에 줄바꿈이 있어도 제목은 한 줄(공백으로)이라 메일이 실제 발송 단계까지 감. 글자 본문과 HTML 본문이 같이 들어감.
 
         공통 메일 모듈의 메시지 만들기까지 실제로 돌리고 SMTP 연결(_send_once)만 막음 (실제 발송 없음).
         """
@@ -218,7 +218,12 @@ class TestPairEmailInviteAPI(TestCase):
         assert "\n" not in subject and "\r" not in subject
         assert "민 준님이 짝꿍 초대를 보냈어요" in subject
         assert message["To"] == "fold-to@example.com"
-        assert f"{TEST_FRONTEND_BASE_URL}/invite#t=" in message.get_content()
+        assert message.get_content_type() == "multipart/alternative"
+        plain = message.get_body(("plain",)).get_content()
+        html = message.get_body(("html",)).get_content()
+        url = next(line for line in plain.splitlines() if line.startswith(f"{TEST_FRONTEND_BASE_URL}/invite#t="))
+        assert html.count(f'href="{url}"') == 2  # 버튼과 복사용 주소가 글자 본문의 링크와 같음
+        assert "민 준</span>님이" in html and "민 준님이" in plain
 
     async def test_invitee_changed_before_lock_gets_no_invite(self) -> None:
         """대상 조회 뒤 잠금 전에 대상이 비활성·이메일 변경·삭제되면 미가입과 똑같이: 201·같은 키, 대상 null, 입력한 주소로 메일."""
