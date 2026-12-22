@@ -25,7 +25,7 @@
   gap: 16px;
 }
 
-/* 넓은 화면(노트북으로 라벨 달 때)은 앱 폭(375px) 틀을 풀고 2열 (12/17) */
+/* 넓은 화면(노트북으로 라벨 달 때)은 앱 폭(--app-width) 틀을 풀고 2열 (12/17) */
 @media (min-width: 900px) {
   .meal-screen.admin-screen {
     max-width: 960px;

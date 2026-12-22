@@ -2,7 +2,7 @@
    가입(M01)·로그인(M14) 화면. 수치는 Figma 기준, 색은 index.css 토큰 */
 
 .auth { min-height: 100dvh; background: var(--color-bg); }
-.auth__form { display: flex; flex-direction: column; max-width: 480px; margin: 0 auto; }
+.auth__form { display: flex; flex-direction: column; max-width: var(--app-width); margin: 0 auto; }
 
 .auth__content { display: flex; flex-direction: column; gap: 20px; padding: 24px; }
 
@@ -77,5 +77,5 @@
 .terms-modal__body:focus { outline: none; }
 .terms-modal__body:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 
-.terms-screen { max-width: 375px; min-height: 100dvh; margin: 0 auto; background: var(--color-surface); }
+.terms-screen { max-width: var(--app-width); min-height: 100dvh; margin: 0 auto; background: var(--color-surface); }
 .terms-screen__body { padding: 16px 20px 40px; }

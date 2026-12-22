@@ -233,7 +233,7 @@
 /* ───── 의료 안내 (C-01) ───── */
 /* ═════════ S-22·S-23 (하단 탭 없는 전체 화면) ═════════ */
 .meal-screen {
-  max-width: 375px;
+  max-width: var(--app-width);
   min-height: 100vh;
   margin: 0 auto;
   color: var(--color-text);
