@@ -17,7 +17,7 @@ class PushSubscriptionService:
         self.repository = repository
 
     def vapid_public_key(self) -> str:
-        # 서버 .env에 키가 없으면 구독을 만들 수 없으니 503 → 화면은 "준비 중" 안내
+        # 서버 .env에 키가 없으면 구독을 만들 수 없으니 503
         if not config.VAPID_PUBLIC_KEY:
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=VAPID_NOT_READY_DETAIL)
         return config.VAPID_PUBLIC_KEY
