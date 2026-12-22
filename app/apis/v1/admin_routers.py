@@ -1,8 +1,11 @@
-"""14장 백오피스 API (api.md 14-0~14-10). 14-0 요약은 세 역할 모두, 삭제 요청과 회원, 관리자 현황은 총괄만, 나머지는 총괄, 운영 관리자만 (일반 회원은 403)."""
+"""14장 백오피스 API (api.md 14-0~14-12). 14-0 요약은 세 역할 모두, 삭제 요청과 회원, 관리자 현황은 총괄만, 나머지는 총괄, 운영 관리자만 (일반 회원은 403)."""
 
+from collections.abc import Callable, Coroutine
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 
 from app.dependencies.security import get_any_admin, get_operator, get_super_admin
 from app.dtos.admin import (
@@ -11,6 +14,8 @@ from app.dtos.admin import (
     MealLabelRequest,
     MemberListQuery,
     MemberSearchRequest,
+    RoleChangeRequest,
+    RoleEventQuery,
 )
 from app.models.users import AdminRole, User
 from app.services.account_deletion import AccountDeletionService
@@ -18,8 +23,26 @@ from app.services.admin_foods import AdminFoodService
 from app.services.admin_managers import AdminManagerService
 from app.services.admin_meals import AdminMealService
 from app.services.admin_members import AdminMemberService
+from app.services.admin_roles import AdminRoleService
 
-admin_router = APIRouter(prefix="/admin", tags=["admin"])
+
+class HideInputRoute(APIRoute):
+    """입력 검사 실패(422) 응답에서 보낸 값을 뺌. FastAPI 기본은 본문을 그대로 돌려줘서 14-11의 비밀번호가 섞임."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def hide_input(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except RequestValidationError as error:
+                fields = ("type", "loc", "msg")
+                raise RequestValidationError([{key: e[key] for key in fields} for e in error.errors()]) from None
+
+        return hide_input
+
+
+admin_router = APIRouter(prefix="/admin", tags=["admin"], route_class=HideInputRoute)
 
 
 def no_store(response: Response) -> None:
@@ -149,3 +172,24 @@ async def list_managers(
 ) -> dict[str, Any]:
     """14-10 관리자 목록과 역할별 인원."""
     return await service.list_managers(role, cursor)
+
+
+@admin_router.patch("/members/{member_id}/admin-role", dependencies=[Depends(no_store)])
+async def change_admin_role(
+    member_id: Annotated[int, Path(ge=1)],
+    data: RoleChangeRequest,
+    admin: Annotated[User, Depends(get_super_admin)],
+    service: Annotated[AdminRoleService, Depends(AdminRoleService)],
+) -> dict[str, Any]:
+    """14-11 관리자 지정, 변경, 회수. 총괄 본인 비밀번호를 다시 받음."""
+    return await service.change_role(member_id, data, admin)
+
+
+@admin_router.get("/manager-role-events", dependencies=[Depends(no_store)])
+async def list_role_events(
+    _admin: Annotated[User, Depends(get_super_admin)],
+    query: Annotated[RoleEventQuery, Query()],
+    service: Annotated[AdminRoleService, Depends(AdminRoleService)],
+) -> dict[str, Any]:
+    """14-12 관리자 역할 변경 이력."""
+    return await service.list_events(query)

@@ -1,18 +1,19 @@
 // frontend/src/pages/AdminDeletionsPage.tsx
-// 백오피스 계정 삭제 요청 (api.md 14-5, 14-6, 12/22). 총괄만 (서버가 403이면 홈으로)
+// 백오피스 계정 삭제 요청 (api.md 14-5, 14-6, 12/22). 총괄만 (서버가 403이면 대시보드로)
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { DeletionRequest } from '../api/admin'
 import { adminApi } from '../api/adminApi'
-import { MealApiError } from '../api/meals'
 import TopBar from '../components/common/TopBar'
 import AdminTabs from '../components/admin/AdminTabs'
 import DeletionRequestCard from '../components/admin/DeletionRequestCard'
+import { useAdminError } from '../components/admin/useAdminError'
 import '../components/meal/meal.css'
 import '../components/admin/admin.css'
 
 export default function AdminDeletionsPage() {
   const navigate = useNavigate()
+  const toMessage = useAdminError()
   const { hash } = useLocation()
   const [items, setItems] = useState<DeletionRequest[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -25,11 +26,10 @@ export default function AdminDeletionsPage() {
           setError(null)
         },
         (err: unknown) => {
-          if (err instanceof MealApiError && err.status === 403) navigate('/home', { replace: true }) // 관리자 화면이 있다는 것도 안 알림
-          else setError(err instanceof MealApiError ? err.message : '요청을 불러오지 못했어요.')
+          setError(toMessage(err, '요청을 불러오지 못했어요.'))
         },
       ),
-    [navigate],
+    [toMessage],
   )
 
   useEffect(() => {

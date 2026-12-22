@@ -37,7 +37,7 @@
 | 숫자 | decimal 컬럼(체중·허리둘레·기록 값)은 JSON number로 주고받음 (소수 둘째 자리까지) |
 | 목록 | `?limit=20&cursor=<마지막 id>` 커서 방식, 최신순. 응답 `{ "items": [...], "next_cursor": 123 \| null }` |
 | 에러 | 기존 코드처럼 FastAPI 기본 형식 `{ "detail": "한국어 메시지" }`. 입력 검사 실패는 FastAPI 기본 422 (`detail`이 배열)<br>**프론트가 종류로 갈라 처리해야 하는 에러에만** `code`를 붙임: `{ "detail": "한국어 메시지", "code": "SURVEY_VERSION_MISMATCH" }` → 프론트는 문구 글자가 아니라 `code`로 분기 (문구는 바뀔 수 있음)<br>구현: `app/core/exceptions.py`의 `AppError` + 전용 핸들러 (`HTTPException(detail={...})`는 `detail`이 한 번 더 감싸져서 쓰지 않음). `code` 목록은 아래 표와 `ErrorCode`를 같이 고침 |
-| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 422 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 422 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 422 (2-1, `field: consents`) · `TERMS_VERSION_MISMATCH` 409 (2-1, 2-6 공통, 약관 버전이 서버와 다름 → 새로고침) · `CRISIS_TITLE_SHARED` 422 (8-7, 함께하는 챌린지 제목에 위기 표현 → 같은 높이의 `crisis_notice`로 109 카드, REQ-NFR-015) · `PAIR_STATUS_CHANGED` 409 (8-6, 화면에서 본 상태와 지금 상태가 다름 → 목록 다시 불러오기, #306), `CHAT_DAILY_LIMIT` 429 (13-1, 챗봇 하루 질문 수 [제안]), `CHECKUP_OCR_DAILY_LIMIT` 429 (4-6-1, 결과지 인식 하루 10번), `PAIR_INVITE_DAILY_LIMIT` 429 (8-2, 이메일 초대 하루 10번) · `MEAL_QUEUE_FAILED` 503 (10-1, 큐 등록 실패, 같은 높이에 `meal_id` → 10-4로 `FAILED`인지 본 뒤 10-6. 10-6도 같은 응답 예정. **[팀 리뷰 후 확정]** 이름) |
+| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 422 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 422 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 422 (2-1, `field: consents`) · `TERMS_VERSION_MISMATCH` 409 (2-1, 2-6 공통, 약관 버전이 서버와 다름 → 새로고침) · `CRISIS_TITLE_SHARED` 422 (8-7, 함께하는 챌린지 제목에 위기 표현 → 같은 높이의 `crisis_notice`로 109 카드, REQ-NFR-015) · `PAIR_STATUS_CHANGED` 409 (8-6, 화면에서 본 상태와 지금 상태가 다름 → 목록 다시 불러오기, #306), `CHAT_DAILY_LIMIT` 429 (13-1, 챗봇 하루 질문 수 [제안]), `CHECKUP_OCR_DAILY_LIMIT` 429 (4-6-1, 결과지 인식 하루 10번), `PAIR_INVITE_DAILY_LIMIT` 429 (8-2, 이메일 초대 하루 10번), `REAUTH_FAILED` 403, `REAUTH_LOCKED` 429 (같은 높이에 `retry_after` 초), `PROTECTED_ROLE`, `DELETION_PENDING`, `ROLE_CONFLICT` 409 (모두 14-11) · `MEAL_QUEUE_FAILED` 503 (10-1, 큐 등록 실패, 같은 높이에 `meal_id` → 10-4로 `FAILED`인지 본 뒤 10-6. 10-6도 같은 응답 예정. **[팀 리뷰 후 확정]** 이름) |
 | 상태 코드 | 200 조회·수정 / 201 생성 / 204 삭제 / 401 인증 / 403 권한 없음(예: 호스트만 가능), 본인 확인 실패(현재 비밀번호, 인증번호) / 404 없음 / 409 지금 저장된 상태와 맞지 않음(중복, 순서, 내 초대, 음식 먼저 고르기) / 410 만료(예: 초대 링크 7일) / 422 보낸 값이 잘못됨(형식, 범위 밖, 미래 날짜, 문항 규칙 위반) / 429 횟수 제한(예: 응원 하루 1번) |
 | 400 대신 422 | **12/10 기준 바꿈 (4주차 멘토링 7번)** : 상태 코드만 보고 뜻이 보이게 400은 안 씀. **보낸 값만 봐도 틀린 걸 알면 422**, **저장된 내 데이터나 서버의 지금 상태(약관 버전, 설문 버전)와 비교해야 알면 409**, 본인 확인 실패는 403. FastAPI 기본 입력 검사도 422라 같은 뜻이 됨. 조회 결과가 너무 많아 기간을 줄이라는 것도 요청 값 문제라 422. 코드는 담당별로 따라 바꾸는 중이라 그동안은 400이 나올 수 있음 (프론트는 400, 422를 같이 받기) |
 | 로그 | 요청·응답 본문의 건강 수치는 서버 로그에 남기지 않음 (REQ-NFR-006) |
@@ -2137,8 +2137,8 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 ## 14. 백오피스 — 식단 사진 라벨링 `meal_labels` (김지연, 12/17)
 
 - 왜 : 모델이 틀린 사진(멘토님 쫀득이 사진 → 육개장)에 운영자가 정답을 달아 두면 그대로 평가, 재학습 데이터가 됨 (12/16 멘토링 "휴먼 인 더 루프", meal-model-evaluation.md "직접 찍은 사진에 사람이 라벨")
-- 누가 : `users.admin_role`로 나눔 (12/17 권한 개편안). 역할은 운영 DB에서만 지정 (operations.md 2장, 초대 화면은 다음 단계)
-  - `SUPER_ADMIN` 총괄 1명 : 운영 전반, 역할 지정과 회수, 계정 삭제 요청 처리(14-5, 14-6, 되돌릴 수 없어서 총괄만), 회원과 관리자 현황 조회(14-7 ~ 14-10, 이메일이 보여서 총괄만)
+- 누가 : `users.admin_role`로 나눔 (12/17 권한 개편안). 운영과 조회 역할은 총괄이 14-11로 지정, 변경, 회수하고(12/22), 총괄 역할은 운영 DB에서만 바꿈 (operations.md 2장)
+  - `SUPER_ADMIN` 총괄 1명 : 운영 전반, 역할 지정과 회수, 계정 삭제 요청 처리(14-5, 14-6, 되돌릴 수 없어서 총괄만), 회원과 관리자 현황(14-7 ~ 14-12, 이메일이 보여서 총괄만)
   - `ADMIN` 운영 관리자 : 사진 라벨링(14-1, 14-2) 등 운영에 필요한 조회와 허용된 수정
   - `VIEWER` 조회 관리자 : 개인을 알 수 없는 집계만. 사진, 회원 상세는 403
   - 일반 회원(null)과 위 범위 밖 역할은 403 `{"detail": "이 기능을 쓸 권한이 없어요."}`
@@ -2258,7 +2258,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 
 ### 14-7. 회원 목록 `GET /api/v1/admin/members?kind=MEMBER&joined_from=&joined_to=&cursor=` → 200 / 403 / 422
 
-총괄만, 조회만 (12/22). 활성 일반 회원을 최근 가입순으로 20개. 탈퇴한 계정과 관리자는 나오지 않음. 14-7 ~ 14-10 응답은 `Cache-Control: no-store`
+총괄만, 조회만 (12/22). 활성 일반 회원을 최근 가입순으로 20개. 탈퇴한 계정과 관리자는 나오지 않음. 14-7 ~ 14-12 응답은 `Cache-Control: no-store`
 
 - `kind` : `MEMBER`(기본, 일반 회원) / `TEST`(팀 테스트 계정, 14장 사진과 같은 기준)
 - `joined_from`, `joined_to` : 가입한 한국 날짜 `YYYY-MM-DD`, 양 끝 포함. 시작이 끝보다 늦으면 422
@@ -2292,11 +2292,12 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 총괄만. 14-7 한 줄에 아래 칸을 더한 것
 
 ```json
-{"notifications_enabled": true, "has_push_subscription": false, "deletion_request_id": null}
+{"notifications_enabled": true, "has_push_subscription": false, "deletion_request_id": null, "role_version": 0}
 ```
 - `notifications_enabled` : 알림 종류(12-0) 중 하나라도 켜짐. 저장한 설정이 없는 종류는 기본값(켜짐)으로 봄
 - `has_push_subscription` : 푸시를 받을 기기가 등록돼 있음 (실제로 받았다는 뜻은 아님)
 - `deletion_request_id` : 14-5의 `id`. 요청이 없으면 null
+- `role_version` : 역할이 바뀔 때마다 1씩 오르는 수. 14-11에 그대로 보냄
 - 탈퇴, 비활성, 관리자, 없는 번호는 모두 같은 404 `"계정을 찾을 수 없어요."`
 - 생년월일, 성별, 지역, 건강정보, 동의, 대화, 짝꿍, 푸시 주소는 주지 않음
 
@@ -2308,20 +2309,57 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 {
   "items": [
     {"id": 4, "nickname": "사진 담당", "email": "manager4@example.org", "admin_role": "ADMIN",
-     "last_login": "2026-12-21T18:20:00+09:00", "role_assigned_at": null}
+     "last_login": "2026-12-21T18:20:00+09:00", "role_assigned_at": null, "role_version": 0, "deletion_request_id": null}
   ],
   "next_cursor": null,
   "manager_counts": {"SUPER_ADMIN": 1, "ADMIN": 2, "VIEWER": 1},
   "inactive_manager_count": 0
 }
 ```
-- `role_assigned_at` : 지정 기록이 아직 없어서 지금은 늘 null (가입일이나 수정일로 대신하지 않음)
+- `role_assigned_at` : 지금 역할을 준 이력(14-12)의 시각. 이력이 없으면(12/22 전에 운영 DB에서 지정) null (가입일이나 수정일로 대신하지 않음)
+- `deletion_request_id` : 삭제를 접수한 관리자면 14-5의 `id`. 이때는 회수만 할 수 있음
 - `manager_counts` : `role`과 상관없이 전체 활성 관리자 기준
 - `inactive_manager_count` : 막힌 계정에 역할이 남은 수. 0이 아니거나 총괄이 1명이 아니면 화면이 확인하라고 알림 (operations.md 2장)
 
-### 14-11. 나중에 (이번 범위 밖)
+### 14-11. 관리자 지정, 변경, 회수 `PATCH /api/v1/admin/members/{member_id}/admin-role` → 200 / 403 / 404 / 409 / 422 / 429
 
-- 이메일 초대와 수락(24시간 일회용 링크), 역할 지정과 변경 화면, 총괄 이전, 역할 변경 이력 (12/17 권한 개편안). 지금은 역할을 DB에서 직접 지정 (operations.md 2장)
+총괄만 (12/22). 가입을 마친 회원의 역할만 바꿈. 회수해도 회원 계정과 기록은 그대로
+
+```json
+{"new_role": "ADMIN", "expected_role": null, "expected_version": 0, "reason_code": "ASSIGN", "current_password": "..."}
+```
+- `new_role` : `ADMIN` / `VIEWER` / null(회수). `SUPER_ADMIN`은 422
+- `expected_role`, `expected_version` : 화면에서 본 역할과 `role_version`. 지금 값과 다르거나 이미 `new_role`이면 409 `ROLE_CONFLICT`
+- `reason_code` : 지정 `ASSIGN`, 운영과 조회 사이 변경 `DUTY_CHANGE`, 회수 `REVOKE` 또는 `DELETION_REQUEST`(계정 삭제 준비). 바꾸는 내용과 안 맞으면 422
+- `current_password` : 로그인한 **총괄 본인**의 비밀번호. 이 요청에만 쓰고 로그, 이력, 응답에 남기지 않음. 14장의 422 응답은 보낸 값(`input`)을 돌려주지 않음
+
+응답 : `{"target_id": 41, "admin_role": "ADMIN", "role_version": 1, "changed_at": "2026-12-22T15:00:00+09:00", "event_id": 7}`
+
+- 역할과 이력은 한 트랜잭션에서 같이 저장하고, 하나라도 실패하면 둘 다 되돌림. 바뀐 역할은 이미 로그인한 기기도 다음 요청부터 적용
+- 비밀번호가 틀리면 403 `REAUTH_FAILED` (권한이 없는 403에는 `code`가 없음). 5번 틀리면 10분 동안 429 `REAUTH_LOCKED`, `retry_after`는 남은 초. 잠긴 동안에는 세지 않고, 횟수는 로그인(2-2)과 따로
+- 대상이 총괄(본인 포함)이면 409 `PROTECTED_ROLE`, 탈퇴했거나 없는 번호면 404
+- 삭제를 접수한 회원은 지정과 변경이 409 `DELETION_PENDING`, 회수만 됨. 삭제 접수(2-9)도 같은 `users` 행을 잠가서 순서가 정해짐 : 접수가 먼저면 지정이 막히고, 지정이 먼저면 회수할 때까지 14-6이 409
+- 화면은 응답을 못 받으면(시간 초과, 5xx) 다시 보내지 않고 목록과 이력을 먼저 확인하게 함
+
+### 14-12. 관리자 역할 변경 이력 `GET /api/v1/admin/manager-role-events?target_id=&actor_id=&changed_from=&changed_to=&cursor=` → 200 / 403 / 422
+
+총괄만. 최근 변경순으로 20개. 날짜는 한국 날짜로 양 끝 포함, `cursor`는 앞 응답의 `next_cursor`
+
+```json
+{
+  "items": [
+    {"id": 7, "actor_id": 1, "target_id": 41, "old_role": null, "new_role": "ADMIN",
+     "reason_code": "ASSIGN", "changed_at": "2026-12-22T15:00:00+09:00"}
+  ],
+  "next_cursor": null
+}
+```
+- 번호만 주고 이름과 이메일은 없음. 고치거나 지우는 API도 없음
+- 지금 화면은 거르기 없이 최근 순으로만 보여 줌
+
+### 14-13. 나중에 (이번 범위 밖)
+
+- 이메일 초대와 수락(24시간 일회용 링크), 총괄 이전 화면 (12/17 권한 개편안)
 
 - 라벨 모아 내보내기와 재학습 (여현지, meal-model-evaluation.md 확장 계획). 내보낼 때 동의를 다시 확인
 - 회원의 성별, 생년월일 수정 (12/10 가입자 어드민 제안). 집계와 목록은 14-0, 14-7에서 함

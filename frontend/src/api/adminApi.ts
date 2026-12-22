@@ -24,4 +24,8 @@ export const adminApi = {
   getMember: (id: number) => (useMock ? loadMock().then((m) => m.getMember(id)) : real.getMember(id)),
   listManagers: (...args: Parameters<typeof real.listManagers>) =>
     useMock ? loadMock().then((m) => m.listManagers(...args)) : real.listManagers(...args),
+  changeAdminRole: (...args: Parameters<typeof real.changeAdminRole>) =>
+    useMock ? loadMock().then((m) => m.changeAdminRole(...args)) : real.changeAdminRole(...args),
+  listRoleEvents: (cursor?: number | null) =>
+    useMock ? loadMock().then((m) => m.listRoleEvents(cursor)) : real.listRoleEvents(cursor),
 }

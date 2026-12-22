@@ -74,6 +74,7 @@ class AdminMemberService:
             "notifications_enabled": any(item.is_enabled for item in settings),
             "has_push_subscription": await PushSubscription.exists(user_id=user.id),
             "deletion_request_id": request.id if request else None,
+            "role_version": user.role_version,
         }
 
 

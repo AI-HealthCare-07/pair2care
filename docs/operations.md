@@ -80,10 +80,10 @@ R2의 원본은 **지우지 않음**. 사용자가 자기 식단 기록에서 �
 
 ## 2. 백오피스 역할 지정 (담당 : 김지연)
 
-백오피스(api.md 14장)는 `users.admin_role`로 들어감. 초대 화면이 없어서 지금은 운영 DB에서 직접 지정함 (12/17).  
-지금 누가 어떤 역할인지는 총괄이 백오피스 > 관리자 관리에서 봄 (12/22, api.md 14-10). 화면이 "총괄이 1명이 아니에요"나 "막힌 계정에 역할이 남아 있어요"라고 알리면 아래 SQL로 확인하고 고침.
+백오피스(api.md 14장)는 `users.admin_role`로 들어감. **운영과 조회 역할은 총괄이 백오피스 > 관리자 관리에서 지정, 변경, 회수함** (12/22, api.md 14-11). 바뀔 때마다 이력이 남음.  
+총괄 역할은 화면에서 바꿀 수 없어서 아래 2-1대로 운영 DB에서 바꿈.
 
-마이그레이션 16번이 예전 `is_admin = 1` 계정을 `ADMIN`으로 옮김. `is_admin` 칸은 배포 중 옛 서버와 되돌리기를 위해 남겨 두고(쓰지 않음) 다음 배포에서 지움. 배포 뒤 아래 "지금 역할 확인"으로 보고, 총괄만 `SUPER_ADMIN`으로 올림.
+마이그레이션 16번이 예전 `is_admin = 1` 계정을 `ADMIN`으로 옮김. `is_admin` 칸은 배포 중 옛 서버와 되돌리기를 위해 남겨 두고(쓰지 않음) 다음 배포에서 지움. 배포 뒤 2-1의 "지금 역할 확인"으로 보고, 총괄만 `SUPER_ADMIN`으로 올림.
 
 | 역할 | 누구 | 할 수 있는 것 |
 |---|---|---|
@@ -93,20 +93,38 @@ R2의 원본은 **지우지 않음**. 사용자가 자기 식단 기록에서 �
 
 - 반드시 그 사람 **개인 계정**에 지정함. 공용 계정은 만들지 않음 (누가 했는지 남기려고)
 - 총괄은 항상 1명만. 바꿀 때는 새 총괄을 지정하고 같은 트랜잭션에서 이전 총괄을 내림
-- 지정, 회수한 날짜와 `user_id`, 역할을 팀 노션에 남김 (비밀번호, 토큰은 남기지 않음)
+- 지정하기 전에 그 사람에게 회원 번호를 따로 확인함. 닉네임이나 이메일이 비슷하다고 지정하지 않음
+- 삭제를 접수한 관리자는 먼저 화면에서 회수하고, 삭제 요청 화면에서 따로 처리함
+- 이력을 볼 수 있는 사람은 총괄뿐임. 보관 기간은 개인정보 처리방침과 같이 정함 (미정, 그때까지 지우지 않음)
 - 회수하면 그 사람이 이미 로그인해 있어도 다음 요청부터 막힘. 회원 계정은 그대로 둠
 
+### 2-1. 운영 DB에서 바꾸기 (총괄 지정, 이전, 복구)
+
+총괄이 0명이면 화면에서 되살릴 수 없으므로 DB에 접속할 수 있는 팀장(김지연)이 아래로 복구함. 화면이 총괄 인원이나 막힌 계정의 역할을 확인하라고 알릴 때도 같음.
+
+- `admin_role`만 바꾸지 말고 버전과 이력까지 **한 트랜잭션으로** 바꿈. 버전을 안 올리면 화면에서 동시에 바꾼 것을 막지 못하고, 이력을 안 넣으면 지정일이 "기록 없음"으로 보임
+- `@actor`는 이 작업을 한 사람의 `user_id`
+
 ```sql
--- 지정 (이메일로 사람을 확인한 뒤 id로)
-SELECT id, nickname, admin_role FROM users WHERE email = '<팀원 이메일>';
-UPDATE users SET admin_role = 'ADMIN' WHERE id = <user_id>;
-
--- 회수
-UPDATE users SET admin_role = NULL WHERE id = <user_id>;
-
 -- 지금 역할 확인
-SELECT id, nickname, admin_role, is_active FROM users WHERE admin_role IS NOT NULL;
+SELECT id, nickname, admin_role, role_version, is_active FROM users WHERE admin_role IS NOT NULL;
+
+-- 한 사람의 역할 바꾸기 (회수는 @role을 NULL로). 총괄 이전은 이전 총괄과 새 총괄을 같은 트랜잭션에서 한 번씩
+START TRANSACTION;
+SET @target = <user_id>, @actor = <작업한 사람 user_id>, @role = 'SUPER_ADMIN', @reason = 'ASSIGN';  -- 변경은 DUTY_CHANGE, 회수는 REVOKE
+SELECT admin_role, role_version INTO @old_role, @version FROM users WHERE id = @target FOR UPDATE;
+UPDATE users SET admin_role = @role, role_version = @version + 1 WHERE id = @target;
+INSERT INTO admin_role_events (actor_id, target_id, old_role, new_role, reason_code, resulting_version, changed_at)
+VALUES (@actor, @target, @old_role, @role, @reason, @version + 1, CONVERT_TZ(UTC_TIMESTAMP(6), '+00:00', '+09:00'));
+SELECT id, admin_role, role_version FROM users WHERE id = @target;  -- 맞는지 보고
+COMMIT;  -- 다르면 ROLLBACK;
 ```
+
+### 2-2. 마이그레이션 22번 (역할 버전과 이력)
+
+- 적용 : `users.role_version`(기본 0)과 `admin_role_events` 표를 더함. 기존 역할은 그대로고, 예전 지정일은 지어내지 않아서 "기록 없음"으로 보임
+- 앱만 되돌릴 때 : DB는 22번 그대로 둠. 옛 앱은 새 칸과 표를 쓰지 않아서 그대로 돎
+- DB까지 되돌릴 때 : `admin_role_events`가 지워져 이력을 되살릴 수 없음. 하지 않는 것이 기본이고, 꼭 해야 하면 팀장 승인을 받고 표를 먼저 따로 저장함
 
 ## 3. 이메일 짝꿍 초대 되돌리기 (마이그레이션 20번) (담당 : 이지희)
 

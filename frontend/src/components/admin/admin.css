@@ -478,6 +478,70 @@ a.admin-number:focus-visible {
   outline: none;
 }
 
+/* 관리자 관리 */
+.admin-managers__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.admin-managers__head .ui-btn {
+  height: 44px;
+}
+
+.admin-table__buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.admin-table td.admin-table__action:empty {
+  display: none;
+}
+
+.admin-table__status .admin-badge + .admin-badge {
+  margin-left: 4px;
+}
+
+.admin-done {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #e4f4ea;
+  color: #1d6b3c;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.admin-done:focus {
+  outline: none;
+}
+
+.admin-dialog {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+
+.admin-dialog dd {
+  overflow-wrap: anywhere;
+}
+
+.admin-dialog__form {
+  display: grid;
+  gap: 16px;
+}
+
+.admin-dialog__text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
 /* 폰에서 상세는 화면 전체 : 목록은 숨기기만 해서 돌아오면 그대로 */
 @media (max-width: 899px) {
   .admin-page--detail .admin-split__list,
@@ -537,8 +601,13 @@ a.admin-number:focus-visible {
     white-space: nowrap;
   }
 
-  .admin-table td[data-label] {
+  .admin-table td[data-label],
+  .admin-table td.admin-table__action:empty {
     display: table-cell;
+  }
+
+  .admin-dialog {
+    width: 420px;
   }
 
   .admin-table td[data-label]::before {

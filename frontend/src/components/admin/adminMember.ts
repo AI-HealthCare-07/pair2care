@@ -1,8 +1,23 @@
 // 백오피스 회원 현황, 관리자 현황에서 같이 쓰는 글자와 검색 조건 (api.md 14-7 ~ 14-10)
-import type { MemberKind, MemberQuery } from '../../api/admin'
+import type { AssignableRole, MemberKind, MemberQuery, RoleChangeReason } from '../../api/admin'
 import type { AdminRole } from '../../api/users'
 
 export const ROLE_TEXT: Record<AdminRole, string> = { SUPER_ADMIN: '총괄', ADMIN: '운영', VIEWER: '조회' }
+
+export const roleName = (role: AdminRole | null) => (role ? `${ROLE_TEXT[role]} 관리자` : '일반 회원')
+
+/** 역할을 고를 때 보여 주는 설명 (막는 건 서버, app/dependencies/security.py) */
+export const ROLE_CAN: Record<AssignableRole, string> = {
+  ADMIN: '팀 테스트 계정의 식단 사진을 보고 정답을 달 수 있어요. 새 음식의 영양 정보도 넣을 수 있어요.',
+  VIEWER: '대시보드의 개수만 볼 수 있어요. 사진과 회원 정보는 볼 수 없어요.',
+}
+
+export const REASON_TEXT: Record<RoleChangeReason, string> = {
+  ASSIGN: '관리자 지정',
+  DUTY_CHANGE: '업무 변경',
+  REVOKE: '권한 종료',
+  DELETION_REQUEST: '계정 삭제 준비',
+}
 
 export const MEMBER_STATUS = {
   ACTIVE: { text: '이용 중', className: 'admin-badge--done' },

@@ -1,6 +1,7 @@
 // frontend/src/api/admin.ts
 // api.md 14장 백오피스 (식단 사진 라벨링). 총괄, 운영 관리자만 (users.admin_role), 아니면 403.
 // 화면은 이 파일을 직접 부르지 않고 adminApi.ts를 씀 (가짜 모드 전환).
+import { ApiError, apiFetch, toApiError } from './client'
 import { request, type MealStatus, type ServingUnit } from './meals'
 import type { AdminRole } from './users'
 
@@ -138,7 +139,7 @@ export async function processDeletionRequest(id: number): Promise<DeletionReques
 }
 
 // ─────────────────────────────────────────────
-// 14-7 ~ 14-10 회원 현황, 관리자 현황 (총괄만, 조회만)
+// 14-7 ~ 14-10 회원 현황, 관리자 현황 (총괄만)
 // ─────────────────────────────────────────────
 
 export type MemberKind = 'MEMBER' | 'TEST'
@@ -158,6 +159,7 @@ export interface MemberDetail extends Member {
   notifications_enabled: boolean
   has_push_subscription: boolean
   deletion_request_id: number | null
+  role_version: number
 }
 
 /** 날짜는 한국 날짜 YYYY-MM-DD, 양 끝 포함. member_id와 nickname은 둘 중 하나만 */
@@ -198,6 +200,8 @@ export interface Manager {
   last_login: string | null
   /** 지정 기록이 없으면 null */
   role_assigned_at: string | null
+  role_version: number
+  deletion_request_id: number | null
 }
 
 export interface ManagerList {
@@ -214,4 +218,59 @@ export async function listManagers(role: AdminRole | null, cursor?: number | nul
   if (role) params.set('role', role)
   if (cursor) params.set('cursor', String(cursor))
   return request<ManagerList>(`/admin/managers?${params}`)
+}
+
+// ─────────────────────────────────────────────
+// 14-11, 14-12 관리자 지정, 변경, 회수와 이력 (총괄만)
+// ─────────────────────────────────────────────
+
+/** 총괄은 이 API로 줄 수 없음 */
+export type AssignableRole = Exclude<AdminRole, 'SUPER_ADMIN'>
+export type RoleChangeReason = 'ASSIGN' | 'DUTY_CHANGE' | 'REVOKE' | 'DELETION_REQUEST'
+
+export interface RoleChangeBody {
+  /** null은 회수 (일반 회원) */
+  new_role: AssignableRole | null
+  expected_role: AdminRole | null
+  expected_version: number
+  reason_code: RoleChangeReason
+  /** 총괄 본인 비밀번호. 이 요청에만 쓰고 저장하지 않음 */
+  current_password: string
+}
+
+/** code로 가름. retryAfter는 REAUTH_LOCKED일 때 남은 초 */
+export class RoleChangeError extends ApiError {
+  retryAfter: number
+  constructor(status: number, detail: string, code: string | null, retryAfter = 0) {
+    super(status, detail, code)
+    this.retryAfter = retryAfter
+  }
+}
+
+export async function changeAdminRole(memberId: number, body: RoleChangeBody): Promise<void> {
+  const res = await apiFetch(`/admin/members/${memberId}/admin-role`, { method: 'PATCH', body: JSON.stringify(body) })
+  if (res.ok) return
+  const extra = (await res.clone().json().catch(() => null)) as { retry_after?: number } | null
+  const error = await toApiError(res)
+  throw new RoleChangeError(error.status, error.message, error.code, extra?.retry_after)
+}
+
+export interface RoleEvent {
+  id: number
+  actor_id: number
+  target_id: number
+  old_role: AdminRole | null
+  new_role: AdminRole | null
+  reason_code: RoleChangeReason
+  changed_at: string
+}
+
+export interface RoleEventList {
+  items: RoleEvent[]
+  next_cursor: number | null
+}
+
+/** 14-12 최근 변경순 */
+export async function listRoleEvents(cursor?: number | null): Promise<RoleEventList> {
+  return request<RoleEventList>(`/admin/manager-role-events${cursor ? `?cursor=${cursor}` : ''}`)
 }

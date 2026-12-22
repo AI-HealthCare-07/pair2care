@@ -1,6 +1,7 @@
 // frontend/src/api/admin.mock.ts
 // 백엔드 없이 백오피스 화면을 볼 때 쓰는 가짜 데이터 (admin.ts와 함수 이름, 시그니처가 같음).
 // 사진은 실제 사용자 사진을 쓰지 않으려고 음식 이름을 적은 색 그림으로 대신함. 음식 id는 meals.mock.ts 18종과 같음.
+import { RoleChangeError } from './admin'
 import type {
   AdminMealItem,
   AdminMealLabel,
@@ -18,6 +19,9 @@ import type {
   MemberDetail,
   MemberList,
   MemberQuery,
+  RoleChangeBody,
+  RoleEvent,
+  RoleEventList,
 } from './admin'
 import { dateInSeoul } from './challenges'
 import { MealApiError, type Food } from './meals'
@@ -157,6 +161,7 @@ export async function putFoodCandidate(name: string, body: FoodNutrition): Promi
 let deletions: DeletionRequest[] = [
   { id: 1, user_id: 41, masked_email: 'ab***@example.com', status: 'REQUESTED', requested_at: at(21, '09:30'), erased_at: null },
   { id: 2, user_id: 52, masked_email: 'ha***@example.com', status: 'REQUESTED', requested_at: at(22, '10:10'), erased_at: null },
+  { id: 5, user_id: 4, masked_email: 'fo***@mail.test', status: 'REQUESTED', requested_at: at(22, '11:20'), erased_at: null },
   { id: 4, user_id: 33, masked_email: null, status: 'MAIL_CHECK', requested_at: at(20, '11:00'), erased_at: at(20, '13:10') },
   { id: 3, user_id: 17, masked_email: null, status: 'DONE', requested_at: at(18, '14:00'), erased_at: at(18, '16:20') },
 ]
@@ -190,7 +195,7 @@ const LIST_SIZE = 20
 const NAMES = ['걷는 하루', '물 한 잔', '아침 산책', '저염 도전', '계단 오르기', '가벼운 저녁']
 const seoulDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' })
 
-const members: Member[] = Array.from({ length: 48 }, (_, i): Member => {
+let members: Member[] = Array.from({ length: 48 }, (_, i): Member => {
   const id = 60 - i
   const isTest = i % 12 === 5
   return {
@@ -205,11 +210,11 @@ const members: Member[] = Array.from({ length: 48 }, (_, i): Member => {
   }
 })
 
-const managers: Manager[] = [
-  { id: 9, nickname: '현황 보기', email: 'viewer@mail.test', admin_role: 'VIEWER', last_login: null, role_assigned_at: null },
-  { id: 6, nickname: '사진 담당', email: 'photo.manager@mail.test', admin_role: 'ADMIN', last_login: at(21, '18:20'), role_assigned_at: null },
-  { id: 4, nickname: '음식 담당', email: 'food@mail.test', admin_role: 'ADMIN', last_login: at(19, '09:05'), role_assigned_at: null },
-  { id: 1, nickname: '데모', email: 'demo@example.com', admin_role: 'SUPER_ADMIN', last_login: at(22, '09:00'), role_assigned_at: null },
+let managers: Manager[] = [
+  { id: 9, nickname: '현황 보기', email: 'viewer@mail.test', admin_role: 'VIEWER', last_login: null, role_assigned_at: null, role_version: 0, deletion_request_id: null },
+  { id: 6, nickname: '사진 담당', email: 'photo.manager@mail.test', admin_role: 'ADMIN', last_login: at(21, '18:20'), role_assigned_at: null, role_version: 0, deletion_request_id: null },
+  { id: 4, nickname: '음식 담당', email: 'food@mail.test', admin_role: 'ADMIN', last_login: at(19, '09:05'), role_assigned_at: null, role_version: 0, deletion_request_id: 5 },
+  { id: 1, nickname: '데모', email: 'demo@example.com', admin_role: 'SUPER_ADMIN', last_login: at(22, '09:00'), role_assigned_at: null, role_version: 0, deletion_request_id: null },
 ]
 
 function listOf(query: MemberQuery): Member[] {
@@ -254,6 +259,7 @@ export async function getMember(id: number): Promise<MemberDetail> {
     notifications_enabled: id % 3 !== 0,
     has_push_subscription: id % 2 === 0,
     deletion_request_id: deletion?.id ?? null,
+    role_version: roleEvents.filter((row) => row.target_id === id).length,
   }
 }
 
@@ -265,4 +271,60 @@ export async function listManagers(role: AdminRole | null, cursor?: number | nul
     manager_counts: managerCounts(),
     inactive_manager_count: 0,
   }
+}
+
+// 14-11, 14-12 역할 변경과 이력 (가짜). 비밀번호가 "wrong"이면 틀린 것으로 보고 5번째부터 잠금
+let wrongCount = 0
+let roleEvents: RoleEvent[] = [
+  { id: 2, actor_id: 1, target_id: 23, old_role: 'VIEWER', new_role: null, reason_code: 'REVOKE', changed_at: at(21, '17:40') },
+  { id: 1, actor_id: 1, target_id: 23, old_role: null, new_role: 'VIEWER', reason_code: 'ASSIGN', changed_at: at(20, '10:05') },
+]
+
+export async function changeAdminRole(id: number, body: RoleChangeBody): Promise<void> {
+  await superOnly()
+  const manager = managers.find((row) => row.id === id)
+  const member = members.find((row) => row.id === id)
+  const person = manager ?? member
+  if (!person) throw new RoleChangeError(404, '계정을 찾을 수 없어요.', null)
+  if (manager?.admin_role === 'SUPER_ADMIN')
+    throw new RoleChangeError(409, '총괄 권한은 이 화면에서 바꿀 수 없어요.', 'PROTECTED_ROLE')
+  if (body.current_password === 'wrong') wrongCount += 1
+  if (wrongCount >= 5)
+    throw new RoleChangeError(429, '비밀번호를 5번 틀려서 10분 뒤에 다시 시도할 수 있어요.', 'REAUTH_LOCKED', 600)
+  if (body.current_password === 'wrong')
+    throw new RoleChangeError(403, '비밀번호를 다시 확인해 주세요.', 'REAUTH_FAILED')
+  wrongCount = 0
+  const version = roleEvents.filter((row) => row.target_id === id).length
+  const oldRole = manager?.admin_role ?? null
+  if (body.expected_version !== version || body.expected_role !== oldRole)
+    throw new RoleChangeError(409, '다른 작업으로 권한이 바뀌었어요. 지금 권한을 다시 확인해 주세요.', 'ROLE_CONFLICT')
+  const deletion = deletions.find((row) => row.user_id === id)
+  if (body.new_role && deletion)
+    throw new RoleChangeError(409, '삭제 요청이 있어요. 관리자 권한을 새로 지정하거나 변경할 수 없어요.', 'DELETION_PENDING')
+
+  const changedAt = new Date().toISOString()
+  roleEvents = [
+    { id: roleEvents.length + 1, actor_id: 1, target_id: id, old_role: oldRole, new_role: body.new_role, reason_code: body.reason_code, changed_at: changedAt },
+    ...roleEvents,
+  ]
+  const { nickname, email, last_login } = person
+  managers = managers.filter((row) => row.id !== id)
+  members = members.filter((row) => row.id !== id)
+  if (body.new_role)
+    managers = [
+      ...managers,
+      { id, nickname, email, last_login, admin_role: body.new_role, role_assigned_at: changedAt, role_version: version + 1, deletion_request_id: null },
+    ].sort((a, b) => b.id - a.id)
+  else
+    members = [
+      ...members,
+      { id, nickname, email, last_login, kind: 'MEMBER' as const, created_at: at(1, '09:00'), status: deletion ? ('DELETION_REQUESTED' as const) : ('ACTIVE' as const) },
+    ].sort((a, b) => b.id - a.id)
+}
+
+export async function listRoleEvents(cursor?: number | null): Promise<RoleEventList> {
+  await superOnly()
+  const rows = roleEvents.filter((row) => !cursor || row.id < cursor)
+  const page = rows.slice(0, LIST_SIZE)
+  return { items: page, next_cursor: rows.length > LIST_SIZE ? page[page.length - 1].id : null }
 }

@@ -20,8 +20,17 @@ MEMBERS = f"{BASE}/members"
 SEARCH = f"{MEMBERS}/search"
 MANAGERS = f"{BASE}/managers"
 ITEM_FIELDS = {"id", "nickname", "email", "kind", "created_at", "last_login", "status"}
-DETAIL_FIELDS = ITEM_FIELDS | {"notifications_enabled", "has_push_subscription", "deletion_request_id"}
-MANAGER_FIELDS = {"id", "nickname", "email", "admin_role", "last_login", "role_assigned_at"}
+DETAIL_FIELDS = ITEM_FIELDS | {"notifications_enabled", "has_push_subscription", "deletion_request_id", "role_version"}
+MANAGER_FIELDS = {
+    "id",
+    "nickname",
+    "email",
+    "admin_role",
+    "last_login",
+    "role_assigned_at",
+    "role_version",
+    "deletion_request_id",
+}
 
 
 class TestAdminMemberAPI(TestCase):
@@ -214,10 +223,3 @@ class TestAdminMemberAPI(TestCase):
             "SUPER_ADMIN"
         ]
         assert (await self.client.get(f"{MANAGERS}?role=BOSS", headers=self.boss)).status_code == 422
-
-    async def test_role_cannot_be_changed_yet(self) -> None:
-        member = await self.make("member")
-        response = await self.client.patch(
-            f"{MEMBERS}/{member.id}/admin-role", json={"new_role": "ADMIN"}, headers=self.boss
-        )
-        assert response.status_code == status.HTTP_404_NOT_FOUND

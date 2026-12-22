@@ -92,7 +92,10 @@ DONE_MAIL_BODY: Final = """안녕하세요, Pair n Care예요.
 
 async def request_account_deletion(user_id: int, background_tasks: BackgroundTasks) -> None:
     """2-9 요청 저장. 처음 요청일 때만 팀 메일로 알림 (다시 눌러도 받은 것으로 답함)."""
-    request, is_new = await AccountDeletionRequest.get_or_create(user_id=user_id)
+    async with in_transaction() as conn:
+        # 관리자 지정(14-11)과 같은 users 행을 잠가서 순서를 정함 : 접수가 먼저면 지정이 409, 지정이 먼저면 회수 전까지 삭제 처리가 409
+        await User.filter(id=user_id).using_db(conn).select_for_update().get()
+        request, is_new = await AccountDeletionRequest.get_or_create(user_id=user_id, using_db=conn)
     if is_new:
         default_logger.info("계정 삭제 요청 : user_id=%s", user_id)
         background_tasks.add_task(alert_team, request.user_id)

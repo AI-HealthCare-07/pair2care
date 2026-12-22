@@ -109,6 +109,11 @@ export default function MemberDetailPanel({ id, onClose }: Props) {
               삭제 요청 보기
             </Link>
           )}
+          {member.deletion_request_id === null && (
+            <Link className="ui-btn ui-btn--primary ui-btn--full" to="/admin/managers" state={{ assignId: member.id }}>
+              관리자로 지정하기
+            </Link>
+          )}
         </>
       )}
       <Button variant="secondary" fullWidth onClick={onClose}>

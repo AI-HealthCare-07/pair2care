@@ -3,11 +3,13 @@
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, Field, SecretStr, StringConstraints, model_validator
 
+from app.models.admin_role_events import RoleChangeReason
 from app.models.foods import ServingUnit
+from app.models.users import AdminRole
 
 
 class LabeledFilter(StrEnum):
@@ -55,16 +57,16 @@ class MemberKind(StrEnum):
     TEST = "TEST"
 
 
-# 달력에 없는 먼 날짜는 하루를 더할 때 넘쳐서 막음
-JoinedDate = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2100, 12, 31))]
+# 너무 먼 날짜는 하루를 더할 때 넘쳐서 막음
+KstDate = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2100, 12, 31))]
 
 
 class MemberListQuery(BaseModel):
     """14-7 회원 목록 조건. 가입일은 한국 날짜로 양 끝을 포함함."""
 
     kind: MemberKind = MemberKind.MEMBER
-    joined_from: JoinedDate | None = None
-    joined_to: JoinedDate | None = None
+    joined_from: KstDate | None = None
+    joined_to: KstDate | None = None
     cursor: Annotated[int, Field(ge=1)] | None = None
 
     @model_validator(mode="after")
@@ -84,4 +86,43 @@ class MemberSearchRequest(MemberListQuery):
     def check_one_condition(self) -> Self:
         if (self.member_id is None) == (self.nickname is None):
             raise ValueError("회원 번호와 닉네임 중 하나만 보내 주세요.")
+        return self
+
+
+class RoleChangeRequest(BaseModel):
+    """14-11 관리자 지정, 변경, 회수. 역할 null은 일반 회원. 총괄은 새로 줄 수 없음."""
+
+    new_role: Literal[AdminRole.ADMIN, AdminRole.VIEWER] | None
+    expected_role: AdminRole | None  # 화면에서 본 역할과 버전. 그사이 바뀌었으면 409
+    expected_version: Annotated[int, Field(ge=0)]
+    reason_code: RoleChangeReason
+    # 총괄 본인 비밀번호. SecretStr이라 로그에 찍혀도 가려짐
+    current_password: Annotated[SecretStr, Field(min_length=1, max_length=128)]
+
+    @model_validator(mode="after")
+    def check_reason(self) -> Self:
+        if self.new_role is None:
+            allowed = {RoleChangeReason.REVOKE, RoleChangeReason.DELETION_REQUEST}
+        elif self.expected_role is None:
+            allowed = {RoleChangeReason.ASSIGN}
+        else:
+            allowed = {RoleChangeReason.DUTY_CHANGE}
+        if self.reason_code not in allowed:
+            raise ValueError("역할을 바꾸는 이유가 맞지 않아요.")
+        return self
+
+
+class RoleEventQuery(BaseModel):
+    """14-12 이력 조건. 날짜는 한국 날짜로 양 끝을 포함함."""
+
+    target_id: Annotated[int, Field(ge=1)] | None = None
+    actor_id: Annotated[int, Field(ge=1)] | None = None
+    changed_from: KstDate | None = None
+    changed_to: KstDate | None = None
+    cursor: Annotated[int, Field(ge=1)] | None = None
+
+    @model_validator(mode="after")
+    def check_changed_range(self) -> Self:
+        if self.changed_from and self.changed_to and self.changed_from > self.changed_to:
+            raise ValueError("기간의 시작이 끝보다 늦어요.")
         return self

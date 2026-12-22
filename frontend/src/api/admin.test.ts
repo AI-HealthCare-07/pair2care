@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { listManagers, listMembers } from './admin'
+import { changeAdminRole, listManagers, listMembers, RoleChangeError } from './admin'
 import { setAccessToken } from './client'
 
 describe('회원 현황 API (14-7, 14-8, 14-10)', () => {
@@ -33,5 +33,16 @@ describe('회원 현황 API (14-7, 14-8, 14-10)', () => {
   it('관리자 역할 거르기', async () => {
     await listManagers('ADMIN')
     expect(sent().url).toBe('/admin/managers?role=ADMIN')
+  })
+  it('역할 변경이 막히면 이유(code)와 남은 잠금 시간을 알려 줌', async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({ detail: '잠겼어요.', code: 'REAUTH_LOCKED', retry_after: 90 }, { status: 429 }),
+    )
+    const error = await changeAdminRole(4, {
+      new_role: null, expected_role: 'ADMIN', expected_version: 1, reason_code: 'REVOKE', current_password: 'x',
+    }).catch((err: unknown) => err)
+    expect(error).toBeInstanceOf(RoleChangeError)
+    expect(error).toMatchObject({ status: 429, code: 'REAUTH_LOCKED', retryAfter: 90 })
+    expect(sent()).toMatchObject({ url: '/admin/members/4/admin-role', method: 'PATCH' })
   })
 })

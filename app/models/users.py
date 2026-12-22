@@ -30,7 +30,7 @@ class Region(StrEnum):
 
 
 class AdminRole(StrEnum):
-    """백오피스 역할 (api.md 14장, 12/17 권한 개편안). 일반 회원은 null. 운영 DB에서만 지정 (operations.md)."""
+    """백오피스 역할 (api.md 14장, 12/17 권한 개편안). 일반 회원은 null. 총괄이 14-11로 지정하고, 총괄은 운영 DB에서만 바꿈 (operations.md)."""
 
     SUPER_ADMIN = "SUPER_ADMIN"  # 총괄 1명: 운영 전반, 역할 지정과 회수
     ADMIN = "ADMIN"  # 운영 관리자: 운영에 필요한 정보 조회와 허용된 수정 (사진 라벨링 포함)
@@ -49,6 +49,7 @@ class User(models.Model):
     region = fields.CharEnumField(enum_type=Region, max_length=10, null=True)  # 날씨용 시·도, 안 고르면 비어 있음
     is_active = fields.BooleanField(default=True)
     admin_role = fields.CharEnumField(enum_type=AdminRole, max_length=20, null=True)  # 일반 회원은 null
+    role_version = fields.IntField(default=0)  # admin_role이 바뀔 때마다 1씩 오름 (api.md 14-11 동시 변경 확인)
     # 안 씀. 배포 중 옛 서버와 되돌리기를 위해 남겨 두고 다음 배포에서 지움 (16번은 값만 admin_role로 옮김, #484 현지 리뷰)
     is_admin = fields.BooleanField(default=False)
     last_login = fields.DatetimeField(null=True)
