@@ -253,9 +253,10 @@
 .meal-photo {
   display: block;
   width: 100%;
-  aspect-ratio: 327 / 190;
+  aspect-ratio: 4 / 3;
   border-radius: 16px;
-  object-fit: cover;
+  object-fit: contain; /* AI는 사진 전체를 봄. 잘라 보여 주면 가운데만 본 것처럼 오해함 (12/22 QA) */
+  background: #dfe1f4;
 }
 
 .meal-photo--empty {
@@ -264,7 +265,6 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: #dfe1f4;
   color: var(--color-muted);
   font-size: 14px;
 }
@@ -496,33 +496,75 @@
   color: var(--color-muted);
 }
 
-/* 직접 검색 */
-.meal-link {
-  display: block;
-  margin: 16px 0 0;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: var(--color-primary);
+/* 직접 검색 (12/22 다시 다듬음) */
+.meal-find {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  margin: 12px 0 0;
+  padding: 10px 16px 10px 12px;
+  border: 1px solid #c9d0fa;
+  border-radius: 12px;
+  background: var(--meal-select-bg);
+  color: var(--color-text);
   font: inherit;
-  font-size: 15px;
-  font-weight: 700;
+  text-align: left;
   cursor: pointer;
 }
 
+.meal-find__icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--color-primary);
+}
+
+.meal-find__text { display: grid; flex: 1; gap: 1px; min-width: 0; word-break: keep-all; }
+.meal-find__lead { font-size: 13px; color: var(--color-muted); }
+.meal-find__label { font-size: 16px; font-weight: 700; color: var(--color-primary); }
+
 .meal-search {
-  margin-top: 16px;
-  padding: 16px;
+  margin-top: 12px;
+  padding: 8px 16px 0;
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: 16px;
   background: #fff;
 }
 
-.meal-search__list {
-  max-height: 280px;
-  margin: 12px 0 0;
+.meal-search__head { display: flex; align-items: center; justify-content: space-between; }
+.meal-search__title { margin: 0; font-size: 17px; font-weight: 700; }
+
+.meal-search__close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -12px;
   padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.meal-search__field { margin-top: 4px; }
+.meal-search__field input::-webkit-search-cancel-button { display: none; } /* 돋보기 자리와 겹침 */
+.meal-search__glyph { display: grid; place-items: center; width: 40px; color: var(--color-muted); pointer-events: none; }
+.meal-search__count { margin: 16px 0 4px; font-size: 13px; color: var(--color-muted); }
+.meal-search__count strong { color: var(--color-primary); }
+
+.meal-search__list {
+  max-height: 312px; /* 6줄 */
+  margin: 0 -16px;
+  padding: 0 16px;
   overflow-y: auto;
+  border-radius: 0 0 16px 16px;
   list-style: none;
 }
 
@@ -532,9 +574,10 @@
   justify-content: space-between;
   gap: 12px;
   width: 100%;
-  padding: 12px 4px;
+  min-height: 52px;
+  padding: 8px 0;
   border: 0;
-  border-bottom: 1px solid var(--color-line);
+  border-top: 1px solid var(--color-line);
   background: none;
   color: inherit;
   font: inherit;
@@ -542,21 +585,16 @@
   cursor: pointer;
 }
 
-.meal-search__name {
-  font-size: 15px;
-  font-weight: 500;
+.meal-search__name { font-size: 16px; font-weight: 500; word-break: keep-all; }
+.meal-search__detail { flex-shrink: 0; font-size: 13px; color: var(--color-muted); }
+
+@media (hover: hover) {
+  .meal-search__item:hover .meal-search__name { color: var(--color-primary); }
 }
 
-.meal-search__detail {
-  flex-shrink: 0;
-  font-size: 13px;
-  color: var(--color-muted);
-}
-
-.meal-search .meal-retry {
-  display: block;
-  margin: 12px 0 0;
-}
+.meal-search__empty { padding: 28px 0 32px; text-align: center; }
+.meal-search__empty-title { margin: 0; font-size: 16px; font-weight: 700; }
+.meal-search__empty-desc { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--color-muted); }
 
 /* 인분 칩 */
 .meal-chips {
@@ -649,3 +687,27 @@
 
 /* kcal 막대 바로 밑 스켈레톤 줄이 막대 하나 더처럼 붙어 보여서 띄움 (12/17) */
 .meal-bar + .ui-skeleton { margin-top: 12px; }
+
+/* 올리기 전에 음식 부분 고르기 (PhotoCropModal, 12/22). 모양은 .ui-confirm과 같게 */
+.meal-crop { box-sizing: border-box; width: min(400px, calc(100% - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 22px 20px 20px; border: 0; border-radius: 20px; background: var(--color-surface); color: var(--color-text); }
+.meal-crop[open] { display: grid; gap: 16px; }
+.meal-crop::backdrop { background: rgba(20, 26, 64, 0.45); }
+.meal-crop__title { margin: 0; font-size: 19px; word-break: keep-all; }
+.meal-crop__desc { margin: 6px 0 0; color: var(--color-muted); font-size: 14px; line-height: 1.5; word-break: keep-all; }
+.meal-crop__stage { position: relative; justify-self: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.meal-crop__photo { position: relative; overflow: hidden; }
+.meal-crop__photo img { display: block; max-width: 100%; max-height: calc(100dvh - 300px); min-height: 80px; }
+.meal-crop__shade { position: absolute; box-shadow: 0 0 0 9999px rgba(20, 26, 64, 0.55); }
+.meal-crop__box { position: absolute; box-sizing: border-box; border: 2px solid #fff; outline: 1px solid var(--color-primary); cursor: move; }
+.meal-crop__box:focus-visible { outline: 3px solid var(--color-primary); }
+/* 잡는 자리는 44px, 보이는 점은 20px */
+.meal-crop__corner { position: absolute; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; touch-action: none; }
+.meal-crop__corner::after { content: ''; box-sizing: border-box; width: 20px; height: 20px; border: 3px solid #fff; border-radius: 50%; background: var(--color-primary); }
+.meal-crop__corner:focus-visible { outline: none; }
+.meal-crop__corner:focus-visible::after { box-shadow: 0 0 0 3px var(--color-primary); }
+.meal-crop__corner--tl { top: -23px; left: -23px; cursor: nwse-resize; }
+.meal-crop__corner--tr { top: -23px; right: -23px; cursor: nesw-resize; }
+.meal-crop__corner--bl { bottom: -23px; left: -23px; cursor: nesw-resize; }
+.meal-crop__corner--br { right: -23px; bottom: -23px; cursor: nwse-resize; }
+.meal-crop__actions { display: grid; margin-top: 8px; grid-template-columns: 1fr 1.6fr; gap: 8px; }
+.meal-crop__actions .ui-btn { height: 48px; padding: 0 12px; }
