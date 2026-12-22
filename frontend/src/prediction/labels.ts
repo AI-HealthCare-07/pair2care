@@ -55,6 +55,8 @@ export const COMPARE_TITLE = '지난번과 비교'
 export const COMPARE_FIRST_NOTE = '처음 계산한 결과라 비교할 지난번이 없어요. 다음 주간 재설문 뒤에 달라진 점을 보여 드려요'
 /** 결과 화면 다음 행동 (화면 개선안 M04, 원래 이름 유지 : 성은 12/15) */
 export const NEXT_ACTION_BUTTON = '건강 습관 챌린지 만들기'
+/** 지수는 낮음인데 건강 나이는 실제보다 높을 때, 둘이 왜 다른지 (멘토님 질문, 성은 님 문구 12/22) */
+export const LOW_BUT_OLDER_NOTE = '관리 지수는 낮은 편이지만, 같은 나이와 성별의 평균보다는 높아서 건강 나이가 높게 나왔어요'
 export const METHOD_TITLE = '계산 방법'
 /** 계산 방법 칸 : 병원에서 재는 건강 나이와 다르다는 설명 (12/15 성은 점검). 건강 나이는 BMI를 17~35로 잘라 계산해서 "같은" 대신 "비슷한 … 참고 나이" (CodeRabbit, 성은 리뷰) */
 export const HEALTH_AGE_METHOD_NOTICE =
