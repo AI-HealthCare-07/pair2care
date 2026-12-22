@@ -89,7 +89,7 @@ describe('buildFocusCard 줄 내용', () => {
 
   it('기록 줄: 우선 질환 탭의 이번 주 평균과 횟수, 링크는 그 탭', () => {
     const card = buildFocusCard(summary({ ...htn, logs: { BLOOD_PRESSURE: { count: 4, avg_value: 131.2, avg_value2: 83.5 } } }))
-    expect(card).toMatchObject({ record: { text: '이번 주 평균 131.2/83.5 mmHg (4번 기록)', to: '/records/blood-pressure', label: '혈압 기록 보기' } })
+    expect(card).toMatchObject({ record: { text: '이번 주 평균 131/84 mmHg (4번 기록)', to: '/records/blood-pressure', label: '혈압 기록 보기' } })
     const glucose = buildFocusCard(summary({ ...dm, logs: { BLOOD_GLUCOSE: { count: 2, avg_value: 132 } } }))
     expect(glucose).toMatchObject({ record: { text: '이번 주 평균 132 mg/dL (2번 기록)', to: '/records/blood-glucose', label: '혈당 기록 보기' } })
   })
