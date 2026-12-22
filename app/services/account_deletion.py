@@ -76,12 +76,11 @@ DONE_MAIL_BODY: Final = """안녕하세요, Pair n Care예요.
 요청하신 계정 삭제를 {erased_on}에 마쳤어요. 지운 기록은 되돌릴 수 없어요.
 
 지운 것
-- 이메일, 닉네임, 비밀번호, 생년월일, 지역, 방해 금지 시간 (알아볼 수 없는 값으로 바꾼 것 포함)
+- 이메일, 닉네임, 비밀번호, 성별, 생년월일, 지역, 방해 금지 시간 (알아볼 수 없는 값으로 바꾼 것 포함)
 - 설문, 검진 수치, 관리 지수, 건강 기록, 식단 기록과 사진, 추천, 챗봇 대화
 - 동의 기록, 알림 설정, 알림을 받을 브라우저 정보
 
 남는 것
-- 성별 (이것만으로는 누구인지 알 수 없어요)
 - 챌린지 제목과 체크 기록 (이름은 "탈퇴한 사용자"로 보여요)
 - AI 사용량 기록 (질문 내용 없이 사용량과 비용만)
 
@@ -234,6 +233,7 @@ async def erase_rows(user_id: int, now: datetime, conn: BaseDBAsyncClient) -> No
             email=f"deleted_{user_id}@invalid",
             nickname=WITHDRAWN_NICKNAME,
             hashed_password=UNUSABLE_PASSWORD,
+            gender=None,
             birthday=ERASED_BIRTHDAY,
             region=None,
             quiet_start=None,

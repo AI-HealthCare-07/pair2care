@@ -30,13 +30,13 @@
 | 0 | `users` 행 잠그기 | `SELECT ... FROM users WHERE id = {user_id} FOR UPDATE` (api.md 2-8과 같음, 지우는 사이에 올라온 식단 기록이 남지 않게) |
 | 1 | 건강 정보 지우기 | `health_profiles`, `checkup_records`, `risk_predictions`, `health_logs`, `meals`, `recommendations`, `recommendation_feedbacks`, `chat_messages`(#447 머지 뒤) |
 | 2 | 동의 기록과 알림 정보 지우기 | `user_consents`, `push_subscriptions`(알림 받을 브라우저, 약관 문구와 같게), `notification_settings` (#526 리뷰) |
-| 3 | 계정 가리기 | `users` : `is_active = false`, 이메일을 `deleted_{user_id}@invalid`, 닉네임을 "탈퇴한 사용자"로, 비밀번호 해시를 어떤 비밀번호로도 맞지 않는 값(`!`)으로, 생일을 `1900-01-01`로, 지역과 방해 금지 시간 비우기. 성별은 그대로 둠 |
+| 3 | 계정 가리기 | `users` : `is_active = false`, 이메일을 `deleted_{user_id}@invalid`, 닉네임을 "탈퇴한 사용자"로, 비밀번호 해시를 어떤 비밀번호로도 맞지 않는 값(`!`)으로, 생일을 `1900-01-01`로, 성별, 지역, 방해 금지 시간 비우기 |
 | 4 | 연결만 끊기 | `llm_usage_logs` : `user_id`, `recommendation_id`, `meal_id`를 비움 (사용량과 비용은 집계용으로 남김). `meals`를 지우기 전에 |
 | 5 | 그대로 둠 | 상대에게 남는 `challenge_checks` |
 
 - 0번부터 4번은 한 트랜잭션으로 함. 1-3은 `user_id`만으로 사진을 찾으니 `user_id`만 적어 둠
 - 계정을 가리면(`is_active = false`) 이미 로그인한 기기도 다음 요청부터 401 (토큰 갱신도 401)
-- `birthday`, `gender`는 NOT NULL이라 비우면 오류가 나고 트랜잭션 전체가 되돌아감. 생일은 정해진 값으로 바꾸고, 성별은 그것만으로 사람을 알아볼 수 없어 그대로 둠
+- `birthday`는 NOT NULL이라 비우면 오류가 나고 트랜잭션 전체가 되돌아감. 그래서 정해진 값으로 바꿈. 성별은 22번 마이그레이션부터 비울 수 있음 (12/22, 약관 v1.2와 맞춤)
 - 재학습 데이터 : 지운 뒤에 뽑는 파일(`scripts/export_feedback.py`)에는 들어가지 않음. 지우기 전에 뽑아 둔 파일은 `user_id`가 없어 그 사람 것만 골라 뺄 수 없으니, 원래 규칙대로 학습이 끝나면 파일째 바로 지움. 이미 학습한 모델에서는 뺄 수 없음 (동의 철회의 "다음 학습부터 쓰지 않아요"와 같은 원칙, #572 현영 리뷰)
 
 ### 1-3. 식단 사진 (R2) (담당 : 여현지)

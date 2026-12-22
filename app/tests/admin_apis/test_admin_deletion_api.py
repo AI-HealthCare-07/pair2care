@@ -134,6 +134,7 @@ class TestAdminDeletionAPI(TestCase):
         assert not erased.is_active and erased.email == f"deleted_{target.id}@invalid"
         assert (erased.nickname, erased.hashed_password) == ("탈퇴한 사용자", "!")
         assert erased.birthday == date(1900, 1, 1)
+        assert erased.gender is None
         self.delete_photos.assert_called_once_with(target.id)
         me = await self.client.get("/api/v1/users/me", headers=target_headers)
         assert me.status_code == status.HTTP_401_UNAUTHORIZED
