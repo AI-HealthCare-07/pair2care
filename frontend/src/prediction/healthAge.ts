@@ -5,7 +5,7 @@
 //    실제 나이는 항상 30~69세라 BELOW는 늘 "낮게", ABOVE는 늘 "높게"
 //  - health_age가 null이면 줄 숨김
 
-import type { HealthAge } from '../api/predictions'
+import type { HealthAge, RiskLevel } from '../api/predictions'
 
 export type HealthAgeCompare = 'SIMILAR' | 'HIGHER' | 'LOWER'
 
@@ -46,4 +46,9 @@ export function healthAgeLine(healthAge: HealthAge | null): HealthAgeLine | null
     return null // decade·out_of_range 둘 다 없음 (서버 규칙상 안 나옴) → 숨김
   }
   return { level, compare, compareText: COMPARE_TEXT[compare] }
+}
+
+/** 관리 지수 "낮음"과 건강 나이 "높게"가 같이 보여 헷갈리는 카드인지 */
+export function isLowButOlder(level: RiskLevel, line: HealthAgeLine | null): boolean {
+  return level === 'LOW' && line?.compare === 'HIGHER'
 }
