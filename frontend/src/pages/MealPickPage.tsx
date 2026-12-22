@@ -226,7 +226,13 @@ export default function MealPickPage() {
             <p className="meal-section__desc">
               AI가 고른 후보예요. 가능성 높은 순서예요.
               <br />
-              AI는 27가지 음식을 알아봐요.{!searchMissing && ' 맞는 게 없으면 직접 검색해 주세요.'}
+              AI는 27가지 음식을 알아봐요.
+              {!searchMissing && (
+                <>
+                  <br />
+                  맞는 게 없으면 직접 검색해 주세요.
+                </>
+              )}
             </p>
           </>
         )}
