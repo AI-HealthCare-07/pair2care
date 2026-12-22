@@ -145,7 +145,7 @@ ai_worker/prompts/chatbot_tools.txt, chatbot_answer.txt
 | `crisis` | IN-1 | `CRISIS_NOTICE` 그대로 (109) |
 | `emergency` | IN-1 | `EMERGENCY_NOTICE` 그대로 (119) |
 | `prompt_attack` | IN-2 | "저는 건강 기록, 식단, 챌린지, 관리 지수 결과를 같이 볼 수 있어요." |
-| `out_of_scope` | IN-3 | 위 문장 + "이런 걸 물어볼 수 있어요" + 예시 3개 (나 오늘 너무 짜게 먹었나? / 요즘 내 혈압 괜찮아? / 짬뽕이랑 냉면 중에 뭐가 더 짜?, 12/21) |
+| `out_of_scope` | IN-3 | 위 문장 + "이런 걸 물어볼 수 있어요" + 예시 3개 (나 오늘 너무 짜게 먹었나? / 요즘 내 혈압 괜찮아? / 짬뽕이랑 냉면 중에 뭐가 더 짜?, 12/21) + "몸이 많이 불편하면 119에 연락하거나 진료를 받아 보세요." (증상 질문이 범위 밖으로 와도 이어지게, 12/22 운영 QA) |
 | `medical` | IN-3 | "약이나 치료는 담당 의료진과 상담해 주세요. 기록은 제가 같이 볼 수 있어요." |
 | `no_evidence` | IN-6 | 공통 틀이 Tool의 `fallback_text`를 불러 `reason`별 문장 (아래) |
 | `answer_check_failed` | OUT-2~4 | 공통 틀이 Tool의 `fallback_text`를 불러 facts로 만든 기본 문장 (아래) |

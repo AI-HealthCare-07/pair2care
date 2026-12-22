@@ -150,6 +150,10 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert _join("건강 정보예요.출처 : 질병관리청") == "건강 정보예요.\n출처 : 질병관리청"
         assert _join("체중이 높아요 (출처: 질병관리청)") == "체중이 높아요 (출처: 질병관리청)"
 
+    def test_out_of_scope_points_to_119(self) -> None:
+        # 증상을 범위 밖으로 잘못 보내도 진료, 119로 이어지게 (12/22 운영 QA, #580 지연)
+        assert FIXED_ANSWERS["out_of_scope"].endswith("몸이 많이 불편하면 119에 연락하거나 진료를 받아 보세요.")
+
     async def test_number_only_in_not_counted_line_is_not_allowed(self) -> None:
         # 답 끝에 붙이는 줄(출처 연도 등)의 숫자는 LLM이 못 봤으니 답에 나오면 막음 (#400 CodeRabbit). "2022년"은 원래 날짜라 안 봄
         source = "질병관리청 국민건강영양조사(2022-2024) 결과로 계산한 참고 정보예요."
