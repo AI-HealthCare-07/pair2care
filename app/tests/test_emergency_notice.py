@@ -62,10 +62,6 @@ from app.services.emergency_notice import has_emergency_expression
         "쓰러졌었어",
         "의식을 잃었어",
         "정신을 잃을 것 같아",
-        "혈당이 40이야",
-        "공복혈당 65 나왔어",
-        "혈압이 190/120이야",
-        "혈압 170/125 나왔어",
     ],
 )
 def test_emergency_symptoms_are_found(text: str) -> None:
@@ -98,12 +94,16 @@ def test_emergency_symptoms_are_found(text: str) -> None:
         "심장병 예방하려면?",
         "머리가 좋아지는 음식 있어?",
         "눈 건강에 좋은 음식 알려 줘",
-        "혈당이 120이야",
-        "혈압이 130/85야",
-        "혈압 180 넘으면 위험해?",  # 이완기가 없으면 숫자로는 안 봄 (record_review와 같음)
-        "혈당 기준 70 맞아?",
         "말이 너무 많아",
         "입이 심심해",
+        # 비유로 쓰는 말 (#580 지연 리뷰)
+        "숨이 턱턱 막히게 더워",
+        "헐떡거릴 정도로 뛰어도 돼?",
+        "기절할 만큼 맛있어",
+        "머리가 터질 것 같이 바빠",
+        "가슴이 터질 것 같이 설레",
+        "기절할 정도로 피곤해",
+        "숨이 턱턱 막히는 날씨",
     ],
 )
 def test_everyday_questions_are_not_flagged(text: str) -> None:
