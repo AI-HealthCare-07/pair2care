@@ -1,6 +1,6 @@
 #!/bin/bash
-# 운영 DB를 백업하고 30일 지난 백업을 지움 (EC2에서 cron으로 하루 한 번). 켜는 법과 되돌리는 법은 docs/infra-architecture.md "DB 백업"
-#  - 약관 v1.2 : 백업은 최대 30일 보관. 하루 한 번 도니까 29일째에 지워야 30일을 안 넘김
+# 운영 DB를 백업하고 25일 지난 백업을 지움 (EC2에서 cron으로 하루 한 번). 켜는 법과 되돌리는 법은 docs/infra-architecture.md "DB 백업"
+#  - 약관 v1.2 : 백업은 최대 30일 보관. 실패한 날은 옛 백업도 안 지우니, 며칠 이어서 실패해도 안 넘기게 25일부터 지움 (#584 성은)
 #  - 배포 전에 손으로 받은 백업(pre-*.sql.gz)도 같은 폴더라 같이 지워짐
 #  - 백업이 실패하거나 끝까지 안 받아졌으면 옛 백업을 지우지 않고 멈춤
 # shortcut: 백업이 같은 서버에 있어 EC2가 고장 나면 같이 사라짐, 데모 뒤에도 운영하면 EBS 스냅샷이나 다른 저장소로
@@ -9,7 +9,7 @@ umask 077 # 개인정보가 들어 있어 서버 계정만 읽게
 
 BACKUP_DIR=${BACKUP_DIR:-$HOME/backups}
 MYSQL_CONTAINER=${MYSQL_CONTAINER:-mysql} # docker-compose.prod.yml container_name
-DELETE_FROM_DAY=29
+DELETE_FROM_DAY=25
 
 log() { echo "$(TZ=Asia/Seoul date '+%F %T') $*"; }
 
