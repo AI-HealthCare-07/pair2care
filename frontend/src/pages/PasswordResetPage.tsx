@@ -19,7 +19,7 @@ type Errors = { email?: string; code?: string; password?: string }
 
 const GREETING: Record<Step, [string, string]> = {
   email: ['비밀번호를', '잊으셨나요?'],
-  code: ['메일로 온', '번호를 넣어 주세요'],
+  code: ['메일로 받은', '인증번호를 입력해 주세요'],
   done: ['비밀번호를', '바꿨어요'],
 }
 const FAILED_TEXT = '처리하지 못했어요. 잠시 후 다시 시도해 주세요.'
@@ -70,7 +70,7 @@ export default function PasswordResetPage() {
       return
     }
     const found: Errors = {
-      code: code.length === 6 ? undefined : '6자리 숫자를 넣어 주세요.',
+      code: code.length === 6 ? undefined : '6자리 숫자를 입력해 주세요.',
       password: PASSWORD_RULE.test(password) ? undefined : PASSWORD_HINT,
     }
     setErrors(found)
@@ -107,7 +107,7 @@ export default function PasswordResetPage() {
             </div>
           )}
           {step === 'code' && (
-            <Button variant="ghost" fullWidth disabled={loading} onClick={() => void sendCode('번호를 다시 보냈어요. 새 번호를 넣어 주세요.')}>
+            <Button variant="ghost" fullWidth disabled={loading} onClick={() => void sendCode('번호를 다시 보냈어요. 새 번호를 입력해 주세요.')}>
               번호 다시 받기
             </Button>
           )}
