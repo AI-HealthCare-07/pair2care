@@ -25,10 +25,9 @@ import { canInstall, promptInstall, subscribeInstall } from '../notifications/in
 import { profileAnswers, profileSummary } from '../survey/profileSummary'
 import '../components/home/home.css'
 
-type PushNotice = 'guide' | 'soon' | 'unsupported' | 'denied' | 'enabled' | 'disabled' | 'error'
+type PushNotice = 'guide' | 'unsupported' | 'denied' | 'enabled' | 'disabled' | 'error'
 
 const PUSH_NOTICE_TEXT: Record<Exclude<PushNotice, 'guide'>, string> = {
-  soon: '알림은 준비 중이에요. 곧 여기서 켤 수 있어요.',
   unsupported: '이 브라우저에서는 알림을 받을 수 없어요. 크롬이나 사파리로 열어 주세요.',
   denied: '알림이 막혀 있어요. 기기 설정에서 Pair\u00a0n\u00a0Care 알림을 허용한 뒤 다시 켜 주세요.',
   enabled: '알림을 켰어요. 짝꿍 소식과 챌린지 알림이 이 기기로 와요.',
@@ -147,8 +146,8 @@ export default function MyPage() {
       } else {
         setPushNotice('denied')
       }
-    } catch (err) {
-      setPushNotice(err instanceof ApiError && err.status === 503 ? 'soon' : 'error')
+    } catch {
+      setPushNotice('error')
     } finally {
       setPushBusy(false)
     }

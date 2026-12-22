@@ -1980,7 +1980,7 @@ S-26 · REQ-NOTI-009
 ### 12-5. 웹 푸시 구독 `POST /api/v1/push-subscriptions` · `DELETE`
 S-25 "웹 푸시 켜기", C-03 · REQ-NOTI-003
 - `GET /api/v1/push-subscriptions/vapid-public-key` → `{ "public_key": "..." }` (서비스 워커 구독할 때 씀, **비밀키는 `.env`에만**)
-  - 로그인 없이 됨(공개키라서). 서버 `.env`에 `VAPID_PUBLIC_KEY`가 없으면 503 `"알림 기능을 준비 중이에요."` → 화면은 준비 중 안내
+  - 로그인 없이 됨(공개키라서). 서버 `.env`에 `VAPID_PUBLIC_KEY`가 없으면 503 `"알림 기능을 준비 중이에요."` → 화면은 다른 실패와 같이 "잠시 뒤 다시 시도해 주세요" (12/22, 운영에서 잠깐 실패했을 때 "준비 중"으로 보여서)
 - `POST` → 201 / 200 (브라우저 `PushSubscription.toJSON()` 그대로)
 ```json
 { "endpoint": "https://fcm.googleapis.com/fcm/send/...", "keys": { "p256dh": "BN...", "auth": "k8..." } }
