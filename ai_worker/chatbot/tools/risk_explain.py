@@ -43,7 +43,7 @@ from app.services.prediction.service import PredictionQueryService
 DISEASE_ORDER: Final = ("HYPERTENSION", "DIABETES")  # 화면 카드 순서 (labels.ts DISEASE_ORDER)
 FACTOR_LIMIT: Final = 3  # 화면 요인 카드와 같게 (view.ts factorLines)
 # 요인별 질병관리청 국가건강정보포털 원문 한 줄 (12/21 원문 확인, 팀장님 요청). id = "질환.요인 묶음".
-# 원문에 "발생 위험" 문장이 없는 칸(당뇨 음주)은 넣지 않음. 링크 확인은 scripts/check_guide_links.py
+# 당뇨 음주는 음주, 당뇨병 페이지에 없어 "당뇨병전단계" 글에서 가져옴 (12/22). 링크 확인은 scripts/check_guide_links.py
 GENERAL_INFO_FILE: Final = Path(__file__).resolve().parents[2] / "resources" / "risk_factor_info.json"
 GENERAL_INFO: Final[dict[str, dict[str, str]]] = {
     item["id"]: item for item in json.loads(GENERAL_INFO_FILE.read_text(encoding="utf-8"))
