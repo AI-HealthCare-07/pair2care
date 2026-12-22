@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
-import { clearPendingInvite, inviteTokenFromHash } from '../auth/pendingInvite'
+import { clearPendingInvite, inviteTokenFromHash, readPendingInvite, savePendingInvite } from '../auth/pendingInvite'
 import { acceptInvite, claimInvite, isFinalAcceptError, isPairChallengeEnabled, isPairEnabled, readInvite, type InvitePreview, type PairPartner } from '../api/pairs'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
@@ -48,6 +48,7 @@ function Invite({ code, token, pairId }: { code?: string; token?: string; pairId
     () => (code !== undefined ? { code } : pairId !== undefined ? { pairId: Number(pairId) } : { token: token ?? '' }),
     [code, token, pairId],
   )
+  const openedPath = code !== undefined ? `/invite/${code}` : token ? `/invite#t=${token}` : null // 탭에 저장하는 모양 (pendingInvite.ts)
   const [view, setView] = useState<View>(token === '' ? { kind: 'error', message: NOT_FOUND_TEXT, retryable: false } : { kind: 'loading' })
   const [accepting, setAccepting] = useState(false)
   const [acceptError, setAcceptError] = useState<string | null>(null)
@@ -65,18 +66,22 @@ function Invite({ code, token, pairId }: { code?: string; token?: string; pairId
   useEffect(() => {
     if (!isPairEnabled || token === '') return
     const controller = new AbortController()
+    // 지금 연 초대만 지움 : 연결된 초대(pairId)를 열었다고 탭에 있던 다른 초대까지 지우지 않게 (#568 CodeRabbit)
+    const forgetPending = () => {
+      if (readPendingInvite() === openedPath) clearPendingInvite()
+    }
     readInvite(received, controller.signal)
       .then((invite) => {
         if (controller.signal.aborted) return
         // 초대를 봤으니 S-09의 "짝꿍 초대가 와 있어요" 카드는 더 안 띄움 (pendingInvite.ts)
         // 잠깐 못 불러온 경우엔 지우지 않음 → 다시 시도하거나 S-09에서 다시 들어올 수 있게 (#287 CodeRabbit)
-        clearPendingInvite()
+        forgetPending()
         setView({ kind: 'preview', invite })
       })
       .catch((problem: unknown) => {
         if (controller.signal.aborted) return
         const notFound = problem instanceof ApiError && problem.status === 404
-        if (notFound) clearPendingInvite() // 없는 초대는 다시 열어도 같아서 지움
+        if (notFound) forgetPending() // 없는 초대는 다시 열어도 같아서 지움
         setView({
           kind: 'error',
           message: notFound ? (token ? EMAIL_NOT_FOUND_TEXT : NOT_FOUND_TEXT) : errorText(problem, '초대를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'),
@@ -84,7 +89,7 @@ function Invite({ code, token, pairId }: { code?: string; token?: string; pairId
         })
       })
     return () => controller.abort()
-  }, [received, token, loadKey])
+  }, [received, token, openedPath, loadKey])
 
   function retryLoad() {
     setView({ kind: 'loading' })
@@ -112,8 +117,13 @@ function Invite({ code, token, pairId }: { code?: string; token?: string; pairId
   // 메일로 받은 초대는 내 계정에 연결해 두고 홈으로 → 홈 카드에 남아서 나중에 수락할 수 있음
   // 열기만 했을 땐 연결하지 않음 : 다른 계정으로 잘못 열면 진짜 받을 사람이 못 열게 됨
   async function later() {
-    if (token) await claimInvite(token).catch(() => undefined) // 실패해도 메일 링크로 다시 열 수 있음
-    goHome()
+    try {
+      if (token) await claimInvite(token)
+    } catch (problem) {
+      // 잠깐 실패했으면 탭에라도 남겨서 홈 카드로 다시 열 수 있게. 못 쓰는 초대(404)는 남기지 않음
+      if (openedPath && !(problem instanceof ApiError && problem.status === 404)) savePendingInvite(openedPath)
+    }
+    if (mounted.current) goHome() // 기다리는 동안 다른 화면으로 갔으면 끌고 오지 않음
   }
 
   return (
