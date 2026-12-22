@@ -199,6 +199,18 @@ class TestCheers(TestCase):
         saved = await Cheer.get(from_user_id=d.me.id)
         assert (saved.to_user_id, saved.challenge_id) == (d.partner.id, challenge_id)
 
+    async def test_todays_cheers_stay_after_partner_leaves(self) -> None:
+        async with duo("cheer-left") as d:
+            challenge_id = await d.challenge()
+            await cheer(d.host, challenge_id, "고마워요")
+            await cheer(d.guest, challenge_id)
+            assert (
+                await d.guest.post(f"/api/v1/pairs/{d.pair.id}/end", json={"expected_status": "ACCEPTED"})
+            ).status_code == 200
+            got = await d.host.get(f"{URL}/{challenge_id}/cheers")
+
+        assert got.json() == {"cheer_options": [], "sent_cheer": "고마워요", "received_cheer": PRESET}
+
     async def test_can_send_again_after_midnight_kst(self) -> None:
         async with duo("cheer-midnight") as d:
             challenge_id = await d.challenge()

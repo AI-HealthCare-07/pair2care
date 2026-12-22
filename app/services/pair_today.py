@@ -180,6 +180,11 @@ class PairTodayService:
             i_checked = partner_checked = False
             sent = received = None
             for member in members[challenge.id]:
+                cheer = cheers.get((challenge.id, member.user_id))
+                if member.user_id == user_id:
+                    sent = cheer
+                else:
+                    received = cheer  # 짝꿍이 보낸 뒤 나갔어도 오늘 받은 말은 남김
                 if member.status != ParticipantStatus.JOINED:
                     continue
                 dates = checks.get((challenge.id, member.user_id), [])
@@ -188,10 +193,8 @@ class PairTodayService:
                 total += target
                 if member.user_id == user_id:
                     i_checked = today in dates
-                    sent = cheers.get((challenge.id, member.user_id))
                 else:
                     partner_checked = today in dates
-                    received = cheers.get((challenge.id, member.user_id))
             views.append(Together(challenge, filled, total, i_checked, partner_checked, sent, received))
         return views
 
