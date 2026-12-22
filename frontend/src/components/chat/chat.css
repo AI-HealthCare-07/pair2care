@@ -40,7 +40,7 @@
 .chat-next { display: flex; flex-wrap: wrap; gap: 8px; align-self: flex-start; max-width: 100%; }
 .ui-btn.chat-next__link { height: 40px; padding: 0 14px; font-size: 15px; text-decoration: none; }
 /* 눌러서 묻는 질문 (예시, 꼬리 질문) : 흰 말풍선과 구분되게 연한 파랑 바탕과 화살표 (12/22) */
-.chat-examples .ui-chip, .chat-next .ui-chip { gap: 8px; border-color: transparent; background: color-mix(in srgb, var(--color-primary) 16%, var(--color-surface)); color: var(--color-primary); font-weight: 600; text-align: left; }
+.chat-examples .ui-chip, .chat-next .ui-chip { gap: 8px; border-color: transparent; background: #dbe0f8; color: var(--color-primary); font-weight: 600; text-align: left; }
 .chat-examples .ui-chip::after, .chat-next .ui-chip::after { content: ""; flex-shrink: 0; width: 7px; height: 7px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); }
 /* 답 기다리는 말풍선 (12/15 멘토링, 12/16 B안) : 왼쪽 점 세 개 + 단계 문구, 테두리 보라 그림자가 제자리에서 숨 쉬듯 */
 .chat-wait { position: relative; display: flex; align-items: center; gap: 10px; }
