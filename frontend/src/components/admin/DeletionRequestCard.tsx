@@ -16,6 +16,7 @@ interface Props {
 const STATUS = {
   REQUESTED: { text: '처리 전', className: 'admin-badge--warn' },
   INCOMPLETE: { text: '덜 끝남', className: 'admin-badge--warn' },
+  MAIL_CHECK: { text: '메일 확인 필요', className: 'admin-badge--warn' },
   DONE: { text: '처리 완료', className: 'admin-badge--done' },
 } as const
 
@@ -72,12 +73,19 @@ export default function DeletionRequestCard({ item, onChanged }: Props) {
       {item.status === 'INCOMPLETE' && !error && (
         <p className="meal-status">계정은 지웠어요. 사진 삭제나 완료 메일이 남아 있어요.</p>
       )}
+      {item.status === 'MAIL_CHECK' && (
+        <p className="meal-status">
+          계정과 사진은 지웠어요. 완료 메일이 갔는지만 알 수 없어요.
+          <br />
+          운영 문서 1-4를 보고 팀 Gmail의 보낸편지함을 확인해 주세요.
+        </p>
+      )}
       {error && (
         <p className="meal-status meal-status--error" role="alert">
           {error}
         </p>
       )}
-      {item.status !== 'DONE' && (
+      {(item.status === 'REQUESTED' || item.status === 'INCOMPLETE') && (
         <Button fullWidth loading={busy} onClick={() => void process()}>
           {busy ? '처리하고 있어요' : item.status === 'REQUESTED' ? '계정 삭제하기' : '남은 처리 마치기'}
         </Button>

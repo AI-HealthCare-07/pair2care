@@ -11,6 +11,7 @@
 """
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -35,6 +36,7 @@ from app.models.meals import Meal, MealStatus
 from app.repositories.meal_repository import MealCommitUncertainError, MealRepository
 from app.repositories.user_repository import UserRepository
 from app.services import meal_storage
+from app.services.events import redis_client
 from app.services.health_log_rules import KST
 from app.services.meal_feedback_rules import as_kst
 from app.services.meal_precheck import MealPrecheckError, PrecheckedImage, precheck_meal_image
@@ -52,6 +54,9 @@ QUEUE_FAILED_DETAIL: Final = "작업을 시작하지 못했어요. 잠시 후 �
 MEAL_GONE_DETAIL: Final = "식단 기록이 지워졌어요."
 MEAL_CHANGED_DETAIL: Final = "식단 상태가 바뀌었어요. 목록을 다시 불러와 주세요."
 INACTIVE_USER_DETAIL: Final = "Authenticate Failed."  # get_request_user와 같은 401 문구
+
+UPLOADING_KEY_PREFIX: Final = "meal_uploading:"  # Redis 키 meal_uploading:<user_id>, 올리는 중인 요청마다 하나
+UPLOADING_STALE_SECONDS: Final = 10 * 60  # 서버가 꺼져 못 지운 표시는 이 시간 뒤 무시
 
 # 저장소 오류 : 로컬은 OSError, R2는 boto 오류. 설정 오류(MealStorageConfigError)는 잡지 않음 → 500
 STORAGE_ERRORS: Final = (OSError, BotoCoreError, ClientError)
@@ -159,6 +164,33 @@ async def delete_quietly(key: str) -> None:
         logger.warning("식단 사진 정리 실패: %s", type(error).__name__)
 
 
+@asynccontextmanager
+async def mark_uploading(user_id: int) -> AsyncIterator[None]:
+    """사진을 올리는 동안 Redis에 표시. 계정 삭제가 이 표시가 없어질 때까지 완료 처리를 미룸 (api.md 14-6)."""
+    key, upload_id = f"{UPLOADING_KEY_PREFIX}{user_id}", uuid4().hex
+    try:
+        async with redis_client() as redis:
+            await redis.zadd(key, {upload_id: time.time()})
+            await redis.expire(key, UPLOADING_STALE_SECONDS)
+    except RedisError as error:
+        logger.warning("식단 사진 업로드 표시 실패: %s", type(error).__name__)
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=STORAGE_FAILED_DETAIL) from error
+    try:
+        yield
+    finally:
+        try:
+            async with redis_client() as redis:
+                await redis.zrem(key, upload_id)
+        except RedisError as error:  # 못 지워도 UPLOADING_STALE_SECONDS 뒤에는 안 셈
+            logger.warning("식단 사진 업로드 표시 지우기 실패: %s", type(error).__name__)
+
+
+async def is_uploading(user_id: int) -> bool:
+    async with redis_client() as redis:
+        started_after = time.time() - UPLOADING_STALE_SECONDS
+        return bool(await redis.zcount(f"{UPLOADING_KEY_PREFIX}{user_id}", started_after, "+inf"))
+
+
 class MealUploadService:
     def __init__(self) -> None:
         self._meals = MealRepository()
@@ -168,6 +200,14 @@ class MealUploadService:
         if image.size is not None and image.size > MAX_IMAGE_BYTES:
             raise image_too_large()
         eaten_at_kst = requested_eaten_at(eaten_at)
+        async with mark_uploading(user_id):
+            # 표시한 뒤 읽어야 함 : 계정 삭제는 반대로 "막기 → 표시 확인" 순서라, 둘 중 하나는 반드시 상대를 봄
+            user = await self._users.get_user(user_id)
+            if user is None or not user.is_active:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INACTIVE_USER_DETAIL)
+            return await self._upload(user_id, image, eaten_at_kst)
+
+    async def _upload(self, user_id: int, image: UploadFile, eaten_at_kst: datetime) -> dict[str, Any]:
         key = await self._precheck_and_store(user_id, image)
         task_id = uuid4()
         try:

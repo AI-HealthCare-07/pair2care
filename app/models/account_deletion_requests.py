@@ -17,6 +17,10 @@ class AccountDeletionRequest(models.Model):
     processed_by: fields.ForeignKeyNullableRelation["User"] = fields.ForeignKeyField(
         "models.User", related_name="processed_deletions", null=True, on_delete=fields.SET_NULL
     )
+    processing_started_at = fields.DatetimeField(null=True)  # 처리 중인 요청 하나만 선점, 끝나면 비움
+    photos_erased_at = fields.DatetimeField(null=True)
+    # 완료 메일을 보내기 직전에 적음. 이 값만 있고 notified_at이 없으면 갔는지 모르는 상태라 다시 보내지 않음
+    mail_started_at = fields.DatetimeField(null=True)
     # 계정을 가리면 users.email이 사라져서 완료 메일 주소만 잠깐 옮겨 둠. 메일을 보내면 비움
     notify_email = fields.CharField(max_length=255, null=True)
     notified_at = fields.DatetimeField(null=True)  # 사진까지 지우고 완료 메일을 보낸 시각 = 처리 끝

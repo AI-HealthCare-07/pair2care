@@ -31,9 +31,10 @@
 | 1 | 건강 정보 지우기 | `health_profiles`, `checkup_records`, `risk_predictions`, `health_logs`, `meals`, `recommendations`, `recommendation_feedbacks`, `chat_messages`(#447 머지 뒤) |
 | 2 | 동의 기록과 알림 정보 지우기 | `user_consents`, `push_subscriptions`(알림 받을 브라우저, 약관 문구와 같게), `notification_settings` (#526 리뷰) |
 | 3 | 계정 가리기 | `users` : `is_active = false`, 이메일을 `deleted_{user_id}@invalid`, 닉네임을 "탈퇴한 사용자"로, 비밀번호 해시를 어떤 비밀번호로도 맞지 않는 값(`!`)으로, 생일을 `1900-01-01`로, 지역과 방해 금지 시간 비우기. 성별은 그대로 둠 |
-| 4 | 그대로 둠 | `llm_usage_logs`(비용 집계용, 질문 내용 없음), 상대에게 남는 `challenge_checks` |
+| 4 | 연결만 끊기 | `llm_usage_logs` : `user_id`, `recommendation_id`, `meal_id`를 비움 (사용량과 비용은 집계용으로 남김). `meals`를 지우기 전에 |
+| 5 | 그대로 둠 | 상대에게 남는 `challenge_checks` |
 
-- 0번부터 3번은 한 트랜잭션으로 함. 1-3은 `user_id`만으로 사진을 찾으니 `user_id`만 적어 둠
+- 0번부터 4번은 한 트랜잭션으로 함. 1-3은 `user_id`만으로 사진을 찾으니 `user_id`만 적어 둠
 - 계정을 가리면(`is_active = false`) 이미 로그인한 기기도 다음 요청부터 401 (토큰 갱신도 401)
 - `birthday`, `gender`는 NOT NULL이라 비우면 오류가 나고 트랜잭션 전체가 되돌아감. 생일은 정해진 값으로 바꾸고, 성별은 그것만으로 사람을 알아볼 수 없어 그대로 둠
 
@@ -71,6 +72,9 @@ R2의 원본은 **지우지 않음**. 사용자가 자기 식단 기록에서 �
 ### 1-4. 끝난 뒤
 
 - 요청한 사람에게 지운 날짜와 범위를 알림 (화면으로 처리하면 완료 메일이 자동으로 감)
+- 화면에 "메일 확인 필요"가 뜨면 메일을 보내는 도중 서버나 DB에 문제가 생긴 것. 팀 Gmail 보낸편지함에서 "계정 삭제를 마쳤어요" 메일을 그 시각으로 찾아봄. 받는 주소는 `account_deletion_requests.notify_email`에 있음
+  - 갔으면 : `UPDATE account_deletion_requests SET notified_at = NOW(6), notify_email = NULL WHERE id = {요청 id};`
+  - 안 갔으면 : `UPDATE account_deletion_requests SET mail_started_at = NULL WHERE id = {요청 id};` 뒤에 화면에서 다시 누름
 - 처리한 날짜와 `user_id`만 팀 노션에 남김 (개인정보는 남기지 않음)
 - 백업에 남은 데이터의 보관 기간은 개인정보 처리방침과 같이 정함 → 정할 것 26번
 

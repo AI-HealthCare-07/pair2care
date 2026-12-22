@@ -114,8 +114,8 @@ export interface DeletionRequest {
   user_id: number
   /** 요청한 사람과 맞춰 볼 때 씀. 지운 뒤에는 null */
   masked_email: string | null
-  /** INCOMPLETE : 계정은 지웠는데 사진 삭제나 완료 메일이 남음. 다시 처리하면 이어서 함 */
-  status: 'REQUESTED' | 'INCOMPLETE' | 'DONE'
+  /** INCOMPLETE : 계정은 지웠는데 사진 삭제나 완료 메일이 남음. 다시 처리하면 이어서 함. MAIL_CHECK : 메일이 갔는지 몰라 다시 보내지 않음 */
+  status: 'REQUESTED' | 'INCOMPLETE' | 'MAIL_CHECK' | 'DONE'
   requested_at: string
   erased_at: string | null
 }

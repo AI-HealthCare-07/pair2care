@@ -140,6 +140,7 @@ export async function putFoodCandidate(name: string, body: FoodNutrition): Promi
 let deletions: DeletionRequest[] = [
   { id: 1, user_id: 41, masked_email: 'ab***@example.com', status: 'REQUESTED', requested_at: at(21, '09:30'), erased_at: null },
   { id: 2, user_id: 52, masked_email: 'ha***@example.com', status: 'REQUESTED', requested_at: at(22, '10:10'), erased_at: null },
+  { id: 4, user_id: 33, masked_email: null, status: 'MAIL_CHECK', requested_at: at(20, '11:00'), erased_at: at(20, '13:10') },
   { id: 3, user_id: 17, masked_email: null, status: 'DONE', requested_at: at(18, '14:00'), erased_at: at(18, '16:20') },
 ]
 

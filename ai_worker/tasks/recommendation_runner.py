@@ -25,6 +25,7 @@ from app.core.db.databases import TORTOISE_ORM
 from app.models.llm_usage_logs import LlmUsageLog
 from app.models.recommendations import GenerationStatus, Recommendation, RecommendationType
 from app.repositories.recommendation_repository import RecommendationFeedbackRepository
+from app.services.llm_usage import save_usage_log
 from shared.tasks import KST, TaskMessage
 
 
@@ -130,8 +131,8 @@ async def _generate_and_save(task: TaskMessage, task_id: UUID) -> None:
         # 규칙 ID, 가이드 ID만 남김 (건강 값 없음)
         default_logger.warning("추천 가드레일 rec_id=%s 실패 %s", rec.id, format_guardrail_log(exc.guardrails))
         if not skip_usage_logs():  # 모킹 중엔 비용 집계에 안 섞이게 (llm_mock)
-            await LlmUsageLog.create(
-                user_id=rec.user_id,
+            await save_usage_log(
+                rec.user_id,
                 recommendation_id=rec.id,
                 meal_id=rec.meal_id,
                 feature=rec.rec_type.value,

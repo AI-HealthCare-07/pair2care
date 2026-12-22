@@ -1,18 +1,23 @@
 """14-5, 14-6 계정 삭제 요청 목록과 처리."""
 
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from starlette import status
 from tortoise.contrib.test import TestCase
 
+from app.dtos.health_logs import HealthLogCreateRequest, WeeklyLogRequest
 from app.main import app
 from app.models.account_deletion_requests import AccountDeletionRequest
 from app.models.challenge_checks import ChallengeCheck
 from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
 from app.models.challenges import Challenge, ChallengeStatus
-from app.models.health_logs import HealthLog
+from app.models.health_logs import HealthLog, HealthLogType
+from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
 from app.models.meals import Meal, MealStatus
 from app.models.pairs import Pair, PairStatus
 from app.models.user_consents import UserConsent
@@ -21,15 +26,22 @@ from app.services.account_deletion import (
     ADMIN_ACCOUNT_DETAIL,
     ALREADY_DONE_DETAIL,
     ERASED_MODELS,
+    IN_PROGRESS_DETAIL,
+    MAIL_CHECK_DETAIL,
     MAIL_FAILED_DETAIL,
     PHOTO_FAILED_DETAIL,
+    UPLOADING_DETAIL,
 )
 from app.services.health_log_rules import KST
+from app.services.health_logs import HealthLogService
+from app.services.llm_usage import save_usage_log
 from app.services.mail import MailSendError
+from app.services.meal_upload import mark_uploading
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 
 URL = "/api/v1/admin/deletion-requests"
 SEND_MAIL = "app.services.account_deletion.send_mail"
+IS_UPLOADING = "app.services.account_deletion.is_uploading"
 DELETE_PHOTOS = "app.services.account_deletion.meal_storage.delete_user"
 JOINED, INVITED, LEFT = ParticipantStatus.JOINED, ParticipantStatus.INVITED, ParticipantStatus.LEFT
 
@@ -100,7 +112,10 @@ class TestAdminDeletionAPI(TestCase):
         await ChallengeCheck.create(challenge=shared, user=target, checked_on=self.now.date())
         for user in (target, buddy):
             await HealthLog.create(user=user, log_type="WEIGHT", value=60, measured_at=self.now)
-            await Meal.create(user=user, image_url="x", eaten_at=self.now, status=MealStatus.COMPLETED)
+            meal = await Meal.create(user=user, image_url="x", eaten_at=self.now, status=MealStatus.COMPLETED)
+            await LlmUsageLog.create(
+                user=user, meal_id=meal.id, feature=LlmFeature.MEAL_VISION, model="m", input_tokens=7
+            )
         request = await AccountDeletionRequest.create(user=target)
 
         listed = (await self.client.get(URL, headers=admin)).json()["items"]
@@ -125,6 +140,13 @@ class TestAdminDeletionAPI(TestCase):
         assert self.mail.await_args.args[0] == target.email
         await request.refresh_from_db()
         assert request.notify_email is None and request.notified_at is not None
+        html = self.mail.await_args.kwargs["html"]
+        for text in ("지운 것", "남는 것", f"{self.now.year}년 {self.now.month}월 {self.now.day}일"):
+            assert text in html
+        # AI 사용량은 번호만 떼고 남김, 짝꿍 것은 그대로
+        logs = await LlmUsageLog.all().order_by("id").values("user_id", "meal_id", "input_tokens")
+        assert logs[0] == {"user_id": None, "meal_id": None, "input_tokens": 7}
+        assert logs[1]["user_id"] == buddy.id and logs[1]["meal_id"] is not None
         # 짝꿍 것은 그대로
         assert await HealthLog.filter(user_id=buddy.id).count() == await Meal.filter(user_id=buddy.id).count() == 1
         assert await UserConsent.filter(user_id=buddy.id).exists()
@@ -162,6 +184,7 @@ class TestAdminDeletionAPI(TestCase):
         assert listed[0]["status"] == "INCOMPLETE"
         done = await self.client.post(url, headers=admin)
         assert done.json()["status"] == "DONE"
+        assert self.delete_photos.call_count == 2  # 실패 한 번, 성공 한 번. 메일만 남았을 때는 다시 안 지움
         assert self.mail.await_args.args[0] == target.email
         again = await self.client.post(url, headers=admin)
         assert (again.status_code, again.json()["detail"]) == (409, ALREADY_DONE_DETAIL)
@@ -175,3 +198,83 @@ class TestAdminDeletionAPI(TestCase):
         assert missing.status_code == status.HTTP_404_NOT_FOUND
         login = await self.client.post("/api/v1/auth/login", json={"email": boss.email, "password": DEFAULT_PASSWORD})
         assert login.status_code == status.HTTP_200_OK
+
+    async def test_second_press_while_processing_is_refused_and_mail_goes_once(self) -> None:
+        target, _ = await self.signup("target")
+        _, admin = await self.signup("boss", AdminRole.SUPER_ADMIN)
+        request = await AccountDeletionRequest.create(user=target)
+        url = f"{URL}/{request.id}/process"
+        second = []
+
+        async def press_again(_user_id: int) -> bool:
+            second.append(await self.client.post(url, headers=admin))
+            return False
+
+        with patch(IS_UPLOADING, press_again):
+            first = await self.client.post(url, headers=admin)
+        assert first.json()["status"] == "DONE"
+        assert (second[0].status_code, second[0].json()["detail"]) == (409, IN_PROGRESS_DETAIL)
+        self.mail.assert_awaited_once()
+
+    async def test_unknown_mail_result_is_not_sent_again(self) -> None:
+        """메일을 보내기 시작한 뒤 알 수 없는 오류(서버, DB) : 다시 보내지 않고 사람이 확인."""
+        target, _ = await self.signup("target")
+        _, admin = await self.signup("boss", AdminRole.SUPER_ADMIN)
+        request = await AccountDeletionRequest.create(user=target)
+        url = f"{URL}/{request.id}/process"
+        self.mail.side_effect = RuntimeError
+        with pytest.raises(RuntimeError):
+            await self.client.post(url, headers=admin)
+        listed = (await self.client.get(URL, headers=admin)).json()["items"]
+        assert listed[0]["status"] == "MAIL_CHECK"
+        again = await self.client.post(url, headers=admin)
+        assert (again.status_code, again.json()["detail"]) == (409, MAIL_CHECK_DETAIL)
+        self.mail.assert_awaited_once()
+
+    async def test_waits_for_photo_being_uploaded(self) -> None:
+        target, _ = await self.signup("target")
+        _, admin = await self.signup("boss", AdminRole.SUPER_ADMIN)
+        request = await AccountDeletionRequest.create(user=target)
+        url = f"{URL}/{request.id}/process"
+        async with mark_uploading(target.id):
+            waiting = await self.client.post(url, headers=admin)
+        assert (waiting.status_code, waiting.json()["detail"]) == (503, UPLOADING_DETAIL)
+        self.delete_photos.assert_not_called()
+        self.mail.assert_not_awaited()
+        assert (await self.client.post(url, headers=admin)).json()["status"] == "DONE"
+
+    async def test_rows_written_during_processing_are_erased_before_mail(self) -> None:
+        """막기 직전에 인증을 통과한 저장이 커밋 뒤에 끼어든 경우."""
+        target, _ = await self.signup("target")
+        _, admin = await self.signup("boss", AdminRole.SUPER_ADMIN)
+        request = await AccountDeletionRequest.create(user=target)
+
+        async def late_writes(user_id: int) -> bool:
+            await HealthLog.create(user_id=user_id, log_type="WEIGHT", value=60, measured_at=self.now)
+            await User.filter(id=user_id).update(nickname="늦은이름")
+            return False
+
+        with patch(IS_UPLOADING, late_writes):
+            await self.client.post(f"{URL}/{request.id}/process", headers=admin)
+        assert not await HealthLog.filter(user_id=target.id).exists()
+        assert (await User.get(id=target.id)).nickname == "탈퇴한 사용자"
+
+    async def test_late_saves_after_erase_leave_no_trace(self) -> None:
+        """인증 때 읽은 사용자 객체는 아직 활성이지만 DB에서는 이미 탈퇴한 경우."""
+        stale_user, _ = await self.signup("target")
+        await User.filter(id=stale_user.id).update(is_active=False)
+        service = HealthLogService()
+        weight = HealthLogCreateRequest(log_type=HealthLogType.WEIGHT, value=Decimal(60))
+        monday = self.now.date() - timedelta(days=self.now.weekday())
+        for saving in (
+            service.create(stale_user, weight),
+            service.put_weekly(stale_user, monday, WeeklyLogRequest(sleep_weekday_hours=7, sleep_weekend_hours=8)),
+        ):
+            with pytest.raises(HTTPException) as caught:
+                await saving
+            assert caught.value.status_code == status.HTTP_401_UNAUTHORIZED
+        assert not await HealthLog.filter(user_id=stale_user.id).exists()
+
+        await save_usage_log(stale_user.id, meal_id=5, feature=LlmFeature.CHATBOT_ANSWER, model="m", input_tokens=3)
+        log = (await LlmUsageLog.all().values("user_id", "meal_id", "input_tokens"))[0]
+        assert log == {"user_id": None, "meal_id": None, "input_tokens": 3}

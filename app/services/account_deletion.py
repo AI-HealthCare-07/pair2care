@@ -3,7 +3,7 @@
 지우는 범위는 약관, api.md 2-8, operations.md 1-2와 같음. 바꾸면 세 곳을 같이 고칠 것.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Final
 
 from fastapi import BackgroundTasks, HTTPException, status
@@ -20,6 +20,7 @@ from app.models.chat_messages import ChatMessage
 from app.models.checkup_records import CheckupRecord
 from app.models.health_logs import HealthLog
 from app.models.health_profiles import HealthProfile
+from app.models.llm_usage_logs import LlmUsageLog
 from app.models.meals import Meal
 from app.models.notification_settings import NotificationSetting
 from app.models.pairs import Pair, PairStatus
@@ -32,16 +33,23 @@ from app.models.users import User
 from app.repositories.challenge_repository import ChallengeRepository
 from app.repositories.pair_repository import PairRepository
 from app.services import meal_storage
+from app.services.deletion_email import deletion_html
 from app.services.health_log_rules import KST
 from app.services.mail import MailSendError, mask_email, send_mail
 from app.services.meal_feedback_rules import as_kst
+from app.services.meal_upload import is_uploading
 from app.services.pair_challenge_exit import leave_pair_challenges
 
 NOT_FOUND_DETAIL: Final = "삭제 요청을 찾을 수 없어요."
 ALREADY_DONE_DETAIL: Final = "이미 처리한 요청이에요."
+IN_PROGRESS_DETAIL: Final = "지금 처리하고 있어요. 잠시 뒤 목록을 다시 확인해 주세요."
+MAIL_CHECK_DETAIL: Final = "완료 메일이 갔는지 알 수 없어요. 운영 문서대로 보낸편지함을 확인해 주세요."
 ADMIN_ACCOUNT_DETAIL: Final = "관리자 계정이에요. 역할을 회수한 뒤에 지울 수 있어요."
+UPLOADING_DETAIL: Final = "계정은 지웠는데 올리는 중인 사진이 있어요. 잠시 뒤 다시 눌러 주세요."
 PHOTO_FAILED_DETAIL: Final = "계정은 지웠는데 식단 사진을 지우지 못했어요. 잠시 뒤 다시 눌러 주세요."
 MAIL_FAILED_DETAIL: Final = "계정과 사진은 지웠는데 완료 메일을 보내지 못했어요. 잠시 뒤 다시 눌러 주세요."
+
+PROCESSING_TTL: Final = timedelta(minutes=10)  # 처리하던 서버가 꺼져도 이 시간 뒤엔 다시 누를 수 있음
 
 WITHDRAWN_NICKNAME: Final = "탈퇴한 사용자"
 UNUSABLE_PASSWORD: Final = "!"  # 어떤 비밀번호로도 맞지 않는 해시
@@ -118,71 +126,121 @@ class AccountDeletionService:
 
     async def process(self, request_id: int, admin: User) -> dict[str, Any]:
         """14-6 DB 지우기 → 사진 지우기 → 완료 메일. 중간에 실패하면 다시 눌러 남은 것부터 이어서 함."""
-        request = await self._erase_account(request_id, admin)
-        await self._erase_photos(request.user_id)
-        await self._notify(request)
+        claimed_at = await self._claim(request_id)
+        try:
+            request = await self._erase_account(request_id, admin)
+            if request.photos_erased_at is None:
+                await self._erase_photos(request)
+            await self._notify(request, claimed_at)
+        finally:
+            # 내가 선점한 것만 풂 (오래 걸려 다른 요청이 이어받았으면 그대로 둠)
+            await AccountDeletionRequest.filter(id=request_id, processing_started_at=claimed_at).update(
+                processing_started_at=None
+            )
+        await request.refresh_from_db()
         await request.fetch_related("user")
         return request_body(request)
+
+    async def _claim(self, request_id: int) -> datetime:
+        """동시에 눌러도 한 요청만 처리하게 조건부 UPDATE로 선점. 못 잡으면 이유에 맞는 404, 409."""
+        now = datetime.now(KST)
+        claimed = (
+            await AccountDeletionRequest.filter(id=request_id, notified_at__isnull=True, mail_started_at__isnull=True)
+            .filter(Q(processing_started_at__isnull=True) | Q(processing_started_at__lt=now - PROCESSING_TTL))
+            .update(processing_started_at=now)
+        )
+        if claimed:
+            return now
+        request = await AccountDeletionRequest.get_or_none(id=request_id)
+        if request is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND_DETAIL)
+        if request.notified_at is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_DONE_DETAIL)
+        detail = MAIL_CHECK_DETAIL if is_mail_unknown(request) else IN_PROGRESS_DETAIL
+        raise HTTPException(status.HTTP_409_CONFLICT, detail)
 
     async def _erase_account(self, request_id: int, admin: User) -> AccountDeletionRequest:
         """한 트랜잭션. 이미 지운 요청이면 건너뛰고 그대로 돌려줌 (사진이나 메일만 다시 하는 경우)."""
         async with in_transaction() as conn:
-            request = await AccountDeletionRequest.filter(id=request_id).using_db(conn).select_for_update().first()
-            if request is None:
-                raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND_DETAIL)
-            if request.notified_at is not None:
-                raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_DONE_DETAIL)
+            request = await AccountDeletionRequest.filter(id=request_id).using_db(conn).select_for_update().get()
             if request.erased_at is not None:
                 return request
-            # users 행을 먼저 잠금 : 지우는 사이에 올라온 식단 기록이 남지 않게 (api.md 2-8)
+            # users 행을 먼저 잠금 : 지우는 사이에 올라온 기록이 남지 않게 (api.md 2-8)
             user = await User.filter(id=request.user_id).using_db(conn).select_for_update().get()
             if user.admin_role is not None:
                 raise HTTPException(status.HTTP_409_CONFLICT, ADMIN_ACCOUNT_DETAIL)
             now = datetime.now(KST)
             await leave_pairs(user.id, now, conn)
             await leave_group_challenges(user.id, now, conn)
-            for model in ERASED_MODELS:
-                await model.filter(user_id=user.id).using_db(conn).delete()
+            await erase_rows(user.id, now, conn)
             request.notify_email = user.email
             request.erased_at = now
             request.processed_by_id = admin.id  # type: ignore[attr-defined]
-            await request.save(using_db=conn)
-            await (
-                User.filter(id=user.id)
-                .using_db(conn)
-                .update(
-                    is_active=False,
-                    email=f"deleted_{user.id}@invalid",
-                    nickname=WITHDRAWN_NICKNAME,
-                    hashed_password=UNUSABLE_PASSWORD,
-                    birthday=ERASED_BIRTHDAY,
-                    region=None,
-                    quiet_start=None,
-                    quiet_end=None,
-                    updated_at=now,
-                )
-            )
+            await request.save(using_db=conn, update_fields=["notify_email", "erased_at", "processed_by_id"])
         default_logger.info("계정 삭제 처리 : user_id=%s admin_id=%s", user.id, admin.id)
         return request
 
-    async def _erase_photos(self, user_id: int) -> None:
-        """커밋한 뒤에 부름 (그 전에 지우면 새 사진이 올라올 수 있음). 여러 번 불러도 괜찮음."""
+    async def _erase_photos(self, request: AccountDeletionRequest) -> None:
+        """커밋한 뒤에 부름. 막기 전에 시작한 업로드가 끝나야 지울 사진이 더 생기지 않음."""
+        if await is_uploading(request.user_id):
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, UPLOADING_DETAIL)
         try:
-            await run_in_threadpool(meal_storage.delete_user, user_id)
+            await run_in_threadpool(meal_storage.delete_user, request.user_id)
         except Exception as error:  # 저장소 오류 종류가 여럿이라 다 잡아 "덜 끝남"으로 남김
-            default_logger.warning("삭제 요청 사진 지우기 실패 : user_id=%s %s", user_id, type(error).__name__)
+            default_logger.warning("삭제 요청 사진 지우기 실패 : user_id=%s %s", request.user_id, type(error).__name__)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, PHOTO_FAILED_DETAIL) from error
+        await AccountDeletionRequest.filter(id=request.id).update(photos_erased_at=datetime.now(KST))
 
-    async def _notify(self, request: AccountDeletionRequest) -> None:
+    async def _notify(self, request: AccountDeletionRequest, claimed_at: datetime) -> None:
         assert request.erased_at is not None and request.notify_email is not None  # _erase_account가 채움
+        mine = AccountDeletionRequest.filter(id=request.id, processing_started_at=claimed_at)
+        async with in_transaction() as conn:
+            # 막기 직전에 인증을 통과한 짧은 저장(검진, 동의, 닉네임 등)이 커밋 뒤에 끼어들었을 수 있어 한 번 더 지움
+            await User.filter(id=request.user_id).using_db(conn).select_for_update().get()
+            await erase_rows(request.user_id, datetime.now(KST), conn)
+            if not await mine.using_db(conn).update(mail_started_at=datetime.now(KST)):
+                raise HTTPException(status.HTTP_409_CONFLICT, IN_PROGRESS_DETAIL)
         erased_at = as_kst(request.erased_at)
         erased_on = f"{erased_at.year}년 {erased_at.month}월 {erased_at.day}일"
         try:
-            await send_mail(request.notify_email, DONE_MAIL_SUBJECT, DONE_MAIL_BODY.format(erased_on=erased_on))
+            await send_mail(
+                request.notify_email,
+                DONE_MAIL_SUBJECT,
+                DONE_MAIL_BODY.format(erased_on=erased_on),
+                html=deletion_html(erased_on),
+            )
         except MailSendError as error:
+            await AccountDeletionRequest.filter(id=request.id).update(mail_started_at=None)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED_DETAIL) from error
-        request.notified_at = datetime.now(KST)
-        await AccountDeletionRequest.filter(id=request.id).update(notify_email=None, notified_at=request.notified_at)
+        await AccountDeletionRequest.filter(id=request.id).update(notify_email=None, notified_at=datetime.now(KST))
+
+
+async def erase_rows(user_id: int, now: datetime, conn: BaseDBAsyncClient) -> None:
+    """본인 기록을 지우고 계정을 가림. 여러 번 불러도 괜찮음. users 행을 잠근 뒤에 부를 것."""
+    meal_ids = await Meal.filter(user_id=user_id).using_db(conn).values_list("id", flat=True)
+    # users 행이 남아 SET_NULL이 안 돌고 meal_id는 외래키가 아님 → 직접 끊음 (사용량과 비용은 남김)
+    await (
+        LlmUsageLog.filter(Q(user_id=user_id) | Q(meal_id__in=list(meal_ids)))
+        .using_db(conn)
+        .update(user_id=None, recommendation_id=None, meal_id=None)
+    )
+    for model in ERASED_MODELS:
+        await model.filter(user_id=user_id).using_db(conn).delete()
+    await (
+        User.filter(id=user_id)
+        .using_db(conn)
+        .update(
+            is_active=False,
+            email=f"deleted_{user_id}@invalid",
+            nickname=WITHDRAWN_NICKNAME,
+            hashed_password=UNUSABLE_PASSWORD,
+            birthday=ERASED_BIRTHDAY,
+            region=None,
+            quiet_start=None,
+            quiet_end=None,
+            updated_at=now,
+        )
+    )
 
 
 async def leave_pairs(user_id: int, now: datetime, conn: BaseDBAsyncClient) -> None:
@@ -233,12 +291,22 @@ async def leave_group_challenges(user_id: int, now: datetime, conn: BaseDBAsyncC
             await repo.end_challenge(challenge.id, now, conn)
 
 
+def is_mail_unknown(request: AccountDeletionRequest) -> bool:
+    """메일을 보내기 시작했는데 끝났다는 기록이 없고, 처리 중인 요청도 없음 (메일 직후 DB 오류나 서버 종료)."""
+    if request.mail_started_at is None or request.notified_at is not None:
+        return False
+    started_at = request.processing_started_at
+    return started_at is None or as_kst(started_at) < datetime.now(KST) - PROCESSING_TTL
+
+
 def request_body(request: AccountDeletionRequest) -> dict[str, Any]:
     """14-5, 14-6 한 줄. 이메일은 요청한 사람과 맞춰 볼 만큼만 가려서 주고, 지운 뒤에는 안 줌."""
     if request.erased_at is None:
         state = "REQUESTED"
+    elif request.notified_at is not None:
+        state = "DONE"
     else:
-        state = "INCOMPLETE" if request.notified_at is None else "DONE"
+        state = "MAIL_CHECK" if is_mail_unknown(request) else "INCOMPLETE"
     return {
         "id": request.id,
         "user_id": request.user_id,

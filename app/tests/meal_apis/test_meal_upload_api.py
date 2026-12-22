@@ -19,6 +19,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 import asyncmy  # type: ignore[import-untyped]  # Tortoise MySQL 드라이버, 타입 정보 없음
+import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 from fastapi import HTTPException, UploadFile
 from httpx import ASGITransport, AsyncClient, Response
@@ -288,6 +289,29 @@ class TestMealUploadStorageAndUser(MealUploadCase):
         assert response.status_code == 401
         put.assert_called_once()  # 인증 단계 401이 아니라 사진을 저장했다가 지운 것
         await self.assert_nothing_saved()
+
+    async def test_upload_is_marked_only_while_running(self) -> None:
+        """계정 삭제가 기다릴 수 있게 올리는 동안만 표시 (api.md 14-6)."""
+        user = await self.login()
+        seen: list[bool] = []
+        run_precheck = meal_upload.run_precheck
+
+        async def look_then_precheck(image_bytes: bytes) -> PrecheckedImage | str:
+            seen.append(await meal_upload.is_uploading(user.id))
+            return await run_precheck(image_bytes)
+
+        with patch.object(meal_upload, "run_precheck", look_then_precheck):
+            assert (await self.upload()).status_code == 202
+        assert seen == [True]
+        assert not await meal_upload.is_uploading(user.id)
+
+    async def test_already_withdrawn_user_never_stores_photo(self) -> None:
+        user = await self.login()
+        await User.filter(id=user.id).update(is_active=False)
+        with patch.object(meal_storage, "put") as put, pytest.raises(HTTPException) as caught:
+            await meal_upload.MealUploadService().upload(user.id, UploadFile(io.BytesIO(b"x")), None)
+        assert caught.value.status_code == 401
+        put.assert_not_called()
 
     async def test_photo_delete_failure_keeps_401(self) -> None:
         user = await self.login()

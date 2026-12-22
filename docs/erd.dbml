@@ -595,6 +595,9 @@ Table account_deletion_requests {
   user_id bigint [not null, unique]     // 한 사람에 한 행
   erased_at datetime [null]             // DB에서 지우고 계정을 가린 시각
   processed_by_id bigint [null]         // 처리한 총괄 관리자
+  processing_started_at datetime [null] // 처리 중인 요청 하나만 선점, 끝나면 비움
+  photos_erased_at datetime [null]
+  mail_started_at datetime [null]       // 이 값만 있고 notified_at이 없으면 메일이 갔는지 모름
   notify_email varchar(255) [null]      // 완료 메일 주소, 메일을 보내면 비움
   notified_at datetime [null]           // 완료 메일을 보낸 시각 = 처리 끝
   created_at datetime [not null]        // 요청한 시각
