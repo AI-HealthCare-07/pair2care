@@ -7,7 +7,10 @@ shortcut: 정해 둔 말만 찾음, 놓친 표현이 쌓이면 의도 분류(cha
 """
 
 import re
+from decimal import Decimal
 from typing import Final
+
+from app.services.record_review_rules import GLUCOSE_LOW, is_severe_blood_pressure
 
 # 띄어쓰기를 지운 글에서 찾음. "숨이 차게 운동", "저혈당 기준이 뭐야?" 같은 운동, 정보 질문은 걸리지 않게 좁힘
 _SYMPTOMS: Final = re.compile(
@@ -20,7 +23,18 @@ _SYMPTOMS: Final = re.compile(
     r"|앞이(?:잘)?안보|머리가.{0,3}깨질"
     r"|식은땀|손[이도]?(?:자꾸|너무|덜덜)?떨[려리림]|어지러|어지럽"
     r"|저혈당(?:이)?(?:인가|인지|인것같|온것같|왔)|쓰러질것같|의식이흐"
+    # 12/22 v1.5.28 운영 QA에서 범위 밖 안내로 간 표현 (현영)
+    r"|가슴(?!살).{0,4}(?:쑤셔|쑤시|찢어|짓눌|눌려|얹힌|터질)|흉부.{0,3}(?:압박|통증|답답)"
+    r"|심장.{0,4}(?:아프|아파|아픈|통증|빨리뛰|너무뛰|쿵쾅.{0,4}답답|터질|조이|조여)|명치.{0,4}(?:아프|아파|아픈|통증)"
+    r"|(?:턱|왼팔).{0,6}(?:아프|아파|저려|저리)|숨[이을도]?(?:턱턱|컥컥)막|헐떡"
+    r"|입이?.{0,3}(?:돌아갔|돌아가|비뚤|삐뚤)|얼굴.{0,6}(?:처졌|처져|처지|비뚤|삐뚤)|말이(?:잘)?안나와|혀가.{0,2}꼬"
+    r"|(?:한|왼|오른)쪽.{0,6}(?:힘이없|감각이없)|팔다리.{0,3}(?:저려|저리|힘이)"
+    r"|갑자기.{0,4}머리.{0,4}(?:아프|아파)|머리가.{0,3}터질|눈이?(?:잘)?안보|눈앞이.{0,2}(?:캄캄|깜깜|하얘)"
+    r"|기절|실신|쓰러졌|쓰러질뻔|(?:의식|정신)을?잃"
 )
+# 숫자로 말한 값은 기록 화면 카드와 같은 기준 (혈당 70 미만 #349, 혈압 180/120 이상 #291). 이완기 없는 혈압은 안 봄
+_GLUCOSE: Final = re.compile(r"혈당(?:이|은|가)?(?:[^0-9]{0,3})(\d{2,3})(?!\d|/)")
+_BLOOD_PRESSURE: Final = re.compile(r"혈압(?:이|은|가)?(?:[^0-9]{0,3})(\d{2,3})/(\d{2,3})")
 
 EMERGENCY_NOTICE: Final = {
     "title": "지금 몸이 많이 불편하신가요?",
@@ -42,5 +56,12 @@ EMERGENCY_NOTICE: Final = {
 }
 
 
+def _has_danger_number(text: str) -> bool:
+    if any(Decimal(value) < GLUCOSE_LOW for value in _GLUCOSE.findall(text)):
+        return True
+    return any(is_severe_blood_pressure(Decimal(sys), Decimal(dia)) for sys, dia in _BLOOD_PRESSURE.findall(text))
+
+
 def has_emergency_expression(text: str) -> bool:
-    return _SYMPTOMS.search("".join(text.split())) is not None
+    compact = "".join(text.split())
+    return _SYMPTOMS.search(compact) is not None or _has_danger_number(compact)
