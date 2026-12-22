@@ -32,6 +32,15 @@
 .ui-btn.chat-recheck { align-self: flex-start; height: 40px; padding: 0 16px; font-size: 15px; }
 .chat-alert { margin: 0; font-size: 15px; line-height: 1.5; color: var(--color-warn); }
 .chat-turn { display: flex; flex-direction: column; gap: 8px; }
+/* 지난 대화 (13-4) : 날짜 구분선과 더 보기. 위에 붙을 때 브라우저가 따로 스크롤을 맞추면 두 번 움직여서 끔 */
+.chat-page__body { overflow-anchor: none; }
+.chat-past { display: flex; flex-direction: column; gap: 12px; }
+.chat-day { display: flex; align-items: center; gap: 10px; margin: 4px 0; color: var(--color-muted); font-size: 13px; }
+.chat-day::before, .chat-day::after { content: ""; flex: 1; height: 1px; background: var(--color-line); }
+.chat-clear { height: 44px; padding: 0 8px; border: 0; background: none; color: var(--color-muted); font: inherit; font-size: 15px; cursor: pointer; }
+.chat-clear:disabled { opacity: 0.4; cursor: default; }
+.chat-clear:focus-visible { outline: 3px solid var(--color-accent); border-radius: 8px; }
+.ui-btn.chat-more { align-self: center; height: 44px; padding: 0 16px; font-size: 15px; }
 /* 의료 안내 한 줄 : 본문 맨 위, 스크롤해도 상단 바(56px) 아래에 붙어 있음 (12/11 지연) */
 .chat-notice { display: flex; align-items: flex-start; gap: 8px; position: sticky; top: 56px; z-index: var(--z-content); margin: -16px -16px 0; padding: 10px 16px; background: var(--color-bg); border-bottom: 1px solid var(--color-line); /* 불투명 : 반투명은 폰에서 뒤로 지나가는 답 글자가 비쳐 겹쳐 보임 (12/14 현지) */ color: var(--color-muted); font-size: 13px; line-height: 1.5; word-break: keep-all; }
 .ui-btn.chat-form__send { flex: 0 0 auto; width: 56px; height: 56px; padding: 0; } /* 정사각형 (높이는 .ui-btn 56px 접근성 기준). .ui-btn 좌우 여백 24px을 이겨야 아이콘 자리가 생김 */

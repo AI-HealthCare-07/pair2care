@@ -1,17 +1,20 @@
 // frontend/src/pages/ChatPage.tsx
 // 건강 도우미 챗봇 (S-xx 번호 미정, REQ-LLM-006, api.md 13장). 탭 화면 오른쪽 아래 버튼으로 들어옴
-//  - 대화는 서버에 저장하지 않음 → 이 화면을 떠나면 사라짐 (최근 3턴만 질문과 같이 보냄, 13-1)
+//  - 들어오면 최근 30일 대화를 위에 보여 줌 (13-4). 이어 묻기에는 이 화면에서 나눈 최근 3턴만 보냄 (13-1)
 //  - 위기 표현은 109 카드, 나머지 멈춤 답은 받은 문장 그대로 (13-2 hold_reason)
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
-import { askQuestion, isChatBusy, isChatEnabled, waitAnswer, withRecheckedAnswer, type ChatTurn } from '../api/chat'
+import { dateInSeoul } from '../api/challenges'
+import { askQuestion, clearPastTurns, getPastTurns, isChatBusy, isChatEnabled, waitAnswer, withRecheckedAnswer, type ChatTurn, type PastTurn } from '../api/chat'
 import { ApiError } from '../api/client'
 import Button from '../components/common/Button'
 import Chip from '../components/common/Chip'
 import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import { MEDICAL_NOTICE_LINES } from '../components/common/medicalNoticeText'
 import TopBar from '../components/common/TopBar'
+import { useConfirm } from '../components/common/useConfirm'
 import { nextActions } from '../components/chat/nextActions'
+import { withDayLabels, withoutShown } from '../components/chat/pastChat'
 import { CHAT_WAIT_STEPS } from '../components/chat/waitSteps'
 import { hasPreviousEntry } from '../navigation/historyState'
 import { INDEX_NAME } from '../prediction/labels'
@@ -38,8 +41,39 @@ export default function ChatPage() {
   const [waitStep, setWaitStep] = useState(0) // 기다리는 동안 문구 단계 (CHAT_WAIT_STEPS)
   const controller = useRef<AbortController | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
+  // 지난 대화 (13-4). 못 불러와도 질문은 할 수 있음
+  const [past, setPast] = useState<PastTurn[]>([])
+  const [pastCursor, setPastCursor] = useState<number | null>(null)
+  const [pastState, setPastState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [pastRequest, setPastRequest] = useState<{ cursor: number | null; shown: ChatTurn[] }>({ cursor: null, shown: [] })
+  const [askConfirm, confirmDialog] = useConfirm()
+  const [clearing, setClearing] = useState(false)
+  const heightBefore = useRef<number | null>(null) // 더 보기 전 화면 높이. 위에 붙은 만큼 내려서 보던 자리를 지킴
 
-  useEffect(() => () => controller.current?.abort(), []) // 화면을 떠나면 기다리던 답은 버림
+  useEffect(() => () => controller.current?.abort(), []) // 화면을 떠나면 기다리던 답은 버림 (답은 서버에 저장돼 다시 들어오면 보임)
+
+  useEffect(() => {
+    if (!isChatEnabled) return
+    const current = new AbortController()
+    getPastTurns(pastRequest.cursor, current.signal)
+      .then((page) => {
+        if (current.signal.aborted) return
+        heightBefore.current = pastRequest.cursor === null ? null : document.documentElement.scrollHeight
+        setPast((prev) => (pastRequest.cursor === null ? withoutShown(page.turns, pastRequest.shown) : [...page.turns, ...prev]))
+        setPastCursor(page.nextCursor)
+        setPastState('ready')
+      })
+      .catch(() => {
+        if (!current.signal.aborted) setPastState('error')
+      })
+    return () => current.abort()
+  }, [pastRequest])
+  useLayoutEffect(() => {
+    if (past.length === 0) return
+    if (heightBefore.current === null) bottom.current?.scrollIntoView({ block: 'end' })
+    else window.scrollBy(0, document.documentElement.scrollHeight - heightBefore.current)
+    heightBefore.current = null
+  }, [past])
   // ?q=는 처음 한 번만 읽고 주소에서 지움 : 남아 있으면 보낸 뒤 새로고침할 때 질문이 다시 채워짐 (#426 현영 리뷰)
   useEffect(() => {
     if (searchParams.has('q')) setSearchParams({}, { replace: true })
@@ -57,7 +91,7 @@ export default function ChatPage() {
 
   async function ask(text: string) {
     const question = text.trim()
-    if (!question || isChatBusy(pending, rechecking)) return // 다시 확인하는 중엔 새 질문을 막음 (취소가 엉키지 않게)
+    if (!question || clearing || isChatBusy(pending, rechecking)) return // 다시 확인하는 중엔 새 질문을 막음 (취소가 엉키지 않게)
     setDraft('')
     setError(null)
     setWaitStep(0)
@@ -94,6 +128,23 @@ export default function ChatPage() {
     }
   }
 
+  // 13-5. 답을 기다리는 동안은 버튼을 막음 : 지운 뒤에 그 답이 화면에 다시 나타나지 않게
+  async function clearAll() {
+    if (!(await askConfirm({ message: '대화를 모두 지울까요? 지운 대화는 되돌릴 수 없어요.', confirmLabel: '지우기' }))) return
+    setError(null)
+    setClearing(true)
+    try {
+      await clearPastTurns()
+      setPast([])
+      setPastCursor(null)
+      setTurns([])
+    } catch (problem) {
+      setError(problem instanceof ApiError ? problem.message : '대화를 지우지 못했어요. 잠시 후 다시 시도해 주세요.')
+    } finally {
+      setClearing(false)
+    }
+  }
+
   // CHAT_API_READY를 끄면 주소로 들어와도 홈으로 (버튼도 안 보임)
   if (!isChatEnabled) return <Navigate to="/home" replace />
 
@@ -104,7 +155,23 @@ export default function ChatPage() {
 
   return (
     <div className="chat-page">
-      <TopBar title="건강 도우미" onBack={() => (hasPreviousEntry(window.history.state) ? navigate(-1) : navigate('/home'))} />
+      <TopBar
+        title="건강 도우미"
+        onBack={() => (hasPreviousEntry(window.history.state) ? navigate(-1) : navigate('/home'))}
+        right={
+          (past.length > 0 || turns.length > 0) && (
+            <button
+              type="button"
+              className="chat-clear"
+              disabled={isChatBusy(pending, rechecking) || clearing || pastState === 'loading'}
+              onClick={() => void clearAll()}
+            >
+              대화 지우기
+            </button>
+          )
+        }
+      />
+      {confirmDialog}
       <div className="chat-page__body" aria-live="polite">
         {/* AI 고지와 의료 안내는 본문 맨 위 한 줄, 스크롤해도 붙어 있음 (CLAUDE.md 5장, 12/11 지연) */}
         <p className="chat-notice" role="note">
@@ -113,7 +180,16 @@ export default function ChatPage() {
           </span>
           <span>{[AI_NOTICE, ...MEDICAL_NOTICE_LINES].join(' ')}</span>
         </p>
-        {turns.length === 0 && !pending && (
+        <PastChat
+          turns={past}
+          state={pastState}
+          hasMore={pastCursor !== null}
+          onLoad={() => {
+            setPastState('loading')
+            setPastRequest({ cursor: past.length > 0 ? pastCursor : null, shown: turns })
+          }}
+        />
+        {turns.length === 0 && !pending && past.length === 0 && pastState !== 'loading' && (
           <>
             <p className="chat-intro">
               내 건강 기록, 식단, 챌린지, {INDEX_NAME} 결과를 물어보세요.
@@ -177,7 +253,7 @@ export default function ChatPage() {
             {error}
           </p>
         )}
-        <p className="chat-note">대화는 30일 동안 보관돼요. 지난 대화 보기는 준비 중이에요.</p>
+        <p className="chat-note">대화는 30일 동안 보관돼요.</p>
         <div ref={bottom} className="chat-end" />
       </div>
       <form className="chat-form" onSubmit={submit}>
@@ -189,7 +265,7 @@ export default function ChatPage() {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
         />
-        <Button type="submit" className="chat-form__send" aria-label="보내기" loading={pending !== null} disabled={!draft.trim() || rechecking !== null}>
+        <Button type="submit" className="chat-form__send" aria-label="보내기" loading={pending !== null} disabled={!draft.trim() || rechecking !== null || clearing}>
           {/* 종이비행기 (12/11 지연) */}
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M22 2 11 13" />
@@ -198,6 +274,51 @@ export default function ChatPage() {
         </Button>
       </form>
     </div>
+  )
+}
+
+interface PastChatProps {
+  turns: PastTurn[]
+  state: 'loading' | 'ready' | 'error'
+  hasMore: boolean
+  onLoad: () => void
+}
+
+/** 지난 대화 (13-4) : 오래된 것부터, 날짜가 바뀌면 구분선. 들어올 때 한꺼번에 읽히지 않게 aria-live를 끔 */
+function PastChat({ turns, state, hasMore, onLoad }: PastChatProps) {
+  const labeled = withDayLabels(turns, dateInSeoul())
+  return (
+    <>
+      {state === 'error' && (
+        <p className="chat-note" role="alert">
+          지난 대화를 불러오지 못했어요.
+        </p>
+      )}
+      {(state === 'error' || hasMore || (state === 'loading' && turns.length > 0)) && (
+        <Button variant="secondary" className="chat-more" loading={state === 'loading'} onClick={onLoad}>
+          {state === 'error' ? '다시 불러오기' : '지난 대화 더 보기'}
+        </Button>
+      )}
+      {state === 'loading' && turns.length === 0 && <p className="chat-note">지난 대화를 불러오고 있어요.</p>}
+      {labeled.length > 0 && (
+        <div className="chat-past" aria-live="off">
+          {labeled.map((turn) => (
+            <div key={turn.id} className="chat-turn">
+              {turn.label && <p className="chat-day">{turn.label}</p>}
+              <p className="chat-bubble chat-bubble--me">{turn.question}</p>
+              <p className="chat-bubble chat-bubble--bot">{turn.answer}</p>
+            </div>
+          ))}
+          {/* 지난 대화는 이어 묻기(history)에 안 들어가서, 어디부터 이어지는지 알려 줌 (12/22 지연) */}
+          <p className="chat-day">새 대화</p>
+          <p className="chat-note">
+            위 대화에 이어서 묻기는 아직 안 돼요.
+            <br />
+            “어제 나트륨 얼마나 먹었어?”처럼 풀어서 물어봐 주세요.
+          </p>
+        </div>
+      )}
+    </>
   )
 }
 

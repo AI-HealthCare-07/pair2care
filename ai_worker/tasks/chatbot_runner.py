@@ -19,7 +19,7 @@ from ai_worker.tasks.guardrails import format_guardrail_log
 from app.core.db.databases import TORTOISE_ORM
 from app.models.chat_messages import ChatMessage
 from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
-from app.services.chat import CHAT_TTL_SEC, answer_key, daily_count_key, question_key
+from app.services.chat import CHAT_TTL_SEC, KEEP_DAYS, answer_key, cleared_key, daily_count_key, question_key
 from shared.tasks import KST, TaskMessage
 
 
@@ -68,6 +68,10 @@ async def run_chatbot(task: TaskMessage, llm: ChatLLM | None = None) -> None:
     await _save_message(task, stored["question"], result)
 
     async with _redis() as redis:
+        # 답을 만드는 동안 대화를 전체 지웠으면(13-5) 이 턴도 지움. 저장한 뒤에 봐야 지우기와 겹쳐도 행이 안 남음
+        cleared_at = await redis.get(cleared_key(task.user_id))
+        if cleared_at and task.created_at <= datetime.fromisoformat(cleared_at):
+            await ChatMessage.filter(task_id=task.task_id).delete()
         body = {
             "user_id": task.user_id,
             "status": "COMPLETED",
@@ -86,8 +90,7 @@ async def run_chatbot(task: TaskMessage, llm: ChatLLM | None = None) -> None:
 # 답을 못 만든 턴(llm_error, #444 현지 리뷰)
 NOT_SAVED_HOLDS = frozenset({"crisis", "emergency", "prompt_attack", "llm_error"})
 
-# 13-3 [제안] 30일 보관 : 워커가 KST 하루 1번, 새벽 4시 넘어서 지움 (#447 현영 리뷰). 13-4도 30일로 거름
-KEEP_DAYS = 30
+# 13-3 [제안] 30일 보관 : 워커가 KST 하루 1번, 새벽 4시 넘어서 지움 (#447 현영 리뷰). KEEP_DAYS는 13-4 조회와 같은 값
 PURGE_HOUR = 4
 
 
