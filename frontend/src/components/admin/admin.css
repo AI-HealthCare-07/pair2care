@@ -1,4 +1,9 @@
 /* 백오피스 사진 라벨링 (AdminMealsPage, AdminMealCard). 색은 index.css 토큰, 상태 문구는 meal.css 그대로 */
+/* meal-page 위 여백(56px)은 상단바 없는 화면용이라 줄임 : 탭 글자 위 8px과 합쳐 24px */
+.meal-page.admin-page {
+  padding-top: 16px;
+}
+
 .admin-page__intro {
   margin: 0 0 16px;
   color: var(--color-muted);
