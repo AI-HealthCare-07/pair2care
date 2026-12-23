@@ -165,6 +165,7 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
               aria-pressed={owned ? active : undefined}
               onClick={() => void act({ type: 'pet', pet: index, isPurchase: !owned },
                 owned ? (active ? `${name} 펫을 정원에서 뺐어요.` : `${name} 펫을 나무 옆에 뒀어요.`) : `${name} 펫을 구매했어요.`)}>
+              <span className="garden-pet-picture" style={{ backgroundPositionX: `${index / (gardenPets.length - 1) * 100}%` }} aria-hidden="true" />
               <strong>{name}</strong><small>{active ? '함께 있는 중' : owned ? '나무 옆에 두기' : `물방울 ${cost}개`}</small>
             </button>
           })}
