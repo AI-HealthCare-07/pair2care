@@ -45,7 +45,8 @@
 | `challenge_templates` | 기본 제공 챌린지 목록 (걷기·물·운동·스트레칭·절주·체중·금연, 11/19 체중·금연 추가) | title, category, default_times_per_week | CHAL-001 |
 | `challenges` | 만든 챌린지. 1:1 짝꿍 챌린지면 `pair_id` 있음, 1:N은 비움 | created_by(현재 호스트), challenge_template_id, pair_id(null 가능), title, times_per_week, starts_on, ends_on, ended_at(일찍 끝낸 시각), status | CHAL-001, PAIR-002 |
 | `challenge_participants` | 챌린지 참여자 (개인 1명, 1:1 짝꿍 2명, 1:N 2~4명) | challenge_id, user_id, status(INVITED/JOINED/LEFT), times_per_week(개인 목표, null이면 챌린지 값), joined_at(수락 시각), hidden_at(내 목록에서 숨긴 시각, null 가능, 12/15 초안) | PAIR-002 |
-| `challenge_checks` | 날짜별 완료 체크. 연속 달성·달성률 계산 | challenge_id, user_id, checked_on (challenge_id+user_id+checked_on 유니크) | CHAL-002~003, PAIR-003 |
+| `challenge_checks` | 날짜별 완료 체크. 연속 달성·달성률 계산 | challenge_id, user_id, checked_on (challenge_id+user_id+checked_on 유니크), reward_mode(체크할 때의 보상 유형 SOLO/PAIR/GROUP, null 가능, 12/23 초안) | CHAL-002~003, CHAL-005, PAIR-003 |
+| `drop_rewards` | 챌린지 완료 물방울 지급 이력. 잔액 = 본인 행 `amount` 합 (12/23 초안) | user_id, challenge_id(챌린지를 지우면 null, 이력은 남김), reward_date(보상한 완료 날짜 = checked_on), reward_mode, amount, created_at(지급 시각) (user_id+challenge_id+reward_date 유니크) | CHAL-005 |
 | `pairs` | 짝꿍 관계 | requester_id, partner_id(null 가능), invite_code, pair_key(작은 id:큰 id, unique), status(PENDING/ACCEPTED/ENDED), accepted_at, 이메일 초대용 invitee_user_id·token_hash(SHA-256, unique)·is_email_invite (모두 null 가능, 12/18) | PAIR-001 |
 | `cheers` | 짝꿍 응원, 챌린지마다 하루 1번 (12/22) | from_user_id, to_user_id, challenge_id, message, sent_on(보낸 날짜 KST) (challenge_id+from_user_id+sent_on 유니크) | PAIR-004 |
 | `gardens` | 짝꿍에게 보여 줄 내 정원, 사용자당 1행 (12/23) | user_id(유니크), stage(나무 0~4단계), pet(펫 번호 0~9, null 가능), has_grown(한 번이라도 다 자랐는지), created_at, updated_at | PAIR-003, GAME-001 |
@@ -143,6 +144,8 @@ erDiagram
   challenges ||--o{ cheers : "응원한 챌린지"
   users ||--o| gardens : "정원"
   pairs ||--o| garden_fruits : "비밀 열매"
+  users ||--o{ drop_rewards : "받은 물방울"
+  challenges |o--o{ drop_rewards : "보상한 챌린지"
   users ||--o{ health_logs : "기록"
   users ||--o{ meals : "식단"
   foods |o--o{ meals : "선택한 음식"
@@ -208,6 +211,19 @@ erDiagram
 - [x] `health_logs`는 한 테이블 + `log_type` enum. 주간 기록 6종도 enum 추가로 (11/18 이지희)
 - [x] 이미지 저장 위치 — S3 제공 안 됨 → 운영 Cloudflare R2, 로컬 디스크. `meals.image_url` 칸에 저장 키를 넣고 응답에서 서명 URL로 바꿈 (칸 이름 그대로, 마이그레이션 없음, 12/4, api.md 10-1 "사진 저장소")
 - [x] `PROCESSING`에서 멈춘 작업(`meals`·`recommendations`) 다시 시도 (11/19 AI 워커 #44) — 워커가 처리 중 죽으면 다시 켜질 때 재처리, 5분 넘게 멈춘 작업은 다른 워커가 XAUTOCLAIM으로 가져감, 배달 3번 넘으면 dead-letter + `FAILED`
+
+### 물방울 보상 결정 (12/23 초안, 이지희 · REQ-CHAL-005 · api.md 8-14)
+- 지급 단위 = `challenge_checks` 행 1개(개인의 하루 완료). 중복은 `drop_rewards`의 (user_id, challenge_id, reward_date) 유니크로 DB가 막음
+- 잔액 칸은 두지 않음. `drop_rewards` 합계가 잔액이라 이력과 잔액이 어긋나지 않음 (물방울 사용·차감은 범위 밖)
+- `challenge_checks.reward_mode`는 **보상 금액을 정하려고 체크할 때 한 번 기록**하는 값. 새로 만든 체크에만 채우고 이미 있는 행은 다시 체크해도 그대로
+  - 위 "짝꿍 챌린지 결정"의 화면용 `mode`(저장 안 하고 응답에서 계산)는 그대로. 판정 규칙이 달라서 이름을 나눔 : 화면 `mode`는 INVITED도 세지만, `reward_mode`는 **나 말고 JOINED가 있을 때만** PAIR(`pair_id` 있음)·GROUP(`pair_id` 없음), 아니면 SOLO (잠정, 수락 전 초대만으로 2개를 받지 않게)
+  - 배포 전에 생긴 체크는 null → 지급하지 않음 (잠정, 소급 없음)
+- 금액 SOLO 1, PAIR 2, GROUP 2 (GROUP은 잠정). `drop_rewards.reward_mode`·`amount`는 지급할 때 체크 행 값을 복사해 둠 (뒤에 규칙이 바뀌어도 받은 이력은 그대로)
+- 지급 = AI 워커가 10분마다 "완료 날짜가 (지금 − 10분)의 KST 날짜 − 2일 이하이고 아직 안 준 체크"를 한 번에 넣음. 체크·취소가 어제까지 가능해서 다다음 날 0시 뒤 최종 상태만 봄. 같은 일을 여러 번 해도 결과가 같아 워커가 멈췄다 켜져도 빠진 날이 없음. 비활성(삭제한) 사용자는 주지 않음
+- 계정 삭제 : 14-6은 users 행을 남기는 방식이라 CASCADE가 돌지 않음 → 삭제 처리에서 본인 지급 이력을 직접 지움. `user_id` FK는 CASCADE
+- 챌린지 삭제 : `challenge_id`는 **null 허용 + ON DELETE SET NULL** (12/23 지희 결정). 이미 정당하게 준 물방울은 챌린지가 지워져도 이력과 잔액을 남김 (물방울 사용·나무 성장으로 넓힐 때 잔액이 줄거나 음수가 되지 않게)
+  - 지금은 챌린지를 지우는 API가 없고, 명세 초안(api.md 8-8 `DELETE`)도 체크 0개일 때만이라 실제로 null이 되는 일은 없음. 기록 있는 챌린지 삭제를 허용하는 경우를 미리 막아 둔 것
+  - 유니크 (user_id, challenge_id, reward_date)에 주는 영향 : MySQL 유니크는 NULL끼리 겹친다고 보지 않아서 지워진 챌린지의 행은 서로 막지 않음. 챌린지를 지우면 그 체크 행도 CASCADE로 같이 지워져 다시 줄 대상이 없으므로 중복 지급은 생기지 않음. `challenge_id`가 있는 행은 지금처럼 DB가 중복을 막음
 
 ### 식단 테이블 결정 (11/19, PR #32 리뷰 의견 반영 — 이지희 복귀 후 확인)
 - [x] 한 음식에 한 행 — `foods` 18행, `model_label` unique 그대로 (냉면 = 물냉면, 순두부찌개 = 해물). 식단이 P2라 종류 고르기는 1차에서 뺌. 나중에 붙이면 `variant_name varchar(50) null` + `is_default bool` 추가, unique를 `(model_label, variant_name)`으로 바꾸는 안 (리뷰 찬성)

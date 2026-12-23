@@ -441,18 +441,40 @@ Table challenge_participants {
   Note: 'REQ-PAIR-002 · 1:N은 2~4명, 만든 사람의 짝꿍만 초대(API 검사). 서로 완료 여부만 공개'
 }
 
+Enum reward_mode {
+  SOLO
+  PAIR
+  GROUP
+}
+
 Table challenge_checks {
   id bigint [pk, increment]
   challenge_id bigint [not null, ref: > challenges.id]
   user_id bigint [not null, ref: > users.id]
   checked_on date [not null]
+  reward_mode reward_mode [null]  // 12/23 초안. 체크를 새로 만들 때의 보상 유형 (나 말고 JOINED가 있으면 PAIR·GROUP, 없으면 SOLO). 배포 전 행은 null → 지급 안 함
   created_at datetime [not null]
 
   indexes {
     (challenge_id, user_id, checked_on) [unique]
   }
 
-  Note: 'REQ-CHAL-002~003, PAIR-003 · 짝꿍에게는 날짜별 완료 여부만'
+  Note: 'REQ-CHAL-002~003, CHAL-005, PAIR-003 · 짝꿍에게는 날짜별 완료 여부만 (reward_mode는 응답에 안 줌)'
+}
+
+Table drop_rewards {
+  id bigint [pk, increment]
+  user_id bigint [not null, ref: > users.id]
+  challenge_id bigint [null]           // 챌린지를 지우면 null, 지급 이력과 잔액은 남김 (아래 Ref, erd.md "물방울 보상 결정")
+  reward_date date [not null]          // 보상한 완료 날짜 (= challenge_checks.checked_on)
+  reward_mode reward_mode [not null]   // 지급할 때 체크 행 값을 복사
+  amount smallint [not null]           // SOLO 1, PAIR 2, GROUP 2 (GROUP은 잠정)
+  created_at datetime [not null]       // 지급 시각
+
+  indexes {
+    (user_id, challenge_id, reward_date) [unique]  // 같은 사람·챌린지·날짜는 한 번만 (지워진 챌린지의 null 행끼리는 막지 않음, 다시 줄 체크가 없어 문제 없음)
+  }
+  Note: 'REQ-CHAL-005 · 12/23 초안 · 잔액 = 본인 행 amount 합 · 완료 날짜의 다다음 날 0시(KST) 뒤 워커가 지급 · 계정 삭제 때 지움'
 }
 
 Table cheers {
@@ -683,6 +705,7 @@ Ref: food_candidates.updated_by_id > users.id [delete: set null]
 Ref: meal_labels.meal_id - meals.id [delete: cascade]
 Ref: meal_labels.food_id > foods.id [delete: set null]
 Ref: meal_labels.labeled_by_id > users.id [delete: set null]
+Ref: drop_rewards.challenge_id > challenges.id [delete: set null]
 
 TableGroup user_profile {  // 회원·동의·설문·검진
   users
@@ -707,6 +730,7 @@ TableGroup challenge_pair {  // 챌린지·짝꿍
   cheers
   gardens
   garden_fruits
+  drop_rewards
 }
 
 TableGroup health_record {  // 집에서 잰 기록
