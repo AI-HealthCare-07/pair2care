@@ -16,7 +16,7 @@
 //         (이름 목록: api/predictions.mockScenarios.ts. 다시 계산 성공은 failed, 또 실패는 failed_again)
 
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import type { PredictionDetail } from '../api/predictions'
 import { predictionsApi } from '../api/predictionsApi'
@@ -34,6 +34,7 @@ import GeneralGuide from '../components/prediction/GeneralGuide'
 import MetabolicCard from '../components/prediction/MetabolicCard'
 import '../components/prediction/prediction.css'
 import {
+  CHECKUP_SAVED_NOTICE,
   FAILED_MESSAGE,
   FAILED_TITLE,
   INDEX_NAME,
@@ -85,6 +86,7 @@ async function loadDetails(view: PredictionView): Promise<Details> {
 
 export default function PredictionPage() {
   const navigate = useNavigate()
+  const isCheckupSaved = (useLocation().state as { isCheckupSaved?: unknown } | null)?.isCheckupSaved === true // S-07에서 저장하고 옴
   const [searchParams] = useSearchParams()
   const mockScenario = searchParams.get('mock')
   const [state, setState] = useState<LoadState>({ status: 'loading' })
@@ -243,6 +245,12 @@ export default function PredictionPage() {
         {state.status === 'ready' && state.view.kind === 'RESULT' && (
           <>
             <h2 className="pred-title">{'지금 생활습관을 기준으로\n계산한 참고값이에요'}</h2>
+            {isCheckupSaved && (
+              <p className="pred-info pred-info--page" role="status">
+                <InfoIcon className="pred-info__icon" size={18} />
+                <span>{CHECKUP_SAVED_NOTICE}</span>
+              </p>
+            )}
             {state.view.cards.map((card) => (
               <DiseaseCard key={card.disease} card={card} checkedOn={checkedOn} />
             ))}
