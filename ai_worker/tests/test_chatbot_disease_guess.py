@@ -134,6 +134,7 @@ class TestTreatsAsDiagnosed(TestCase):
             "고혈압이 있어서 나트륨을 봐요.",
             "고혈압 환자이시므로 줄이세요.",
             "고혈압이기 때문에 줄이세요.",
+            "고혈압을 앓고 계셔서 줄이세요.",
         ):
             with self.subTest(answer=answer):
                 assert treats_as_diagnosed(answer, DISEASE_NAMES)
