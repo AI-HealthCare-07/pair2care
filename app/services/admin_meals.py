@@ -18,7 +18,7 @@ from app.models.meal_labels import MealLabel
 from app.models.meals import Meal, MealStatus
 from app.models.users import User
 from app.repositories.food_repository import FoodRepository
-from app.services.meals import MEAL_NOT_FOUND_DETAIL, photo_urls
+from app.services.meals import MEAL_NOT_FOUND_DETAIL, is_food_suspect, photo_urls
 
 PAGE_SIZE: Final = 30
 TOP_CANDIDATES: Final = 3  # 카드에 보여 줄 모델 후보 수
@@ -62,14 +62,7 @@ class AdminMealService:
         labeled_ids = Subquery(MealLabel.all().values("meal_id"))
         unlabeled = await labelable_meals().filter(id__not_in=labeled_ids).values("food_id", "status", "candidates")
         # shortcut: 라벨 안 단 사진을 다 읽어 파이썬에서 셈, 테스트 계정 사진만이라 적음. 실제 회원 사진을 넣으면 DB에서 세기
-        mismatch = sum(
-            1
-            for row in unlabeled
-            if row["food_id"] is not None
-            and row["status"] == MealStatus.COMPLETED
-            and row["candidates"]
-            and row["candidates"][0]["food_id"] != row["food_id"]
-        )
+        mismatch = sum(is_mismatch(row["status"], row["candidates"], row["food_id"]) for row in unlabeled)
         return {
             "unlabeled_meals": len(unlabeled),
             "mismatch_meals": mismatch,
@@ -103,6 +96,18 @@ def top_candidates(meal: Meal) -> list[dict[str, Any]]:
     return list(meal.candidates[:TOP_CANDIDATES])
 
 
+def is_mismatch(meal_status: MealStatus, candidates: list[dict[str, Any]] | None, food_id: int | None) -> bool:
+    """사용자가 고른 음식이 모델 답과 다름 → 모델이 틀렸을 가능성이 큰 사진 (14-0 개수, 14-1 배지).
+
+    음식이 아닌 것 같다고 거른 사진에 음식을 골랐으면 잘못 거른 것이라 같이 셈 (#612 리뷰)
+    """
+    if food_id is None or meal_status != MealStatus.COMPLETED:
+        return False
+    if not candidates:
+        return is_food_suspect(meal_status, candidates)
+    return bool(candidates[0]["food_id"] != food_id)
+
+
 def meal_item(meal: Meal, image_url: str, foods: dict[int, Food], label: MealLabel | None) -> dict[str, Any]:
     candidates = [
         {"food_id": c["food_id"], "name": foods[c["food_id"]].display_name, "score": c["score"]}
@@ -117,9 +122,9 @@ def meal_item(meal: Meal, image_url: str, foods: dict[int, Food], label: MealLab
         "status": meal.status,
         "model_version": meal.model_version,
         "candidates": candidates,
+        "is_food_suspect": is_food_suspect(meal.status, meal.candidates),
         "chosen_food": None if chosen is None else {"id": chosen.id, "name": chosen.display_name},
-        # 사용자가 고른 음식이 모델 1위와 다르면 모델이 틀렸을 가능성이 큼 → 먼저 볼 사진
-        "mismatch": chosen is not None and bool(candidates) and candidates[0]["food_id"] != chosen.id,
+        "mismatch": is_mismatch(meal.status, meal.candidates, meal.food_id),
         "label": None if label is None else label_body(label, foods.get(label.food_id) if label.food_id else None),
     }
 

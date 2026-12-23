@@ -25,10 +25,12 @@ export interface AdminMealItem {
   eaten_at: string
   status: MealStatus
   model_version: string | null
-  /** 모델 후보 앞 3개 (FAILED면 빈 배열) */
+  /** 모델 후보 앞 3개 (FAILED거나 is_food_suspect면 빈 배열) */
   candidates: { food_id: number; name: string; score: number }[]
+  /** 모델이 음식 사진이 아닌 것 같다고 봄 */
+  is_food_suspect: boolean
   chosen_food: AdminFoodRef | null
-  /** 사용자가 고른 음식이 모델 1위와 다름 */
+  /** 사용자가 고른 음식이 모델 답과 다름 (음식이 아닌 것 같다고 봤는데 음식을 고른 것도) */
   mismatch: boolean
   label: AdminMealLabel | null
 }

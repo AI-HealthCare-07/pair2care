@@ -8,7 +8,7 @@ import Button from '../common/Button'
 import Chip from '../common/Chip'
 import Input from '../common/Input'
 import MealPhoto from '../meal/MealPhoto'
-import { labelBody, NAME_MAX, nameProblem, percent, quickNames } from './adminLabel'
+import { labelBody, NAME_MAX, nameProblem, noAnswerText, percent, quickNames } from './adminLabel'
 
 interface Props {
   item: AdminMealItem
@@ -67,7 +67,7 @@ export default function AdminMealCard({ item, foods, onSaved, onPhotoExpired }: 
           <dt>모델 추측</dt>
           <dd>
             {item.candidates.length === 0
-              ? '모델 답 없음'
+              ? noAnswerText(item)
               : item.candidates.map((c, i) => (
                   <span key={c.food_id} className="admin-card__candidate">
                     {c.name} {percent(c.score)}
