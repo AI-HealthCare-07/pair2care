@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import Button from '../components/common/Button'
+import ReconsentPage from '../pages/ReconsentPage'
 import { invitePathFrom, savePendingInvite } from './pendingInvite'
 import { guardRedirect } from './redirect'
 import { useAuth } from './useAuth'
@@ -32,6 +33,8 @@ export default function RequireAuth() {
         </Button>
       </div>
     )
+  // 약관이 바뀌었으면 설문(건강 정보)보다 먼저 물음. 주소는 그대로 둬서 동의하면 가려던 화면이 열림
+  if (state.status === 'authed' && state.needsReconsent) return <ReconsentPage />
   // 로그인 안 한 사람: 로그인 뒤 다시 여기로 오도록 지금 주소를 넘김 (LoginPage가 afterLoginPath로 씀)
   // 직접 로그아웃한 경우는 그 화면(마이)으로 돌아올 이유가 없어서 안 넘김
   const redirectTo = state.status === 'guest' ? '/login' : guardRedirect(pathname, state.me.has_health_profile, useMock)

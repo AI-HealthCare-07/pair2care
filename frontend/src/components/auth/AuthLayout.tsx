@@ -11,7 +11,7 @@ import './auth.css'
 interface Props {
   title: string            // 상단 바 제목
   greeting: [string, string] // 큰 인사말 두 줄
-  onBack?: () => void      // 없으면 시작 화면으로
+  onBack?: (() => void) | null // 없으면 시작 화면으로, null이면 뒤로 가기 버튼 없음
   onSubmit: (e: FormEvent<HTMLFormElement>) => void
   children: ReactNode      // 입력칸들
   actions: ReactNode       // 아래 버튼·링크
@@ -21,7 +21,7 @@ export default function AuthLayout({ title, greeting, onBack, onSubmit, children
   const navigate = useNavigate()
   return (
     <div className="auth">
-      <TopBar title={title} onBack={onBack ?? (() => navigate('/'))} />
+      <TopBar title={title} onBack={onBack === null ? undefined : (onBack ?? (() => navigate('/')))} />
       <form className="auth__form" onSubmit={onSubmit} noValidate>
         <div className="auth__content">
           <div className="auth__brand">
