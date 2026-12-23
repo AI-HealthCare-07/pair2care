@@ -323,10 +323,10 @@ export default function MyPage() {
           disabled={modelImprovement === null || consentSaving}
           onChange={() => void toggleModelImprovement()}
         >
-          예측 모델 개선에 내 데이터 활용
+          예측 모델과 식단 사진 분류 개선에 내 데이터 활용
         </Switch>
         <p className="home-muted">
-          동의한 뒤의 설문과 검진만 이름 없이 학습에 사용해요. 끄면 다음 학습부터 사용하지 않아요.
+          동의한 뒤의 설문, 검진, 식단 사진만 이름 없이 학습에 사용해요. 끄면 다음 학습부터 사용하지 않아요.
         </p>
         {/* status 문단은 항상 두고 글자만 바꿈: 문단이 글자와 같이 새로 생기면 VoiceOver가 안 읽을 때가 있음 (#193 현지 리뷰) */}
         <p className="home-muted home-live" role="status">

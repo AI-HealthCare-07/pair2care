@@ -75,10 +75,10 @@ S-02, S-03 · REQ-USER-001·005 · 로그인 필요 없음
   "gender": "MALE",
   "birthday": "1972-03-15",
   "consents": [
-    { "agreement": "TERMS", "version": "v1.1", "is_agreed": true },
-    { "agreement": "PRIVACY", "version": "v1.1", "is_agreed": true },
-    { "agreement": "SENSITIVE_HEALTH", "version": "v1.1", "is_agreed": true },
-    { "agreement": "MODEL_IMPROVEMENT", "version": "v1.1", "is_agreed": false }
+    { "agreement": "TERMS", "version": "v1.2", "is_agreed": true },
+    { "agreement": "PRIVACY", "version": "v1.2", "is_agreed": true },
+    { "agreement": "SENSITIVE_HEALTH", "version": "v1.2", "is_agreed": true },
+    { "agreement": "MODEL_IMPROVEMENT", "version": "v1.2", "is_agreed": false }
   ]
 }
 ```
@@ -91,7 +91,7 @@ S-02, S-03 · REQ-USER-001·005 · 로그인 필요 없음
 | birthday | 만 14세 미만이면 422 `"만 14세 미만은 가입할 수 없어요."` + `code: SIGNUP_UNDER_14`, `field: birthday` (날짜 형식이 틀리면 422) |
 | consents | **필수 3종(TERMS·PRIVACY·SENSITIVE_HEALTH) 모두 `is_agreed: true` 필수**, 아니면 422 `"필수 약관에 모두 동의해 주세요."` + `code: SIGNUP_TERMS_REQUIRED`, `field: consents`. `version`은 서버의 현재 약관 버전과 같아야 함 → 아니면 409 `"약관 버전이 바뀌었어요. 새로고침해 주세요."` + `code: TERMS_VERSION_MISMATCH`, `field: consents` (2-6과 같음, 화면은 약관 칸 아래에 띄움). 검사 순서: 나이 → 약관 → 이메일 중복(409) |
 
-- 선택 동의 `MODEL_IMPROVEMENT`(모델 개선에 내 데이터 활용, REQ-NFR-018 · `docs/feedback-loop.md`): 안 보내거나 `false`여도 가입됨. 보낼 땐 `version`도 현재 버전이어야 함 (아니면 같은 409). 화면은 기본 체크 해제
+- 선택 동의 `MODEL_IMPROVEMENT`(예측 모델과 식단 사진 분류 개선에 내 데이터 활용, REQ-NFR-018 · `docs/feedback-loop.md`): 안 보내거나 `false`여도 가입됨. 보낼 땐 `version`도 현재 버전이어야 함 (아니면 같은 409). 화면은 기본 체크 해제
 - 같은 `agreement`를 두 번 보내면 422
 
 **처리 (한 트랜잭션)**: `users` 저장 → `user_consents`에 받은 항목 그대로 저장(필수 3행 + 선택은 보냈을 때만, `created_at` = 동의 시각) → 토큰 발급
@@ -167,10 +167,10 @@ S-27 "동의 내역" · REQ-USER-005
 ```json
 {
   "items": [
-    { "agreement": "TERMS", "version": "v1.1", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.1" },
-    { "agreement": "PRIVACY", "version": "v1.1", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.1" },
-    { "agreement": "SENSITIVE_HEALTH", "version": "v1.1", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.1" },
-    { "agreement": "MODEL_IMPROVEMENT", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.1" }
+    { "agreement": "TERMS", "version": "v1.2", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.2" },
+    { "agreement": "PRIVACY", "version": "v1.2", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.2" },
+    { "agreement": "SENSITIVE_HEALTH", "version": "v1.2", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.2" },
+    { "agreement": "MODEL_IMPROVEMENT", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.2" }
   ],
   "needs_reconsent": false
 }
@@ -178,7 +178,8 @@ S-27 "동의 내역" · REQ-USER-005
 - 4종 항상 이 순서로 줌. 한 번도 답하지 않은 선택 동의는 `version`·`agreed_at`이 `null`, `is_agreed: false`
 - `agreed_at`: 그 최신 행의 `created_at` (철회 행이면 철회한 시각)
 - `needs_reconsent`: **필수 3종** 중 하나라도 최신 행이 현재 버전이 아니면 true → 프론트가 동의 화면을 띄움 (선택 동의는 안 셈)
-**POST** (재동의·선택 동의 켜기·끄기) `{ "agreement": "MODEL_IMPROVEMENT", "version": "v1.1", "is_agreed": false }` → 201, 응답은 GET `items`의 그 종류 한 줄
+- **재동의 화면에서는 선택 동의도 다시 물음** (12/22, 기본 체크 해제, 안 해도 넘어감). v1.2에서 `MODEL_IMPROVEMENT`에 식단 사진이 더해져, v1.1에서 켠 사람은 식단 사진에 동의한 것이 아님. 식단 사진은 v1.2 이후 동의만 인정함 (`docs/operations.md` 1-3)
+**POST** (재동의·선택 동의 켜기·끄기) `{ "agreement": "MODEL_IMPROVEMENT", "version": "v1.2", "is_agreed": false }` → 201, 응답은 GET `items`의 그 종류 한 줄
 - 새 행을 쌓음 (기존 행은 안 고침)
 - 필수 3종은 철회(`is_agreed: false`)를 받지 않고 탈퇴(2-8)로 안내 → 422 `"필수 동의는 철회할 수 없어요. 탈퇴로 진행해 주세요."` → 정할 것 22번
 - **선택 `MODEL_IMPROVEMENT`는 켜기·끄기 둘 다 받음** (마이 S-27 토글). 끄면 다음 재학습부터 빠짐 (`docs/feedback-loop.md` ①, 뽑을 때 최신 행 확인)
@@ -215,7 +216,7 @@ S-27 · REQ-USER-003
 - **식단 사진**: 트랜잭션 커밋 뒤 `meal_storage.delete_user(user_id)`로 `meals/{user_id}/` 아래 사진을 모두 지울 예정 (R2는 DB 트랜잭션 밖이라 커밋 뒤에. 실패하면 경고 로그만, 응답은 204). **연동은 14-6에서 함 (12/22)**, 실패하면 완료 처리하지 않고 다시 누르게 함
 - **업로드와 겹칠 때**: 탈퇴 트랜잭션은 맨 앞에서 `users` 행을 `SELECT … FOR UPDATE`로 잠금. 10-1도 `meals` 저장 트랜잭션에서 같은 행을 잠그고 `is_active`를 확인함 → 두 흐름이 한 줄로 서서, 탈퇴가 커밋된 뒤에는 새 `meals` 행이 생기지 않음. 사진은 위 "식단 사진"처럼 남을 수 있음 (10-1 "사진 저장소" 참고)
 - **이미 로그인한 기기**: `is_active = false`가 커밋되면 다음 요청부터 로그인이 필요한 모든 API와 토큰 갱신(2-3)이 401. 이미 열린 실시간 연결(12-6 SSE)은 끊지 않음 (작업 ID와 상태만 보냄)
-- 삭제 범위·보관 기간은 개인정보 처리방침과 맞춰야 함 → 정할 것 26번
+- 삭제 범위·보관 기간은 개인정보 처리방침과 맞춰야 함 → 정할 것 26번. DB 백업과 팀 Gmail의 발송 메일(반송 포함)은 30일 (12/22 결정, `docs/operations.md` 1-4)
 - 응답 뒤 refresh 쿠키 삭제
 - **구현하지 않음** (12/15 멘토링). 대신 2-9로 요청을 받아 총괄 관리자가 백오피스에서 처리함 (14-6)
 
@@ -2321,7 +2322,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | 23 | 로그아웃 후 access 토큰 (2-4) | ✅ 11/23 확정: 블랙리스트 없이 access 만료 30분, 로그아웃하면 refresh 쿠키만 삭제 | — |
 | 24 | 성별·생년월일 수정 (2-5) | ✅ 11/20 확정: 사용자는 직접 수정 불가(예측 입력이라 이력 기준이 바뀜). 고치려면 관리자에게 요청 → 관리자가 수정 | — |
 | 25 | 비밀번호 찾기 방식 (2-7) | ✅ 11/19 확정: 이메일 인증번호(6자리, 10분, 5번 틀리면 폐기). 아이폰 PWA에서 링크는 사파리로 열려 흐름이 끊겨서. REQ-USER-004·Figma M15·M16과 맞춤 | — |
-| 26 | 탈퇴 시 삭제 범위·보관 (2-8) | 건강 정보 즉시 삭제, `users`는 비활성 + 이메일·닉네임 지움, 체크·응원은 "탈퇴한 사용자"로 남김 → 개인정보 처리방침과 맞춤 | 전원 |
+| 26 | 탈퇴 시 삭제 범위·보관 (2-8) | 건강 정보 즉시 삭제, `users`는 비활성 + 이메일·닉네임 지움, 체크·응원은 "탈퇴한 사용자"로 남김 → 개인정보 처리방침과 맞춤. 12/22 결정: DB 백업 최대 30일, 팀 Gmail 보낸 메일 30일 | 전원 |
 | 27 | 알림 기본값 (12-2) | ✅ 11/23 확정: 주간 리포트 일요일 20:00, 나머지 켜짐, 방해 금지 없음. ✅ 12/18 : 챌린지 리마인더는 매일 19:00 (요일 없음, 마이에서 바꿈) | — |
 | 28 | 스케줄 발송 위치 (12-3) | ✅ 12/18 : AI 워커 안 주기 작업, 10분 슬롯. Redis 키로 워커 여러 개여도 한 번만 | 백엔드 |
 | 29 | 미진단·경계 사용자의 식단 피드백 강조 (10-9) | ✅ 11/27 확정: (가)안 → 10-9 `watch`. 진단 "예"는 `focus`(강조), 진단 없이 최근 예측 주의·높음은 `watch`(약한 표시, 강조 색·이유 문구 없음 + C-01). 신호는 11-1과 같은 `risk_signals.py`(식단 날짜 끝 기준, 90일). (나)안(관심 항목 직접 고르기)은 1차 범위 밖 | — |
