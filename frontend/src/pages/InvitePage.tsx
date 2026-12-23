@@ -8,10 +8,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
-import { clearPendingInvite, inviteTokenFromHash, readPendingInvite, savePendingInvite } from '../auth/pendingInvite'
-import { acceptInvite, claimInvite, isFinalAcceptError, isPairChallengeEnabled, isPairEnabled, readInvite, type InvitePreview, type PairPartner } from '../api/pairs'
+import { clearPendingInvite, inviteTokenFromHash, readPendingInvite } from '../auth/pendingInvite'
+import { acceptInvite, isFinalAcceptError, isPairChallengeEnabled, isPairEnabled, readInvite, type InvitePreview, type PairPartner } from '../api/pairs'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
+import { claimOpenedInvite } from '../pair/useReceivedInvites'
 import { INDEX_NAME } from '../prediction/labels'
 import '../components/pair/pair.css'
 
@@ -117,12 +118,7 @@ function Invite({ code, token, pairId }: { code?: string; token?: string; pairId
   // 메일로 받은 초대는 내 계정에 연결해 두고 홈으로 → 홈 카드에 남아서 나중에 수락할 수 있음
   // 열기만 했을 땐 연결하지 않음 : 다른 계정으로 잘못 열면 진짜 받을 사람이 못 열게 됨
   async function later() {
-    try {
-      if (token) await claimInvite(token)
-    } catch (problem) {
-      // 잠깐 실패했으면 탭에라도 남겨서 홈 카드로 다시 열 수 있게. 못 쓰는 초대(404)는 남기지 않음
-      if (openedPath && !(problem instanceof ApiError && problem.status === 404)) savePendingInvite(openedPath)
-    }
+    if (token) await claimOpenedInvite(token)
     if (mounted.current) goHome() // 기다리는 동안 다른 화면으로 갔으면 끌고 오지 않음
   }
 

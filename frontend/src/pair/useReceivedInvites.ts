@@ -5,9 +5,9 @@
 //  - 이미 있던 계정으로 로그인한 경우엔 자동으로 연결하지 않음 : 다른 계정으로 로그인하면 그 계정에 묶임 (#568 현지 리뷰)
 //  - 공유 링크(/invite/코드)는 누구나 받을 수 있는 초대라 연결하지 않고 전처럼 탭에만 둠
 import { useEffect, useState } from 'react'
-import { ApiError } from '../api/client'
+import { ApiError, getAuthGeneration } from '../api/client'
 import { claimInvite, isPairEnabled, listReceivedInvites, type LinkedInvite } from '../api/pairs'
-import { clearPendingInvite, inviteTokenFromHash, readPendingInvite } from '../auth/pendingInvite'
+import { clearPendingInvite, inviteTokenFromHash, readPendingInvite, savePendingInvite } from '../auth/pendingInvite'
 
 export interface InviteLink {
   to: string
@@ -30,6 +30,20 @@ export async function linkPendingInvite(): Promise<void> {
     if (!(problem instanceof ApiError && problem.status === 404)) return
   }
   if (readPendingInvite() === path) clearPendingInvite()
+}
+
+/** 초대 화면의 "다음에 할게요" : 메일 초대를 내 계정에 연결. 잠깐 실패하면 탭에라도 남겨서 홈 카드로 다시 열 수 있게 */
+export async function claimOpenedInvite(token: string): Promise<void> {
+  const generation = getAuthGeneration()
+  const saved = readPendingInvite()
+  try {
+    await claimInvite(token)
+  } catch (problem) {
+    if (problem instanceof ApiError && problem.status === 404) return // 못 쓰는 초대는 남기지 않음
+    // 기다리는 동안 로그아웃했거나 다른 초대가 저장됐으면 그대로 둠 : 다음 계정에 앞 사람 초대가 보이지 않게 (#568 CodeRabbit)
+    if (generation !== getAuthGeneration() || readPendingInvite() !== saved) return
+    savePendingInvite(`/invite#t=${token}`)
+  }
 }
 
 export function useReceivedInvites(): InviteLink[] {
