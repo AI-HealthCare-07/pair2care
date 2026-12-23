@@ -21,6 +21,13 @@ from ai_worker.chatbot.answer_check import (
     is_bad_shape,
     unknown_number_units,
 )
+from ai_worker.chatbot.disease_guess import (
+    CONSULT_LINES,
+    TREATED_AS_DIAGNOSED,
+    guessed_diseases,
+    states_disease,
+    treats_as_diagnosed,
+)
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, HoldReason, input_hold
 from ai_worker.chatbot.intent import Intent, classify_intent, is_medical
 from ai_worker.chatbot.llm import ChatFormatError, ChatLLM, ToolCall, Usage
@@ -45,6 +52,8 @@ RECORD_REVIEW = "record_review"  # log_type을 내려 주는 Tool
 HISTORY_SERVER_ANSWER: Final = "(앱이 저장된 값으로 바로 보여 준 답이라 내용은 넣지 않았어요)"
 HISTORY_FIXED_HOLDS: Final = frozenset({"out_of_scope", "medical"})  # 정해 둔 문장이라 그대로 넣음
 HISTORY_SERVER_HOLDS: Final = frozenset({"no_evidence", "answer_check_failed"})  # Tool 문장(DB 값)
+# 병을 짐작만 한 질문(12/22 QA E2)에 상담 문장을 붙이는 멈춤. 의료는 이미 상담 안내라 빼고, 위기, 응급, 공격, llm_error도 뺌 (12/22 현지 님)
+CONSULT_HOLDS: Final = frozenset({"out_of_scope", "no_evidence", "answer_check_failed"})
 
 
 @dataclass
@@ -104,7 +113,9 @@ def facts_by_tool(results: list[ToolResult]) -> dict[str, list[Any]]:
     return facts
 
 
-def answer_facts(ok: list[ToolResult], empty: list[ToolResult]) -> dict[str, list[Any]]:
+def answer_facts(
+    ok: list[ToolResult], empty: list[ToolResult], guessed: list[str] | None = None
+) -> dict[str, list[Any]]:
     """답 쓰기에 넘길 facts. 기록 없는 Tool은 no_record로 이름만 넘김.
 
     그쪽 "기록이 없어요" 문장은 서버가 답 뒤에 붙이니 답에선 빼라고 알려 줌. 안 알리면 LLM이 "나트륨은 facts에 없어서",
@@ -115,7 +126,18 @@ def answer_facts(ok: list[ToolResult], empty: list[ToolResult]) -> dict[str, lis
     no_record = sorted({result.tool for result in empty} - set(facts))
     if no_record:
         facts["no_record"] = no_record
+    if guessed:  # 짐작만 한 병 : 병이 있는 사람으로 말하지 말라고 알림 (프롬프트 disease_guess 줄, 12/22 QA E2)
+        facts["disease_guess"] = guessed
     return facts
+
+
+def is_guess_turn(question: str, guessed: list[str], history: list[dict[str, str]]) -> bool:
+    """이번 질문이나 앞 질문이 병을 짐작만 했는지. 이어 묻기("그럼 라면은?")도 봄, 상담 문장은 이번 질문만 (12/22 현지 님)."""
+    if guessed:
+        return True
+    if states_disease(question):  # 이번 질문이 "고혈압 있는데"면 앞의 짐작보다 이 말을 따름 (#585 코드래빗)
+        return False
+    return any(guessed_diseases(turn["question"]) for turn in history)
 
 
 def _join(*parts: str | list[str]) -> str:
@@ -142,7 +164,9 @@ async def _run_tools(ctx: ToolContext, calls: list[ToolCall], out: ChatAnswer) -
     return results
 
 
-def _failed_checks(question: str, answer: str, ok: list[ToolResult], out: ChatAnswer) -> bool:
+def _failed_checks(
+    question: str, answer: str, ok: list[ToolResult], out: ChatAnswer, *, is_guess: bool = False
+) -> bool:
     """OUT-2 숫자 대조, OUT-4 금지 표현. 개수와 숫자 단위, 걸린 금지어만 기록 (건강 값은 안 남김).
 
     단위와 금지어는 "맞는 답이 막혔는지, 지어낸 점수인지" 로그로 바로 보려고 남김 (12/15 성은 공유, 운영 G-CB-OUT-2:blocked:2)
@@ -156,8 +180,11 @@ def _failed_checks(question: str, answer: str, ok: list[ToolResult], out: ChatAn
         [result.tool for result in ok],
         [phrase for result in ok for phrase in TOOLS[result.tool].forbidden_phrases],
     )
+    # 짐작만 한 병을 있는 병처럼 받은 답 (12/22 QA E2). Tool 금지어가 아니라 질문에 따라 도는 검사라 따로 둠
+    if is_guess and treats_as_diagnosed(answer):
+        phrases = [*phrases, TREATED_AS_DIAGNOSED]
     if has_unknown_foreign(answer, seen, question):
-        phrases.append(FOREIGN_WORD)  # 걸린 단어는 답의 일부라 로그에 안 남김
+        phrases = [*phrases, FOREIGN_WORD]  # 걸린 단어는 답의 일부라 로그에 안 남김
     if unknown:
         out.guardrails.append(GuardrailCheck(G_CB_OUT_2, "output", "blocked", (str(len(unknown)), *unknown)))
     if phrases:
@@ -234,6 +261,9 @@ async def _answer(
     ctx: ToolContext, question: str, history: list[dict[str, str]], llm: ChatLLM, out: ChatAnswer
 ) -> ChatAnswer:
     started = time.perf_counter()
+    # 이번 질문이 병을 짐작만 했으면 답 맨 끝에 붙일 상담 문장. history_answer에는 안 넣음
+    guessed = guessed_diseases(question)
+    consult = [CONSULT_LINES[name] for name in guessed]
 
     def lap(step: str) -> None:
         out.timings_ms[step] = round((time.perf_counter() - started) * 1000)
@@ -242,6 +272,7 @@ async def _answer(
         out.hold_reason = reason
         out.answer = answer if answer is not None else FIXED_ANSWERS[reason]
         out.history_answer = history_answer_of(reason, out.answer)
+        out.answer = _join(out.answer, consult if reason in CONSULT_HOLDS else [])
         lap("total")
         return out
 
@@ -276,7 +307,7 @@ async def _answer(
 
     # 8. 답 쓰기 (LLM 2회차)
     try:
-        answer, usage = await llm.write_answer(question, history, answer_facts(ok, empty))
+        answer, usage = await llm.write_answer(question, history, answer_facts(ok, empty, guessed))
     except ChatFormatError as exc:
         out.usages.append(exc.usage or Usage())
         out.guardrails.append(GuardrailCheck(G_CB_OUT_1, "output", "blocked", (exc.reason,)))
@@ -288,12 +319,12 @@ async def _answer(
     if is_bad_shape(answer):
         out.guardrails.append(GuardrailCheck(G_CB_OUT_1, "output", "blocked", ("length",)))
         return hold("llm_error")
-    if _failed_checks(question, answer, ok, out):
+    if _failed_checks(question, answer, ok, out, is_guess=is_guess_turn(question, guessed, history)):
         fallback = [TOOLS[result.tool].fallback_text(result) for result in ok]
         return hold("answer_check_failed", _join(fallback, not_counted_lines(" ".join(fallback), ok), empty_lines))
 
     # 통과 : 빠진 기록 문장, no_data 쪽 고정 문장을 뒤에 한 줄씩
-    out.answer = _join(answer, not_counted_lines(answer, ok), empty_lines)
+    out.answer = _join(answer, not_counted_lines(answer, ok), empty_lines, consult)
     # history엔 LLM이 쓴 답만 : 뒤에 붙은 not_counted 문장, no_data Tool 문장(설문 SERVER_ONLY 글 포함)은 빼고 (#498)
     out.history_answer = answer
     lap("total")
