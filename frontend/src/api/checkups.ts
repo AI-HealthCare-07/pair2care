@@ -12,7 +12,11 @@ export interface SavedCheckup {
 
 /** 4-1 저장 → 서버가 예측을 다시 계산. 400은 ApiError(서버 문구) */
 export async function createCheckup(checkedOn: string, values: CheckupValues, source: 'MANUAL' | 'OCR' = 'MANUAL'): Promise<SavedCheckup> {
-  if (useMock) return { predictionError: false }
+  if (useMock) {
+    const saved: CheckupRecord = { ...EMPTY_VALUES, ...values, id: mockCheckups.length + 1, checked_on: checkedOn }
+    mockCheckups = [saved, ...mockCheckups].sort((a, b) => b.checked_on.localeCompare(a.checked_on)) // 같은 날이면 나중에 넣은 것 먼저
+    return { predictionError: false }
+  }
   const res = await apiFetch('/checkup-records', {
     method: 'POST',
     // source OCR : 결과지 사진(4-6)으로 채운 값을 사용자가 확인해 저장
@@ -28,7 +32,7 @@ export type CheckupRecord = { id: number; checked_on: string } & Record<CheckupK
 
 /** 4-2 최근 검진 목록 (날짜 최신순, 같은 날이면 나중에 넣은 것 먼저) */
 export async function listCheckups(limit: number): Promise<CheckupRecord[]> {
-  if (useMock) return [MOCK_LATEST_CHECKUP, MOCK_PREVIOUS_CHECKUP].slice(0, limit)
+  if (useMock) return mockCheckups.slice(0, limit)
   const res = await apiFetch(`/checkup-records?limit=${limit}`)
   if (!res.ok) throw await toApiError(res)
   return ((await res.json()) as { items: CheckupRecord[] }).items
@@ -63,3 +67,15 @@ const MOCK_PREVIOUS_CHECKUP: CheckupRecord = {
   waist_cm: 92.5,
   hba1c: null,
 }
+
+const EMPTY_VALUES: Record<CheckupKey, null> = {
+  systolic_bp: null,
+  diastolic_bp: null,
+  fasting_glucose: null,
+  waist_cm: null,
+  triglyceride: null,
+  hdl_cholesterol: null,
+  hba1c: null,
+}
+
+let mockCheckups = [MOCK_LATEST_CHECKUP, MOCK_PREVIOUS_CHECKUP] // 새로고침하면 처음 값으로
