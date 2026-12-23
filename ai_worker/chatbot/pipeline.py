@@ -15,8 +15,10 @@ from pydantic import ValidationError
 
 import ai_worker.chatbot.tools  # noqa: F401  Tool을 TOOLS에 등록
 from ai_worker.chatbot.answer_check import (
+    FOREIGN_WORD,
     allowed_numbers,
     forbidden_hits,
+    has_unknown_foreign,
     is_bad_shape,
     unknown_number_units,
 )
@@ -154,7 +156,9 @@ async def _run_tools(ctx: ToolContext, calls: list[ToolCall], out: ChatAnswer) -
     return results
 
 
-def _failed_checks(answer: str, ok: list[ToolResult], out: ChatAnswer, *, unconfirmed: Collection[str] = ()) -> bool:
+def _failed_checks(
+    question: str, answer: str, ok: list[ToolResult], out: ChatAnswer, *, unconfirmed: Collection[str] = ()
+) -> bool:
     """OUT-2 숫자 대조, OUT-4 금지 표현. 개수와 숫자 단위, 걸린 금지어만 기록 (건강 값은 안 남김).
 
     단위와 금지어는 "맞는 답이 막혔는지, 지어낸 점수인지" 로그로 바로 보려고 남김 (12/15 성은 공유, 운영 G-CB-OUT-2:blocked:2)
@@ -171,6 +175,8 @@ def _failed_checks(answer: str, ok: list[ToolResult], out: ChatAnswer, *, unconf
     # 짐작만 한 병을 있는 병처럼 받은 답 (12/22 QA E2). Tool 금지어가 아니라 질문에 따라 도는 검사라 따로 둠
     if treats_as_diagnosed(answer, unconfirmed):
         phrases = [*phrases, TREATED_AS_DIAGNOSED]
+    if has_unknown_foreign(answer, seen, question):
+        phrases = [*phrases, FOREIGN_WORD]  # 걸린 단어는 답의 일부라 로그에 안 남김
     if unknown:
         out.guardrails.append(GuardrailCheck(G_CB_OUT_2, "output", "blocked", (str(len(unknown)), *unknown)))
     if phrases:
@@ -307,7 +313,7 @@ async def _answer(
         return hold("llm_error")
     # 이어 묻기("그럼 라면은?")도 앞에서 한 짐작을 이어서 봄. 상담 문장은 이번 질문만 (12/22 현지 님)
     unconfirmed = unconfirmed_diseases([*(turn["question"] for turn in history), question])
-    if _failed_checks(answer, ok, out, unconfirmed=unconfirmed):
+    if _failed_checks(question, answer, ok, out, unconfirmed=unconfirmed):
         fallback = [TOOLS[result.tool].fallback_text(result) for result in ok]
         return hold("answer_check_failed", _join(fallback, not_counted_lines(" ".join(fallback), ok), empty_lines))
 

@@ -16,4 +16,7 @@ export const adminApi = {
   listFoodCandidates: () => (useMock ? loadMock().then((m) => m.listFoodCandidates()) : real.listFoodCandidates()),
   putFoodCandidate: (...args: Parameters<typeof real.putFoodCandidate>) =>
     useMock ? loadMock().then((m) => m.putFoodCandidate(...args)) : real.putFoodCandidate(...args),
+  listDeletionRequests: () => (useMock ? loadMock().then((m) => m.listDeletionRequests()) : real.listDeletionRequests()),
+  processDeletionRequest: (id: number) =>
+    useMock ? loadMock().then((m) => m.processDeletionRequest(id)) : real.processDeletionRequest(id),
 }

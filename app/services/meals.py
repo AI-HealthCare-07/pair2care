@@ -123,6 +123,15 @@ class MealService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MEAL_NOT_FOUND_DETAIL)
         return await self.get_detail(updated)
 
+    async def delete(self, meal: Meal) -> None:
+        """10-7 지우기. 분석 중에도 됨 (워커는 행이 없으면 건너뜀). 사진은 행을 지운 뒤에, 실패하면 경고 로그만."""
+        if not await self._meals.delete_owned(meal.id, meal.user_id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MEAL_NOT_FOUND_DETAIL)
+        try:
+            await run_in_threadpool(meal_storage.delete, meal.image_url)
+        except Exception as error:  # 저장소 오류 종류가 여럿. 남은 사진은 정리 작업 대상, 키는 로그에 안 남김
+            logger.warning("식단 %s 사진 지우기 실패: %s", meal.id, type(error).__name__)
+
     async def _raise_not_selectable(self, meal: Meal) -> None:
         """조건부 수정이 0행: 그 사이 지워졌으면 404, 상태가 바뀌었으면(재분류 등) 409."""
         if await self._meals.get_owned(meal.id, meal.user_id) is None:

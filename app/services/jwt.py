@@ -55,7 +55,7 @@ class JwtService:
         verified_rt = self.verify_jwt(token=refresh_token, token_type="refresh")
         # 토큰만 보면 막힌 계정도 계속 새로 받을 수 있어서 사용자를 조회함 (api.md 2-3)
         user = await UserRepository().get_user(verified_rt.payload["user_id"])
-        if not user or not user.is_active:
+        if not user or not user.is_active or not verified_rt.is_issued_for(user):  # 비밀번호가 바뀌면 옛 토큰은 끊김
             raise HTTPException(status_code=401, detail=INVALID_TOKEN_DETAIL)
         return verified_rt.access_token
 

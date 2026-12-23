@@ -31,6 +31,7 @@ from app.services.prediction.display_text import (
     HIGH_MESSAGE_WITH_NORMAL_CHECKUP,
     KNHANES_SOURCE_NOTICE,
     LEVEL_MESSAGE,
+    LOW_BUT_OLDER_NOTE,
     NO_DATA_TEXT,
     changed_input_text,
 )
@@ -144,6 +145,11 @@ def test_answer_prompt_does_not_name_whose_record() -> None:
     assert "누구 것인지 빼고" in answer_prompt_line('"회원님"')
     # 프롬프트에 "내 점수"가 있으면 "제 점수를 올렸다고 단정할 수 없어요"로 따라 씀 (12/22 비교)
     assert "내 점수" not in answer_prompt_line("factors의 general_info는")
+
+
+def test_answer_prompt_uses_health_age_note() -> None:
+    # "두 결과를 원인과 결과로 잇지 마" 규칙이 있어서, 이유 문장은 그대로 말해도 된다고 따로 적음 (12/22)
+    assert "그대로 말해" in answer_prompt_line("health_age_note")
 
 
 def test_general_info_by_factor_group() -> None:
@@ -436,6 +442,17 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         # 대체 답변은 프롬프트를 안 거침 → "내 점수 원인 아님" 안내를 끝 문장 바로 앞에 한 번 (#566 CodeRabbit, 팀장님 리뷰)
         self.assertTrue(text.endswith(f"{GENERAL_INFO_NOTICE}\n자세한 내용은 결과 화면에서 볼 수 있어요."))
         self.assertEqual(text.count(GENERAL_INFO_NOTICE), 1)
+
+    async def test_low_index_with_older_health_age_explains_why(self) -> None:
+        # "낮음인데 건강 나이는 왜 50대야?"에 답할 이유가 facts에 없었음 (12/22) → 화면 카드와 같은 한 줄 (#590)
+        body = latest(predictions=[model_row("DIABETES", 51, "LOW"), model_row("HYPERTENSION", 52)])
+        result = await self.run_tool(body, {51: detail(51, "LOW"), 52: detail(52)})
+        hypertension, diabetes = result.facts["diseases"]
+        self.assertEqual(diabetes["health_age_note"], LOW_BUT_OLDER_NOTE)
+        self.assertNotIn("health_age_note", hypertension)  # 주의 단계는 건강 나이가 높아도 안 넣음
+        text = RiskExplainTool().fallback_text(result)
+        self.assertIn(f"실제 나이보다 높게 나왔어요.\n{LOW_BUT_OLDER_NOTE}.\n", text)
+        self.assertEqual(text.count(LOW_BUT_OLDER_NOTE), 1)
 
     async def test_general_info_notice_after_last_kdca_line_for_both_diseases(self) -> None:
         # 두 질환 다 붙으면 안내가 첫 질환 뒤에 있어서 둘째 질환 문장을 덮지 못했음 (#566 팀장님 리뷰) → 모든 질병관리청 문장 뒤에 한 번

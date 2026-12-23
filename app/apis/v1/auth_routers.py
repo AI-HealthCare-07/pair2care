@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Body, Cookie, Depends, HTTPException, status
 from fastapi import Response as EmptyResponse
 from fastapi.responses import JSONResponse as Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -9,10 +9,19 @@ from app.core import config
 from app.core.config import Env
 from app.core.jwt.tokens import AccessToken, RefreshToken
 from app.core.logger import default_logger as logger
-from app.dtos.auth import LoginRequest, LoginResponse, SignUpRequest, SignUpResponse, TokenRefreshResponse
+from app.dtos.auth import (
+    LoginRequest,
+    LoginResponse,
+    PasswordResetConfirmRequest,
+    PasswordResetRequest,
+    SignUpRequest,
+    SignUpResponse,
+    TokenRefreshResponse,
+)
 from app.dtos.users import UserInfoResponse
 from app.services.auth import AuthService
 from app.services.jwt import JwtService
+from app.services.password import REQUESTED_DETAIL, PasswordService
 from app.services.push_subscriptions import PushSubscriptionService
 
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
@@ -62,6 +71,25 @@ async def login(
     resp = Response(content=content, status_code=status.HTTP_200_OK)
     set_refresh_cookie(resp, tokens)
     return resp
+
+
+@auth_router.post("/password-reset", status_code=status.HTTP_202_ACCEPTED)
+async def request_password_reset(
+    request: PasswordResetRequest,
+    background_tasks: BackgroundTasks,
+    password_service: Annotated[PasswordService, Depends(PasswordService)],
+) -> dict[str, str]:
+    """2-7. 가입 여부와 상관없이 같은 답."""
+    await password_service.request_reset(str(request.email), background_tasks)
+    return {"detail": REQUESTED_DETAIL}
+
+
+@auth_router.post("/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT)
+async def confirm_password_reset(
+    request: PasswordResetConfirmRequest,
+    password_service: Annotated[PasswordService, Depends(PasswordService)],
+) -> None:
+    await password_service.confirm_reset(str(request.email), request.code, request.new_password)
 
 
 REFRESH_FAILED_DETAIL = "다시 로그인해 주세요."

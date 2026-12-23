@@ -6,6 +6,7 @@ import type {
   AdminMealLabel,
   AdminMealList,
   AdminSummary,
+  DeletionRequest,
   FoodCandidateItem,
   FoodNutrition,
   LabeledFilter,
@@ -109,6 +110,7 @@ export async function getAdminSummary(): Promise<AdminSummary> {
     labeled_meals: items.length - unlabeled.length,
     food_candidates: candidates.length,
     candidates_without_nutrition: candidates.filter((c) => c.nutrition === null).length,
+    deletion_requests: deletions.filter((row) => row.status !== 'DONE').length,
   }
 }
 
@@ -129,4 +131,36 @@ export async function putFoodCandidate(name: string, body: FoodNutrition): Promi
   const nutrition = { ...body, mfds_code: body.mfds_code.trim(), updated_at: new Date().toISOString() }
   candidates = candidates.map((c) => (c.name === name ? { ...c, nutrition } : c))
   return nutrition
+}
+
+// ─────────────────────────────────────────────
+// 14-5, 14-6 계정 삭제 요청 (가짜). 41번은 처음 누르면 메일이 실패해서 "덜 끝남"을 볼 수 있음
+// ─────────────────────────────────────────────
+
+let deletions: DeletionRequest[] = [
+  { id: 1, user_id: 41, masked_email: 'ab***@example.com', status: 'REQUESTED', requested_at: at(21, '09:30'), erased_at: null },
+  { id: 2, user_id: 52, masked_email: 'ha***@example.com', status: 'REQUESTED', requested_at: at(22, '10:10'), erased_at: null },
+  { id: 4, user_id: 33, masked_email: null, status: 'MAIL_CHECK', requested_at: at(20, '11:00'), erased_at: at(20, '13:10') },
+  { id: 3, user_id: 17, masked_email: null, status: 'DONE', requested_at: at(18, '14:00'), erased_at: at(18, '16:20') },
+]
+
+export async function listDeletionRequests(): Promise<DeletionRequest[]> {
+  await wait()
+  return deletions.map((row) => ({ ...row }))
+}
+
+export async function processDeletionRequest(id: number): Promise<DeletionRequest> {
+  await wait()
+  const before = deletions.find((row) => row.id === id)
+  if (!before) throw new MealApiError(404, '삭제 요청을 찾을 수 없어요.')
+  const isMailFailed = before.user_id === 41 && before.status === 'REQUESTED'
+  const after: DeletionRequest = {
+    ...before,
+    masked_email: null,
+    status: isMailFailed ? 'INCOMPLETE' : 'DONE',
+    erased_at: before.erased_at ?? new Date().toISOString(),
+  }
+  deletions = deletions.map((row) => (row.id === id ? after : row))
+  if (isMailFailed) throw new MealApiError(503, '계정과 사진은 지웠는데 완료 메일을 보내지 못했어요. 잠시 뒤 다시 눌러 주세요.')
+  return after
 }

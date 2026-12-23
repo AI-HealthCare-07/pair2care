@@ -2,6 +2,7 @@
 
 from fastapi import HTTPException
 from starlette import status
+from tortoise.transactions import in_transaction
 
 from app.core import config
 from app.core.exceptions import AppError, ErrorCode
@@ -9,6 +10,7 @@ from app.dtos.auth import ConsentItem
 from app.dtos.consents import ConsentListResponse, ConsentStatus
 from app.models.user_consents import REQUIRED_AGREEMENTS, Agreement, UserConsent
 from app.repositories.user_consent_repository import UserConsentRepository
+from app.services.active_user import lock_active_user
 
 REQUIRED_WITHDRAW_DETAIL = "필수 동의는 철회할 수 없어요. 탈퇴로 진행해 주세요."
 VERSION_MISMATCH_DETAIL = "약관 버전이 바뀌었어요. 새로고침해 주세요."
@@ -31,7 +33,9 @@ class ConsentService:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, REQUIRED_WITHDRAW_DETAIL)
         if consent.version != config.TERMS_VERSION:
             raise AppError(status.HTTP_409_CONFLICT, VERSION_MISMATCH_DETAIL, ErrorCode.TERMS_VERSION_MISMATCH)
-        row = await self.repo.create(user_id, consent)
+        async with in_transaction() as conn:
+            await lock_active_user(user_id, conn)
+            row = await self.repo.create(user_id, consent)
         return to_status(consent.agreement, row)
 
 

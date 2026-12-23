@@ -1,8 +1,8 @@
 /* 챗봇 버튼과 화면 (12/11) */
 .chat-fab {
   position: fixed;
-  /* 폰 폭(375) 열의 오른쪽 안쪽 16px, 하단 탭(76px) 위 16px */
-  right: max(16px, calc(50% - 187.5px + 16px));
+  /* 화면 열(--app-width)의 오른쪽 안쪽 16px, 하단 탭(76px) 위 16px */
+  right: max(16px, calc(50% - var(--app-width) / 2 + 16px));
   bottom: calc(92px + env(safe-area-inset-bottom));
   z-index: var(--z-fab);
   display: grid;
@@ -16,7 +16,7 @@
 }
 .chat-fab:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 3px; }
 
-.chat-page { max-width: 375px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; background: var(--color-bg); }
+.chat-page { max-width: var(--app-width); margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; background: var(--color-bg); }
 .chat-page__body { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .chat-intro { margin: 0; color: var(--color-muted); line-height: 1.6; word-break: keep-all; }
 .chat-examples { display: flex; flex-wrap: wrap; gap: 8px; }

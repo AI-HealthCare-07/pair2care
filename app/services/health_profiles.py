@@ -14,6 +14,7 @@ from app.dtos.health_profiles import HealthProfileCreateRequest
 from app.models.health_profiles import HealthProfile, SurveyKind
 from app.models.users import User
 from app.repositories.health_profile_repository import HealthProfileRepository, to_answer_values
+from app.services.active_user import lock_active_user
 from app.services.prediction.features import calculate_age
 from app.services.prediction.plan import plan_predictions
 from app.services.prediction.service import NO_SURVEY_DETAIL, PredictionService, summarize
@@ -91,7 +92,7 @@ class HealthProfileService:
 
         async with in_transaction() as conn:
             # 같은 사용자의 설문 저장을 한 줄로 세움 (가입 설문 두 번 동시 요청 등)
-            await User.filter(id=user.id).using_db(conn).select_for_update().first()
+            await lock_active_user(user.id, conn)
             latest = await self.health_profile_repo.get_latest(user.id, using_db=conn)
             check_survey_order(data.kind, latest)
 
