@@ -21,6 +21,7 @@ export function useRecommendedCups(enabled: boolean): number | null | undefined 
     )
     return () => {
       isActive = false
+      setCups(undefined) // 다른 습관에 갔다가 다시 고르면 앞 결과를 쓰지 않고 새로 불러올 때까지 기다림 (#626 CodeRabbit)
     }
   }, [enabled])
 
