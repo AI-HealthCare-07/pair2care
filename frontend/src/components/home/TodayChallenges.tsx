@@ -23,7 +23,7 @@ import Skeleton from '../common/Skeleton'
 
 const remaining = (challenge: Challenge) => challenge.this_week.target - challenge.this_week.checked
 
-export default function TodayChallenges() {
+export default function TodayChallenges({ onToggled }: { onToggled: () => void }) {
   const navigate = useNavigate()
   const [challenges, setChallenges] = useState<Challenge[]>([])
   const [loading, setLoading] = useState(true)
@@ -70,6 +70,7 @@ export default function TodayChallenges() {
       if (challenge.checked_today) await undoChallengeCheck(challenge.id)
       else await checkChallenge(challenge.id)
       setChallenges((items) => applyCheck(items, challenge.id))
+      onToggled()
       reload()
     } catch (problem) {
       setError(problem)

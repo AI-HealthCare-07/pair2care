@@ -181,3 +181,10 @@
 .my-terms a { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; color: var(--color-muted); font-size: 15px; line-height: 1.5; text-decoration: none; }
 .my-terms a:hover { color: var(--color-text); }
 .my-terms svg { flex-shrink: 0; }
+
+/* 오늘의 짝꿍 (8-5c, 12/22) */
+.home-pair__head { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 12px; }
+.home-pair__headline { font-size: 18px; line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; } /* 긴 닉네임 */
+.home-pair .home-muted { word-break: keep-all; overflow-wrap: anywhere; }
+.home-pair__count { display: block; }
+.home-pair > .ui-btn { box-sizing: border-box; justify-self: stretch; text-decoration: none; }
