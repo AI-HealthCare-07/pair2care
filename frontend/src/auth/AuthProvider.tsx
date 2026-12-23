@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { readNeedsReconsent } from '../api/consents'
 import { fetchMe } from '../api/users'
 import { ApiError, getAuthGeneration, onSessionExpired } from '../api/client'
 import { AuthContext, type AuthState } from './authContext'
@@ -6,7 +7,9 @@ import { clearPendingInvite } from './pendingInvite'
 
 async function loadState(): Promise<AuthState> {
   try {
-    return { status: 'authed', me: await fetchMe() }
+    // 재동의 확인이 안 되면 막지 않고 들여보냄. 다음에 앱을 열 때 다시 확인함
+    const [me, needsReconsent] = await Promise.all([fetchMe(), readNeedsReconsent().catch(() => false)])
+    return { status: 'authed', me, needsReconsent }
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) return { status: 'guest' }
     return { status: 'error' }

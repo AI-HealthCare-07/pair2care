@@ -12,6 +12,7 @@ export interface Cheers {
   cheer_options: string[]
   sent_cheer: string | null
   received_cheer: string | null
+  is_received_yesterday: boolean // 받은 응원이 어제 온 것인지
 }
 
 /** 8-5c. 어떤 상황인지는 서버가 정함 */

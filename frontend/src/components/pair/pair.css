@@ -29,6 +29,12 @@
 .pair-slots { display: flex; gap: 6px; }
 .pair-slot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--color-primary); box-sizing: border-box; }
 .pair-slot.is-filled { background: var(--color-primary); }
+/* 두 사람의 요일 칸 : 나만, 짝꿍만 체크한 날은 연하게, 둘 다 체크한 날만 진하게 */
+.pair-week { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.pair-week__day { display: grid; place-items: center; height: 32px; border: 1px solid var(--color-line); border-radius: 8px; box-sizing: border-box; font-size: 14px; color: var(--color-muted); }
+.pair-week__day.is-checked { border-color: transparent; background: #dfe3fa; color: var(--color-primary); font-weight: 600; }
+.pair-week__day.is-together { border-color: transparent; background: var(--color-primary); color: #fff; font-weight: 700; }
+.pair-week__together { font-size: 15px; font-weight: 600; color: var(--color-primary); }
 
 /* 내 짝꿍 해제, 보낸 초대 취소 : 버튼을 줄 오른쪽 빈자리에 */
 .pair-row--side { grid-template-columns: 44px minmax(0, 1fr) auto; }

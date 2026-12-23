@@ -30,9 +30,9 @@
 | 0 | `users` 행 잠그기 | `SELECT ... FROM users WHERE id = {user_id} FOR UPDATE` (api.md 2-8과 같음, 지우는 사이에 올라온 식단 기록이 남지 않게) |
 | 1 | 연결만 끊기 (`meals`를 지우기 전에) | `llm_usage_logs` : `user_id`가 이 사람이거나 `meal_id`가 이 사람 식단인 행의 `user_id`, `recommendation_id`, `meal_id`를 비움 (사용량과 비용은 집계용으로 남김) |
 | 2 | 건강 정보 지우기 | `health_profiles`, `checkup_records`, `risk_predictions`, `health_logs`, `meals`, `recommendations`, `recommendation_feedbacks`, `chat_messages`(#447 머지 뒤) |
-| 3 | 동의 기록과 알림 정보 지우기 | `user_consents`, `push_subscriptions`(알림 받을 브라우저, 약관 문구와 같게), `notification_settings` (#526 리뷰) |
+| 3 | 동의 기록, 알림 정보, 쓴 응원 지우기 | `user_consents`, `push_subscriptions`(알림 받을 브라우저, 약관 문구와 같게), `notification_settings` (#526 리뷰), 본인이 쓴 응원 `cheers`(이 표만 `user_id`가 아니라 `from_user_id`로 찾음, 12/23) |
 | 4 | 삭제 요청에 적고 계정 가리기 | 먼저 아래 "삭제 요청 행"의 첫 문장을 실행한 뒤 `users` : `is_active = false`, 이메일을 `deleted_{user_id}@invalid`, 닉네임을 "탈퇴한 사용자"로, 비밀번호 해시를 어떤 비밀번호로도 맞지 않는 값(`!`)으로, 생일을 `1900-01-01`로, 성별, 지역, 방해 금지 시간 비우기 |
-| 5 | 그대로 둠 | 상대에게 남는 `challenge_checks` |
+| 5 | 그대로 둠 | 상대에게 남는 `challenge_checks`, 상대가 써 준 `cheers` |
 
 - 0번부터 4번은 한 트랜잭션으로 함. 1-3은 `user_id`만으로 사진을 찾으니 `user_id`만 적어 둠
 - **삭제 요청 행** : `account_deletion_requests`에 이 사람의 요청이 있으면 끝낸 단계마다 적음. 안 적으면 백오피스에 "처리 전"으로 남고, 나중에 버튼을 누르면 가려진 주소로 메일을 보내려 함. 요청이 없으면 아래 문장은 0행이라 그대로 넘어가도 됨
@@ -85,7 +85,7 @@ R2의 원본은 **지우지 않음**. 사용자가 자기 식단 기록에서 �
   - 갔으면 : `UPDATE account_deletion_requests SET notified_at = NOW(6), notify_email = NULL WHERE id = {요청 id};`
   - 안 갔으면 : `UPDATE account_deletion_requests SET mail_started_at = NULL WHERE id = {요청 id};` 뒤에 화면에서 다시 누름
 - 처리한 날짜와 `user_id`만 팀 노션에 남김 (개인정보는 남기지 않음)
-- **DB 백업 : 최대 30일** (12/22 결정). 배포 전에 손으로 받아 서버에 둔 백업도 받은 날부터 30일 안에 지움. 30일이 지난 백업을 지우는 설정은 약관 v1.2 배포 전에 넣음
+- **DB 백업 : 최대 30일** (12/22 결정). 배포 전에 손으로 받아 서버에 둔 백업도 받은 날부터 30일 안에 지움. 서버가 매일 새벽 4시에 백업하고 25일이 지난 `*.sql.gz`를 지움 (12/23에 켬, `infra-architecture.md` "DB 백업"). 이름이 `.sql`로 끝나는 파일은 자동으로 안 지워지니 손으로 지움
 - 백업으로 DB를 되돌리면 그사이 삭제한 계정이 다시 살아남. 되돌린 뒤 팀 노션에 남긴 `user_id`를 보고 1-2를 다시 함
 - **팀 Gmail의 발송 메일 : 30일** (12/22 결정). 짝꿍 초대, 비밀번호 찾기, 삭제 완료 메일에 받는 사람 이메일이 들어 있음. 보낸 날부터 30일 안에 아래 세 곳에서 모두 지움
   - 보낸편지함

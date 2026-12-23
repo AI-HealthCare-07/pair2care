@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { memberSummary, slots, weekStartOf, weekdayOf, withToday } from './progress'
+import { memberSummary, sharedDays, slots, weekStartOf, weekdayOf, withToday } from './progress'
 
 describe('weekStartOf', () => {
   it('주중 날짜는 그 주 월요일', () => {
@@ -30,6 +30,18 @@ describe('slots', () => {
   })
   it('목표 0이면 칸 없음', () => {
     expect(slots(2, 0)).toEqual([])
+  })
+})
+
+describe('sharedDays', () => {
+  it('둘 다 체크한 요일만, 월요일부터', () => {
+    expect(sharedDays([{ checked_days: ['WED', 'MON', 'FRI'] }, { checked_days: ['MON', 'TUE', 'WED'] }])).toEqual(['MON', 'WED'])
+  })
+  it('겹치는 날이 없으면 없음', () => {
+    expect(sharedDays([{ checked_days: ['MON'] }, { checked_days: [] }])).toEqual([])
+  })
+  it('혼자면 체크한 날이 있어도 없음', () => {
+    expect(sharedDays([{ checked_days: ['MON'] }])).toEqual([])
   })
 })
 

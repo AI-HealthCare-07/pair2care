@@ -3,8 +3,6 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
-import { logout } from '../api/auth'
-import { clearSentInvites } from '../pair/sentInvites'
 import { getLatestCheckup, type CheckupRecord } from '../api/checkups'
 import { ApiError } from '../api/client'
 import { getConsents, saveConsent } from '../api/consents'
@@ -13,6 +11,7 @@ import { healthProfilesApi } from '../api/healthProfilesApi'
 import { termsPath } from '../auth/termsRoute'
 import { TERMS_TEXT } from '../auth/termsText'
 import { useAuth } from '../auth/useAuth'
+import { useLogout } from '../auth/useLogout'
 import { ShieldIcon } from '../components/common/Icons'
 import AccountDeletionRequest from '../components/common/AccountDeletionRequest'
 import Button from '../components/common/Button'
@@ -20,7 +19,7 @@ import HomeScreenGuide from '../components/common/HomeScreenGuide'
 import Switch from '../components/common/Switch'
 import { checkupValueTexts } from '../checkup/checkupFields'
 import { needsHomeScreenHere, needsSafariFirst } from '../notifications/homeScreen'
-import { currentSubscription, disablePush, enablePush, isPushSupported, pushState } from '../notifications/push'
+import { disablePush, enablePush, isPushSupported, pushState } from '../notifications/push'
 import ReminderSetting from '../notifications/ReminderSetting'
 import { canInstall, promptInstall, subscribeInstall } from '../notifications/install'
 import { profileAnswers, profileSummary } from '../survey/profileSummary'
@@ -37,8 +36,8 @@ const PUSH_NOTICE_TEXT: Record<Exclude<PushNotice, 'guide'>, string> = {
 }
 
 export default function MyPage() {
-  const { state, clear } = useAuth()
-  const [loggingOut, setLoggingOut] = useState(false)
+  const { state } = useAuth()
+  const { loggingOut, handleLogout } = useLogout()
   const me = state.status === 'authed' ? state.me : null
   const [modelImprovement, setModelImprovement] = useState<boolean | null>(null) // null = 불러오는 중·실패
   const [consentSaving, setConsentSaving] = useState(false)
@@ -151,21 +150,6 @@ export default function MyPage() {
       setPushNotice('error')
     } finally {
       setPushBusy(false)
-    }
-  }
-
-  async function handleLogout() {
-    setLoggingOut(true)
-    // 로그아웃하면 이 기기로 알림이 안 가게 구독도 끊음 (2-4). 다음 사람이 이 기기로 로그인해도 앞 사람 알림이 안 옴
-    const subscription = await currentSubscription().catch(() => null)
-    try {
-      await logout(subscription?.endpoint) // 서버가 refresh 쿠키와 이 기기 구독을 지움 (2-4, 로그인 없이도 204)
-    } catch {
-      // 서버가 안 받아도 이 기기에서는 로그아웃 (메모리 토큰은 logout()이 비움)
-    } finally {
-      await subscription?.unsubscribe().catch(() => false)
-      clearSentInvites() // 이 기기에 적어 둔 초대 받는 사람 이메일
-      clear() // 가드가 /login으로 보냄 (직접 로그아웃이라 "로그인 뒤 돌아올 주소"는 안 붙음)
     }
   }
 

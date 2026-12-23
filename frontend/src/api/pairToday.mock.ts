@@ -5,7 +5,7 @@ import { readChallenge } from './challenges.mock'
 
 const partner = { user_id: 7, nickname: '현영' }
 const challenge = { id: 4, title: '저녁 먹고 같이 걷기' }
-const none: PairToday = { state: 'NO_PAIR', partner: null, challenge: null, i_checked_today: null, partner_checked_today: null, cheer_options: [], sent_cheer: null, received_cheer: null }
+const none: PairToday = { state: 'NO_PAIR', partner: null, challenge: null, i_checked_today: null, partner_checked_today: null, cheer_options: [], sent_cheer: null, received_cheer: null, is_received_yesterday: false }
 const waiting = { ...none, partner, challenge: { ...challenge, filled: null, total: null } }
 const NOT_YET = ['오늘 같이 해 봐요', '천천히 해도 괜찮아요', '생각나서 응원 보내요']
 const PARTNER_DONE = ['오늘도 해냈네요!', '꾸준함이 멋져요', '저도 곧 할게요']
@@ -25,6 +25,7 @@ function together(partnerDone: boolean): PairToday {
     cheer_options: !partnerDone ? NOT_YET : mine ? BOTH_DONE : PARTNER_DONE,
     sent_cheer: sent,
     received_cheer: '같이 하니까 든든해요',
+    is_received_yesterday: new URLSearchParams(window.location.search).get('mock') === 'YESTERDAY',
   }
 }
 
