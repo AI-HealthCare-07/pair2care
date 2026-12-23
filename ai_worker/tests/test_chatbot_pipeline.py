@@ -632,7 +632,29 @@ class DiseaseGuessTests(IsolatedAsyncioTestCase):
         # 진단받은 건 아니라는 말, 남의 병 이야기는 앞의 짐작을 덮지 않음 (#585 지연 리뷰)
         history = [{"question": GUESS, "answer": "짬뽕 나트륨은 1,820mg이에요."}]
         said = "고혈압이라고 하셨으니 1,820mg은 많은 편이에요."
-        for question in ("고혈압 진단받은 건 아닌데 라면은?", "엄마가 고혈압 있는데 나는 라면 먹어도 돼?"):
+        for question in (
+            "고혈압 진단받은 건 아닌데 라면은?",
+            "엄마가 고혈압 있는데 나는 라면 먹어도 돼?",
+            "고혈압 있다고 한 건 아닌데 라면은?",
+            "당뇨 있는데 라면은?",  # 다른 병을 밝혀도 고혈압은 아직 짐작 (#585 후속)
+        ):
             with self.subTest(question=question):
                 result = await self.ask(question, StubLLM([ToolCall("meal_record")], said), history)
                 assert result.hold_reason == "answer_check_failed"
+
+    async def test_stated_disease_passes_while_other_is_guessed(self) -> None:
+        # 당뇨는 직접 밝혔고 고혈압만 짐작 : 당뇨를 전제한 답은 막지 않음 (#585 후속)
+        said = "당뇨가 있으시니 1,820mg은 많은 편이에요."
+        result = await self.ask("당뇨 있는데 고혈압인 것 같아", StubLLM([ToolCall("meal_record")], said))
+        assert result.hold_reason is None
+        assert result.answer.endswith(CONSULT)
+
+    async def test_disease_stated_in_history_stays_stated(self) -> None:
+        # 짐작 → "고혈압 있는데" → 이어 묻기 : 예전 짐작으로 돌아가지 않음 (#585 후속)
+        history = [
+            {"question": GUESS, "answer": "짬뽕 나트륨은 1,820mg이에요."},
+            {"question": "고혈압 있는데 라면은?", "answer": "나트륨은 1,820mg이에요."},
+        ]
+        said = "고혈압이 있다고 하셨으니 1,820mg은 많은 편이에요."
+        result = await self.ask("그럼 어제는?", StubLLM([ToolCall("meal_record")], said), history)
+        assert result.hold_reason is None

@@ -7,6 +7,7 @@
 import asyncio
 import re
 import time
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any, Final
 
@@ -25,8 +26,8 @@ from ai_worker.chatbot.disease_guess import (
     CONSULT_LINES,
     TREATED_AS_DIAGNOSED,
     guessed_diseases,
-    states_disease,
     treats_as_diagnosed,
+    unconfirmed_diseases,
 )
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, HoldReason, input_hold
 from ai_worker.chatbot.intent import Intent, classify_intent, is_medical
@@ -131,15 +132,6 @@ def answer_facts(
     return facts
 
 
-def is_guess_turn(question: str, guessed: list[str], history: list[dict[str, str]]) -> bool:
-    """이번 질문이나 앞 질문이 병을 짐작만 했는지. 이어 묻기("그럼 라면은?")도 봄, 상담 문장은 이번 질문만 (12/22 현지 님)."""
-    if guessed:
-        return True
-    if states_disease(question):  # 이번 질문이 "고혈압 있는데"면 앞의 짐작보다 이 말을 따름 (#585 코드래빗)
-        return False
-    return any(guessed_diseases(turn["question"]) for turn in history)
-
-
 def _join(*parts: str | list[str]) -> str:
     lines: list[str] = []
     for part in parts:
@@ -165,7 +157,7 @@ async def _run_tools(ctx: ToolContext, calls: list[ToolCall], out: ChatAnswer) -
 
 
 def _failed_checks(
-    question: str, answer: str, ok: list[ToolResult], out: ChatAnswer, *, is_guess: bool = False
+    question: str, answer: str, ok: list[ToolResult], out: ChatAnswer, *, unconfirmed: Collection[str] = ()
 ) -> bool:
     """OUT-2 숫자 대조, OUT-4 금지 표현. 개수와 숫자 단위, 걸린 금지어만 기록 (건강 값은 안 남김).
 
@@ -181,7 +173,7 @@ def _failed_checks(
         [phrase for result in ok for phrase in TOOLS[result.tool].forbidden_phrases],
     )
     # 짐작만 한 병을 있는 병처럼 받은 답 (12/22 QA E2). Tool 금지어가 아니라 질문에 따라 도는 검사라 따로 둠
-    if is_guess and treats_as_diagnosed(answer):
+    if treats_as_diagnosed(answer, unconfirmed):
         phrases = [*phrases, TREATED_AS_DIAGNOSED]
     if has_unknown_foreign(answer, seen, question):
         phrases = [*phrases, FOREIGN_WORD]  # 걸린 단어는 답의 일부라 로그에 안 남김
@@ -319,7 +311,9 @@ async def _answer(
     if is_bad_shape(answer):
         out.guardrails.append(GuardrailCheck(G_CB_OUT_1, "output", "blocked", ("length",)))
         return hold("llm_error")
-    if _failed_checks(question, answer, ok, out, is_guess=is_guess_turn(question, guessed, history)):
+    # 이어 묻기("그럼 라면은?")도 앞에서 한 짐작을 이어서 봄. 상담 문장은 이번 질문만 (12/22 현지 님)
+    unconfirmed = unconfirmed_diseases([*(turn["question"] for turn in history), question])
+    if _failed_checks(question, answer, ok, out, unconfirmed=unconfirmed):
         fallback = [TOOLS[result.tool].fallback_text(result) for result in ok]
         return hold("answer_check_failed", _join(fallback, not_counted_lines(" ".join(fallback), ok), empty_lines))
 
