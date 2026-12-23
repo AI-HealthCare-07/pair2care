@@ -1,5 +1,5 @@
 // frontend/src/components/admin/DeletionRequestCard.tsx
-// 계정 삭제 요청 하나 : 누가 언제 요청했는지와 처리 버튼 (api.md 14-5, 14-6)
+// 계정 삭제 요청 한 줄 : 누가 언제 요청했는지와 처리 버튼 (api.md 14-5, 14-6)
 import { useState } from 'react'
 import type { DeletionRequest } from '../../api/admin'
 import { adminApi } from '../../api/adminApi'
@@ -37,10 +37,29 @@ export default function DeletionRequestCard({ item, onChanged }: Props) {
       })
       if (!ok) return
     }
+    await run(() => adminApi.processDeletionRequest(item.id))
+  }
+
+  async function resolveMail(wasSent: boolean) {
+    const ok = await ask(
+      wasSent
+        ? {
+            message: '보낸편지함에 메일이 있었나요? 처리 완료로 바꾸면 받는 주소를 지워서 다시 보낼 수 없어요.',
+            confirmLabel: '완료로 바꾸기',
+          }
+        : {
+            message: '완료 메일을 다시 보낼까요? 이미 간 메일이면 같은 메일을 두 번 받게 돼요.',
+            confirmLabel: '다시 보내기',
+          },
+    )
+    if (ok) await run(() => adminApi.resolveMailCheck(item.id, wasSent))
+  }
+
+  async function run(call: () => Promise<unknown>) {
     setBusy(true)
     setError(null)
     try {
-      await adminApi.processDeletionRequest(item.id)
+      await call()
     } catch (err) {
       setError(err instanceof MealApiError ? err.message : '처리하지 못했어요. 다시 시도해 주세요.')
     }
@@ -49,9 +68,9 @@ export default function DeletionRequestCard({ item, onChanged }: Props) {
   }
 
   return (
-    <article className="admin-card admin-deletion">
+    <article id={`deletion-${item.id}`} tabIndex={-1} className="admin-deletion">
       <div className="admin-food__head">
-        <h2 className="admin-card__title">{item.user_id}번 회원</h2>
+        <h3 className="admin-card__title">{item.user_id}번 회원</h3>
         <span className={`admin-badge ${status.className}`}>{status.text}</span>
       </div>
       <dl className="admin-card__facts">
@@ -75,9 +94,9 @@ export default function DeletionRequestCard({ item, onChanged }: Props) {
       )}
       {item.status === 'MAIL_CHECK' && (
         <p className="meal-status">
-          계정과 사진은 지웠어요. 완료 메일이 갔는지만 알 수 없어요.
+          계정과 사진은 지웠는데 완료 메일이 갔는지 알 수 없어요.
           <br />
-          운영 문서 1-4를 보고 팀 Gmail의 보낸편지함을 확인해 주세요.
+          팀 Gmail 보낸편지함에서 "계정 삭제를 마쳤어요" 메일을 찾아보고 골라 주세요.
         </p>
       )}
       {/* 처리는 됐는데 응답만 못 받은 경우 : 다시 읽어 완료면 앞의 오류는 안 보임 */}
@@ -87,9 +106,24 @@ export default function DeletionRequestCard({ item, onChanged }: Props) {
         </p>
       )}
       {(item.status === 'REQUESTED' || item.status === 'INCOMPLETE') && (
-        <Button fullWidth loading={busy} onClick={() => void process()}>
-          {busy ? '처리하고 있어요' : item.status === 'REQUESTED' ? '계정 삭제하기' : '남은 처리 마치기'}
+        <Button
+          variant="secondary"
+          className={`admin-deletion__action${item.status === 'REQUESTED' ? ' is-danger' : ''}`}
+          loading={busy}
+          onClick={() => void process()}
+        >
+          {busy ? '처리하고 있어요' : item.status === 'REQUESTED' ? '계정 삭제' : '남은 처리 마치기'}
         </Button>
+      )}
+      {item.status === 'MAIL_CHECK' && (
+        <div className="admin-deletion__mail">
+          <Button variant="secondary" disabled={busy} onClick={() => void resolveMail(true)}>
+            메일이 갔어요
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={() => void resolveMail(false)}>
+            {busy ? '처리하고 있어요' : '안 갔어요, 다시 보내기'}
+          </Button>
+        </div>
       )}
       {confirmDialog}
     </article>

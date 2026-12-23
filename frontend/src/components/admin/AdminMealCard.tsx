@@ -50,16 +50,18 @@ export default function AdminMealCard({ item, foods, onSaved, onPhotoExpired }: 
 
   return (
     <article className="admin-card" aria-labelledby={`${listId}-title`}>
-      <MealPhoto src={item.image_url} onExpired={onPhotoExpired} />
-      <div className="admin-card__body">
-        <h2 id={`${listId}-title`} className="admin-card__title">
-          식단 {item.meal_id} <span className="admin-card__time">{eatenText(item.eaten_at)}</span>
-        </h2>
+      <div className="admin-card__photo">
+        <MealPhoto src={item.image_url} onExpired={onPhotoExpired} />
         <div className="admin-card__badges">
           {item.mismatch && <span className="admin-badge admin-badge--warn">모델과 사용자 선택이 달라요</span>}
           {item.status === 'FAILED' && <span className="admin-badge">분석 실패</span>}
           {item.label && <span className="admin-badge admin-badge--done">라벨 있음</span>}
         </div>
+      </div>
+      <div className="admin-card__body">
+        <h2 id={`${listId}-title`} className="admin-card__title">
+          식단 {item.meal_id} <span className="admin-card__time">{eatenText(item.eaten_at)}</span>
+        </h2>
 
         <dl className="admin-card__facts">
           <dt>모델 추측</dt>
@@ -83,7 +85,7 @@ export default function AdminMealCard({ item, foods, onSaved, onPhotoExpired }: 
 
         {/* 저장 중에는 입력을 막음 : 응답이 새로 고른 이름을 덮어쓰지 않게 (#484 CodeRabbit) */}
         <fieldset className="admin-fieldset" disabled={busy}>
-          {quickNames(item).length > 0 && (
+          {quickNames(item).length > 0 ? (
             <div className="admin-card__quick" role="group" aria-label="빠르게 고르기">
               {quickNames(item).map((n) => (
                 <Chip key={n} mode="action" className="admin-chip" onClick={() => {
@@ -94,6 +96,8 @@ export default function AdminMealCard({ item, foods, onSaved, onPhotoExpired }: 
                 </Chip>
               ))}
             </div>
+          ) : (
+            <p className="admin-card__none">고를 후보가 없어요. 이름을 직접 써 주세요.</p>
           )}
 
           <Input

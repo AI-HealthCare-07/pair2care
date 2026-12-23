@@ -33,6 +33,7 @@ Table users {
   region varchar(10) [null]      // 날씨·미세먼지용 시·도 (서울·경기 등 17개, null이면 안 씀) — api.md 11-7
   is_active bool [not null, default: true]
   admin_role varchar(20) [null]  // 백오피스 역할 SUPER_ADMIN, ADMIN, VIEWER. 일반 회원은 null (api.md 14장, 12/17 is_admin 대신)
+  role_version int [not null, default: 0]  // admin_role이 바뀔 때마다 1씩 오름 (api.md 14-11, 12/22)
   is_admin boolean [default: false]  // 안 씀. 배포 중 옛 서버와 되돌리기를 위해 남김, 다음 배포에서 지움 (#484 현지 리뷰)
   last_login datetime [null]
   created_at datetime [not null]
@@ -610,7 +611,45 @@ Table account_deletion_requests {
   Note: 'REQ-ADMIN-003, 계정 삭제 요청 (api.md 2-9, 14-5, 14-6, 12/22)'
 }
 
+Table admin_role_events {
+  id bigint [pk, increment]
+  actor_id bigint [not null]            // 바꾼 총괄
+  target_id bigint [not null]           // 역할이 바뀐 사람
+  old_role varchar(20) [null]           // null은 일반 회원
+  new_role varchar(20) [null]
+  reason_code varchar(20) [not null]    // ASSIGN, DUTY_CHANGE, REVOKE, DELETION_REQUEST
+  resulting_version int [not null]      // 바꾼 뒤의 users.role_version
+  changed_at datetime [not null]
+
+  indexes {
+    (target_id, resulting_version) [unique]
+    changed_at
+  }
+
+  Note: 'REQ-ADMIN-007, 관리자 역할 변경 이력 (api.md 14-11, 14-12, 12/22)'
+}
+
+// 계정이 지워져도 남게 users와 ref를 걸지 않음
+Table admin_access_logs {
+  id bigint [pk, increment]
+  user_id bigint [not null]             // 요청한 사람 (403이 된 회원 포함)
+  target_id bigint [null]               // 대상 회원, 한 명이 아니면 null
+  action varchar(40) [not null]         // GET_MEMBER, CHANGE_ADMIN_ROLE 등 15개
+  ip varchar(45) [null]
+  status_code smallint [null]           // null은 결과 모름
+  created_at datetime [not null]
+
+  indexes {
+    user_id
+    created_at
+  }
+
+  Note: 'REQ-ADMIN-008, 운영진 접속기록 (api.md 14-13, 12/23)'
+}
+
 // 인라인 ref는 delete 옵션을 못 달아서 따로 둠
+Ref: admin_role_events.actor_id > users.id [delete: cascade]
+Ref: admin_role_events.target_id > users.id [delete: cascade]
 Ref: account_deletion_requests.user_id - users.id [delete: cascade]
 Ref: account_deletion_requests.processed_by_id > users.id [delete: set null]
 Ref: meals.food_id > foods.id [delete: restrict]
@@ -625,6 +664,8 @@ TableGroup user_profile {  // 회원·동의·설문·검진
   health_profiles
   checkup_records
   account_deletion_requests
+  admin_role_events
+  admin_access_logs
 }
 
 TableGroup prediction {  // 위험도 예측
