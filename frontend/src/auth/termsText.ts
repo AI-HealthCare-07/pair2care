@@ -43,6 +43,8 @@ export const TERMS_CHANGES: readonly string[] = [
   '계정을 삭제해도 백업에는 최대 30일 동안 남았다가 지워져요.',
   '메일을 보낼 때 쓰는 해외 서비스(Gmail)와 접속 기록을 안내에 넣었어요.',
   '서비스를 종료할 때 정보를 언제, 어떻게 지우는지 적었어요.',
+  '짝꿍과 주고받는 응원을 안내에 넣었어요.',
+  '선택 동의한 데이터로 만든 관리 지수 계산식은 최대 6개월만 써요.',
 ]
 
 export const TERMS_TEXT: Record<Agreement, TermDocument> = {
