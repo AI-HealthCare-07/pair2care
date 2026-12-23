@@ -27,6 +27,7 @@ class StopWorkerError(Exception):
 
 def test_preload_brings_in_messages_module() -> None:
     # client.messages를 처음 쓸 때 불러오는 모듈까지 미리 불러와야 첫 질문이 안 느려짐
+    pytest.importorskip("anthropic")  # CI는 app 그룹만 설치해서 SDK가 없음
     subprocess.run([sys.executable, "-c", CHECK], check=True)
 
 

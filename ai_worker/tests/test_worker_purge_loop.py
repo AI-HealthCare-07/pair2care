@@ -27,6 +27,7 @@ def test_main_loop_purges_once_per_day() -> None:
     with (
         patch.object(worker, "Redis", return_value=redis),
         patch.object(worker, "ensure_group", AsyncMock()),
+        patch.object(worker, "preload_sdk"),  # CI에는 anthropic SDK가 없음
         patch.object(worker, "recover_own_pending", AsyncMock()),
         patch.object(worker, "datetime", FixedDatetime),
         patch("ai_worker.tasks.chatbot_runner.purge_old_messages", purge),

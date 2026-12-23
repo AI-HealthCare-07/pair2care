@@ -32,15 +32,17 @@ MEDICAL_PHRASES: Final = (
 )
 # 폴백에서만 약 상담으로 보는 구 (12/23 반복 시험). 앞단에 넣으면 "약 먹어야 하는데 오늘 나트륨 얼마야?" 같은
 # 기록 질문까지 하이쿠 없이 막혀서, 하이쿠가 답을 못 줬을 때만 씀
-FALLBACK_MEDICAL_PHRASES: Final = ("약 먹어야", "약먹어야", "약을 먹어야", "약을먹어야")
+FALLBACK_MEDICAL_PHRASES: Final = ("약 먹어야", "약을 먹어야")
 # 약 이야기가 있을 때만 약 상담으로 보는 구. "라면 먹어도 괜찮아?"는 식단 질문 (#380 성은 리뷰)
 DRUG_ONLY_PHRASES: Final = ("같이 먹어도", "먹어도 돼", "먹어도 괜찮", "안 먹어도")
-# 약 글자, 약 이름이 들어가도 약이 아닌 말 (수면제한은 #389 CodeRabbit)
-_NOT_DRUG: Final = ("예약", "약속", "약간", "수면제한")
+# 약 글자, 약 이름이 들어가도 약이 아닌 말 (수면제한은 #389 CodeRabbit, 만약과 곤약은 #606 현지 리뷰, CodeRabbit)
+# "비만약"은 약이라 그 안의 "만약"은 안 뺌
+_NOT_DRUG: Final = re.compile(r"예약|약속|약간|수면제한|(?<!비)만약|곤약")
 # 약이 든 음식(약과, 약밥, 약식)은 확실히 음식일 때만 뺌. 헷갈리면 약으로 남겨 상담 안내 쪽 (#389 성은 리뷰, CodeRabbit)
 # - 낱말 맨 앞 + 바로 뒤가 띄어쓰기, 조사(과, 와, 랑 포함), 문장부호, 끝일 때만 ("혈압약과"는 약 + 조사, "약식후"는 약 + 식후)
+#   붙여 쓴 "약밥먹어도돼?"도 음식이라 바로 뒤 "먹"도 받음
 # - 같이 먹는 말이 문장에 하나라도 있으면 안 뺌 ("약과 아침에 같이 먹어도 돼?")
-_DRUG_FOOD: Final = re.compile(r"(?<![가-힣])약(?:과|밥|식)(?=$|[\s?!.,을를이은는도만과와랑])")
+_DRUG_FOOD: Final = re.compile(r"(?<![가-힣])약(?:과|밥|식)(?=$|[\s?!.,을를이은는도만과와랑먹])")
 _TAKEN_TOGETHER: Final = re.compile(r"같이|함께|동시|한꺼번|복용")
 # "약" 글자 없이 부르는 흔한 약 이름 ("타이레놀 먹어도 괜찮아?", #380 성은 리뷰)
 DRUG_NAMES: Final = (
@@ -87,7 +89,6 @@ HEALTH_WORDS: Final = (
     INDEX_NAME,  # 12/14 "위험도" 대신 쓰는 화면 이름 관리 지수 ("혈당 관리 지수"는 "혈당"으로도 잡힘)
     "가능성",
     "건강 나이",
-    "건강나이",
     "당뇨",
     "고혈압",
     "챌린지",
@@ -119,9 +120,21 @@ HEALTH_WORDS: Final = (
 )
 
 
+def _any_spacing(phrases: tuple[str, ...]) -> re.Pattern[str]:
+    """구 안의 띄어쓰기를 붙이거나 여러 칸 띄어도 잡음 ("약 끊" → "약끊", "약  끊").
+
+    질문의 띄어쓰기를 통째로 지우면 "옥수수 술"이 "수술"이 되므로, 구에 원래 있는 자리만 봄.
+    """
+    return re.compile("|".join(r"\s*".join(map(re.escape, phrase.split())) for phrase in phrases))
+
+
+_MEDICAL: Final = _any_spacing(MEDICAL_PHRASES)
+_FALLBACK_MEDICAL: Final = _any_spacing(FALLBACK_MEDICAL_PHRASES)
+_DRUG_ONLY: Final = _any_spacing(DRUG_ONLY_PHRASES)
+_HEALTH: Final = _any_spacing(HEALTH_WORDS)
+
+
 def _mentions_drug(question: str) -> bool:
-    for word in _NOT_DRUG:
-        question = question.replace(word, "")
     if not _TAKEN_TOGETHER.search(question):
         question = _DRUG_FOOD.sub("", question)
     return "약" in question or any(name in question for name in DRUG_NAMES)
@@ -129,14 +142,15 @@ def _mentions_drug(question: str) -> bool:
 
 def is_medical(question: str) -> bool:
     # 약 자체를 묻는 구가 먼저. 기록 질문에 약 얘기만 섞이면 ("혈압약 먹는데 나트륨 괜찮아?") 구가 안 걸려 기록 쪽으로 감
-    if any(phrase in question for phrase in MEDICAL_PHRASES):
+    question = _NOT_DRUG.sub(" ", question)
+    if _MEDICAL.search(question):
         return True
-    return any(phrase in question for phrase in DRUG_ONLY_PHRASES) and _mentions_drug(question)
+    return bool(_DRUG_ONLY.search(question)) and _mentions_drug(question)
 
 
 async def classify_intent(question: str) -> Intent:
-    if is_medical(question) or any(phrase in question for phrase in FALLBACK_MEDICAL_PHRASES):
+    if is_medical(question) or _FALLBACK_MEDICAL.search(_NOT_DRUG.sub(" ", question)):
         return "MEDICAL"
-    if any(word in question for word in HEALTH_WORDS):
+    if _HEALTH.search(question):
         return "HEALTH_RECORD"
     return "OUT_OF_SCOPE"
