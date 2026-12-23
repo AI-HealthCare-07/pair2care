@@ -1,16 +1,18 @@
-"""14장 백오피스 API (api.md 14-0~14-12). 14-0 요약은 세 역할 모두, 삭제 요청과 회원, 관리자 현황은 총괄만, 나머지는 총괄, 운영 관리자만 (일반 회원은 403)."""
+"""14장 백오피스 API (api.md 14-0~14-14). 14-0 요약은 세 역할 모두, 삭제 요청과 회원, 관리자 현황은 총괄만, 나머지는 총괄, 운영 관리자만 (일반 회원은 403)."""
 
 from collections.abc import Callable, Coroutine
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 
 from app.dependencies.security import get_any_admin, get_operator, get_super_admin
 from app.dtos.admin import (
+    AccessLogQuery,
     FoodCandidateRequest,
     LabeledFilter,
+    MailCheckRequest,
     MealLabelRequest,
     MemberListQuery,
     MemberSearchRequest,
@@ -19,6 +21,7 @@ from app.dtos.admin import (
 )
 from app.models.users import AdminRole, User
 from app.services.account_deletion import AccountDeletionService
+from app.services.admin_access import AdminAccessService, finish_access
 from app.services.admin_foods import AdminFoodService
 from app.services.admin_managers import AdminManagerService
 from app.services.admin_meals import AdminMealService
@@ -26,23 +29,33 @@ from app.services.admin_members import AdminMemberService
 from app.services.admin_roles import AdminRoleService
 
 
-class HideInputRoute(APIRoute):
-    """입력 검사 실패(422) 응답에서 보낸 값을 뺌. FastAPI 기본은 본문을 그대로 돌려줘서 14-11의 비밀번호가 섞임."""
+class AdminRoute(APIRoute):
+    """관리자 API 공통.
+
+    - 접속기록(14-13)에 결과 코드를 채움. 행은 권한 확인(require_admin_role)에서 먼저 넣음
+    - 입력 검사 실패(422) 응답에서 보낸 값을 뺌. FastAPI 기본은 본문을 그대로 돌려줘서 14-11의 비밀번호가 섞임
+    """
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
 
-        async def hide_input(request: Request) -> Response:
+        async def handle(request: Request) -> Response:
             try:
-                return await handler(request)
+                response = await handler(request)
             except RequestValidationError as error:
+                await finish_access(request, status.HTTP_422_UNPROCESSABLE_CONTENT)
                 fields = ("type", "loc", "msg")
                 raise RequestValidationError([{key: e[key] for key in fields} for e in error.errors()]) from None
+            except Exception as error:  # HTTPException과 AppError는 status_code가 있고, 나머지는 서버 오류
+                await finish_access(request, getattr(error, "status_code", status.HTTP_500_INTERNAL_SERVER_ERROR))
+                raise
+            await finish_access(request, response.status_code)
+            return response
 
-        return hide_input
+        return handle
 
 
-admin_router = APIRouter(prefix="/admin", tags=["admin"], route_class=HideInputRoute)
+admin_router = APIRouter(prefix="/admin", tags=["admin"], route_class=AdminRoute)
 
 
 def no_store(response: Response) -> None:
@@ -133,6 +146,17 @@ async def process_deletion_request(
     return await service.process(request_id, admin)
 
 
+@admin_router.post("/deletion-requests/{request_id}/mail-check")
+async def resolve_mail_check(
+    request_id: int,
+    body: MailCheckRequest,
+    admin: Annotated[User, Depends(get_super_admin)],
+    service: Annotated[AccountDeletionService, Depends(AccountDeletionService)],
+) -> dict[str, Any]:
+    """14-14 완료 메일이 갔는지 사람이 확인한 결과. 안 갔으면 다시 보냄."""
+    return await service.resolve_mail_check(request_id, body.was_sent, admin)
+
+
 @admin_router.get("/members", dependencies=[Depends(no_store)])
 async def list_members(
     _admin: Annotated[User, Depends(get_super_admin)],
@@ -193,3 +217,14 @@ async def list_role_events(
 ) -> dict[str, Any]:
     """14-12 관리자 역할 변경 이력."""
     return await service.list_events(query)
+
+
+@admin_router.get("/access-logs", dependencies=[Depends(no_store)])
+async def list_access_logs(
+    request: Request,
+    _admin: Annotated[User, Depends(get_super_admin)],
+    query: Annotated[AccessLogQuery, Query()],
+    service: Annotated[AdminAccessService, Depends(AdminAccessService)],
+) -> dict[str, Any]:
+    """14-13 운영진 접속기록 (최신부터 20개). 이 목록을 본 것도 기록에 남음."""
+    return await service.list_logs(query, getattr(request.state, "access_log_id", None))

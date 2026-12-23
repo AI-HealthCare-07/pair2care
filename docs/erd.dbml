@@ -624,6 +624,24 @@ Table admin_role_events {
   Note: 'REQ-ADMIN-007, 관리자 역할 변경 이력 (api.md 14-11, 14-12, 12/22)'
 }
 
+// 계정이 지워져도 남게 users와 ref를 걸지 않음
+Table admin_access_logs {
+  id bigint [pk, increment]
+  user_id bigint [not null]             // 요청한 사람 (403이 된 회원 포함)
+  target_id bigint [null]               // 대상 회원, 한 명이 아니면 null
+  action varchar(40) [not null]         // GET_MEMBER, CHANGE_ADMIN_ROLE 등 15개
+  ip varchar(45) [null]
+  status_code smallint [null]           // null은 결과 모름
+  created_at datetime [not null]
+
+  indexes {
+    user_id
+    created_at
+  }
+
+  Note: 'REQ-ADMIN-008, 운영진 접속기록 (api.md 14-13, 12/23)'
+}
+
 // 인라인 ref는 delete 옵션을 못 달아서 따로 둠
 Ref: admin_role_events.actor_id > users.id [delete: cascade]
 Ref: admin_role_events.target_id > users.id [delete: cascade]
@@ -642,6 +660,7 @@ TableGroup user_profile {  // 회원·동의·설문·검진
   checkup_records
   account_deletion_requests
   admin_role_events
+  admin_access_logs
 }
 
 TableGroup prediction {  // 위험도 예측

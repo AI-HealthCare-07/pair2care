@@ -5,7 +5,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field, SecretStr, StringConstraints, model_validator
+from pydantic import BaseModel, Field, SecretStr, StrictBool, StringConstraints, model_validator
 
 from app.models.admin_role_events import RoleChangeReason
 from app.models.foods import ServingUnit
@@ -48,6 +48,12 @@ class FoodCandidateRequest(BaseModel):
     sodium_mg: Amount | None = None
     protein_g: Amount | None = None
     fat_g: Amount | None = None
+
+
+class MailCheckRequest(BaseModel):
+    """14-14 보낸편지함에서 확인한 결과."""
+
+    was_sent: StrictBool
 
 
 class MemberKind(StrEnum):
@@ -124,5 +130,20 @@ class RoleEventQuery(BaseModel):
     @model_validator(mode="after")
     def check_changed_range(self) -> Self:
         if self.changed_from and self.changed_to and self.changed_from > self.changed_to:
+            raise ValueError("기간의 시작이 끝보다 늦어요.")
+        return self
+
+
+class AccessLogQuery(BaseModel):
+    """14-13 접속기록 조건. 날짜는 한국 날짜로 양 끝을 포함함."""
+
+    user_id: Annotated[int, Field(ge=1)] | None = None
+    date_from: KstDate | None = None
+    date_to: KstDate | None = None
+    cursor: Annotated[int, Field(ge=1)] | None = None
+
+    @model_validator(mode="after")
+    def check_date_range(self) -> Self:
+        if self.date_from and self.date_to and self.date_from > self.date_to:
             raise ValueError("기간의 시작이 끝보다 늦어요.")
         return self

@@ -43,7 +43,8 @@ from app.services.pair_challenge_exit import leave_pair_challenges
 NOT_FOUND_DETAIL: Final = "삭제 요청을 찾을 수 없어요."
 ALREADY_DONE_DETAIL: Final = "이미 처리한 요청이에요."
 IN_PROGRESS_DETAIL: Final = "지금 처리하고 있어요. 잠시 뒤 목록을 다시 확인해 주세요."
-MAIL_CHECK_DETAIL: Final = "완료 메일이 갔는지 알 수 없어요. 운영 문서대로 보낸편지함을 확인해 주세요."
+MAIL_CHECK_DETAIL: Final = "완료 메일이 갔는지 알 수 없어요. 보낸편지함을 확인한 뒤 결과를 골라 주세요."
+NOT_MAIL_CHECK_DETAIL: Final = "메일을 확인할 요청이 아니에요. 목록을 다시 확인해 주세요."
 ADMIN_ACCOUNT_DETAIL: Final = "관리자 계정이에요. 역할을 회수한 뒤에 지울 수 있어요."
 UPLOADING_DETAIL: Final = "계정은 지웠는데 올리는 중인 사진이 있어요. 잠시 뒤 다시 눌러 주세요."
 PHOTO_FAILED_DETAIL: Final = "계정은 지웠는데 식단 사진을 지우지 못했어요. 잠시 뒤 다시 눌러 주세요."
@@ -147,6 +148,33 @@ class AccountDeletionService:
             )
         await request.refresh_from_db()
         await request.fetch_related("user")
+        return request_body(request)
+
+    async def resolve_mail_check(self, request_id: int, was_sent: bool, admin: User) -> dict[str, Any]:
+        """14-14 MAIL_CHECK를 사람이 확인한 결과로 끝냄. 갔으면 처리 완료, 안 갔으면 14-6으로 다시 보냄."""
+        request = await AccountDeletionRequest.get_or_none(id=request_id)
+        if request is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND_DETAIL)
+        if request.notified_at is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_DONE_DETAIL)
+        if not is_mail_unknown(request):
+            raise HTTPException(status.HTTP_409_CONFLICT, NOT_MAIL_CHECK_DETAIL)
+        # 내가 읽은 그 발송일 때만 바꿈 : 두 사람이 다르게 골라도 먼저 누른 것만 됨
+        mine = AccountDeletionRequest.filter(
+            id=request_id, notified_at__isnull=True, mail_started_at=request.mail_started_at
+        )
+        if was_sent:
+            changed = await mine.update(notified_at=datetime.now(KST), notify_email=None)
+        else:
+            changed = await mine.update(mail_started_at=None)
+        if not changed:
+            raise HTTPException(status.HTTP_409_CONFLICT, NOT_MAIL_CHECK_DETAIL)
+        default_logger.info(
+            "삭제 완료 메일 확인 : user_id=%s admin_id=%s was_sent=%s", request.user_id, admin.id, was_sent
+        )
+        if not was_sent:
+            return await self.process(request_id, admin)
+        await request.refresh_from_db()
         return request_body(request)
 
     async def _claim(self, request_id: int) -> datetime:
@@ -308,17 +336,21 @@ def is_mail_unknown(request: AccountDeletionRequest) -> bool:
 
 
 def request_body(request: AccountDeletionRequest) -> dict[str, Any]:
-    """14-5, 14-6 한 줄. 이메일은 요청한 사람과 맞춰 볼 만큼만 가려서 주고, 지운 뒤에는 안 줌."""
+    """14-5, 14-6, 14-14 한 줄. 이메일은 가려서 주고, 지운 뒤에는 보낸편지함을 찾아야 하는 MAIL_CHECK만 줌."""
+    masked_email = None
     if request.erased_at is None:
         state = "REQUESTED"
+        masked_email = mask_email(request.user.email)
     elif request.notified_at is not None:
         state = "DONE"
     else:
         state = "MAIL_CHECK" if is_mail_unknown(request) else "INCOMPLETE"
+        if state == "MAIL_CHECK" and request.notify_email:
+            masked_email = mask_email(request.notify_email)
     return {
         "id": request.id,
         "user_id": request.user_id,
-        "masked_email": mask_email(request.user.email) if state == "REQUESTED" else None,
+        "masked_email": masked_email,
         "status": state,
         "requested_at": as_kst(request.created_at).isoformat(),
         "erased_at": as_kst(request.erased_at).isoformat() if request.erased_at else None,
