@@ -17,6 +17,7 @@
 
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { listChallenges, type Challenge } from '../api/challenges'
 import { ApiError } from '../api/client'
 import type { PredictionDetail } from '../api/predictions'
 import { predictionsApi } from '../api/predictionsApi'
@@ -90,6 +91,7 @@ export default function PredictionPage() {
   const [searchParams] = useSearchParams()
   const mockScenario = searchParams.get('mock')
   const [state, setState] = useState<LoadState>({ status: 'loading' })
+  const [challenges, setChallenges] = useState<Challenge[]>([])
   const [reloadKey, setReloadKey] = useState(0)
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
@@ -118,6 +120,18 @@ export default function PredictionPage() {
       ignore = true
     }
   }, [mockScenario, reloadKey, navigate])
+
+  // "그동안 한 챌린지"용. 보조 정보라 따로 부르고, 실패하면 그 줄만 뺌
+  useEffect(() => {
+    const controller = new AbortController()
+    listChallenges(controller.signal).then(
+      (items) => {
+        if (!controller.signal.aborted) setChallenges(items)
+      },
+      () => undefined,
+    )
+    return () => controller.abort()
+  }, [])
 
   function reload() {
     setState({ status: 'loading' })
@@ -256,7 +270,7 @@ export default function PredictionPage() {
             ))}
             {state.view.metabolic && <MetabolicCard metabolic={state.view.metabolic} />}
             <FactorsCard groups={state.details.factorGroups} />
-            <CompareCard groups={state.details.compare} isFirst={state.details.isFirst} />
+            <CompareCard groups={state.details.compare} isFirst={state.details.isFirst} challenges={challenges} />
             <div className="pred-next">
               <Button variant="secondary" fullWidth onClick={() => navigate('/challenges/new')}>
                 {NEXT_ACTION_BUTTON}
