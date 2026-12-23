@@ -366,6 +366,7 @@ button.ui-row__body:focus-visible {
 
 /* ───── 화면에서만 숨김 ───── (스크린리더는 읽음. 예: Input hideLabel)
    .ui-field__label 등 다른 ui- 클래스와 같이 붙어도 이기도록 파일 맨 끝에 둠 */
+/* 하단 메뉴가 있는 탭의 제목도 여기 : 메뉴가 어디인지 알려 줘서 눈에는 안 보이고 화면 낭독기만 읽음 (12/23, 6주차 멘토링) */
 .ui-visually-hidden {
   position: absolute;
   width: 1px;

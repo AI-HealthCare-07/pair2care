@@ -7,6 +7,7 @@ import {
   applyCheck,
   EMPTY_CHALLENGE_ACTION,
   homeDateLabel,
+  homeHeadline,
   homeSevereBloodPressure,
   pickHomeHealthAge,
   showsChallengeSkeleton,
@@ -147,6 +148,19 @@ describe('homeSevereBloodPressure (홈 혈압 매우 높음 한 줄)', () => {
 describe('EMPTY_CHALLENGE_ACTION (화면 개선안 M05)', () => {
   it('챌린지가 없으면 목록이 아니라 만들기 화면으로', () => {
     expect(EMPTY_CHALLENGE_ACTION).toEqual({ label: '챌린지 만들기', to: '/challenges/new' })
+  })
+})
+
+describe('homeHeadline (홈 맨 위 한 줄, 12/23)', () => {
+  it('몇 개 중 몇 개인지 챌린지라고 밝혀서 보여 줌', () => {
+    expect(homeHeadline({ done: 0, total: 3 })).toBe('오늘 챌린지, 하나부터 해 볼까요?')
+    expect(homeHeadline({ done: 1, total: 3 })).toBe('오늘 챌린지 3개 중 1개 했어요')
+    expect(homeHeadline({ done: 3, total: 3 })).toBe('오늘 챌린지를 모두 했어요')
+  })
+
+  it('챌린지가 없으면 시작하자고, 아직 모르면 인사만', () => {
+    expect(homeHeadline({ done: 0, total: 0 })).toBe('새 챌린지를 시작해 볼까요?')
+    expect(homeHeadline(null)).toBe('오늘도 반가워요')
   })
 })
 

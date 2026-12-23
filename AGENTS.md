@@ -113,4 +113,4 @@ docs/               # planning docs + meeting notes (section 7)
 - Never commit real patient or personal health data. Tests use fake data only
 - Never log personal health data (name, contact, medical details)
 - Never make big changes to someone else's folder or files without asking
-- Never commit large data or model weights (`*.csv`, `*.pt`, `*.pkl`, ...); keep them in `.gitignore`
+- Never commit large data or model weights (`*.csv`, `*.pt`, `*.pkl`, ...); keep them in `.gitignore`. Small coefficient JSON files are the exception (`app/services/prediction/model_files/`, `ai_worker/tasks/model_files/`, team decision 12/23); training photos are never committed

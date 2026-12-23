@@ -164,6 +164,7 @@ class TestMealDetailAPI(TestCase):
                     "kcal": 126.0,
                 },
             ],
+            "is_food_suspect": False,
             "food": None,
             "portion": 1.0,
             "nutrients": None,
@@ -182,6 +183,23 @@ class TestMealDetailAPI(TestCase):
                 response = await client.get(f"{URL}/{meal.id}")
                 assert response.status_code == status.HTTP_200_OK
                 assert (response.json()["status"], response.json()["candidates"]) == (meal_status, None)
+
+    async def test_food_suspect_only_when_saved_candidates_are_empty(self) -> None:
+        """워커가 빈 배열을 저장한 COMPLETED만 true. 후보가 foods에서 빠져 응답만 비면 false."""
+        async with new_client() as client:
+            user = await self.login(client, "meal-suspect@example.com")
+            food = await self.make_food()
+            cases: list[tuple[MealStatus, list[dict[str, Any]] | None, bool]] = [
+                (MealStatus.COMPLETED, [], True),
+                (MealStatus.COMPLETED, [{"food_id": food.id + 1000, "score": 0.7}], False),
+                (MealStatus.COMPLETED, None, False),
+                (MealStatus.FAILED, None, False),
+                (MealStatus.PROCESSING, [], False),
+            ]
+            for meal_status, candidates, expected in cases:
+                meal = await self.make_meal(user, status=meal_status, candidates=candidates)
+                body = (await client.get(f"{URL}/{meal.id}")).json()
+                assert body["is_food_suspect"] is expected, (meal_status, candidates)
 
     async def test_candidate_missing_from_foods_is_skipped_with_warning(self) -> None:
         """foods에 없는 후보만 빼고 경고 로그. 나머지 후보는 순서 그대로."""

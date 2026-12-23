@@ -122,6 +122,7 @@ function baseMeal(id: number, hhmm: string, status: MealDetail['status'], day = 
     retry_count: 0,
     model_version: status === 'COMPLETED' ? 'food-cls-v1' : null,
     candidates: status === 'COMPLETED' ? buildCandidates() : null,
+    is_food_suspect: false,
     food: null,
     portion: 1.0,
     nutrients: null,
@@ -163,6 +164,9 @@ export function resetMock() {
 // SSE 흉내 (공통 SSE 12-6 task 이벤트와 같은 모양)
 // ─────────────────────────────────────────────
 
+/** 다음에 올리는 사진을 음식이 아닌 것 같다고 보게 하는 스위치 (S-22 안내 확인용) */
+export const mockClassify = { is_food_suspect: false }
+
 type TaskListener = (e: MealTaskEvent) => void
 const listeners = new Set<TaskListener>()
 
@@ -178,7 +182,8 @@ function finishClassify(mealId: number, taskId: string) {
     if (!m) return // 삭제됐으면 건너뜀 (워커와 같은 동작)
     m.status = 'COMPLETED'
     m.model_version = 'food-cls-v1'
-    m.candidates = buildCandidates()
+    m.is_food_suspect = mockClassify.is_food_suspect
+    m.candidates = m.is_food_suspect ? [] : buildCandidates()
     listeners.forEach((cb) => cb({ task_id: taskId, task_type: 'MEAL_CLASSIFY', target_id: mealId, status: 'COMPLETED' }))
   }, 2000)
 }

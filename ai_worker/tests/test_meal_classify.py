@@ -37,6 +37,7 @@ from ai_worker.tasks.meal_classify import (  # noqa: E402
     load_checkpoint,
     load_classifier,
 )
+from ai_worker.tasks.meal_food_gate import FoodGate  # noqa: E402
 
 # ── 가짜 체크포인트, 가짜 백본 ──
 
@@ -264,6 +265,20 @@ def test_classifier_standardizes_then_ranks(tmp_path: Path) -> None:
         Candidate("감자탕", round(probs[2], 3)),
     ]
     assert tuple(backbone.seen[0].shape) == (1, 3, 32, 32)  # 체크포인트 img_size로 줄여서 넣음
+
+
+def test_classifier_returns_no_candidates_when_gate_says_not_food(tmp_path: Path) -> None:
+    ckpt = load_checkpoint(_save(tmp_path, _checkpoint(mu=torch.zeros(8), sd=torch.ones(8))))
+    backbone = FakeBackbone(cls=[1, 0, 0, 0], registers=[[0] * 4] * REGISTERS, patches=[[0, 0, 0, 0]])
+    classifier = MealClassifier(ckpt, backbone)
+    assert classifier.food_gate is None  # 학습, 평가 코드는 판별 없이 늘 후보를 받음
+    assert len(classifier.classify(_jpeg())) == 3
+
+    # 표준화한 특징 첫 칸이 1 → 로짓 -2 (확률 약 0.12) / 2 (약 0.88)
+    classifier.food_gate = FoodGate(weight=(-2.0,) + (0.0,) * 7, bias=0.0, threshold=0.4, version="test")
+    assert classifier.classify(_jpeg()) == []
+    classifier.food_gate = FoodGate(weight=(2.0,) + (0.0,) * 7, bias=0.0, threshold=0.4, version="test")
+    assert len(classifier.classify(_jpeg())) == 3
 
 
 def test_classifier_rejects_backbone_size_mismatch(tmp_path: Path) -> None:

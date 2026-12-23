@@ -204,7 +204,8 @@ export interface MealDetail {
   status: MealStatus
   retry_count: number
   model_version: string | null
-  candidates: MealCandidate[] | null // COMPLETED일 때만 5개, 그 전·FAILED면 null
+  candidates: MealCandidate[] | null // COMPLETED일 때만 5개, 그 전·FAILED면 null, 음식 사진이 아닌 것 같으면 []
+  is_food_suspect: boolean // 음식 사진이 아닌 것 같음 (12/23). 음식을 고른 뒤에도 그대로
   food: MealFood | null
   portion: Portion
   nutrients: Nutrients | null

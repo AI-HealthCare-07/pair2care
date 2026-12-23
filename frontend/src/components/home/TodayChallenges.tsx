@@ -18,12 +18,20 @@ import Button from '../common/Button'
 import ChallengeRow from '../common/ChallengeRow'
 import { ChallengeIcon } from '../common/NavIcons'
 import '../challenge/challenge.css'
-import { applyCheck, EMPTY_CHALLENGE_ACTION, showsChallengeSkeleton } from '../../home/homeView'
+import { applyCheck, showsChallengeSkeleton, type TodayProgress } from '../../home/homeView'
 import Skeleton from '../common/Skeleton'
 
 const remaining = (challenge: Challenge) => challenge.this_week.target - challenge.this_week.checked
 
-export default function TodayChallenges({ onToggled }: { onToggled: () => void }) {
+const progressOf = (items: Challenge[]): TodayProgress => ({ done: items.filter(({ checked_today }) => checked_today).length, total: items.length })
+
+type Props = {
+  onToggled: () => void
+  /** 홈 맨 위 한 줄에 쓸 오늘 챌린지 수 */
+  onProgress: (progress: TodayProgress) => void
+}
+
+export default function TodayChallenges({ onToggled, onProgress }: Props) {
   const navigate = useNavigate()
   const [challenges, setChallenges] = useState<Challenge[]>([])
   const [loading, setLoading] = useState(true)
@@ -37,7 +45,9 @@ export default function TodayChallenges({ onToggled }: { onToggled: () => void }
     const controller = new AbortController()
     void listChallenges(controller.signal)
       .then((items) => {
-        if (!controller.signal.aborted) setChallenges(items)
+        if (controller.signal.aborted) return
+        setChallenges(items)
+        onProgress(progressOf(items))
       })
       .catch((problem: unknown) => {
         if (!controller.signal.aborted) setError(problem)
@@ -53,13 +63,13 @@ export default function TodayChallenges({ onToggled }: { onToggled: () => void }
         if (!controller.signal.aborted) setNext(null)
       })
     return () => controller.abort()
-  }, [refresh])
+  }, [refresh, onProgress])
 
   const eligible = challenges.filter(
     (challenge) => !challenge.checked_today && !challenge.decision_required && remaining(challenge) > 0,
   )
   const recommended = eligible.find((challenge) => challenge.id === next?.challenge_id)
-  const completed = challenges.filter(({ checked_today }) => checked_today).length
+  const { done: completed } = progressOf(challenges)
 
   async function toggleCheck(challenge: Challenge) {
     if (checkInFlight.current) return
@@ -69,7 +79,9 @@ export default function TodayChallenges({ onToggled }: { onToggled: () => void }
     try {
       if (challenge.checked_today) await undoChallengeCheck(challenge.id)
       else await checkChallenge(challenge.id)
-      setChallenges((items) => applyCheck(items, challenge.id))
+      const items = applyCheck(challenges, challenge.id)
+      setChallenges(items)
+      onProgress(progressOf(items)) // 다시 불러오기 전에 맨 위 숫자도 바로
       onToggled()
       reload()
     } catch (problem) {
@@ -131,7 +143,7 @@ export default function TodayChallenges({ onToggled }: { onToggled: () => void }
           </Button>
         </div>
       )}
-      {/* 없을 때도 카드로 (한 줄만 있으면 비어 보임, 12/4). 누르면 S-14 챌린지 만들기로 바로 (화면 개선안 M05, 12/15) */}
+      {/* 없을 때도 카드로 (한 줄만 있으면 비어 보임, 12/4). "챌린지 만들기"는 홈 맨 위에 있어 여기엔 안 둠 (12/23) */}
       {!loading && !error && challenges.length === 0 && (
         <div className="home-card home-challenges__empty">
           <span className="habit-badge" aria-hidden="true">
@@ -139,9 +151,6 @@ export default function TodayChallenges({ onToggled }: { onToggled: () => void }
           </span>
           <strong>아직 참여 중인 챌린지가 없어요</strong>
           <p className="home-muted">걷기, 물 마시기처럼 작은 습관 하나부터 시작해 볼까요?</p>
-          <Link className="ui-btn ui-btn--primary ui-btn--full" to={EMPTY_CHALLENGE_ACTION.to}>
-            {EMPTY_CHALLENGE_ACTION.label}
-          </Link>
         </div>
       )}
       {challenges.map((challenge) => (
