@@ -11,7 +11,7 @@
 }
 
 .meal-page {
-  padding: 24px 24px 24px;    /* 위쪽은 Figma의 상단 여백 */
+  padding: 24px;
   color: var(--color-text);
 }
 
