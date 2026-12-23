@@ -91,7 +91,7 @@ services:
   # 5. Nginx (웹 서버 - 요청 리버스 프록시로 전달)
   nginx:
     container_name: nginx
-    image: nginx:latest
+    image: nginx:1.31.10
     restart: always
     # auto-certbot이 갱신한 인증서를 읽게 6시간마다 reload. 배포가 뜸해도 옛 인증서로 만료되지 않음 (#463 현지 리뷰)
     # reload는 설정이 틀리면 지금 설정을 그대로 둠
