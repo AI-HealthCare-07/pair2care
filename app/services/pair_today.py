@@ -43,7 +43,8 @@ class Together:
     i_checked: bool
     partner_checked: bool
     sent: str | None
-    received: str | None
+    received: str | None  # 오늘 받은 말, 없으면 어제 받은 말 (밤에 온 응원을 다음 날 열어도 보이게)
+    received_today: bool
 
     @property
     def options(self) -> list[str]:
@@ -83,8 +84,8 @@ class PairTodayService:
         waiting = by_state.get((ParticipantStatus.JOINED, ParticipantStatus.INVITED))
         if not invited and together:
             views = await self._together(together, members, user.id, today)
-            # max는 같으면 앞의 것 → 응원받은 것, 짝꿍이 오늘 한 것, 최근에 만든 것 순
-            best = max(views, key=lambda view: (view.received is not None, view.partner_checked))
+            # max는 같으면 앞의 것 → 오늘 응원받은 것, 짝꿍이 오늘 한 것, 어제 응원받은 것, 최근에 만든 것 순
+            best = max(views, key=lambda view: (view.received_today, view.partner_checked, view.received is not None))
             return card(
                 "TOGETHER",
                 partner=partners[best.challenge.pair_id],
@@ -169,22 +170,25 @@ class PairTodayService:
         user_id: int,
         today: date,
     ) -> list[Together]:
-        """챌린지마다 이번 주 함께 채운 칸(8-11과 같은 계산), 오늘 체크, 오늘 응원. 쿼리는 챌린지 수와 상관없이 2번."""
+        """챌린지마다 이번 주 함께 채운 칸(8-11과 같은 계산), 오늘 체크, 응원. 쿼리는 챌린지 수와 상관없이 2번."""
         ids = [challenge.id for challenge in challenges]
         week_start = monday_of(today)
         checks = await self._challenges.checked_dates_by_member(ids, week_start, week_start + timedelta(days=7))
-        cheers = await self._cheers.list_on(ids, today)
+        yesterday = today - timedelta(days=1)
+        cheers = await self._cheers.list_on(ids, [today, yesterday])
         views = []
         for challenge in challenges:
             filled = total = 0
             i_checked = partner_checked = False
             sent = received = None
+            received_today = False
             for member in members[challenge.id]:
-                cheer = cheers.get((challenge.id, member.user_id))
+                cheer = cheers.get((challenge.id, member.user_id, today))
                 if member.user_id == user_id:
                     sent = cheer
-                else:
-                    received = cheer  # 짝꿍이 보낸 뒤 나갔어도 오늘 받은 말은 남김
+                else:  # 짝꿍이 보낸 뒤 나갔어도 받은 말은 남김
+                    received = cheer or cheers.get((challenge.id, member.user_id, yesterday))
+                    received_today = cheer is not None
                 if member.status != ParticipantStatus.JOINED:
                     continue
                 dates = checks.get((challenge.id, member.user_id), [])
@@ -195,7 +199,7 @@ class PairTodayService:
                     i_checked = today in dates
                 else:
                     partner_checked = today in dates
-            views.append(Together(challenge, filled, total, i_checked, partner_checked, sent, received))
+            views.append(Together(challenge, filled, total, i_checked, partner_checked, sent, received, received_today))
         return views
 
 

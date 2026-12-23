@@ -8,12 +8,12 @@ from app.models.cheers import Cheer
 
 
 class CheerRepository:
-    async def list_on(self, challenge_ids: list[int], sent_on: date) -> dict[tuple[int, int], str]:
-        """그날 보낸 응원 {(challenge_id, 보낸 사람 id): 글}."""
-        rows = await Cheer.filter(challenge_id__in=challenge_ids, sent_on=sent_on).values_list(
-            "challenge_id", "from_user_id", "message"
+    async def list_on(self, challenge_ids: list[int], days: list[date]) -> dict[tuple[int, int, date], str]:
+        """그 날짜들에 보낸 응원 {(challenge_id, 보낸 사람 id, 보낸 날): 글}."""
+        rows = await Cheer.filter(challenge_id__in=challenge_ids, sent_on__in=days).values_list(
+            "challenge_id", "from_user_id", "sent_on", "message"
         )
-        return {(challenge_id, from_user_id): message for challenge_id, from_user_id, message in rows}
+        return {(challenge_id, from_user_id, sent_on): message for challenge_id, from_user_id, sent_on, message in rows}
 
     async def has_sent(self, challenge_id: int, from_user_id: int, sent_on: date, using_db: BaseDBAsyncClient) -> bool:
         return (

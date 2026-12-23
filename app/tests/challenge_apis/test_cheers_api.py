@@ -163,6 +163,18 @@ class TestPairToday(TestCase):
         assert picked == [newest, checked, cheered]
         assert got["received_cheer"] == PRESET
 
+    async def test_yesterdays_cheer_is_picked_after_partner_checked_today(self) -> None:
+        async with duo("today-pick-old") as d:
+            cheered = await d.challenge(title="어제 응원 받은 것")
+            newest = await d.challenge(title="최근 것")
+            await cheer(d.guest, cheered)
+            await Cheer.all().update(sent_on=datetime.now(KST).date() - timedelta(days=1))
+            picked = [(await d.today())["challenge"]["id"]]
+            await d.guest.post(f"{URL}/{newest}/checks", json={})
+            picked.append((await d.today())["challenge"]["id"])
+
+        assert picked == [cheered, newest]
+
     async def test_ended_left_and_group_challenges_are_not_shown(self) -> None:
         async with duo("today-skip") as d:
             ended = await d.challenge()
@@ -223,6 +235,28 @@ class TestCheers(TestCase):
 
         assert codes == [201, 201]
         assert shown is None  # 어제 보낸 것은 오늘 화면에 없음
+
+    async def test_yesterdays_received_cheer_shows_until_a_new_one(self) -> None:
+        """밤에 온 응원을 다음 날 열어도 보임. 보낸 말은 오늘 것만 (다시 보낼 수 있게)."""
+        async with duo("cheer-yesterday") as d:
+            challenge_id = await d.challenge()
+            clock = FakeClock(datetime.now(KST).replace(hour=23, minute=59))
+            url = f"{URL}/{challenge_id}/cheers"
+            with patch("app.services.pair_today.datetime", clock.datetime_class()):
+                await cheer(d.host, challenge_id)
+                await cheer(d.guest, challenge_id, "밤에 보낸 말")
+                clock.current += timedelta(minutes=2)
+                next_day = (await d.host.get(url)).json()
+                home = await d.today()
+                await cheer(d.guest, challenge_id, "새로 보낸 말")
+                newer = (await d.host.get(url)).json()
+                clock.current += timedelta(days=2)
+                later = (await d.host.get(url)).json()
+
+        assert (next_day["sent_cheer"], next_day["received_cheer"]) == (None, "밤에 보낸 말")
+        assert home["received_cheer"] == "밤에 보낸 말"
+        assert newer["received_cheer"] == "새로 보낸 말"
+        assert later["received_cheer"] is None
 
     async def test_message_length_and_whitespace(self) -> None:
         async with duo("cheer-length") as d:

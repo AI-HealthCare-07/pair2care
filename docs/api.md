@@ -1097,7 +1097,7 @@ S-12, REQ-PAIR-003, REQ-PAIR-004. 카드 하나에 필요한 것을 한 번에 �
 | `NO_PAIR` | 짝꿍 없음 |
 - 해당 없는 값은 null, `cheer_options`는 빈 목록. `filled`, `total`과 오늘 한 일, 응원은 `TOGETHER`만. `filled`, `total`은 8-11과 같은 계산
 - 진행 중(8-9 `ACTIVE`)인 1:1 챌린지만 봄. 끝났거나 짝꿍이 나간 챌린지, 1:N은 뺌
-- 챌린지가 여러 개면 하나만 : 오늘 응원을 받은 것, 짝꿍이 오늘 한 것, 최근에 만든 것 순
+- 챌린지가 여러 개면 하나만 : 오늘 응원을 받은 것, 짝꿍이 오늘 한 것, 어제 응원을 받은 것, 최근에 만든 것 순
 - 건강 정보는 없음
 
 ### 8-6. 초대 취소·짝꿍 끊기 `POST /api/v1/pairs/{pair_id}/end` → 200
@@ -1313,7 +1313,7 @@ S-12, S-17, REQ-PAIR-004, REQ-NFR-015 (12/22 구현, 전에 있던 명세를 고
 { "cheer_options": ["오늘도 해냈네요!", "꾸준함이 멋져요", "저도 곧 할게요"], "sent_cheer": null, "received_cheer": "고마워요" }
 ```
 - `cheer_options` : 지금 상황에 맞는 정해진 말 3개, 서버가 고름 (`app/services/cheer_texts.py`). 지금 보낼 수 없는 챌린지(아래 409)면 빈 목록
-- `sent_cheer`, `received_cheer` : 오늘(KST) 내가 보낸 말, 짝꿍이 보낸 말. 없으면 null
+- `sent_cheer` : 오늘(KST) 내가 보낸 말. `received_cheer` : 오늘 짝꿍이 보낸 말, 없으면 어제 보낸 말 (밤에 온 응원을 다음 날 열어도 보이게, 12/23). 없으면 null
 - 내가 JOINED가 아니면 404 `"챌린지를 찾을 수 없어요."`
 
 | 먼저 맞는 상황 | 말 3개 |
