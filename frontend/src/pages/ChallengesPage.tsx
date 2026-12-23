@@ -145,7 +145,7 @@ export default function ChallengesPage() {
 
   return (
     <section className="challenge-page" aria-labelledby="challenge-title">
-      <h1 id="challenge-title">챌린지</h1>
+      <h1 id="challenge-title" className="ui-visually-hidden">챌린지</h1>
       <ChallengeInvites items={invites} loadFailed={invitesFailed} onChanged={() => setInvitesKey((key) => key + 1)} />
       {view.kind === 'loading' && <Skeleton card label="챌린지를 불러오고 있어요." lines={[55, 35]} />}
       {view.kind === 'error' && (

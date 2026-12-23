@@ -1,5 +1,5 @@
 // frontend/src/pages/HomePage.tsx
-// S-12 홈 (Figma M05). 순서: 인사 → 오늘의 짝꿍 → 오늘의 한 가지 → 받은 짝꿍 초대(있을 때만) → 오늘 할 챌린지(다음 챌린지 포함) → 식단 기록하기 → 건강 나이(높은 쪽 하나) → 더 보기(컨디션, 미니게임)
+// S-12 홈 (Figma M05). 순서: 오늘 한 챌린지 → 오늘의 짝꿍 → 오늘의 한 가지 → 받은 짝꿍 초대(있을 때만) → 오늘 할 챌린지(다음 챌린지 포함) → 식단 기록하기 → 건강 나이(높은 쪽 하나) → 더 보기(컨디션, 미니게임)
 //  - 화면 개선안 M05 (12/15) : 오늘 할 일(한 가지, 챌린지)을 맨 위로, 보조는 "더 보기"로 접음
 //    식단 기록하기는 더 보기 밖으로 (12/15 멘토링 : 매일 할 일인데 접혀 있으면 안 누름)
 //    건강 나이는 접지 않음 : 혈압 180/120 이상이면 이 카드에 빨간 안내 줄이 함께 나와서 숨기면 안 됨
@@ -20,7 +20,7 @@ import PairCard from '../components/home/PairCard'
 import PendingInviteCard from '../components/home/PendingInviteCard'
 import TodayChallenges from '../components/home/TodayChallenges'
 import MedicalNotice from '../components/common/MedicalNotice'
-import { homeDateLabel } from '../home/homeView'
+import { EMPTY_CHALLENGE_ACTION, homeDateLabel, homeHeadline, type TodayProgress } from '../home/homeView'
 import { useReceivedInvites } from '../pair/useReceivedInvites'
 import '../components/home/home.css'
 import { CameraIcon, GameIcon } from '../components/common/UiIcons'
@@ -32,18 +32,34 @@ export default function HomePage() {
   const [today] = useSeoulToday() // 자정이 지나면 어제 보낸 응원이 남지 않게 짝꿍 카드를 새로 시작
   const [checks, setChecks] = useState(0) // 챌린지를 체크하거나 취소한 횟수 → 짝꿍 카드를 다시 불러옴
 
+  const [progress, setProgress] = useState<TodayProgress | null>(null)
+  const date = homeDateLabel(new Date())
+
   return (
     <section className="home-page" aria-labelledby="home-title">
       <header>
-        <p className="home-header__date">{homeDateLabel(new Date())}</p>
+        <p className="home-header__date">{nickname ? `${nickname}님, ${date}` : date}</p>
         <h1 id="home-title" className="home-header__title">
-          {nickname ? `${nickname}님, 오늘도 반가워요` : '오늘도 반가워요'}
+          {homeHeadline(progress)}
         </h1>
+        {/* 숫자는 제목에 있어 막대는 눈으로만 */}
+        {progress && progress.total > 0 && (
+          <div className="home-progress" aria-hidden="true">
+            {Array.from({ length: progress.total }, (_, i) => (
+              <span key={i} className={i < progress.done ? 'home-progress__on' : undefined} />
+            ))}
+          </div>
+        )}
+        {progress?.total === 0 && (
+          <Link className="ui-btn ui-btn--primary ui-btn--full home-header__create" to={EMPTY_CHALLENGE_ACTION.to}>
+            {EMPTY_CHALLENGE_ACTION.label}
+          </Link>
+        )}
       </header>
       {isPairEnabled && <PairCard key={today} refreshKey={checks} hasInvite={invites.length > 0} />}
       <DailyActionCard />
       <PendingInviteCard links={invites} />
-      <TodayChallenges onToggled={() => setChecks((count) => count + 1)} />
+      <TodayChallenges onToggled={() => setChecks((count) => count + 1)} onProgress={setProgress} />
       <Link className="ui-btn ui-btn--secondary ui-btn--full home-meal" to="/records/meals">
         <span className="ui-icon-label">
           <CameraIcon />

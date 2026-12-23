@@ -1,15 +1,12 @@
 // frontend/src/pages/MealsPage.tsx
 // S-21 기록 > 식단 탭 (Figma M07-b) · REQ-FOOD-001 · api.md 10-1, 10-3
-// 기록 화면의 항목 탭(혈압·혈당·…·식단)은 RecordTabs 공통 컴포넌트 (식단 탭을 누르면 이 화면)
+// 식단 탭의 내용만. 위 카드와 항목 탭(혈압·혈당·…·식단), 의료 안내는 layouts/RecordsLayout
 
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { mealsApi } from '../api/mealsApi'
 import { MealApiError, isMealFeatureMissing, type MealListResponse } from '../api/meals'
 import Button from '../components/common/Button'
-import ChallengeRateCard from '../components/record/ChallengeRateCard'
-import RecordTabs from '../components/record/RecordTabs'
-import MedicalNotice from '../components/common/MedicalNotice'
 import MealDayNav from '../components/meal/MealDayNav'
 import { dayFromQuery, mealListPath, mealToday } from '../components/meal/mealDays'
 import {
@@ -162,10 +159,6 @@ export default function MealsPage() {
 
   return (
     <div className="meal-page" ref={pageRef} style={{ minHeight, boxSizing: 'border-box' }}>
-      <h1 className="meal-page__title">기록</h1>
-      <ChallengeRateCard />
-      <RecordTabs />
-
       <section className="meal-card" aria-labelledby="meal-day-title">
         <MealDayNav
           id="meal-day-title"
@@ -297,8 +290,6 @@ export default function MealsPage() {
           </p>
         )}
       </section>
-
-      <MedicalNotice />
     </div>
   )
 }

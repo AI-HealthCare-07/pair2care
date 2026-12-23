@@ -11,15 +11,7 @@
 }
 
 .meal-page {
-  padding: 56px 24px 24px;    /* 위쪽은 Figma의 상단 여백 */
   color: var(--color-text);
-}
-
-.meal-page__title {
-  margin: 0 0 16px;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
 }
 
 /* ───── 카드 ───── */

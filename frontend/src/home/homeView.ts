@@ -89,6 +89,20 @@ export const withoutCitations = (content: string): string => content.replace(/\s
 /** 챌린지가 하나도 없을 때 빈 카드 버튼 : 고르는 목록 대신 바로 만들기 화면으로 (화면 개선안 M05, 12/15) */
 export const EMPTY_CHALLENGE_ACTION = { label: '챌린지 만들기', to: '/challenges/new' } as const
 
+export interface TodayProgress {
+  done: number
+  total: number
+}
+
+/** 홈 맨 위 한 줄 : 오늘 챌린지를 얼마나 했는지 (12/23, 6주차 멘토링). 불러오는 중이거나 못 불러오면 null → 인사만 */
+export function homeHeadline(progress: TodayProgress | null): string {
+  if (!progress) return '오늘도 반가워요'
+  const { done, total } = progress
+  if (total === 0) return '새 챌린지를 시작해 볼까요?' // 전에 하던 챌린지가 끝난 사람도 보여서 "첫"이라 하지 않음
+  if (done === 0) return '오늘 챌린지, 하나부터 해 볼까요?'
+  return done === total ? '오늘 챌린지를 모두 했어요' : `오늘 챌린지 ${total}개 중 ${done}개 했어요`
+}
+
 /** 챌린지 로딩 칸은 처음 불러올 때만. 체크 뒤 다시 불러올 땐 보이던 목록을 그대로 둬서 아래 카드가 밀렸다 돌아오지 않게 (12/18 실기기) */
 export const showsChallengeSkeleton = (loading: boolean, shownCount: number): boolean => loading && shownCount === 0
 
