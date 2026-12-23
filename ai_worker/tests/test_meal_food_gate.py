@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from ai_worker.core import default_logger
-from ai_worker.tasks.meal_food_gate import FoodGate, load_food_gate
+from ai_worker.tasks.meal_food_gate import FOOD_GATE_PATH, FoodGate, load_food_gate
 
 REVISION = "a" * 40
 SHA256 = "b" * 64
@@ -55,6 +55,19 @@ def test_broken_calculation_is_treated_as_food() -> None:
 
 def test_load_reads_values(tmp_path: Path) -> None:
     assert _load(_write(tmp_path)) == FoodGate(weight=(1.0, -2.0), bias=0.5, threshold=0.4, version="food-gate-v1")
+
+
+def test_committed_file_matches_served_model() -> None:
+    """저장소의 food_gate.json이 food-cls-v3에 맞는지. 분류 모델을 바꾸면 여기서 드러남 → 판별도 다시 학습"""
+    gate = load_food_gate(
+        FOOD_GATE_PATH,
+        backbone_revision="114c1379950215c8b35dfcd4e90a5c251dde0d32",
+        checkpoint_sha256="54dd1ad87fc25f99191a8eefc8c7d319ca91c0c62c9553b2211a68baddd47111",
+        n_features=768,
+    )
+    assert gate is not None
+    assert (gate.version, gate.threshold) == ("food-gate-v1", 0.4)
+    assert json.loads(FOOD_GATE_PATH.read_text(encoding="utf-8"))["mlflow_run_id"]  # 기록 없는 모델은 배포하지 않음
 
 
 def test_missing_file_turns_gate_off(tmp_path: Path) -> None:
