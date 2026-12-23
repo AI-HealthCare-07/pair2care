@@ -29,6 +29,15 @@ UNDER_14_DETAIL = "만 14세 미만은 가입할 수 없어요."
 TERMS_REQUIRED_DETAIL = "필수 약관에 모두 동의해 주세요."
 
 
+def login_locked(seconds_left: int) -> HTTPException:
+    """잠금 429. 남은 초를 Retry-After로 → 화면이 타이머를 보여 주고 버튼을 막음 (6주차 멘토링). 확인하는 사이 막 풀렸으면(ttl 음수) 1초."""
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail=LOGIN_LOCKED_DETAIL,
+        headers={"Retry-After": str(max(seconds_left, 1))},
+    )
+
+
 class AuthService:
     def __init__(self):
         self.user_repo = UserRepository()
@@ -70,7 +79,7 @@ class AuthService:
         # 요청마다 새로 연결 (테스트·워커마다 이벤트 루프가 달라서 전역 커넥션 풀을 쓰지 않음)
         async with Redis(host=config.REDIS_HOST, port=config.REDIS_PORT) as redis:
             if int(await redis.get(fail_key) or 0) >= LOGIN_FAIL_LIMIT:
-                raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=LOGIN_LOCKED_DETAIL)
+                raise login_locked(await redis.ttl(fail_key))
 
             user = await self.user_repo.get_user_by_email(email)
             # 비밀번호 검사(bcrypt)도 별도 스레드에서 (가입과 같은 이유)
@@ -85,7 +94,7 @@ class AuthService:
                     pipe.expire(fail_key, LOGIN_LOCK_SECONDS)
                     fails, _ = await pipe.execute()
                 if fails >= LOGIN_FAIL_LIMIT:
-                    raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=LOGIN_LOCKED_DETAIL)
+                    raise login_locked(LOGIN_LOCK_SECONDS)
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail=f"이메일 또는 비밀번호가 맞지 않아요. ({fails}/{LOGIN_FAIL_LIMIT}회)",

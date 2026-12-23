@@ -161,12 +161,14 @@ export class ApiError extends Error {
   status: number
   code: string | null
   field: string | null      // 3-1 설문 400에서 어느 문항인지 (현지님 S-06이 씀)
-  constructor(status: number, detail: string, code: string | null = null, field: string | null = null) {
+  retryAfter: number | null // 429의 Retry-After(초). 서버가 줄 때만 (2-2 로그인 잠금)
+  constructor(status: number, detail: string, code: string | null = null, field: string | null = null, retryAfter: number | null = null) {
     super(detail)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.field = field
+    this.retryAfter = retryAfter
   }
 }
 
@@ -191,5 +193,5 @@ export async function toApiError(res: Response): Promise<ApiError> {
   } catch {
     // 본문이 JSON이 아니면 기본 문구
   }
-  return new ApiError(res.status, detail, code, field)
+  return new ApiError(res.status, detail, code, field, Number(res.headers.get('Retry-After')) || null)
 }
