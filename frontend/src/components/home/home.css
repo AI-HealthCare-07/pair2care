@@ -197,3 +197,45 @@
 .my-deletion .ui-confirm .ui-btn { justify-self: stretch; } /* 카드 버튼 규칙(.home-card .ui-btn 왼쪽 정렬)이 확인 창까지 오지 않게 */
 .my-deletion > a { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-primary); font-size: 16px; font-weight: 700; }
 .my-deletion__button:focus-visible, .my-deletion > a:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+.home-garden {
+  background: #fff;
+  border: 1px solid #dfe4f5;
+  border-radius: 16px;
+  overflow: hidden;
+  color: #192348;
+  word-break: keep-all;
+}
+.home-garden__header, .home-garden__footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+}
+.home-garden__header h2 { margin: 0; font-size: 19px; }
+.home-garden__footer p { margin: 0; font-size: 14px; }
+.home-garden__balance {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 20px;
+  color: #213fbb;
+  background: #edf0ff;
+  font-size: 13px;
+}
+.home-garden__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #1e3bd6;
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+  text-decoration: none;
+}
+.home-garden__link:focus-visible { outline: 2px solid #255f91; outline-offset: 2px; }

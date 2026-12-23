@@ -1,5 +1,5 @@
 // frontend/src/pages/HomePage.tsx
-// S-12 홈 (Figma M05). 순서: 인사 → 오늘의 짝꿍 → 오늘의 한 가지 → 받은 짝꿍 초대(있을 때만) → 오늘 할 챌린지(다음 챌린지 포함) → 식단 기록하기 → 건강 나이(높은 쪽 하나) → 더 보기(컨디션, 미니게임)
+// S-12 홈 (Figma M05). 순서: 인사 → 정원 → 오늘의 짝꿍 → 오늘의 한 가지 → 받은 짝꿍 초대(있을 때만) → 오늘 할 챌린지(다음 챌린지 포함) → 식단 기록하기 → 건강 나이(높은 쪽 하나) → 더 보기(컨디션, 미니게임)
 //  - 화면 개선안 M05 (12/15) : 오늘 할 일(한 가지, 챌린지)을 맨 위로, 보조는 "더 보기"로 접음
 //    식단 기록하기는 더 보기 밖으로 (12/15 멘토링 : 매일 할 일인데 접혀 있으면 안 누름)
 //    건강 나이는 접지 않음 : 혈압 180/120 이상이면 이 카드에 빨간 안내 줄이 함께 나와서 숨기면 안 됨
@@ -15,6 +15,7 @@ import { useAuth } from '../auth/useAuth'
 import { useSeoulToday } from '../challenges/seoulToday'
 import ConditionPicker from '../components/home/ConditionPicker'
 import DailyActionCard from '../components/home/DailyActionCard'
+import HomeGardenCard from '../components/home/HomeGardenCard'
 import HealthAgeCard from '../components/home/HealthAgeCard'
 import PairCard from '../components/home/PairCard'
 import PendingInviteCard from '../components/home/PendingInviteCard'
@@ -40,6 +41,7 @@ export default function HomePage() {
           {nickname ? `${nickname}님, 오늘도 반가워요` : '오늘도 반가워요'}
         </h1>
       </header>
+      {state.status === 'authed' && <HomeGardenCard key={state.me.id} userId={state.me.id} refreshKey={checks} />}
       {isPairEnabled && <PairCard key={today} refreshKey={checks} hasInvite={invites.length > 0} />}
       <DailyActionCard />
       <PendingInviteCard links={invites} />

@@ -1,0 +1,31 @@
+.garden-screen { background: #fff; min-height: 100dvh; color: #192348; word-break: keep-all; }
+.garden-page { max-width: 850px; margin: auto; padding: 24px 16px 40px; }
+.garden-page h1, .garden-page h2, .garden-page p { margin: 0; }
+.garden-page h1 { font-size: clamp(28px, 5vw, 40px); letter-spacing: -.05em; }
+.garden-page h2 { font-size: 19px; }
+.garden-page small { color: #52607b; }
+.garden-intro, .garden-toolbar, .garden-actions, .garden-option { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.garden-intro, .garden-toolbar, .garden-option { justify-content: space-between; }
+.garden-intro p { margin-top: 6px; line-height: 1.55; color: #52607b; }
+.garden-wallet { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; background: #edf0ff; color: #213fbb; border-radius: 20px; }
+.garden-toolbar { margin: 16px 0; }
+.garden-toolbar a { padding: 9px 12px; color: #24543b; }
+.garden-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.garden-card, .garden-shop { overflow: hidden; border: 1px solid #dfe4f5; border-radius: 14px; }
+.garden-card h2, .garden-card-body, .garden-shop { padding: 12px; }
+.garden-card-body { display: grid; gap: 9px; }
+.garden-fruit { padding: 9px; background: #f8f4e8; border-radius: 8px; color: #654c30; min-height: 42px; }
+.garden-page button, .garden-page select { font: inherit; min-height: 40px; padding: 6px 9px; border: 1px solid #cddfd1; border-radius: 7px; color: #233b99; background: #fff; }
+.garden-page button:disabled { opacity: .58; }
+.garden-page :is(button, select, a):focus-visible { outline: 2px solid #255f91; outline-offset: 2px; }
+.garden-page button[aria-pressed=true], .garden-actions button:first-child { background: #1e3bd6; color: #fff; }
+.garden-toggle { display: flex; gap: 5px; }
+.garden-shop { margin-top: 12px; }
+.garden-pets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.garden-pets button { display: grid; place-items: center; gap: 2px; }
+.garden-pets button[aria-pressed=true] small { color: #fff; }
+.garden-status { padding-top: 8px; }
+@media (max-width: 560px) { .garden-grid { grid-template-columns: 1fr; } }
+
+.garden-weather { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.garden-start { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 12px; border-radius: 7px; background: #1e3bd6; color: #fff; text-decoration: none; }

@@ -9,7 +9,7 @@ const demoChallenges: Challenge[] = [
   { id: 1, title: '점심 후 10분 걷기', challenge_template_id: 1, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 2, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 9, streak_weeks: 2 },
   { id: 2, title: '물 6잔 마시기', challenge_template_id: 2, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 3, target: 7 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 15, streak_weeks: 0 },
   { id: 3, title: '단 음료 대신 아메리카노', challenge_template_id: null, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 4, streak_weeks: 1 },
-  { id: 4, title: '저녁 먹고 같이 걷기', challenge_template_id: 3, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false, mode: 'PAIR', total_checked: 6, streak_weeks: 1 },
+  { id: 4, title: '저녁 먹고 같이 걷기', challenge_template_id: 1, status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false, mode: 'PAIR', total_checked: 6, streak_weeks: 1 },
   // 5번은 3주 전에 직접 끝낸 챌린지 (8-8 end, #354). 3번은 지난주에 기간이 다 됨 → 둘 다 지난 챌린지
   { id: 5, title: '5분 스트레칭', challenge_template_id: 4, status: 'ENDED', my_status: 'JOINED', this_week: { checked: 0, target: 5 }, checked_today: false, decision_required: false, mode: 'SOLO', total_checked: 7, streak_weeks: 0 },
   // 6번은 기간이 다 됨(6주 전), 7번은 종료일 없이 직접 끝냄 → 지난 챌린지가 3개 넘어 "모두 보기"가 보임

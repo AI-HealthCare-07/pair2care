@@ -1,0 +1,133 @@
+.garden-landscape {
+  position: relative;
+  height: 170px;
+  overflow: hidden;
+  background: #e7f2e4;
+  container-type: inline-size;
+}
+.garden-landscape::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url('/garden/meadow.webp') 0 0 / 201% 201% no-repeat;
+}
+.garden-landscape:not([data-scene])::before { filter: saturate(.72); }
+.garden-landscape[data-scene="cloudy"]::before { background-position: 100% 0; }
+.garden-landscape[data-scene="rain"]::before { background-position: 0 100%; }
+.garden-landscape[data-scene="snow"]::before { background-position: 100% 100%; }
+.garden-stage { position:absolute; top:8px; left:8px; background:#fffffff2; border-radius:16px; padding:4px 9px; font-size:12px; color:#244630; }
+.garden-plant, .garden-animal {
+  position:absolute;
+  bottom:11%;
+  left:50%;
+  transform:translateX(-50%);
+  background-repeat:no-repeat;
+  filter:drop-shadow(0 4px 3px #23351240);
+}
+.garden-landscape:has(.garden-animal) .garden-plant { left:40%; }
+@container (max-width: 200px) {
+  .garden-landscape::before { background-size: 260% 201%; background-position-x: 16%; }
+  .garden-landscape:is([data-scene="snow"],[data-scene="cloudy"])::before { background-position-x: 84%; }
+  .garden-stage { font-size:11px; top:5px; left:5px; }
+}
+.garden-plant { background-image:url('/garden/growth.webp'); filter:drop-shadow(1px 3px 2px #365c3029); }
+.garden-landscape [data-art="0"] { aspect-ratio: 280/228; background-size: 548.57143% 449.12281%; background-position: 9.39490% 27.63819%; height: min(43%, 46cqw); }
+.garden-landscape [data-art="1"] { aspect-ratio: 318/370; background-size: 483.01887% 276.75676%; background-position: 49.50739% 11.92661%; height: min(52%, 51cqw); }
+.garden-landscape [data-art="2"] { aspect-ratio: 400/422; background-size: 384.00000% 242.65403%; background-position: 95.07042% 4.31894%; height: min(62%, 56cqw); }
+.garden-landscape [data-art="3"] { aspect-ratio: 474/502; background-size: 324.05063% 203.98406%; background-position: 2.82486% 94.63602%; height: min(72%, 61cqw); }
+.garden-landscape [data-art="4"] { aspect-ratio: 486/502; background-size: 316.04938% 203.98406%; background-position: 50.66667% 94.63602%; height: min(77%, 66cqw); }
+
+.garden-animal {
+  --period: 11s;
+  --path: garden-stroll;
+  --poses: garden-paws;
+  left: 78%;
+  bottom: 7%;
+  height: min(42%, 29cqw);
+  aspect-ratio: 1;
+  background: url('/garden/friends.webp') 0 0 / 400% 300% no-repeat;
+  animation: var(--path) var(--period) linear infinite, var(--poses) var(--period) step-end infinite;
+}
+.garden-animal[data-art="7"] { background-position-y:50%; --period:13s; animation-delay:-4s; }
+.garden-animal[data-art="8"] { background-position-y:100%; --period:9s; animation-delay:-2s; }
+.garden-animal:is([data-art="9"],[data-art="10"],[data-art="11"]) { background-image:url('/garden/wings.webp'); }
+.garden-animal[data-art="9"] { --path:garden-flight; --poses:garden-flap; height:min(34%,25cqw); }
+.garden-animal[data-art="10"] {
+  background-position-y:50%; bottom:42%; height:min(30%,22cqw);
+  animation:garden-float 9s ease-in-out infinite, garden-wings .56s step-end infinite;
+}
+.garden-animal[data-art="11"] { background-position-y:100%; --period:18s; height:min(28%,24cqw); bottom:5%; }
+@keyframes garden-stroll {
+  0%,15%,80%,100% { left:82%; }
+  40%,55% { left:63%; }
+  0%,54.99%,80%,100% { transform:translateX(-50%); }
+  55%,79.99% { transform:translateX(-50%) scaleX(-1); }
+}
+@keyframes garden-flight {
+  0%,15%,80%,100% { left:78%; bottom:8%; }
+  21%,74% { left:70%; bottom:48%; }
+  30%,65% { left:40%; bottom:63%; }
+  40%,55% { left:16%; bottom:15%; }
+  0%,54.99%,80%,100% { transform:translateX(-50%); }
+  55%,79.99% { transform:translateX(-50%) scaleX(-1); }
+}
+@keyframes garden-float {
+  0%,100% { left:78%; bottom:32%; }
+  24% { left:52%; bottom:66%; }
+  45% { left:16%; bottom:39%; }
+  55% { left:18%; bottom:34%; }
+  76% { left:55%; bottom:60%; }
+}
+@keyframes garden-wings {
+  0% { background-position-x:0%; }
+  25%,75% { background-position-x:33.333%; }
+  50% { background-position-x:66.667%; }
+}
+@keyframes garden-paws {
+  0%,40%,52%,80%,100% { background-position-x:0%; }
+  44%,93% { background-position-x:100%; }
+  15%,19.1667%,23.3333%,27.5%,31.6667%,35.8333%,55%,59.1667%,63.3333%,67.5%,71.6667%,75.8333% { background-position-x:33.333%; }
+  17.0833%,21.25%,25.4167%,29.5833%,33.75%,37.9167%,57.0833%,61.25%,65.4167%,69.5833%,73.75%,77.9167% { background-position-x:66.667%; }
+}
+@keyframes garden-flap {
+  0%,40%,52%,80%,100% { background-position-x:0%; }
+  44%,93% { background-position-x:100%; }
+  15%,17.2727%,19.5455%,21.8182%,24.0909%,26.3636%,28.6364%,30.9091%,33.1818%,35.4545%,37.7273%,55%,57.2727%,59.5455%,61.8182%,64.0909%,66.3636%,68.6364%,70.9091%,73.1818%,75.4545%,77.7273% { background-position-x:33.333%; }
+  16.1364%,18.4091%,20.6818%,22.9545%,25.2273%,27.5%,29.7727%,32.0455%,34.3182%,36.5909%,38.8636%,56.1364%,58.4091%,60.6818%,62.9545%,65.2273%,67.5%,69.7727%,72.0455%,74.3182%,76.5909%,78.8636% { background-position-x:66.667%; }
+}
+@media (prefers-reduced-motion: reduce) { .garden-landscape .garden-animal[data-art] { animation:none; } }
+/* 추가 펫 그림 순서는 저장된 구매 번호와 일치함 */
+.garden-animal:is([data-art="12"],[data-art="13"],[data-art="14"],[data-art="15"]) {
+  background-image:url('/garden/breeds.webp');
+  background-size:400% 400%;
+}
+.garden-animal[data-art="12"] { --period:12s; animation-delay:-3s; }
+.garden-animal[data-art="13"] { background-position-y:33.333%; --period:14s; animation-delay:-7s; }
+.garden-animal[data-art="14"] { background-position-y:66.667%; --period:10s; animation-delay:-1s; }
+.garden-animal[data-art="15"] { background-position-y:100%; --period:9s; animation-delay:-6s; }
+.garden-animal[data-art="6"] {
+  background-image:url('/garden/squirrel.webp');
+  background-size:300% 200%;
+  height:min(47%,32cqw);
+  --period:6s;
+  --path:garden-bound;
+  --poses:garden-squirrel;
+}
+@keyframes garden-bound {
+  0%,18%,76%,100% { left:78%; bottom:7%; }
+  22%,72% { left:74%; bottom:16%; }
+  26%,68% { left:70%; bottom:7%; }
+  29%,65% { left:70%; bottom:7%; }
+  33%,61% { left:66%; bottom:14%; }
+  37%,57% { left:62%; bottom:7%; }
+  0%,54.99%,80%,100% { transform:translateX(-50%); }
+  55%,79.99% { transform:translateX(-50%) scaleX(-1); }
+}
+@keyframes garden-squirrel {
+  0%,40%,50%,79%,100% { background-position:0 0; }
+  15%,26%,37%,55%,65%,76% { background-position:50% 0; }
+  18%,29%,57%,68% { background-position:100% 0; }
+  21%,32%,60%,71% { background-position:0 100%; }
+  24%,35%,63%,74% { background-position:50% 100%; }
+  44%,91% { background-position:100% 100%; }
+}

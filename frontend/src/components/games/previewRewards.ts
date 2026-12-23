@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
+import { weekStartOf } from '../../challenges/progress'
+import { applyGardenAction, gardenForWeek, type Garden, type GardenAction } from './gardenRewards'
 
 // shortcut: 데모까지는 브라우저 localStorage에만 저장함 (기기를 바꾸면 처음 10개로 돌아감). 서버 저장은 데모 뒤에 정함
 const storagePrefix = 'pair2care-preview-rewards-v3'
 const startingBalance = 10
+const walletEvent = 'pair2care-wallet-change'
 const dayFormat = new Intl.DateTimeFormat('en-CA', {   // en-CA 형식이 YYYY-MM-DD라서 씀
   timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
 })
@@ -12,6 +15,7 @@ const seoulOffsetMs = 9 * 60 * 60 * 1000   // 한국은 서머타임이 없어 �
 type Wallet = {
   balance: number
   attendanceDays: string[]
+  garden?: Garden
 }
 
 const startingWallet: Wallet = { balance: startingBalance, attendanceDays: [] }
@@ -36,7 +40,7 @@ function readWallet(key: string): Wallet {
     const stored = parseWallet(window.localStorage.getItem(key))
     if (stored) return stored
   } catch {
-    // 저장소를 못 쓰거나 값이 깨졌으면 아래 메모리 값으로 이어감
+    // 저장소를 못 쓰거나 값이 깨졌으면 기본 지갑으로 시작함
   }
   return startingWallet
 }
@@ -64,21 +68,50 @@ export function usePreviewRewards(userId: number) {
   const [wallet, setWallet] = useState(() => readWallet(key))
   const today = useSeoulToday()
 
-  function update(change: (current: Wallet) => Wallet) {
-    const current = readWallet(key)
-    const next = change(current)
-    try {
-      window.localStorage.setItem(key, JSON.stringify(next))
-      fallbackWallets.delete(key)
-    } catch {
-      fallbackWallets.set(key, next)   // 저장이 안 되면 이번 접속 동안은 메모리 값을 먼저 읽음
+  useEffect(() => {
+    function refresh() { setWallet(readWallet(key)) }
+    function onStorage(event: StorageEvent) {
+      if (event.key === null || event.key === key) {
+        refresh()
+      }
     }
-    setWallet(next)
-    return next !== current
+    refresh()
+    window.addEventListener('storage', onStorage)
+    window.addEventListener(walletEvent, refresh)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener(walletEvent, refresh)
+    }
+  }, [key])
+
+  async function update(change: (current: Wallet) => Wallet, canSave = () => true) {
+    function save() {
+      if (!canSave()) return false
+      const current = readWallet(key)
+      const next = change(current)
+      if (next === current) {
+        setWallet(current)
+        return false
+      }
+      try {
+        window.localStorage.setItem(key, JSON.stringify(next))
+        fallbackWallets.delete(key)
+      } catch {
+        fallbackWallets.set(key, next)   // 저장이 안 되면 이번 접속 동안은 메모리 값을 먼저 읽음
+      }
+      setWallet(next)
+      window.dispatchEvent(new Event(walletEvent))
+      return true
+    }
+    return window.navigator?.locks ? window.navigator.locks.request(key, save) : save()
   }
 
   return {
     balance: wallet.balance,
+    garden: gardenForWeek(wallet.garden, weekStartOf(today)),
+    updateGarden: (action: GardenAction) => update((current) =>
+      applyGardenAction(current, weekStartOf(dayFormat.format(new Date())), action),
+    ),
     checkedIn: wallet.attendanceDays.includes(today),
     checkIn: () => update((current) => {
       const day = dayFormat.format(new Date())
@@ -86,8 +119,11 @@ export function usePreviewRewards(userId: number) {
         ...current, balance: current.balance + 1, attendanceDays: [...current.attendanceDays, day],
       }
     }),
-    spendDrop: () => update((current) => current.balance === 0 ? current : {
-      ...current, balance: current.balance - 1,
-    }),
+    spendDrop: async (amount = 1, canSave?: () => boolean) => {
+      if (!Number.isSafeInteger(amount) || amount < 1) return false
+      return update((current) => current.balance < amount ? current : {
+        ...current, balance: current.balance - amount,
+      }, canSave)
+    },
   }
 }
