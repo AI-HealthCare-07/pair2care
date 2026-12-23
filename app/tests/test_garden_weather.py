@@ -1,5 +1,6 @@
 import json
 from datetime import datetime
+from http.client import IncompleteRead
 from io import BytesIO
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlsplit
@@ -58,7 +59,7 @@ def test_api_validates_region_and_returns_scene(monkeypatch: pytest.MonkeyPatch)
     app.include_router(garden_routers.garden_router)
     app.dependency_overrides[get_request_user] = lambda: object()
     read_scene = AsyncMock(return_value=GardenScene.SNOW)
-    monkeypatch.setattr(garden_routers, "read_garden_scene", read_scene)
+    monkeypatch.setattr(garden_weather, "read_garden_scene", read_scene)
 
     with TestClient(app) as client:
         assert client.get("/garden/weather", params={"region": "강원"}).json() == {"scene": "snow"}
@@ -84,3 +85,11 @@ def test_provider_request_uses_regional_grid_and_published_issue(monkeypatch: py
 
     monkeypatch.setattr(garden_weather, "urlopen", fake_open)
     assert garden_weather._fetch_forecast(Region.SEOUL, "fixture-only", NOW) is GardenScene.SNOW
+
+
+def test_truncated_response_falls_back_to_default_scene(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken_open(url: str, timeout: int) -> BytesIO:
+        raise IncompleteRead(b"{")
+
+    monkeypatch.setattr(garden_weather, "urlopen", broken_open)
+    assert garden_weather._fetch_forecast(Region.SEOUL, "fixture-only", NOW) is None

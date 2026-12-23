@@ -1,13 +1,15 @@
 import asyncio
 import json
 from datetime import datetime, timedelta
+from http.client import HTTPException
 from time import monotonic
 from urllib.error import URLError
 from urllib.parse import unquote, urlencode
 from urllib.request import urlopen
 from zoneinfo import ZoneInfo
 
-from app.dtos.garden_weather import GardenScene
+from app.core import config
+from app.dtos.garden_weather import GardenScene, GardenWeatherResponse
 from app.models.users import Region
 
 KMA_FORECAST_URL = "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst"
@@ -100,7 +102,7 @@ def _fetch_forecast(region: Region, service_key: str, now: datetime) -> GardenSc
         # URL의 키가 HTTP 클라이언트 요청 로그에 출력되지 않도록 표준 라이브러리를 사용함.
         with urlopen(f"{KMA_FORECAST_URL}?{params}", timeout=3) as response:
             payload = json.load(response)
-    except (URLError, OSError, ValueError):
+    except (URLError, OSError, HTTPException, ValueError):  # HTTPException : 응답이 중간에 끊긴 경우
         return None
     return scene_from_forecast(payload, now)
 
@@ -116,3 +118,9 @@ async def read_garden_scene(region: Region, service_key: str) -> GardenScene | N
         ttl = FORECAST_TTL_SECONDS if scene is not None else UNAVAILABLE_TTL_SECONDS
         _cache[region] = (monotonic() + ttl, scene)
         return scene
+
+
+class GardenWeatherService:
+    async def read(self, region: Region) -> GardenWeatherResponse:
+        service_key = config.DATA_GO_KR_SERVICE_KEY.get_secret_value()
+        return GardenWeatherResponse(scene=await read_garden_scene(region, service_key))

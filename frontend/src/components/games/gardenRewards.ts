@@ -30,7 +30,17 @@ export const gardenSecrets = {
   penalty: ['커피 사기', '설거지 하루', '웃긴 셀카 보내기'],
 } as const
 
-export type GardenSecret = { mode: keyof typeof gardenSecrets; choice: number }
+export type GardenSecret = {
+  mode: keyof typeof gardenSecrets
+  choice: number
+  otherChoice?: number   // 다른 방식(선물이면 벌칙)에서 골라 둔 것
+}
+
+/** 선물과 벌칙을 오가도 각각 골라 둔 것을 기억함 */
+export function switchSecret(secret: GardenSecret, mode: GardenSecret['mode']): GardenSecret {
+  if (secret.mode === mode) return secret
+  return { mode, choice: secret.otherChoice ?? 0, otherChoice: secret.choice }
+}
 
 export type Garden = {
   week: string

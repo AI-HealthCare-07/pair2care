@@ -1,5 +1,5 @@
-.garden-screen { background: #fff; min-height: 100dvh; color: #192348; word-break: keep-all; }
-.garden-page { max-width: 850px; margin: auto; padding: 24px 16px 40px; }
+.garden-screen { max-width: var(--app-width); margin: 0 auto; background: #fff; min-height: 100dvh; color: #192348; word-break: keep-all; }
+.garden-page { padding: 24px 16px 40px; }
 .garden-page h1, .garden-page h2, .garden-page p { margin: 0; }
 .garden-page h1 { font-size: clamp(28px, 5vw, 40px); letter-spacing: -.05em; }
 .garden-page h2 { font-size: 19px; }
@@ -10,7 +10,7 @@
 .garden-wallet { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; background: #edf0ff; color: #213fbb; border-radius: 20px; }
 .garden-toolbar { margin: 16px 0; }
 .garden-toolbar a { padding: 9px 12px; color: #24543b; }
-.garden-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.garden-grid { display: grid; gap: 12px; }
 .garden-card, .garden-shop { overflow: hidden; border: 1px solid #dfe4f5; border-radius: 14px; }
 .garden-card h2, .garden-card-body, .garden-shop { padding: 12px; }
 .garden-card-body { display: grid; gap: 9px; }
@@ -26,8 +26,9 @@
 /* pets.webp : gardenPets 순서로 한 줄에 한 칸씩. 펫을 더하면 그림도 뒤에 붙이고 1000%를 같이 늘림 */
 .garden-pet-picture { width: 64px; height: 64px; background: url('/garden/pets.webp') 0 0 / 1000% 100% no-repeat; }
 .garden-pets button[aria-pressed=true] small { color: #fff; }
-.garden-status { padding-top: 8px; }
-@media (max-width: 560px) { .garden-grid { grid-template-columns: 1fr; } }
+/* 비어 있을 때도 화면 낭독기가 알아채게 남겨 두고 간격만 없앰 */
+.garden-card-body .garden-status:empty { margin-top: -9px; }
+.garden-shop .garden-status:not(:empty) { padding-top: 8px; }
 
 .garden-weather { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .garden-start { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 12px; border-radius: 7px; background: #1e3bd6; color: #fff; text-decoration: none; }

@@ -27,9 +27,13 @@ export function useGardenWalk(updateGarden: (action: GardenAction) => Promise<bo
       try {
         const [challenges, templates] = await Promise.all([listChallenges(signal), listChallengeTemplates(signal)])
         const challenge = pickWalkChallenge(challenges, templates)
-        const progress = needsPartner && challenge?.mode === 'PAIR' ? await readChallengeProgress(challenge.id, week, signal) : null
+        // 짝꿍 기록을 못 불러와도 내 걷기와 물방울은 그대로 보여 줌
+        const partner = needsPartner && challenge?.mode === 'PAIR'
+          ? await readChallengeProgress(challenge.id, week, signal).then(
+            ({ members }) => members.find(({ is_me }) => !is_me) ?? null, () => 'error' as const)
+          : null
         if (signal.aborted) return
-        show(challenge && { challenge, partner: progress?.members.find(({ is_me }) => !is_me) ?? null }, week)
+        show(challenge && { challenge, partner }, week)
       } catch {
         // 다시 부르다 실패하면 보던 기록을 그대로 둠
         if (!signal.aborted) setWalk((current) => (current === 'loading' ? 'error' : current))

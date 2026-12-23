@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { switchSecret } from './gardenRewards'
 import { usePreviewRewards } from './previewRewards'
 
 vi.mock('react', () => ({
@@ -51,6 +52,21 @@ describe('미리보기 물방울 지갑', () => {
     expect(await usePreviewRewards(44).spendDrop()).toBe(true)
     expect(usePreviewRewards(44).balance).toBe(9)
     setItem.mockImplementation((key, value) => saved.set(key, value))
+  })
+
+  it('잠금 요청이 거부돼도 지갑을 씀', async () => {
+    const request = vi.fn().mockRejectedValue(new Error('잠금 막힘'))
+    vi.stubGlobal('window', { ...window, navigator: { locks: { request } } })
+    expect(await usePreviewRewards(45).spendDrop()).toBe(true)
+    expect(usePreviewRewards(45).balance).toBe(9)
+  })
+
+  it('선물과 벌칙을 오가도 골라 둔 것이 남음', () => {
+    const gift = { mode: 'gift', choice: 2 } as const
+    const penalty = switchSecret(gift, 'penalty')
+    expect(penalty).toMatchObject({ mode: 'penalty', choice: 0 })
+    expect(switchSecret({ ...penalty, choice: 1 }, 'gift')).toMatchObject({ mode: 'gift', choice: 2, otherChoice: 1 })
+    expect(switchSecret(gift, 'gift')).toBe(gift)
   })
 
   it('출석 기록이 남은 예전 지갑도 잔액을 이어서 씀', async () => {

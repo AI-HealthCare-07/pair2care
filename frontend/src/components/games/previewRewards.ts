@@ -101,7 +101,18 @@ export function usePreviewRewards(userId: number) {
       window.dispatchEvent(new Event(walletEvent))
       return true
     }
-    return window.navigator?.locks ? window.navigator.locks.request(key, save) : save()
+    const locks = window.navigator?.locks
+    if (!locks) return save()
+    let hasRun = false
+    try {
+      return await locks.request(key, () => {
+        hasRun = true
+        return save()
+      })
+    } catch (problem) {
+      if (hasRun) throw problem
+      return save()   // 저장소가 막힌 브라우저는 잠금 요청부터 거부해서, 잠금 없이 메모리 지갑으로 이어 감
+    }
   }
 
   return {

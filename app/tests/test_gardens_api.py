@@ -1,11 +1,15 @@
 """정원 PUT /garden/me, GET /garden/partners (api.md 8-14)."""
 
+import pytest
+from fastapi import HTTPException
 from tortoise.contrib.test import TestCase
 
+from app.dtos.gardens import GardenSaveRequest
 from app.models.gardens import Garden
 from app.models.pairs import Pair, PairStatus
 from app.models.users import User
 from app.services.account_deletion import ERASED_MODELS
+from app.services.gardens import GardenService
 from app.tests.challenge_apis.test_challenge_invite_api import login, make_pair, new_client
 
 MINE = "/api/v1/garden/me"
@@ -44,3 +48,13 @@ class TestGardens(TestCase):
 
     async def test_erased_with_account(self) -> None:
         assert Garden in ERASED_MODELS
+
+    async def test_save_after_deletion_leaves_nothing(self) -> None:
+        """인증을 통과한 뒤 계정 삭제가 먼저 끝난 경우."""
+        async with new_client() as client:
+            user = await login(client, "garden-erased@example.com")
+        await User.filter(id=user.id).update(is_active=False)
+        with pytest.raises(HTTPException) as caught:
+            await GardenService().save(user, GardenSaveRequest(stage=1, pet=None))
+        assert caught.value.status_code == 401
+        assert not await Garden.filter(user_id=user.id).exists()

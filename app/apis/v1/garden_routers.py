@@ -2,21 +2,21 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from app.core import config
 from app.dependencies.security import get_request_user
 from app.dtos.garden_weather import GardenWeatherResponse
 from app.dtos.gardens import GardenSaveRequest, PartnerGardensResponse
 from app.models.users import Region, User
-from app.services.garden_weather import read_garden_scene
+from app.services.garden_weather import GardenWeatherService
 from app.services.gardens import GardenService
 
 garden_router = APIRouter(prefix="/garden", tags=["garden"], dependencies=[Depends(get_request_user)])
 
 
 @garden_router.get("/weather")
-async def get_garden_weather(region: Region) -> GardenWeatherResponse:
-    service_key = config.DATA_GO_KR_SERVICE_KEY.get_secret_value()
-    return GardenWeatherResponse(scene=await read_garden_scene(region, service_key))
+async def get_garden_weather(
+    region: Region, service: Annotated[GardenWeatherService, Depends(GardenWeatherService)]
+) -> GardenWeatherResponse:
+    return await service.read(region)
 
 
 @garden_router.put("/me", status_code=status.HTTP_204_NO_CONTENT)
