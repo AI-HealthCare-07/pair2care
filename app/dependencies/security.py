@@ -17,7 +17,8 @@ async def get_request_user(credential: Annotated[HTTPAuthorizationCredentials, D
     user_id = verified.payload["user_id"]
     user = await UserRepository().get_user(user_id)
     # 막힌 계정(is_active=false)은 이미 로그인한 기기도 다음 요청부터 401 (api.md 2-8)
-    if not user or not user.is_active:
+    # 비밀번호를 바꾸기 전에 받은 토큰도 401 (다른 기기 로그인 끊기, api.md 2-5)
+    if not user or not user.is_active or not verified.is_issued_for(user):
         raise HTTPException(detail="Authenticate Failed.", status_code=status.HTTP_401_UNAUTHORIZED)
     return user
 
@@ -41,5 +42,7 @@ def require_admin_role(*roles: AdminRole) -> Callable[[User], Awaitable[User]]:
 
 # 사진, 회원처럼 개인 데이터를 보는 기능: 총괄과 운영 관리자만 (조회 관리자는 집계만)
 get_operator = require_admin_role(AdminRole.SUPER_ADMIN, AdminRole.ADMIN)
+# 계정 삭제처럼 되돌릴 수 없는 처리: 총괄만
+get_super_admin = require_admin_role(AdminRole.SUPER_ADMIN)
 # 개수 같은 집계: 세 역할 모두 (조회 관리자 포함)
 get_any_admin = require_admin_role(AdminRole.SUPER_ADMIN, AdminRole.ADMIN, AdminRole.VIEWER)

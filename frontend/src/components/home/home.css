@@ -181,3 +181,19 @@
 .my-terms a { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; color: var(--color-muted); font-size: 15px; line-height: 1.5; text-decoration: none; }
 .my-terms a:hover { color: var(--color-text); }
 .my-terms svg { flex-shrink: 0; }
+
+/* 오늘의 짝꿍 (8-5c, 12/22) */
+.home-pair__head { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 12px; }
+.home-pair__headline { font-size: 18px; line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; } /* 긴 닉네임 */
+.home-pair .home-muted { word-break: keep-all; overflow-wrap: anywhere; }
+.home-pair__count { display: block; }
+.home-pair > .ui-btn { box-sizing: border-box; justify-self: stretch; text-decoration: none; }
+
+/* 마이 계정 삭제 요청 (12/22) : 자주 쓰는 메뉴가 아니라 로그아웃보다 옅은 글자 버튼으로 */
+.my-deletion__button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--color-muted); font: inherit; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.my-deletion__button:hover { color: var(--color-text); }
+.my-deletion__button:disabled { cursor: default; }
+.my-deletion > p { margin: 0; word-break: keep-all; }
+.my-deletion .ui-confirm .ui-btn { justify-self: stretch; } /* 카드 버튼 규칙(.home-card .ui-btn 왼쪽 정렬)이 확인 창까지 오지 않게 */
+.my-deletion > a { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-primary); font-size: 16px; font-weight: 700; }
+.my-deletion__button:focus-visible, .my-deletion > a:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }

@@ -2,7 +2,7 @@
 // 시연용 초대 링크 : /invite/demo (받을 수 있음), /invite/used (이미 쓴 초대), /invite/expired (만료)
 // 메일 링크 : /invite#t=demo (받을 수 있음). 이메일 초대 거절 응답 : 내 이메일(users.ts MOCK_ME)이면 409
 import { ApiError } from './client'
-import type { CreatedInvite, InvitePreview, Pair, PairPartner, ReceivedInvite } from './pairs'
+import type { CreatedInvite, InvitePreview, LinkedInvite, Pair, PairPartner, ReceivedInvite } from './pairs'
 
 const DAY = 24 * 60 * 60 * 1000
 const iso = (time: number) => new Date(time).toISOString()
@@ -50,7 +50,20 @@ export function createInvite(): CreatedInvite {
   return { pair_id, invite_code: code, invite_url: inviteUrl(code), status: 'PENDING', created_at }
 }
 
-const findInvite = (received: ReceivedInvite) => invites['token' in received ? received.token : received.code]
+// 내 계정에 연결된 초대 : pair_id → 초대 키
+const linked = new Map<number, string>()
+
+const findInvite = (received: ReceivedInvite) =>
+  invites['token' in received ? received.token : 'code' in received ? received.code : (linked.get(received.pairId) ?? '')]
+
+export function claimInvite(token: string): void {
+  if (invites[token]?.status !== 'PENDING') throw new ApiError(404, '초대를 찾을 수 없어요.')
+  if (![...linked.values()].includes(token)) linked.set(100 + linked.size, token)
+}
+
+export function listReceivedInvites(): LinkedInvite[] {
+  return [...linked].filter(([, key]) => invites[key].status === 'PENDING').map(([pair_id, key]) => ({ pair_id, ...readInvite({ token: key }) }))
+}
 
 export function readInvite(received: ReceivedInvite): InvitePreview {
   const invite = findInvite(received)

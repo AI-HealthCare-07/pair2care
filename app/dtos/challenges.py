@@ -4,7 +4,7 @@ from datetime import date
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, StrictInt, field_validator
 
 
 class ChallengeView(StrEnum):
@@ -37,3 +37,14 @@ class ChallengeCheckRequest(BaseModel):
     """8-10. 챌린지 완료 체크 요청."""
 
     checked_on: date | None = None
+
+
+class CheerRequest(BaseModel):
+    """8-12. 응원 한마디 (정해진 말도 직접 쓴 말도). 앞뒤 공백은 지우고 줄바꿈과 이어진 공백은 빈칸 하나로."""
+
+    message: str = Field(min_length=1, max_length=50)
+
+    @field_validator("message", mode="before")
+    @classmethod
+    def collapse_whitespace(cls, value: object) -> object:
+        return " ".join(value.split()) if isinstance(value, str) else value

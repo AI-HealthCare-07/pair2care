@@ -7,6 +7,7 @@ from app.core import config
 TORTOISE_APP_MODELS = [
     "aerich.models",
     "app.models.users",
+    "app.models.account_deletion_requests",
     "app.models.user_consents",
     "app.models.health_profiles",
     "app.models.checkup_records",
@@ -20,6 +21,7 @@ TORTOISE_APP_MODELS = [
     "app.models.challenges",
     "app.models.challenge_participants",
     "app.models.challenge_checks",
+    "app.models.cheers",
     "app.models.foods",
     "app.models.meals",
     "app.models.meal_labels",

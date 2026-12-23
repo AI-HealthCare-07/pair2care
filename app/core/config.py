@@ -132,7 +132,7 @@ class Config(BaseSettings):
     REFRESH_TOKEN_EXPIRE_MINUTES: int = 14 * 24 * 60
     JWT_LEEWAY: int = 5
 
-    TERMS_VERSION: str = "v1.1"  # 현재 약관 버전. v1.1 (12/18) : 국외 이전에 웹 푸시 알림 서버 추가
+    TERMS_VERSION: str = "v1.2"  # 현재 약관 버전. v1.2 (12/22) : 서비스 종료 때 파기, 식단 사진 개선을 선택 동의로
 
     # 식단 사진 저장소. local(기본) = 디스크, r2 = Cloudflare R2 (운영)
     # 서버 시작 때 검사 (check_meal_storage_value, check_meal_storage, 12/8 팀장님 협의). 로컬은 R2 키 없이 local

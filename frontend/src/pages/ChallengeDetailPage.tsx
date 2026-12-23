@@ -13,6 +13,7 @@ import { useSeoulToday } from '../challenges/seoulToday'
 import { retryChallengePath } from '../challenges/challengeForm'
 import { monthDay, periodText, recordWeeks } from '../challenges/record'
 import { DELETE_CONFIRM, END_CONFIRM, manageActions } from '../challenges/manage'
+import { ChallengeCheers } from '../components/pair/CheerBox'
 import '../components/challenge/challenge.css'
 import '../components/pair/pair.css'
 
@@ -284,6 +285,10 @@ export default function ChallengeDetailPage() {
             ))}
             {progress.members.length > 1 && <p className="challenge-muted">짝꿍에게는 날짜별 완료 여부만 보여요.</p>}
           </section>
+        )}
+        {/* 응원 푸시를 누르면 여기로 옴 (8-12). 짝꿍이 나간 뒤에도 오늘 받은 응원은 보임 */}
+        {isPairChallengeEnabled && detail && !detail.isOver && detail.myStatus === 'JOINED' && (detail.partners.length === 1 || detail.decisionRequired) && (
+          <ChallengeCheers key={`${challengeId} ${today}`} challengeId={challengeId} nickname={detail.partners[0] ?? null} refreshKey={progressKey} />
         )}
         {detail && <ChallengeRecord challenge={detail} today={today} />}
         {/* 초대 수락 전, 계속할지 고르는 중엔 위 카드의 버튼만 (끝내기가 두 번 보이지 않게) */}

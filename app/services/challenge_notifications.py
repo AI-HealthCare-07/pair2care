@@ -6,7 +6,10 @@
 from datetime import date, datetime, timedelta
 
 from app.core.logger import default_logger as logger
+from app.models.notification_settings import NotificationType
 from app.repositories.challenge_repository import ChallengeRepository
+from app.repositories.notification_setting_repository import NotificationSettingRepository
+from app.services.cheer_texts import PRESETS
 from app.services.push import send_push
 from shared.tasks import KST
 
@@ -66,3 +69,15 @@ async def notify_invites(nickname: str, challenge_id: int, invited_user_ids: lis
             )
     except Exception:
         logger.exception("invite notification failed challenge_id=%s", challenge_id)
+
+
+async def notify_cheer(partner_id: int, nickname: str, challenge_id: int, message: str) -> None:
+    """8-12 응원을 저장한 뒤 받는 짝꿍에게. 직접 쓴 글은 잠금 화면에 보일 수 있어서 넣지 않음."""
+    try:
+        settings = await NotificationSettingRepository().list_for_user(partner_id)
+        if any(row.noti_type == NotificationType.PARTNER_ACTIVITY and not row.is_enabled for row in settings):
+            return
+        body = message if message in PRESETS else "눌러서 확인해 보세요."
+        await send_push(partner_id, f"{nickname}님이 응원을 보냈어요", body, challenge_url(challenge_id))
+    except Exception:
+        logger.exception("cheer notification failed challenge_id=%s", challenge_id)

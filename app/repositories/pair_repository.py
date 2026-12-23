@@ -30,10 +30,6 @@ class PairRepository:
     def __init__(self) -> None:
         self._model = Pair
 
-    async def lock_requester(self, user_id: int, using_db: BaseDBAsyncClient) -> None:
-        """같은 사람의 초대 만들기를 한 줄로 세움 (트랜잭션 안에서 User 행 잠금, health_logs와 같은 방식)."""
-        await User.filter(id=user_id).using_db(using_db).select_for_update().first()
-
     async def count_valid_invites(self, requester_id: int, created_after: datetime, using_db: BaseDBAsyncClient) -> int:
         """만료 전(created_at > created_after) PENDING만. 만료·ACCEPTED·ENDED는 세지 않음.
 
@@ -130,6 +126,45 @@ class PairRepository:
             .first()
             .values("status", "created_at", "requester_id", "invitee_user_id", requester_nickname="requester__nickname")
         )
+
+    async def claim_email_invite(self, token_hash: str, user_id: int, now: datetime, created_after: datetime) -> bool:
+        """8-4c 대상이 없는(가입 전에 보낸) 유효한 초대를 이 회원의 것으로. 이미 이 회원 것이면 그대로 True.
+
+        조건부 UPDATE 한 문장이라 둘이 동시에 와도 한 명만 됨. 보낸 본인, 끝난 초대, 만료된 초대는 False.
+        """
+        invite = self._model.filter(
+            token_hash=token_hash, is_email_invite=True, status=PairStatus.PENDING, created_at__gt=created_after
+        )
+        await (
+            invite.filter(invitee_user_id=None)
+            .exclude(requester_id=user_id)
+            .update(invitee_user_id=user_id, updated_at=now)
+        )
+        return await invite.filter(invitee_user_id=user_id).exists()
+
+    async def list_received(self, user_id: int, created_after: datetime) -> list[dict[str, Any]]:
+        """8-5b 내가 받은 만료 전 이메일 초대. 최신 먼저. 보낸 사람은 닉네임만 (REQ-PAIR-003)."""
+        return await (
+            self._model.filter(
+                invitee_user_id=user_id,
+                is_email_invite=True,
+                status=PairStatus.PENDING,
+                created_at__gt=created_after,
+                requester__is_active=True,
+            )
+            .order_by("-created_at", "-id")
+            .values("id", "requester_id", "created_at", requester_nickname="requester__nickname")
+        )
+
+    async def lock_received(self, pair_id: int, user_id: int, using_db: BaseDBAsyncClient) -> dict[str, Any] | None:
+        """8-4d 내가 받은 이메일 초대 행을 잠그고 수락 판단 값. 없거나 남의 것이면 None."""
+        pair = (
+            await self._model.filter(id=pair_id, invitee_user_id=user_id, is_email_invite=True)
+            .using_db(using_db)
+            .select_for_update()
+            .first()
+        )
+        return None if pair is None else await self._read_locked(pair.id, using_db)
 
     async def lock_invite(self, invite_code: str, using_db: BaseDBAsyncClient) -> dict[str, Any] | None:
         """8-4 초대 행을 잠그고(select_for_update) 수락 판단에 필요한 값만. 없는 코드·이메일 초대면 None.

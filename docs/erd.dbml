@@ -26,7 +26,7 @@ Table users {
   email varchar(255) [not null, unique]
   hashed_password varchar(128) [not null]
   nickname varchar(50) [not null]
-  gender gender_type [not null]
+  gender gender_type [null]      // 가입 때 필수, 계정 삭제 때만 비움 (api.md 2-8)
   birthday date [not null]
   quiet_start time [null]        // 방해 금지 시작 (null이면 사용 안 함)
   quiet_end time [null]          // 방해 금지 끝 (시작보다 이르면 다음 날까지)
@@ -458,9 +458,14 @@ Table cheers {
   id bigint [pk, increment]
   from_user_id bigint [not null, ref: > users.id]
   to_user_id bigint [not null, ref: > users.id]
-  challenge_id bigint [null, ref: > challenges.id]
-  message varchar(255) [not null]
+  challenge_id bigint [not null, ref: > challenges.id]
+  message varchar(255) [not null] // API는 50자까지 받음
+  sent_on date [not null] // 보낸 날짜(KST)
   created_at datetime [not null]
+
+  indexes {
+    (challenge_id, from_user_id, sent_on) [unique] // 챌린지마다 하루 1번
+  }
   Note: 'REQ-PAIR-004'
 }
 
@@ -590,7 +595,24 @@ Table food_candidates {
   Note: 'REQ-ADMIN-002, 새 음식 후보 1인분 영양값 (api.md 14-3, 14-4, 12/17)'
 }
 
+Table account_deletion_requests {
+  id bigint [pk, increment]
+  user_id bigint [not null, unique]     // 한 사람에 한 행
+  erased_at datetime [null]             // DB에서 지우고 계정을 가린 시각
+  processed_by_id bigint [null]         // 처리한 총괄 관리자
+  processing_started_at datetime [null] // 처리 중인 요청 하나만 선점, 끝나면 비움
+  photos_erased_at datetime [null]
+  mail_started_at datetime [null]       // 이 값만 있고 notified_at이 없으면 메일이 갔는지 모름
+  notify_email varchar(255) [null]      // 완료 메일 주소, 메일을 보내면 비움
+  notified_at datetime [null]           // 완료 메일을 보낸 시각 = 처리 끝
+  created_at datetime [not null]        // 요청한 시각
+
+  Note: 'REQ-ADMIN-003, 계정 삭제 요청 (api.md 2-9, 14-5, 14-6, 12/22)'
+}
+
 // 인라인 ref는 delete 옵션을 못 달아서 따로 둠
+Ref: account_deletion_requests.user_id - users.id [delete: cascade]
+Ref: account_deletion_requests.processed_by_id > users.id [delete: set null]
 Ref: meals.food_id > foods.id [delete: restrict]
 Ref: food_candidates.updated_by_id > users.id [delete: set null]
 Ref: meal_labels.meal_id - meals.id [delete: cascade]
@@ -602,6 +624,7 @@ TableGroup user_profile {  // 회원·동의·설문·검진
   user_consents
   health_profiles
   checkup_records
+  account_deletion_requests
 }
 
 TableGroup prediction {  // 위험도 예측

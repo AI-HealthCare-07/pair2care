@@ -4,6 +4,8 @@ import StartPage from './pages/StartPage'
 import ChatPage from './pages/ChatPage'
 import SignupPage from './pages/SignupPage'
 import LoginPage from './pages/LoginPage'
+import PasswordResetPage from './pages/PasswordResetPage'
+import PasswordChangePage from './pages/PasswordChangePage'
 import SurveyPage from './pages/SurveyPage'
 import WeeklyRecordPage from './pages/WeeklyRecordPage'
 import PredictionPage from './pages/PredictionPage'
@@ -26,6 +28,7 @@ import NotFoundPage from './pages/NotFoundPage'
 import TermsPage from './pages/TermsPage'
 import AdminHomePage from './pages/AdminHomePage'
 import AdminMealsPage from './pages/AdminMealsPage'
+import AdminDeletionsPage from './pages/AdminDeletionsPage'
 import AdminFoodsPage from './pages/AdminFoodsPage'
 import RequireAuth from './auth/RequireAuth'
 import GuestOnly from './auth/GuestOnly'
@@ -48,6 +51,7 @@ export const router = createBrowserRouter([
           { path: '/', element: <StartPage /> },
           { path: '/signup', element: <SignupPage /> },
           { path: '/login', element: <LoginPage /> },
+          { path: '/password-reset', element: <PasswordResetPage /> },   // S-05 비밀번호 찾기 (api.md 2-7)
         ],
       },
       {
@@ -58,11 +62,13 @@ export const router = createBrowserRouter([
           { path: '/survey/weekly', element: <SurveyPage kind="WEEKLY" /> },   // S-11 주간 재설문 (기록 탭 카드에서, 하단 탭 없음)
           { path: '/survey/weekly/records', element: <WeeklyRecordPage /> },   // S-11 뒷부분 주간 기록 6종 → S-09
           { path: '/prediction', element: <PredictionPage /> },   // S-09 예측 결과 (설문 저장 뒤, 하단 탭 없음)
+          { path: '/my/password', element: <PasswordChangePage /> },   // 비밀번호 변경 (마이에서, api.md 2-5, 하단 탭 없음)
           { path: '/checkup', element: <CheckupPage /> },   // S-07 검진 수치 입력 (?focus=칸 이름, 하단 탭 없음)
           { path: '/challenges/new', element: <ChallengeCreatePage /> },   // S-14 챌린지 만들기 (M06, 하단 탭 없음)
           { path: '/games/:gameId?', element: <GamesPage /> },   // S-28 미니게임 (홈에서 들어감, 하단 탭 없음)
           { path: '/chat', element: <ChatPage /> },   // 건강 도우미 챗봇 (탭 화면 오른쪽 아래 버튼에서, 하단 탭 없음, 12/11)
           { path: '/invite/:code', element: <InvitePage /> },   // S-16 초대 링크를 연 사람 (M17, 하단 탭 없음, 로그인 뒤 돌아옴)
+          { path: '/invite/received/:pairId', element: <InvitePage /> },   // S-16 내 계정에 연결된 초대 (홈, S-09 카드에서, api.md 8-4d, 8-5b)
           { path: '/invite', element: <InvitePage /> },   // S-16 초대 메일의 링크 /invite#t=토큰 (api.md 8-3b, 8-4b)
           { element: <TabLayout />,
             children: [
@@ -82,6 +88,7 @@ export const router = createBrowserRouter([
           { path: '/records/:kind/new', element: <RecordFormPage /> },   // 기록 입력 (M07-c, 하단 탭 없음)
           { path: '/admin', element: <AdminHomePage /> },   // 백오피스 메인 (api.md 14-0, 관리자만, 일반 회원은 홈으로)
           { path: '/admin/meals', element: <AdminMealsPage /> },   // 백오피스 사진 라벨링 (api.md 14장, 관리자만, 하단 탭 없음)
+          { path: '/admin/deletions', element: <AdminDeletionsPage /> },   // 백오피스 계정 삭제 요청 (api.md 14-5, 14-6, 총괄만)
           { path: '/admin/foods', element: <AdminFoodsPage /> },   // 백오피스 새 음식 후보 (api.md 14-3, 14-4)
         ],
       },

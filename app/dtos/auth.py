@@ -37,6 +37,20 @@ class LoginRequest(BaseModel):
     password: Annotated[str, Field(min_length=8)]
 
 
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: Annotated[str, AfterValidator(validate_password)]
+
+
+class PasswordResetRequest(BaseModel):
+    email: Annotated[EmailStr, Field(max_length=255)]
+
+
+class PasswordResetConfirmRequest(PasswordResetRequest):
+    code: Annotated[str, Field(pattern=r"^[0-9]{6}$")]
+    new_password: Annotated[str, AfterValidator(validate_password)]
+
+
 class TokenRefreshResponse(BaseModel):
     access_token: str
 

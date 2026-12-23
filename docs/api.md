@@ -37,11 +37,11 @@
 | 숫자 | decimal 컬럼(체중·허리둘레·기록 값)은 JSON number로 주고받음 (소수 둘째 자리까지) |
 | 목록 | `?limit=20&cursor=<마지막 id>` 커서 방식, 최신순. 응답 `{ "items": [...], "next_cursor": 123 \| null }` |
 | 에러 | 기존 코드처럼 FastAPI 기본 형식 `{ "detail": "한국어 메시지" }`. 입력 검사 실패는 FastAPI 기본 422 (`detail`이 배열)<br>**프론트가 종류로 갈라 처리해야 하는 에러에만** `code`를 붙임: `{ "detail": "한국어 메시지", "code": "SURVEY_VERSION_MISMATCH" }` → 프론트는 문구 글자가 아니라 `code`로 분기 (문구는 바뀔 수 있음)<br>구현: `app/core/exceptions.py`의 `AppError` + 전용 핸들러 (`HTTPException(detail={...})`는 `detail`이 한 번 더 감싸져서 쓰지 않음). `code` 목록은 아래 표와 `ErrorCode`를 같이 고침 |
-| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 422 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 422 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 422 (2-1, `field: consents`) · `TERMS_VERSION_MISMATCH` 409 (2-1, 2-6 공통, 약관 버전이 서버와 다름 → 새로고침) · `CRISIS_TITLE_SHARED` 422 (8-7, 함께하는 챌린지 제목에 위기 표현 → 같은 높이의 `crisis_notice`로 109 카드, REQ-NFR-015) · `PAIR_STATUS_CHANGED` 409 (8-6, 화면에서 본 상태와 지금 상태가 다름 → 목록 다시 불러오기, #306), `CHAT_DAILY_LIMIT` 429 (13-1, 챗봇 하루 질문 수 [제안]), `CHECKUP_OCR_DAILY_LIMIT` 429 (4-6-1, 결과지 인식 하루 10번), `PAIR_INVITE_DAILY_LIMIT` 429 (8-2, 이메일 초대 하루 10번) · `MEAL_QUEUE_FAILED` 503 (10-1, 큐 등록 실패, 같은 높이에 `meal_id` → 10-4로 `FAILED`인지 본 뒤 10-6. 10-6도 같은 응답 예정. **[팀 리뷰 후 확정]** 이름) |
+| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 422 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 422 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 422 (2-1, `field: consents`) · `TERMS_VERSION_MISMATCH` 409 (2-1, 2-6 공통, 약관 버전이 서버와 다름 → 새로고침) · `CRISIS_TITLE_SHARED` 422 (8-7, 함께하는 챌린지 제목에 위기 표현 → 같은 높이의 `crisis_notice`로 109 카드, REQ-NFR-015) · `CRISIS_CHEER` 422 (8-12, 응원에 위기 표현, `crisis_notice` 같이 → 보내지 않고 상담 안내) · `PAIR_STATUS_CHANGED` 409 (8-6, 화면에서 본 상태와 지금 상태가 다름 → 목록 다시 불러오기, #306), `CHAT_DAILY_LIMIT` 429 (13-1, 챗봇 하루 질문 수 [제안]), `CHECKUP_OCR_DAILY_LIMIT` 429 (4-6-1, 결과지 인식 하루 10번), `PAIR_INVITE_DAILY_LIMIT` 429 (8-2, 이메일 초대 하루 10번) · `MEAL_QUEUE_FAILED` 503 (10-1, 큐 등록 실패, 같은 높이에 `meal_id` → 10-4로 `FAILED`인지 본 뒤 10-6. 10-6도 같은 응답 예정. **[팀 리뷰 후 확정]** 이름) |
 | 상태 코드 | 200 조회·수정 / 201 생성 / 204 삭제 / 401 인증 / 403 권한 없음(예: 호스트만 가능), 본인 확인 실패(현재 비밀번호, 인증번호) / 404 없음 / 409 지금 저장된 상태와 맞지 않음(중복, 순서, 내 초대, 음식 먼저 고르기) / 410 만료(예: 초대 링크 7일) / 422 보낸 값이 잘못됨(형식, 범위 밖, 미래 날짜, 문항 규칙 위반) / 429 횟수 제한(예: 응원 하루 1번) |
 | 400 대신 422 | **12/10 기준 바꿈 (4주차 멘토링 7번)** : 상태 코드만 보고 뜻이 보이게 400은 안 씀. **보낸 값만 봐도 틀린 걸 알면 422**, **저장된 내 데이터나 서버의 지금 상태(약관 버전, 설문 버전)와 비교해야 알면 409**, 본인 확인 실패는 403. FastAPI 기본 입력 검사도 422라 같은 뜻이 됨. 조회 결과가 너무 많아 기간을 줄이라는 것도 요청 값 문제라 422. 코드는 담당별로 따라 바꾸는 중이라 그동안은 400이 나올 수 있음 (프론트는 400, 422를 같이 받기) |
 | 로그 | 요청·응답 본문의 건강 수치는 서버 로그에 남기지 않음 (REQ-NFR-006) |
-| 요청 횟수 제한 | nginx가 IP마다 셈 (4주차 멘토링 13번, `infra/nginx/*.conf`). 모든 `/api/` 초당 50번(순간 150번까지, 토큰 갱신 2-3과 로그아웃 2-4는 뺌), 로그인 2-2 분당 30번(순간 10번), 초대 수락 8-4·8-4b와 이메일 초대 미리보기 8-3b 분당 10번(순간 3번). 넘으면 **429** `{ "detail": "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.", "code": "RATE_LIMITED" }` (앱 `ErrorCode`가 아니라 nginx가 줌). 로그인 5번 실패 잠금(2-2)과는 따로 |
+| 요청 횟수 제한 | nginx가 IP마다 셈 (4주차 멘토링 13번, `infra/nginx/*.conf`). 모든 `/api/` 초당 50번(순간 150번까지, 토큰 갱신 2-3과 로그아웃 2-4는 뺌), 로그인 2-2와 비밀번호 찾기 2-7은 합쳐서 분당 30번(순간 10번), 초대 수락 8-4·8-4b·8-4d와 이메일 초대 미리보기 8-3b, 연결 8-4c 분당 10번(순간 3번). 넘으면 **429** `{ "detail": "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.", "code": "RATE_LIMITED" }` (앱 `ErrorCode`가 아니라 nginx가 줌). 로그인 5번 실패 잠금(2-2)과는 따로 |
 | 오래 걸리는 작업 | LLM·식단 사진·결과지 OCR은 `202 + task_id` (AI 워커 TaskMessage·SSE와 같은 이름) → Redis Stream 워커 → 공통 SSE(12-6)의 `event: task`로 결과 알림 → 프론트가 해당 조회 API로 다시 가져옴 (REQ-NFR-005). 결과 내용은 이벤트에 넣지 않음 |
 
 ---
@@ -75,10 +75,10 @@ S-02, S-03 · REQ-USER-001·005 · 로그인 필요 없음
   "gender": "MALE",
   "birthday": "1972-03-15",
   "consents": [
-    { "agreement": "TERMS", "version": "v1.1", "is_agreed": true },
-    { "agreement": "PRIVACY", "version": "v1.1", "is_agreed": true },
-    { "agreement": "SENSITIVE_HEALTH", "version": "v1.1", "is_agreed": true },
-    { "agreement": "MODEL_IMPROVEMENT", "version": "v1.1", "is_agreed": false }
+    { "agreement": "TERMS", "version": "v1.2", "is_agreed": true },
+    { "agreement": "PRIVACY", "version": "v1.2", "is_agreed": true },
+    { "agreement": "SENSITIVE_HEALTH", "version": "v1.2", "is_agreed": true },
+    { "agreement": "MODEL_IMPROVEMENT", "version": "v1.2", "is_agreed": false }
   ]
 }
 ```
@@ -91,7 +91,7 @@ S-02, S-03 · REQ-USER-001·005 · 로그인 필요 없음
 | birthday | 만 14세 미만이면 422 `"만 14세 미만은 가입할 수 없어요."` + `code: SIGNUP_UNDER_14`, `field: birthday` (날짜 형식이 틀리면 422) |
 | consents | **필수 3종(TERMS·PRIVACY·SENSITIVE_HEALTH) 모두 `is_agreed: true` 필수**, 아니면 422 `"필수 약관에 모두 동의해 주세요."` + `code: SIGNUP_TERMS_REQUIRED`, `field: consents`. `version`은 서버의 현재 약관 버전과 같아야 함 → 아니면 409 `"약관 버전이 바뀌었어요. 새로고침해 주세요."` + `code: TERMS_VERSION_MISMATCH`, `field: consents` (2-6과 같음, 화면은 약관 칸 아래에 띄움). 검사 순서: 나이 → 약관 → 이메일 중복(409) |
 
-- 선택 동의 `MODEL_IMPROVEMENT`(모델 개선에 내 데이터 활용, REQ-NFR-018 · `docs/feedback-loop.md`): 안 보내거나 `false`여도 가입됨. 보낼 땐 `version`도 현재 버전이어야 함 (아니면 같은 409). 화면은 기본 체크 해제
+- 선택 동의 `MODEL_IMPROVEMENT`(예측 모델과 식단 사진 분류 개선에 내 데이터 활용, REQ-NFR-018 · `docs/feedback-loop.md`): 안 보내거나 `false`여도 가입됨. 보낼 땐 `version`도 현재 버전이어야 함 (아니면 같은 409). 화면은 기본 체크 해제
 - 같은 `agreement`를 두 번 보내면 422
 
 **처리 (한 트랜잭션)**: `users` 저장 → `user_consents`에 받은 항목 그대로 저장(필수 3행 + 선택은 보냈을 때만, `created_at` = 동의 시각) → 토큰 발급
@@ -150,11 +150,15 @@ S-27 · REQ-USER-003
 - 방해 금지 시간(`quiet_start`·`quiet_end`)은 `users` 컬럼이지만 12-2 알림 설정에서 다룸
 - 설문·검진 수정은 3·4장 API (S-27은 입구만)
 
-**비밀번호 변경** `PATCH /api/v1/users/me/password` → 204
+**비밀번호 변경** `PATCH /api/v1/users/me/password` → 200
 ```json
 { "current_password": "Pair2care!", "new_password": "Pair2care!!" }
 ```
 - 현재 비밀번호가 틀리면 403 `"현재 비밀번호가 맞지 않아요."`, 새 비밀번호는 2-1 규칙
+  - 5번 틀리면 10분 동안 429 `"현재 비밀번호를 5번 틀려서 10분 뒤에 다시 시도할 수 있어요."` (Redis, 2-2와 같은 규칙이지만 횟수는 따로 셈 → 로그인은 안 막힘. 잠긴 동안 다시 눌러도 10분이 새로 시작되지 않음). 바꾸거나 비밀번호 찾기(2-7)를 마치면 횟수를 지움
+- **다른 기기의 로그인은 모두 끊김** : 토큰에 비밀번호 지문(`pw`, 서버 키로 섞은 값)을 넣고 요청마다 지금 비밀번호와 비교 → 바꾸기 전에 받은 access, refresh 토큰은 다음 요청부터 401 (블랙리스트나 표는 없음)
+- 바꾼 기기는 로그인 유지 : 응답 `{ "access_token": "..." }` + 새 refresh 쿠키 (2-2와 같음)
+- 지문이 없는 옛 토큰도 401 → 이 기능을 처음 배포하면 모두 한 번 다시 로그인함
 
 ### 2-6. 약관 동의 `GET /api/v1/users/me/consents` · `POST /api/v1/users/me/consents`
 S-27 "동의 내역" · REQ-USER-005
@@ -163,10 +167,10 @@ S-27 "동의 내역" · REQ-USER-005
 ```json
 {
   "items": [
-    { "agreement": "TERMS", "version": "v1.1", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.1" },
-    { "agreement": "PRIVACY", "version": "v1.1", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.1" },
-    { "agreement": "SENSITIVE_HEALTH", "version": "v1.1", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.1" },
-    { "agreement": "MODEL_IMPROVEMENT", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.1" }
+    { "agreement": "TERMS", "version": "v1.2", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.2" },
+    { "agreement": "PRIVACY", "version": "v1.2", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.2" },
+    { "agreement": "SENSITIVE_HEALTH", "version": "v1.2", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.2" },
+    { "agreement": "MODEL_IMPROVEMENT", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.2" }
   ],
   "needs_reconsent": false
 }
@@ -174,7 +178,8 @@ S-27 "동의 내역" · REQ-USER-005
 - 4종 항상 이 순서로 줌. 한 번도 답하지 않은 선택 동의는 `version`·`agreed_at`이 `null`, `is_agreed: false`
 - `agreed_at`: 그 최신 행의 `created_at` (철회 행이면 철회한 시각)
 - `needs_reconsent`: **필수 3종** 중 하나라도 최신 행이 현재 버전이 아니면 true → 프론트가 동의 화면을 띄움 (선택 동의는 안 셈)
-**POST** (재동의·선택 동의 켜기·끄기) `{ "agreement": "MODEL_IMPROVEMENT", "version": "v1.1", "is_agreed": false }` → 201, 응답은 GET `items`의 그 종류 한 줄
+- **재동의 화면에서는 선택 동의도 다시 물음** (12/22, 기본 체크 해제, 안 해도 넘어감). v1.2에서 `MODEL_IMPROVEMENT`에 식단 사진이 더해져, v1.1에서 켠 사람은 식단 사진에 동의한 것이 아님. 식단 사진은 v1.2 이후 동의만 인정함 (`docs/operations.md` 1-3)
+**POST** (재동의·선택 동의 켜기·끄기) `{ "agreement": "MODEL_IMPROVEMENT", "version": "v1.2", "is_agreed": false }` → 201, 응답은 GET `items`의 그 종류 한 줄
 - 새 행을 쌓음 (기존 행은 안 고침)
 - 필수 3종은 철회(`is_agreed: false`)를 받지 않고 탈퇴(2-8)로 안내 → 422 `"필수 동의는 철회할 수 없어요. 탈퇴로 진행해 주세요."` → 정할 것 22번
 - **선택 `MODEL_IMPROVEMENT`는 켜기·끄기 둘 다 받음** (마이 S-27 토글). 끄면 다음 재학습부터 빠짐 (`docs/feedback-loop.md` ①, 뽑을 때 최신 행 확인)
@@ -186,15 +191,17 @@ S-05 (Figma M15·M16) · REQ-USER-004 · 로그인 필요 없음 · **이메일 
 1. `POST /api/v1/auth/password-reset` `{ "email": "..." }` → **항상 202** `"가입된 이메일이면 인증번호를 보냈어요."` (가입 여부를 알려 주지 않음)
    - 가입된 이메일이면 6자리 숫자 인증번호(`secrets.randbelow`)를 **Redis에 10분**(테이블 없음, ERD 결정) 저장하고 메일 발송
    - 메일 제목에도 번호를 넣음 → 알림만 보고도 확인 가능
-   - 같은 이메일 요청은 1분에 1번 → 넘으면 429 `"잠시 후 다시 시도해 주세요."`. 다시 요청하면 이전 번호는 폐기
+   - 같은 이메일 요청은 1분에 1번, 하루 10번 → 넘으면 429 `"잠시 후 다시 시도해 주세요."` (가입 안 된 이메일도 똑같이 셈). 다시 요청하면 이전 번호는 폐기
 2. `POST /api/v1/auth/password-reset/confirm` `{ "email": "...", "code": "123456", "new_password": "..." }` → 204
    - 번호가 없거나 10분이 지났으면 **410** `"인증번호가 만료됐어요. 다시 요청해 주세요."`
    - 번호가 틀리면 403 `"인증번호가 맞지 않아요."`, **5번 틀리면 번호 폐기** → 429 `"인증번호를 다시 요청해 주세요."` (6자리라 맞혀 보기 막음)
    - 맞으면 비밀번호 변경 후 번호 바로 삭제(1회용). 새 비밀번호는 2-1 규칙
-   - 비밀번호를 바꾸면 그 사용자의 refresh 토큰은 무효 처리하지 않음(블랙리스트 없음, 2-4와 같음)
+   - 가입 안 된 이메일도 번호를 만들어 두고 메일만 안 보냄 → 번호를 틀렸을 때 답(403, 429)이 같아 가입 여부가 드러나지 않음
+   - 바꾸면 그 이메일의 로그인 실패 횟수(2-2 잠금)도 지워서 바로 로그인할 수 있음
+   - 비밀번호를 바꾸면 그 사용자가 로그인한 모든 기기가 끊김 (2-5와 같은 방식). 새 비밀번호로 다시 로그인
 - 링크 방식 대신 인증번호를 고른 이유: 모바일 PWA가 기본인데, 아이폰 홈 화면 앱에서 메일 링크를 누르면 사파리로 열려 흐름이 끊김. 번호는 앱 안에서 끝남
 - 화면: 번호 칸은 붙여넣기 가능(6자리 한 번에)
-- 메일 발송 방법(SMTP·외부 서비스)은 구현 때 결정 (REQ-USER-004)
+- 메일은 초대 메일과 같은 Gmail SMTP (`app/services/mail.py`), 응답을 준 뒤 보냄. 못 보내도 화면에 알리지 않고 1분 뒤 다시 요청할 수 있음 (REQ-USER-004)
 
 ### 2-8. 탈퇴 `DELETE /api/v1/users/me` → 204
 S-27 · REQ-USER-003
@@ -205,12 +212,18 @@ S-27 · REQ-USER-003
 - **처리 (한 트랜잭션)**
   1. 짝꿍 관계는 8-6 "끊기"와 같이 처리 (모든 짝꿍 ENDED, 1:1 챌린지는 상대가 "종료 / 혼자 계속" 고르기, 1:N은 LEFT + 호스트 넘기기)
   2. 건강 정보(`health_profiles`·`checkup_records`·`risk_predictions`·`health_logs`·`meals`·`recommendations`·`chat_messages`)와 알림·푸시 구독·리마인더 **즉시 삭제**
-  3. `users`는 `is_active = false`, 이메일·닉네임을 지워서(예: `deleted_3@invalid`, "탈퇴한 사용자") 같은 이메일로 다시 가입 가능하게 함. 상대에게 남는 체크·응원 기록은 "탈퇴한 사용자"로 보임
-- **식단 사진**: 트랜잭션 커밋 뒤 `meal_storage.delete_user(user_id)`로 `meals/{user_id}/` 아래 사진을 모두 지울 예정 (R2는 DB 트랜잭션 밖이라 커밋 뒤에. 실패하면 경고 로그만, 응답은 204). **삭제 연동은 아직 없음(후속)** → 그 전까지는 탈퇴 뒤에도 사진이 R2에 남을 수 있음. 연동 뒤에도 `delete_user`가 실패하면 고아 사진 정리 작업(후속)이 돌 때까지 남음 (10-1 "사진 저장소")
+  3. `users`는 `is_active = false`, 이메일·닉네임을 지워서(예: `deleted_3@invalid`, "탈퇴한 사용자") 같은 이메일로 다시 가입 가능하게 함. 비밀번호와 생년월일은 알아볼 수 없는 값으로 바꾸고 성별, 지역, 방해 금지 시간은 비움 (성별은 12/22 추가, 약관 v1.2와 맞춤). 상대에게 남는 체크·응원 기록은 "탈퇴한 사용자"로 보임
+- **식단 사진**: 트랜잭션 커밋 뒤 `meal_storage.delete_user(user_id)`로 `meals/{user_id}/` 아래 사진을 모두 지울 예정 (R2는 DB 트랜잭션 밖이라 커밋 뒤에. 실패하면 경고 로그만, 응답은 204). **연동은 14-6에서 함 (12/22)**, 실패하면 완료 처리하지 않고 다시 누르게 함
 - **업로드와 겹칠 때**: 탈퇴 트랜잭션은 맨 앞에서 `users` 행을 `SELECT … FOR UPDATE`로 잠금. 10-1도 `meals` 저장 트랜잭션에서 같은 행을 잠그고 `is_active`를 확인함 → 두 흐름이 한 줄로 서서, 탈퇴가 커밋된 뒤에는 새 `meals` 행이 생기지 않음. 사진은 위 "식단 사진"처럼 남을 수 있음 (10-1 "사진 저장소" 참고)
 - **이미 로그인한 기기**: `is_active = false`가 커밋되면 다음 요청부터 로그인이 필요한 모든 API와 토큰 갱신(2-3)이 401. 이미 열린 실시간 연결(12-6 SSE)은 끊지 않음 (작업 ID와 상태만 보냄)
-- 삭제 범위·보관 기간은 개인정보 처리방침과 맞춰야 함 → 정할 것 26번
+- 삭제 범위·보관 기간은 개인정보 처리방침과 맞춰야 함 → 정할 것 26번. DB 백업과 팀 Gmail의 발송 메일(반송 포함)은 30일 (12/22 결정, `docs/operations.md` 1-4)
 - 응답 뒤 refresh 쿠키 삭제
+- **구현하지 않음** (12/15 멘토링). 대신 2-9로 요청을 받아 총괄 관리자가 백오피스에서 처리함 (14-6)
+
+### 2-9. 계정 삭제 요청 `POST /api/v1/users/me/deletion-request` → 204
+S-27 · REQ-USER-003 · 본문 없음
+- 계정을 바로 지우거나 막지 않음. 요청을 `account_deletion_requests`에 저장하고(한 사람에 한 행), 지우는 일은 총괄 관리자가 14-6으로 함
+- 처음 요청일 때만 응답을 보낸 뒤 팀 Gmail로 `user_id`만 적은 알림 메일을 보냄. 다시 눌러도 204이고 메일은 더 안 감. 메일이 실패해도 요청은 목록(14-5)에 남음
 
 ---
 
@@ -1037,6 +1050,19 @@ S-13~S-17 · REQ-CHAL-001~004, PAIR-001~004 · 근거: erd.dbml, erd.md "짝꿍 
 - 수락하면 `partner_id` = 수락한 사람 (대상이 있는 초대는 그 대상). 한 번 쓰면 끝이라 가입 전 초대의 링크를 둘이 열어도 먼저 수락한 사람만 됨 (나머지 409)
 - 요청 횟수 제한은 8-4와 같은 묶음 (nginx 분당 10번)
 
+### 8-4c. 받은 초대를 내 계정에 연결 `POST /api/v1/pairs/invites/claim` → 204 (12/22)
+본문 `{ "token": "Q2w..." }` (8-3b와 같은 검사). 가입 전에 받은 메일 초대는 대상(`invitee_user_id`)이 비어 있어서, 이 회원으로 채움. **수락은 아님** (`status`는 PENDING 그대로)
+- 연결하면 탭을 닫거나 다시 로그인해도 8-5b에 남음. 전에는 초대 주소를 그 탭에만 저장해서, 가입한 뒤 다시 들어오면 받은 초대가 안 보였음
+- 화면이 부르는 때 : 메일 링크로 가입한 직후, 초대 화면에서 "다음에 할게요"를 누를 때. **초대 화면을 열거나 이미 있던 계정으로 로그인하기만 했을 땐 부르지 않음** (다른 계정이면 진짜 받을 사람이 못 열게 되므로)
+- 연결된 뒤에는 그 회원만 8-3b, 8-4b로 열 수 있음 (보낼 때 이미 회원이었던 초대와 같음). 둘이 동시에 불러도 한 명만 연결됨
+- 이미 내 것이면 204. 없는 토큰, 다른 회원 것, 보낸 본인, 끝난 초대, 만료는 모두 같은 404 `"초대를 찾을 수 없어요."`
+- 공유 링크(`/invite/{code}`)는 누구나 받을 수 있는 초대라 연결하지 않음
+- 요청 횟수 제한은 8-4와 같은 묶음 (nginx 분당 10번)
+
+### 8-4d. 연결된 초대 수락 `POST /api/v1/pairs/invites/received/{pair_id}/accept` → 200 (12/22)
+본문 없음. 8-5b에 나온 초대를 토큰 없이 수락함. 응답·처리는 8-4와 같음
+- 내 계정에 연결된 이메일 초대가 아니면 404 `"초대를 찾을 수 없어요."` → 그 뒤 PENDING 아님 409 → 만료 410 → 이미 짝꿍 409
+
 ### 8-5. 내 짝꿍 목록 `GET /api/v1/pairs?status=ACCEPTED`
 ```json
 { "items": [ { "pair_id": 12, "partner": { "user_id": 7, "nickname": "현영" }, "status": "ACCEPTED", "accepted_at": "..." } ] }
@@ -1052,6 +1078,40 @@ S-13~S-17 · REQ-CHAL-001~004, PAIR-001~004 · 근거: erd.dbml, erd.md "짝꿍 
 { "items": [ { "pair_id": 13, "partner": null, "status": "PENDING", "invite_url": "https://<도메인>/invite/Ab9...", "created_at": "2026-11-20T09:00:00+09:00" } ] }
 ```
 - 조회만 하고 DB는 바꾸지 않음
+
+### 8-5b. 내가 받은 초대 `GET /api/v1/pairs/invites/received` (12/22)
+홈과 S-09의 "짝꿍 초대가 와 있어요" 카드용
+```json
+{ "items": [ { "pair_id": 14, "requester_nickname": "현영", "status": "PENDING", "expires_at": "2026-12-25T11:50:00+09:00" } ] }
+```
+- 내 계정에 연결된(`invitee_user_id = 나`) 만료 전 PENDING 이메일 초대만, 최근에 받은 것 먼저. 보낼 때 이미 회원이었으면 연결 없이도 나옴
+- 탈퇴한 사람이 보낸 초대, 이미 짝꿍인 사람이 보낸 초대는 뺌. 보낸 사람은 닉네임만 (REQ-PAIR-003). 없으면 `{ "items": [] }`
+
+### 8-5c. 홈 짝꿍 카드 `GET /api/v1/pairs/today` (12/22)
+S-12, REQ-PAIR-003, REQ-PAIR-004. 카드 하나에 필요한 것을 한 번에 줌. 어떤 상황인지는 서버가 정함
+```json
+{
+  "state": "TOGETHER",
+  "partner": { "user_id": 7, "nickname": "민수" },
+  "challenge": { "id": 30, "title": "점심 먹고 10분 걷기", "filled": 4, "total": 6 },
+  "i_checked_today": false,
+  "partner_checked_today": true,
+  "cheer_options": ["오늘도 해냈네요!", "꾸준함이 멋져요", "저도 곧 할게요"],
+  "sent_cheer": null,
+  "received_cheer": "고마워요"
+}
+```
+| `state` (위에서부터 먼저 맞는 것) | 뜻 |
+|---|---|
+| `INVITED` | 짝꿍이 챌린지에 초대했고 내가 수락 전 |
+| `TOGETHER` | 둘 다 참여 중 |
+| `WAITING` | 내가 초대했고 짝꿍이 수락 전 |
+| `NO_CHALLENGE` | 짝꿍은 있고 함께하는 챌린지가 없음 (`partner`는 최근에 맺은 짝꿍) |
+| `NO_PAIR` | 짝꿍 없음 |
+- 해당 없는 값은 null, `cheer_options`는 빈 목록. `filled`, `total`과 오늘 한 일, 응원은 `TOGETHER`만. `filled`, `total`은 8-11과 같은 계산
+- 진행 중(8-9 `ACTIVE`)인 1:1 챌린지만 봄. 끝났거나 짝꿍이 나간 챌린지, 1:N은 뺌
+- 챌린지가 여러 개면 하나만 : 오늘 응원을 받은 것, 짝꿍이 오늘 한 것, 어제 응원을 받은 것, 최근에 만든 것 순
+- 건강 정보는 없음
 
 ### 8-6. 초대 취소·짝꿍 끊기 `POST /api/v1/pairs/{pair_id}/end` → 200
 요청 본문 (선택, #306): 화면에서 본 상태. 보낸 초대(대기 중)를 취소하면 `PENDING`, 맺어진 짝꿍을 해제하면 `ACCEPTED`. 새 화면은 항상 보냄
@@ -1258,14 +1318,36 @@ S-17 · 11/19 결정 "함께 채운 칸 ÷ 전체 칸"
   - 챌린지 기간 밖의 주도 200 (12/16 팀장 확정. 그 주 체크만 셈. 체크는 8-10에서 기간 안에서만 생겨서 보통 0)
   - 쿼리 수는 참여자 수와 상관없이 고정 (JOINED 참여자·닉네임 한 번, 그 주 체크 한 번)
 
-### 8-12. 응원 `POST /api/v1/challenges/{id}/cheers` (P2)
+### 8-12. 짝꿍 응원 `GET`, `POST /api/v1/challenges/{id}/cheers`
+S-12, S-17, REQ-PAIR-004, REQ-NFR-015 (12/22 구현, 전에 있던 명세를 고침). 1:1 챌린지만. 화면은 홈 짝꿍 카드와 챌린지 상세가 같은 부품을 씀
+
+`GET` 응답 200
 ```json
-{ "to_user_id": 7, "message": "오늘도 화이팅이에요!" }
+{ "cheer_options": ["오늘도 해냈네요!", "꾸준함이 멋져요", "저도 곧 할게요"], "sent_cheer": null, "received_cheer": "고마워요" }
 ```
-- 같은 챌린지의 JOINED끼리만, 나에게는 불가
-- 같은 사람에게 하루 1번 → 넘으면 429 `"오늘은 이미 응원을 보냈어요."`
-- `message` 1~255자. 프리셋 문구는 프론트 상수
-- `GET /api/v1/cheers?received=true` → 받은 응원 목록
+- `cheer_options` : 지금 상황에 맞는 정해진 말 3개, 서버가 고름 (`app/services/cheer_texts.py`). 지금 보낼 수 없는 챌린지(아래 409)면 빈 목록
+- `sent_cheer` : 오늘(KST) 내가 보낸 말. `received_cheer` : 오늘 짝꿍이 보낸 말, 없으면 어제 보낸 말 (밤에 온 응원을 다음 날 열어도 보이게, 12/23). 없으면 null
+- 내가 JOINED가 아니면 404 `"챌린지를 찾을 수 없어요."`
+
+| 먼저 맞는 상황 | 말 3개 |
+|---|---|
+| 이번 주 함께 채운 칸을 다 채움 | 이번 주 목표 달성! / 우리 정말 잘하고 있어요 / 다음 주도 같이 가요 |
+| 둘 다 오늘 함 | 우리 둘 다 해냈어요! / 내일도 같이 해요 / 함께라서 든든해요 |
+| 짝꿍만 오늘 함 | 오늘도 해냈네요! / 꾸준함이 멋져요 / 저도 곧 할게요 |
+| 나만 했거나 둘 다 전 | 오늘 같이 해 봐요 / 천천히 해도 괜찮아요 / 생각나서 응원 보내요 |
+
+`POST` 요청 → 201 `{ "sent_cheer": "꾸준함이 멋져요" }`
+```json
+{ "message": "꾸준함이 멋져요" }
+```
+- 정해진 말도 직접 쓴 말도 `message` 하나로 받음. 앞뒤 공백을 지우고 줄바꿈과 이어진 공백은 빈칸 하나로 바꾼 뒤 1~50자, 아니면 422. 받는 사람은 서버가 정함 (짝꿍 한 명)
+- 거절 순서
+  1. 위기 표현 422 `CRISIS_CHEER` + `crisis_notice` (6-1과 같은 모양). **저장도 푸시도 하지 않음**. 짝꿍에게 가는 글이라 메모(6-1)와 다르고 함께하는 챌린지 제목(8-7)과 같음. 로그엔 건수만. 오늘 이미 보낸 사람에게도 안내가 나가게 맨 먼저 봄
+  2. 내가 JOINED가 아니거나 없는 챌린지 404
+  3. 끝난 챌린지 409 `"이미 끝난 챌린지예요."`, 짝꿍이 JOINED가 아니거나 짝꿍 관계가 끝났거나 1:1이 아니면 409 `"짝꿍과 함께하는 챌린지에서만 응원을 보낼 수 있어요."`
+  4. 챌린지마다 하루 1번 (KST, 정해진 말과 직접 쓴 말을 합쳐서) 429 `"오늘은 이미 응원을 보냈어요."`. 챌린지 행 잠금과 유니크(챌린지, 보낸 사람, 날짜)로 두 번 눌러도 하나만 저장
+- 응답 뒤 짝꿍에게 푸시 `"민수님이 응원을 보냈어요"`. 본문은 정해진 말이면 그 말, 직접 쓴 글이면 `"눌러서 확인해 보세요."` (잠금 화면에 보일 수 있어서). 누르면 `/challenges/{id}`. `PARTNER_ACTIVITY`를 꺼 두었으면 안 보냄
+- 받은 응원 목록 조회는 아직 없음 (`cheers` 표에는 남음)
 
 ### 8-13. 대시보드 연결
 - 7-3 요약 카드의 `challenge.achievement_rate` = 내가 JOINED인 챌린지 중 그 주에 진행 중이던 것들(7-3 `challenge`와 같은 대상, 8-9 기준)의 `Σ filled ÷ Σ target` (8-11과 같은 계산) → 정할 것 8번 해결안
@@ -2045,7 +2127,7 @@ S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatb
   - IN-1(위기, 응급 증상), IN-2(공격)은 **이번 질문에만** 멈춤. `history`에서 걸리는 턴은 멈추지 않고 그 턴만 빼고 계속함 (한 번 위기 표현을 쓰면 3턴 동안 109만 반복되는 걸 막으려는 것, 현지 리뷰). 화면도 `hold_reason`이 `crisis`, `emergency`, `prompt_attack`인 턴은 `history`에 안 넣음. 답을 못 만든 `llm_error`(FAILED 포함) 턴도 안 넣음 (12/11 #373 현영 리뷰)
 
 **처리 순서**
-1. **[제안] 위기 표현(IN-1)은 API에서 바로 봄** : `question`에 위기 표현이 있으면 큐에 넣지 않고 **200** + 109 안내. 워커가 멈춰 있어도 위기 안내는 나가게 하려는 것 (`has_crisis_expression`, REQ-NFR-015). 가슴 통증, 숨참, 저혈당 의심 같은 **응급 증상도 같은 방식**으로 200 + 119 안내, `hold_reason: "emergency"` (`app/services/emergency_notice.py`, 위기 표현이 먼저, 12/21)
+1. **[제안] 위기 표현(IN-1)은 API에서 바로 봄** : `question`에 위기 표현이 있으면 큐에 넣지 않고 **200** + 109 안내. 워커가 멈춰 있어도 위기 안내는 나가게 하려는 것 (`has_crisis_expression`, REQ-NFR-015). 가슴 통증, 숨참, 저혈당 의심 같은 **응급 증상도 같은 방식**으로 200 + 119 안내, `hold_reason: "emergency"` (`app/services/emergency_notice.py`, 위기 표현이 먼저, 12/21). 질문에 숫자로 쓴 혈압 180 또는 120 이상, 혈당 70 미만이나 300 이상도 `emergency`로 바로 답하고, 문구는 기록 화면 카드와 같음 (`number_notice`, 12/22)
 2. **[제안] 하루 질문 수 제한** : 사용자당 KST 하루 50번. 넘으면 **429** `"오늘 질문할 수 있는 횟수를 다 썼어요. 내일 다시 물어봐 주세요."` + `code: CHAT_DAILY_LIMIT` (LLM 비용 보호, nginx IP 제한과 따로). 위기 안내(1번), 큐 등록 실패(503), `FAILED`로 끝난 질문은 세지 않음 (워커가 `FAILED`를 낼 때 1 줄임)
 3. `task_id`를 만들고 질문과 `history`를 Redis `chat:q:{task_id}`(TTL 10분)에, `{user_id, status: PENDING}`을 `chat:a:{task_id}`(TTL 10분)에 둔 뒤 `TaskMessage(task_type = CHATBOT_ANSWER, user_id, target_id = 0)`을 `ai:tasks`에 등록. **메시지에는 질문 글을 넣지 않음** (11-6과 같은 규칙, 질문에 건강 수치가 들 수 있음)
 4. 큐 등록 실패면 **503** `{ "detail": "작업을 시작하지 못했어요. 잠시 후 다시 시도해 주세요." }` (10-1, 11-5와 같음). 3번에서 둔 `chat:q`, `chat:a`를 지우고 하루 횟수도 되돌림 (지희 리뷰)
@@ -2137,7 +2219,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 
 - 왜 : 모델이 틀린 사진(멘토님 쫀득이 사진 → 육개장)에 운영자가 정답을 달아 두면 그대로 평가, 재학습 데이터가 됨 (12/16 멘토링 "휴먼 인 더 루프", meal-model-evaluation.md "직접 찍은 사진에 사람이 라벨")
 - 누가 : `users.admin_role`로 나눔 (12/17 권한 개편안). 역할은 운영 DB에서만 지정 (operations.md 2장, 초대 화면은 다음 단계)
-  - `SUPER_ADMIN` 총괄 1명 : 운영 전반, 역할 지정과 회수
+  - `SUPER_ADMIN` 총괄 1명 : 운영 전반, 역할 지정과 회수, 계정 삭제 요청 처리(14-5, 14-6, 되돌릴 수 없어서 총괄만)
   - `ADMIN` 운영 관리자 : 사진 라벨링(14-1, 14-2) 등 운영에 필요한 조회와 허용된 수정
   - `VIEWER` 조회 관리자 : 개인을 알 수 없는 집계만. 사진, 회원 상세는 403
   - 일반 회원(null)과 위 범위 밖 역할은 403 `{"detail": "이 기능을 쓸 권한이 없어요."}`
@@ -2153,11 +2235,12 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 어드민 메인(`/admin`) 숫자 카드. 개수만이라 세 역할(`SUPER_ADMIN`, `ADMIN`, `VIEWER`) 모두 볼 수 있음 (조회 관리자 = 개인을 알 수 없는 집계). 일반 회원은 403
 
 ```json
-{ "unlabeled_meals": 12, "mismatch_meals": 3, "labeled_meals": 40, "food_candidates": 5, "candidates_without_nutrition": 2 }
+{ "unlabeled_meals": 12, "mismatch_meals": 3, "labeled_meals": 40, "food_candidates": 5, "candidates_without_nutrition": 2, "deletion_requests": 1 }
 ```
 - `unlabeled_meals`, `labeled_meals` : 14-1과 같은 대상(팀 테스트 계정의 분석 끝난 식단)에서 라벨 없는 것, 있는 것
 - `mismatch_meals` : 라벨 없는 것 중 사용자가 고른 음식이 모델 1위와 다른 것 (14-1 `mismatch`와 같은 기준, 먼저 볼 사진)
 - `food_candidates`, `candidates_without_nutrition` : 14-3 목록의 개수와 그중 영양 정보가 없는 것
+- `deletion_requests` : 14-5에서 아직 안 끝난 요청 수 (12/22)
 
 ### 14-1. 라벨링할 사진 목록 `GET /api/v1/admin/meals?labeled=unlabeled&before_id=` → 200 / 403
 
@@ -2224,7 +2307,33 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - 다시 보내면 덮어씀 (`updated_by` = 로그인한 관리자). 사진으로 알아보는 음식(`model_label`) 이름이면 409 `이미 사진으로 알아보는 음식이에요.`, 그 이름의 라벨도 후보도 없으면 404
 - 서비스 화면(10장)에는 쓰지 않음. 분류 음식(`foods.model_label`)으로 실제로 넣는 건 분류 모델을 다시 학습할 때 `seed_foods.py` 흐름으로 (여현지 확인)
 
-### 14-5. 나중에 (이번 범위 밖)
+### 14-5. 계정 삭제 요청 목록 `GET /api/v1/admin/deletion-requests` → 200 / 403
+
+총괄(`SUPER_ADMIN`)만 (12/22). 안 끝난 요청이 먼저(오래된 순), 그 뒤에 끝난 요청(최근 순). 쪽 나누기 없음
+
+```json
+{"items": [
+  {"id": 3, "user_id": 41, "masked_email": "ab***@gmail.com", "status": "REQUESTED", "requested_at": "2026-12-22T10:00:00+09:00", "erased_at": null}
+]}
+```
+- `status` : `REQUESTED`(아직 처리 안 함) / `INCOMPLETE`(DB는 지웠는데 사진 삭제나 완료 메일이 남음, 14-6을 다시 부르면 이어서 함) / `MAIL_CHECK`(메일을 보내기 시작했는데 끝났다는 기록이 없음, 다시 보내지 않고 사람이 확인, operations.md 1-4) / `DONE`(완료 메일까지 보냄)
+- `masked_email` : 요청한 사람과 맞춰 볼 때 쓰는 앞 두 글자와 도메인. 지운 뒤에는 null
+
+### 14-6. 계정 삭제 처리 `POST /api/v1/admin/deletion-requests/{id}/process` → 200 / 403 / 404 / 409 / 503
+
+총괄만. **되돌릴 수 없음.** 본문 없음, 응답은 14-5의 한 줄과 같은 모양
+1. 한 트랜잭션에서 `users` 행을 잠그고 2-8의 처리 1~3번 (짝꿍 끊기, 보낸 초대와 수락 전 받은 이메일 초대 끝내기, 1:N 나가기와 호스트 넘기기, 건강 정보와 동의, 알림 정보 지우기, 계정 가리기). `users` 행은 남김. 1:N에 남은 JOINED가 없으면 챌린지를 끝냄. 혼자 하던 챌린지와 체크는 이름을 가린 채 남음
+   - 받은 이메일 초대는 `invitee_user_id`로 찾음 (12/22 팀장 결정). 끝내면 보낸 사람의 5개 제한(8-2)에서 바로 빠지고 보낸 초대 목록(8-5)에서도 안 보임. 가입 전에 받은 초대(`invitee_user_id`가 null)는 누구 것인지 알 수 없어 7일 만료로 둠
+   - `llm_usage_logs`는 사용량과 비용만 남기고 `user_id`, `recommendation_id`, `meal_id`를 비움. 늦게 끝난 AI 작업도 탈퇴한 계정이면 번호 없이 남김
+2. 커밋한 뒤 식단 사진 삭제 (`meal_storage.delete_user`). 막기 전에 시작한 업로드(Redis `meal_uploading:{user_id}`)가 있으면 끝날 때까지 503. 이 표시는 올리는 동안 1분마다 새로 쓰고, 요청이 취소되면 지우지 않고 10분 뒤 저절로 빠짐 (저장 스레드는 취소돼도 끝까지 돌아서)
+3. 1번의 지우기를 한 번 더 한 뒤(저장하는 API가 탈퇴 확인을 빠뜨렸을 때를 대비) 가입했던 이메일로 완료 메일 (지운 날짜, 지운 것, 남는 것). 주소는 1번에서 `notify_email`에 옮겨 두고 메일을 보내면 비움
+- 2번이나 3번이 실패하면 503이고 `INCOMPLETE`로 남음. 다시 부르면 남은 것부터 함 (사진이 남아 있으면 메일은 안 보냄, 사진을 다 지웠으면 다시 지우지 않음). 운영에서 `SMTP_USER`가 비어 있어도 완료로 적지 않고 같은 503
+- 동시에 눌러도 한 요청만 처리함(`processing_started_at` 조건부 갱신, 10분 지나면 다시 누를 수 있음). 처리 중이면 409 `"지금 처리하고 있어요. 잠시 뒤 목록을 다시 확인해 주세요."`
+- `MAIL_CHECK`면 409 `"완료 메일이 갔는지 알 수 없어요. 운영 문서대로 보낸편지함을 확인해 주세요."`. 메일 서버가 받은 뒤 답만 잃은 경우까지는 구분하지 못해, 드물게 같은 완료 메일이 두 번 갈 수 있음
+- 저장하는 API(프로필 2-5, 동의 2-6, 설문 3-1, 검진 4-1과 4-4, 다시 계산 5-5, 기록 6장, 초대와 수락 8-2, 8-4, 혼자 하는 챌린지 8-7, 식단 사진 10-1, 추천 11장과 피드백 11-9, 알림 설정 12-2, 푸시 구독 12-5)와 챗봇 답 저장은 `users` 행을 먼저 잠그고 탈퇴 여부를 다시 확인함 (탈퇴했으면 401, 추천 만들기는 404, 챗봇은 저장 안 함). 함께하는 챌린지 만들기는 짝꿍이 끝나서 409, 참여와 체크는 나간 뒤라 404. 혼자 하던 챌린지의 체크는 위 1번처럼 남는 기록이라 따로 확인하지 않음
+- 이미 끝난 요청 409 `"이미 처리한 요청이에요."`, 관리자 역할이 있는 계정 409 `"관리자 계정이에요. 역할을 회수한 뒤에 지울 수 있어요."`, 없는 요청 404 `"삭제 요청을 찾을 수 없어요."`
+
+### 14-7. 나중에 (이번 범위 밖)
 
 - 이메일 초대와 수락(24시간 일회용 링크), 관리자 관리 화면, 총괄 이전, 역할 변경 이력 (12/17 권한 개편안). 지금은 메일 발송과 가입 이메일 인증이 없어서 역할을 DB에서 직접 지정
 
@@ -2261,7 +2370,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | 23 | 로그아웃 후 access 토큰 (2-4) | ✅ 11/23 확정: 블랙리스트 없이 access 만료 30분, 로그아웃하면 refresh 쿠키만 삭제 | — |
 | 24 | 성별·생년월일 수정 (2-5) | ✅ 11/20 확정: 사용자는 직접 수정 불가(예측 입력이라 이력 기준이 바뀜). 고치려면 관리자에게 요청 → 관리자가 수정 | — |
 | 25 | 비밀번호 찾기 방식 (2-7) | ✅ 11/19 확정: 이메일 인증번호(6자리, 10분, 5번 틀리면 폐기). 아이폰 PWA에서 링크는 사파리로 열려 흐름이 끊겨서. REQ-USER-004·Figma M15·M16과 맞춤 | — |
-| 26 | 탈퇴 시 삭제 범위·보관 (2-8) | 건강 정보 즉시 삭제, `users`는 비활성 + 이메일·닉네임 지움, 체크·응원은 "탈퇴한 사용자"로 남김 → 개인정보 처리방침과 맞춤 | 전원 |
+| 26 | 탈퇴 시 삭제 범위·보관 (2-8) | 건강 정보 즉시 삭제, `users`는 비활성 + 이메일·닉네임 지움, 체크·응원은 "탈퇴한 사용자"로 남김 → 개인정보 처리방침과 맞춤. 12/22 결정: DB 백업 최대 30일, 팀 Gmail 보낸 메일 30일 | 전원 |
 | 27 | 알림 기본값 (12-2) | ✅ 11/23 확정: 주간 리포트 일요일 20:00, 나머지 켜짐, 방해 금지 없음. ✅ 12/18 : 챌린지 리마인더는 매일 19:00 (요일 없음, 마이에서 바꿈) | — |
 | 28 | 스케줄 발송 위치 (12-3) | ✅ 12/18 : AI 워커 안 주기 작업, 10분 슬롯. Redis 키로 워커 여러 개여도 한 번만 | 백엔드 |
 | 29 | 미진단·경계 사용자의 식단 피드백 강조 (10-9) | ✅ 11/27 확정: (가)안 → 10-9 `watch`. 진단 "예"는 `focus`(강조), 진단 없이 최근 예측 주의·높음은 `watch`(약한 표시, 강조 색·이유 문구 없음 + C-01). 신호는 11-1과 같은 `risk_signals.py`(식단 날짜 끝 기준, 90일). (나)안(관심 항목 직접 고르기)은 1차 범위 밖 | — |

@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 from app.dependencies.security import get_request_user
 from app.dtos.pairs import PairEndRequest, PairInviteRequest, PairInviteTokenRequest
 from app.models.users import User
+from app.services.pair_today import PairTodayService
 from app.services.pairs import PairListStatus, PairService
 
 pair_router = APIRouter(prefix="/pairs", tags=["pairs"])
@@ -45,6 +46,36 @@ async def accept_email_invite(
     return await service.accept_email_invite(user, data.token)
 
 
+@pair_router.post("/invites/claim", status_code=status.HTTP_204_NO_CONTENT)
+async def claim_email_invite(
+    data: PairInviteTokenRequest,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairService, Depends(PairService)],
+) -> None:
+    """8-4c 받은 이메일 초대를 내 계정에 연결 (수락은 아님)."""
+    await service.claim_email_invite(user, data.token)
+
+
+# /invites/{invite_code}보다 먼저 있어야 함 (received가 초대 코드로 잡히지 않게)
+@pair_router.get("/invites/received")
+async def list_received_invites(
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairService, Depends(PairService)],
+) -> dict[str, Any]:
+    """8-5b 내가 받은 이메일 초대."""
+    return await service.list_received_invites(user)
+
+
+@pair_router.post("/invites/received/{pair_id}/accept")
+async def accept_received_invite(
+    pair_id: int,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairService, Depends(PairService)],
+) -> dict[str, Any]:
+    """8-4d 내 계정에 연결된 초대 수락."""
+    return await service.accept_received_invite(user, pair_id)
+
+
 @pair_router.get("/invites/{invite_code}", dependencies=[Depends(get_request_user)])
 async def preview_invite(
     invite_code: str,
@@ -72,6 +103,15 @@ async def list_pairs(
 ) -> dict[str, Any]:
     """8-5 내 짝꿍(ACCEPTED, 기본) 또는 내가 보낸 초대(PENDING). 그 밖의 status는 422."""
     return await service.list_pairs(user, pair_status)
+
+
+@pair_router.get("/today")
+async def get_pair_today(
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairTodayService, Depends(PairTodayService)],
+) -> dict[str, Any]:
+    """8-5c 홈 짝꿍 카드 (짝꿍, 함께하는 챌린지 하나, 오늘 했는지, 응원)."""
+    return await service.today(user)
 
 
 @pair_router.post("/{pair_id}/end")
