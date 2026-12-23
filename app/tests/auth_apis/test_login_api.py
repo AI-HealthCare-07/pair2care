@@ -72,6 +72,21 @@ class TestLoginAPI(TestCase):
         assert [r.json()["detail"][-6:] for r in responses[:4]] == ["(1/5회)", "(2/5회)", "(3/5회)", "(4/5회)"]
         assert locked.status_code == status.HTTP_429_TOO_MANY_REQUESTS
         assert locked.json()["detail"] == "로그인을 5번 틀려서 10분 뒤에 다시 시도할 수 있어요."
+        # 화면 타이머가 쓰는 남은 초. 잠긴 뒤 다시 눌러도 10분이 새로 시작되지 않음
+        assert responses[4].headers["Retry-After"] == str(LOGIN_LOCK_SECONDS)
+        assert 0 < int(locked.headers["Retry-After"]) <= LOGIN_LOCK_SECONDS
+
+    async def test_login_lock_retry_after_is_time_left(self):
+        email = "left@example.com"
+        key = f"{LOGIN_FAIL_KEY_PREFIX}{email}"
+        async with (
+            Redis(host=config.REDIS_HOST, port=config.REDIS_PORT) as redis,
+            AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        ):
+            await redis.set(key, 5, ex=180)  # 잠긴 지 7분 지남
+            locked = await client.post("/api/v1/auth/login", json={"email": email, "password": DEFAULT_PASSWORD})
+        assert locked.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+        assert 170 <= int(locked.headers["Retry-After"]) <= 180
 
     async def test_login_lock_same_for_unknown_email(self):
         wrong = {"email": "nobody@example.com", "password": "WrongPassword123!"}
