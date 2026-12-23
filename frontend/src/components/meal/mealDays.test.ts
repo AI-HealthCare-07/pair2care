@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { dayFromQuery, dayLabel, mealListPath, shiftDay } from './mealDays'
+import { dayFromQuery, dayFromState, dayLabel, mealListPath, shiftDay } from './mealDays'
 
 const TODAY = '2026-12-23'
 
@@ -32,4 +32,10 @@ it('목록 주소 : 오늘이면 date 없이, 지난날이면 date를 붙임', (
 it('먹은 시각(+09:00)을 넘기면 그 앞 날짜로', () => {
   expect(mealListPath('2026-12-22T00:10:00+09:00', TODAY)).toBe('/records/meals?date=2026-12-22')
   expect(mealListPath(undefined, TODAY)).toBe('/records/meals') // 식단을 못 불러와 날짜를 모름
+})
+
+it('상세로 넘긴 날짜 : 식단을 못 불러와도 보던 목록으로 돌아감', () => {
+  expect(mealListPath(dayFromState({ day: '2026-12-22' }), TODAY)).toBe('/records/meals?date=2026-12-22')
+  expect(dayFromState(null)).toBeUndefined() // 주소로 바로 들어옴
+  expect(dayFromState({ day: 3 })).toBeUndefined()
 })

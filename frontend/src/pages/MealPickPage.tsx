@@ -3,7 +3,7 @@
 // 흐름: 분석 중 → (완료) 후보 5개에서 고르기 / (실패) 다시 분석 · 직접 고르기(C-02) → PATCH → S-23
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { mealsApi } from '../api/mealsApi'
 import { MealApiError, type MealDetail, type Portion } from '../api/meals'
 import Button from '../components/common/Button'
@@ -17,7 +17,7 @@ import MedicalNotice from '../components/common/MedicalNotice'
 import PortionChips from '../components/meal/PortionChips'
 import { servingText } from '../components/meal/mealFormat'
 import { fromCandidate, fromFood, saveState, searchMissingText, selectedChoice, showSaveArea, type Choice } from '../components/meal/mealPick'
-import { mealListPath, mealToday } from '../components/meal/mealDays'
+import { dayFromState, mealListPath, mealToday } from '../components/meal/mealDays'
 import { afterSavePath } from '../components/meal/mealSlots'
 import '../components/meal/meal.css'
 
@@ -27,6 +27,7 @@ export default function MealPickPage() {
   const { id } = useParams()
   const mealId = Number(id)
   const navigate = useNavigate()
+  const location = useLocation()
 
   const [meal, setMeal] = useState<MealDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -118,8 +119,9 @@ export default function MealPickPage() {
     if (searchMissing) searchMissingRef.current?.focus()
   }, [searchMissing])
 
-  // 이 식단의 날짜 목록으로. 아직 못 불러왔으면 오늘
-  const listPath = mealListPath(meal?.eaten_at, mealToday())
+  // 이 식단의 날짜 목록으로. 아직 못 불러왔으면 목록에서 보던 날짜, 그것도 없으면 오늘
+  const day = meal?.eaten_at ?? dayFromState(location.state)
+  const listPath = mealListPath(day, mealToday())
 
   function goBack() {
     navigate(listPath)
@@ -144,7 +146,7 @@ export default function MealPickPage() {
     setActionError(null)
     try {
       await mealsApi.updateMeal(mealId, { food_id: choice.food_id, portion: portion as Portion })
-      if (mounted.current) navigate(afterSavePath(mealId), { replace: true }) // 결과에서 뒤로 가면 고르기가 또 나오지 않고 목록으로 (12/21 현지 QA)
+      if (mounted.current) navigate(afterSavePath(mealId), { replace: true, state: { day } }) // 결과에서 뒤로 가면 고르기가 또 나오지 않고 목록으로 (12/21 현지 QA)
     } catch (err) {
       setActionError(err instanceof MealApiError ? err.message : '저장하지 못했어요. 잠시 후 다시 시도해 주세요.')
       if (err instanceof MealApiError && err.status === 409) void load() // 아직 분석 중

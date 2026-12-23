@@ -73,7 +73,8 @@ export function highlights(feedback: MealFeedback): Highlight[] {
       return {
         key: i.key,
         level: i.level,
-        title: `오늘 ${SUBJECT[i.key]} 하루 기준치를 넘었어요`,
+        // 지난 식단도 이 화면으로 열어서 "오늘"이라 하지 않음
+        title: `${SUBJECT[i.key]} 하루 기준치를 넘었어요`,
         detail: `${reason}기록한 끼니까지 합치면 하루 기준치의 ${formatPercent(i.percent)}예요. 이 한 끼는 ${formatPercent(i.meal_percent)}예요.`,
       }
     }

@@ -62,7 +62,7 @@ describe('S-23 문구·순서 (api.md 10-9)', () => {
   it('DAILY_OVER: 누적 %와 이 끼니 %를 같이', () => {
     const f = fb([item({ key: 'sodium_mg', meal_percent: 63.3, percent: 105.5, level: 'DAILY_OVER' })])
     const [h] = highlights(f)
-    expect(h.title).toBe('오늘 나트륨이 하루 기준치를 넘었어요')
+    expect(h.title).toBe('나트륨이 하루 기준치를 넘었어요')
     expect(h.detail).toBe('기록한 끼니까지 합치면 하루 기준치의 106%예요. 이 한 끼는 63%예요.')
   })
 

@@ -52,7 +52,9 @@ export default function MealsPage() {
   const pageRef = useRef<HTMLDivElement>(null)
   const [minHeight, setMinHeight] = useState<number>()
   const [uploading, setUploading] = useState(false)
-  const [uploadError, setUploadError] = useState<string | null>(null)
+  const [uploadError, setUploadError] = useState<string | null>(null) // 올리기 전 안내 (끼니 시간, 파일 형식). 오늘에만 보임
+  // 올리다 실패한 안내. 올리는 중에 뒤로 가기로 지난날로 옮겨도 보여야 해서 따로 둠 (#607 CodeRabbit)
+  const [uploadFailure, setUploadFailure] = useState<string | null>(null)
   const [picked, setPicked] = useState<{ file: File; url: string } | null>(null) // 음식 부분을 고르는 중인 사진
   // 서버에 식단 API가 아직 없음 (404) → 오류 대신 준비 중 안내, 올리기 막음
   const [unavailable, setUnavailable] = useState(false)
@@ -90,6 +92,7 @@ export default function MealsPage() {
   function moveTo(day: string, now = mealToday()) {
     setToday(now)
     setUploadError(null)
+    setUploadFailure(null)
     setMinHeight(pageRef.current?.offsetHeight)
     navigate(mealListPath(day, now), { replace: true, preventScrollReset: true })
   }
@@ -97,6 +100,7 @@ export default function MealsPage() {
   function openPicker(slot: Slot | null) {
     const blocked = slot ? slotUpload(date, slot, new Date()).blocked : undefined
     setUploadError(blocked ?? null)
+    setUploadFailure(null)
     if (blocked) return
     slotRef.current = slot && { date, slot }
     fileRef.current?.click()
@@ -127,6 +131,7 @@ export default function MealsPage() {
     closeCrop()
     setUploading(true)
     setUploadError(null)
+    setUploadFailure(null)
     try {
       // 파일 창을 띄워 둔 사이 끼니가 바뀔 수 있어 올리기 직전에 계산
       const target = slotRef.current
@@ -137,11 +142,11 @@ export default function MealsPage() {
       if (isMealFeatureMissing(err)) {
         setUnavailable(true)
       } else if (err instanceof MealApiError) {
-        setUploadError(err.message)
+        setUploadFailure(err.message)
         // 503: 기록은 FAILED로 남아 있으므로 목록을 다시 불러와 보여 줌 (api.md 10-1)
         if (err.status === 503) setReloadKey((key) => key + 1)
       } else {
-        setUploadError('사진을 올리지 못했어요. 잠시 후 다시 시도해 주세요.')
+        setUploadFailure('사진을 올리지 못했어요. 잠시 후 다시 시도해 주세요.')
       }
     } finally {
       setUploading(false)
@@ -218,7 +223,7 @@ export default function MealsPage() {
                   const s = rowSummary(item)
                   return (
                     <li key={item.id}>
-                      <button type="button" className="meal-row" onClick={() => navigate(mealRoute(item))}>
+                      <button type="button" className="meal-row" onClick={() => navigate(mealRoute(item), { state: { day: date } })}>
                         <span className="meal-row__main">
                           <span className="meal-row__slot">{slotOf(item.eaten_at)}</span>
                           <span className="meal-row__title">{s.title}</span>
@@ -286,9 +291,9 @@ export default function MealsPage() {
           <PhotoCropModal file={picked.file} url={picked.url} onDone={(file) => void upload(file)} onClose={closeCrop} />
         )}
 
-        {isToday && uploadError && (
+        {(uploadFailure || (isToday && uploadError)) && (
           <p className="meal-status meal-status--error" role="alert">
-            {uploadError}
+            {uploadFailure ?? uploadError}
           </p>
         )}
       </section>

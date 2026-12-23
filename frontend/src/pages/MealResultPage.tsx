@@ -6,7 +6,7 @@
 //  - watch(진단 없이 예측 주의·높음): 영양 목록 이름 옆에 회색 "참고"만. 강조 색·이유 문구·강조 카드 없음 (api.md 10-9, 정할 것 29)
 
 import { useCallback, useEffect, useState } from 'react'
-import { Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { mealsApi } from '../api/mealsApi'
 import { MealApiError, type MealDetail } from '../api/meals'
 import Button from '../components/common/Button'
@@ -23,12 +23,13 @@ import {
   portionLabel,
   sortedItems,
 } from '../components/meal/mealFeedback'
-import { mealListPath, mealToday } from '../components/meal/mealDays'
+import { dayFromState, mealListPath, mealToday } from '../components/meal/mealDays'
 import { foodName } from '../components/meal/mealFormat'
 import '../components/meal/meal.css'
 
 export default function MealResultPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { id } = useParams()
   const mealId = Number(id)
   const [meal, setMeal] = useState<MealDetail | null>(null)
@@ -54,8 +55,9 @@ export default function MealResultPage() {
     return load()
   }, [mealId, load])
 
-  // 이 식단의 날짜 목록으로. 못 불러왔으면 오늘
-  const listPath = mealListPath(meal?.eaten_at, mealToday())
+  // 이 식단의 날짜 목록으로. 못 불러왔으면 목록에서 보던 날짜, 그것도 없으면 오늘
+  const day = meal?.eaten_at ?? dayFromState(location.state)
+  const listPath = mealListPath(day, mealToday())
   const goList = () => navigate(listPath)
 
   if (!Number.isInteger(mealId) || error || !meal) {
@@ -76,7 +78,7 @@ export default function MealResultPage() {
   }
 
   // 아직 음식을 안 고른 끼니 → 고르기 화면(S-22)으로
-  if (!meal.food || !meal.feedback) return <Navigate to={`/records/meals/${meal.id}`} replace />
+  if (!meal.food || !meal.feedback) return <Navigate to={`/records/meals/${meal.id}`} replace state={{ day }} />
 
   const { feedback, nutrients } = meal
   const cards = highlights(feedback)
@@ -165,7 +167,7 @@ export default function MealResultPage() {
 
         <Button onClick={goList}>확인</Button>
         {/* 저장한 식단을 고치는 길 : 고른 음식과 인분이 선택된 채로 S-22가 열림 (12/21 QA 17번) */}
-        <Button variant="secondary" onClick={() => navigate(`/records/meals/${meal.id}`, { replace: true })}>
+        <Button variant="secondary" onClick={() => navigate(`/records/meals/${meal.id}`, { replace: true, state: { day } })}>
           음식이나 인분 고치기
         </Button>
         <DeleteMealButton mealId={mealId} listPath={listPath} />

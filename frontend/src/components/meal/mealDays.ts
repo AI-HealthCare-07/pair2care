@@ -39,3 +39,9 @@ export function mealListPath(dayOrTime: string | undefined, today: string): stri
   const day = dayFromQuery(dayOrTime?.slice(0, 10) ?? null, today)
   return day === today ? LIST_PATH : `${LIST_PATH}?date=${day}`
 }
+
+/** 상세로 갈 때 state로 넘긴 날짜 ({ day }). 식단을 못 불러와도 보던 목록으로 돌아가려고 씀. 없으면 undefined */
+export function dayFromState(state: unknown): string | undefined {
+  const day = (state as { day?: unknown } | null)?.day
+  return typeof day === 'string' ? day : undefined
+}
