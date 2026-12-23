@@ -480,6 +480,19 @@ Table gardens {
   Note: 'REQ-PAIR-003, GAME-001 · 짝꿍에게 보이는 나무 단계와 펫만'
 }
 
+Table garden_fruits {
+  id bigint [pk, increment]
+  pair_id bigint [not null, unique, ref: - pairs.id]
+  mode varchar(7) [not null, default: 'GIFT'] // GIFT, PENALTY. 둘이 같이 씀
+  requester_gift smallint // 숨긴 번호 0~2, 안 골랐으면 null
+  requester_penalty smallint
+  partner_gift smallint
+  partner_penalty smallint
+  updated_at datetime [not null]
+
+  Note: 'REQ-PAIR-003, GAME-001, 나무가 다 자라면 짝꿍에게 보임'
+}
+
 Enum health_log_type {
   BLOOD_PRESSURE
   BLOOD_GLUCOSE
@@ -690,6 +703,7 @@ TableGroup challenge_pair {  // 챌린지·짝꿍
   pairs
   cheers
   gardens
+  garden_fruits
 }
 
 TableGroup health_record {  // 집에서 잰 기록

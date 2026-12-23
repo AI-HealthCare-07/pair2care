@@ -3,6 +3,7 @@
 .garden-page h1, .garden-page h2, .garden-page p { margin: 0; }
 .garden-page h1 { font-size: clamp(28px, 5vw, 40px); letter-spacing: -.05em; }
 .garden-page h2 { font-size: 19px; }
+.garden-page h3 { margin: 6px 0 0; font-size: 16px; }
 .garden-page small { color: #52607b; }
 .garden-intro, .garden-toolbar, .garden-actions, .garden-option { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .garden-intro, .garden-toolbar, .garden-option { justify-content: space-between; }
@@ -31,4 +32,4 @@
 .garden-shop .garden-status:not(:empty) { padding-top: 8px; }
 
 .garden-weather { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-.garden-start { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 12px; border-radius: 7px; background: #1e3bd6; color: #fff; text-decoration: none; }
+.garden-start { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 12px; border-radius: 7px; background: #1e3bd6; color: #fff; text-decoration: none; justify-self: start; }

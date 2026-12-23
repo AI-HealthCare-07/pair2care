@@ -214,7 +214,7 @@ S-27 · REQ-USER-003
 - 비밀번호 확인 (틀리면 403)
 - **처리 (한 트랜잭션)**
   1. 짝꿍 관계는 8-6 "끊기"와 같이 처리 (모든 짝꿍 ENDED, 1:1 챌린지는 상대가 "종료 / 혼자 계속" 고르기, 1:N은 LEFT + 호스트 넘기기)
-  2. 건강 정보(`health_profiles`·`checkup_records`·`risk_predictions`·`health_logs`·`meals`·`recommendations`·`chat_messages`), 본인이 쓴 응원(`cheers.from_user_id`, 직접 쓴 글이라 지움, 12/23), 정원(`gardens`), 알림·푸시 구독·리마인더 **즉시 삭제**
+  2. 건강 정보(`health_profiles`·`checkup_records`·`risk_predictions`·`health_logs`·`meals`·`recommendations`·`chat_messages`), 본인이 쓴 응원(`cheers.from_user_id`, 직접 쓴 글이라 지움, 12/23), 정원(`gardens`), 짝꿍과의 비밀 열매(`garden_fruits`), 알림·푸시 구독·리마인더 **즉시 삭제**
   3. `users`는 `is_active = false`, 이메일·닉네임을 지워서(예: `deleted_3@invalid`, "탈퇴한 사용자") 같은 이메일로 다시 가입 가능하게 함. 비밀번호와 생년월일은 알아볼 수 없는 값으로 바꾸고 성별, 지역, 방해 금지 시간은 비움 (성별은 12/22 추가, 약관 v1.2와 맞춤). 상대에게 남는 체크 기록은 "탈퇴한 사용자"로 보임. 상대가 써 준 응원은 상대 것이라 남음
 - **식단 사진**: 트랜잭션 커밋 뒤 `meal_storage.delete_user(user_id)`로 `meals/{user_id}/` 아래 사진을 모두 지울 예정 (R2는 DB 트랜잭션 밖이라 커밋 뒤에. 실패하면 경고 로그만, 응답은 204). **연동은 14-6에서 함 (12/22)**, 실패하면 완료 처리하지 않고 다시 누르게 함
 - **업로드와 겹칠 때**: 탈퇴 트랜잭션은 맨 앞에서 `users` 행을 `SELECT … FOR UPDATE`로 잠금. 10-1도 `meals` 저장 트랜잭션에서 같은 행을 잠그고 `is_active`를 확인함 → 두 흐름이 한 줄로 서서, 탈퇴가 커밋된 뒤에는 새 `meals` 행이 생기지 않음. 사진은 위 "식단 사진"처럼 남을 수 있음 (10-1 "사진 저장소" 참고)
@@ -1369,11 +1369,42 @@ S-12, S-29, REQ-PAIR-003, REQ-GAME-001 (12/23). 정원 화면에서 짝꿍의 �
 
 `GET` 응답 : 지금 맺어진(`ACCEPTED`) 짝꿍만, 최근에 맺은 짝꿍 먼저. 짝꿍이 없으면 빈 목록
 ```json
-{ "items": [{ "user_id": 7, "nickname": "민수", "stage": 3, "pet": 9 }] }
+{ "items": [{ "user_id": 7, "nickname": "민수", "stage": 3, "pet": 9,
+  "fruit": { "mode": "GIFT", "is_mode_locked": false, "my_choice": 2, "is_my_fruit_open": false, "partner_choice": null, "is_partner_fruit_open": false } }] }
 ```
 - 아직 정원을 키우지 않은 짝꿍은 `stage`, `pet`이 `null`
-- 짝꿍에게는 닉네임, 나무 단계, 펫만 보임. 물방울, 숨긴 선물과 벌칙은 서버에 보내지 않음. 정원에서 고른 날씨 지역은 날씨를 불러올 때(11-7)만 보내고, 내 정보의 지역은 바꾸지 않음
+- `fruit` : 비밀 열매 (8-15). 아직 아무도 숨기지 않았으면 `GIFT`에 고른 것이 모두 `null`
+- 짝꿍에게는 닉네임, 나무 단계, 펫, 열린 비밀 열매만 보임. 물방울은 서버에 보내지 않음. 정원에서 고른 날씨 지역은 날씨를 불러올 때(11-7)만 보내고, 내 정보의 지역은 바꾸지 않음
 - 계정을 삭제하면 같이 지움 (2-8)
+
+### 8-15. 비밀 열매 `PUT /api/v1/garden/partners/{user_id}/fruit` → 200
+S-29, REQ-PAIR-003, REQ-GAME-001 (12/23). 짝꿍에게 줄 선물이나 벌칙을 나무에 숨기고, 나무가 다 자라면 보여 줌
+
+**요청**
+```json
+{ "mode": "GIFT", "choice": 2 }
+```
+- `mode` : `GIFT` 선물, `PENALTY` 벌칙. **둘이 같이 쓰는 값**이라 한 명이 바꾸면 둘 다 바뀜
+- `choice` : 숨길 것의 번호 0~2 (화면 `gardenSecrets` 순서, 직접 쓰는 글은 받지 않음). 빼면 방식만 바꿈. 고른 것은 방식마다 따로 저장해서 오가도 남음
+
+**응답** : 8-14의 `fruit`와 같음
+- `my_choice` 내가 숨긴 것, `partner_choice` 짝꿍이 숨긴 것. **`partner_choice`는 열리기 전에는 늘 `null`** (짝꿍이 골랐는지도 알려 주지 않음)
+- `is_my_fruit_open`, `is_partner_fruit_open` : 내가 숨긴 것, 짝꿍이 숨긴 것이 열렸는지. 열렸는데 `partner_choice`가 `null`이면 짝꿍이 아직 안 고른 것
+
+**열리는 때** : 나무가 다 자랐을 때 (`stage` 4)
+
+| 방식 | 다 자라야 하는 나무 | 결과 |
+|---|---|---|
+| 선물 | 받을 사람의 나무 | 나무를 키운 사람이 짝꿍이 숨긴 선물을 받음 |
+| 벌칙 | 숨긴 사람의 나무 | 나무를 키운 사람이 숨긴 벌칙을 짝꿍이 함 |
+
+**오류**
+- 404 `"짝꿍을 찾을 수 없어요."` : 지금 맺어진(`ACCEPTED`) 짝꿍이 아님
+- 409 `"이미 열린 열매는 바꿀 수 없어요."` : 짝꿍이 이미 본 것은 못 바꿈. 열렸어도 아직 안 골랐으면 한 번 고를 수 있음
+- 409 `"이미 열린 열매가 있어서 방식을 바꿀 수 없어요."` : 둘 중 하나라도 내용이 보인 뒤 (`is_mode_locked`)
+- 422 : 모르는 `mode`, 범위 밖 `choice`
+
+짝꿍 한 쌍에 1행(`garden_fruits`). 둘 중 한 명이 계정을 삭제하면 행을 지움 (2-8). 한 번 열린 뒤 새 나무를 심어 다시 숨기는 기능은 아직 없음
 
 
 ## 10. 식단 — `meals`, `foods` (여현지)

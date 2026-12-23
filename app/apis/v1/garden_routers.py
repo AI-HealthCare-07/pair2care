@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, status
 
 from app.dependencies.security import get_request_user
 from app.dtos.garden_weather import GardenWeatherResponse
-from app.dtos.gardens import GardenSaveRequest, PartnerGardensResponse
+from app.dtos.gardens import FruitResponse, FruitSaveRequest, GardenSaveRequest, PartnerGardensResponse
 from app.models.users import Region, User
 from app.services.garden_weather import GardenWeatherService
 from app.services.gardens import GardenService
@@ -34,5 +34,16 @@ async def list_partner_gardens(
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[GardenService, Depends(GardenService)],
 ) -> PartnerGardensResponse:
-    """8-14 짝꿍 정원 (닉네임, 나무 단계, 펫만)."""
+    """8-14 짝꿍 정원 (닉네임, 나무 단계, 펫, 비밀 열매)."""
     return await service.list_partners(user)
+
+
+@garden_router.put("/partners/{partner_id}/fruit")
+async def save_garden_fruit(
+    partner_id: int,
+    data: FruitSaveRequest,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[GardenService, Depends(GardenService)],
+) -> FruitResponse:
+    """8-15 짝꿍에게 비밀 열매 숨기기, 선물과 벌칙 방식 바꾸기."""
+    return await service.save_fruit(user, partner_id, data)

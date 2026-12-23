@@ -6,19 +6,20 @@ import { fetchGardenWeather, gardenRegions, gardenWeatherLabels, type GardenRegi
 import TopBar from '../components/common/TopBar'
 import { DropIcon } from '../components/common/UiIcons'
 import GardenTree from '../components/garden/GardenTree'
+import PartnerGardenCard from '../components/garden/PartnerGardenCard'
 import { useGardenWalk } from '../components/garden/useGardenWalk'
 import { usePartnerGardens } from '../components/garden/usePartnerGardens'
 import { useShareGarden } from '../components/garden/useShareGarden'
-import { gardenPets, gardenSecrets, gardenStages, gardenStageIndex, switchSecret, type GardenAction, type GardenSecret } from '../components/games/gardenRewards'
+import { gardenPets, gardenStages, gardenStageIndex, type GardenAction } from '../components/games/gardenRewards'
 import { usePreviewRewards } from '../components/games/previewRewards'
 import './garden.css'
 
 function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion: string | null }) {
   const { balance, garden, updateGarden } = usePreviewRewards(userId)
   const [refresh, setRefresh] = useState(0)
-  const loadedWalk = useGardenWalk(updateGarden, refresh, true)
-  const partnerGardens = usePartnerGardens()
-  useShareGarden(userId, garden)
+  const loadedWalk = useGardenWalk(updateGarden, refresh)
+  const { gardens: partnerGardens, reload: reloadPartners } = usePartnerGardens()
+  useShareGarden(userId, garden, reloadPartners)
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState<{ place: 'tree' | 'shop'; text: string } | null>(null)
   const [region, setRegion] = useState<GardenRegion | ''>(() => gardenRegions.find((item) => item === defaultRegion) ?? '')
@@ -37,20 +38,9 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
 
   const stage = gardenStageIndex(garden.water)
   const activePet = garden.activePet ?? undefined
-  const walk = loadedWalk === 'loading' || loadedWalk === 'error' ? null : loadedWalk
-  const challenge = walk?.challenge
-  const hasPartnerError = loadedWalk === 'error' || walk?.partner === 'error'
-  const partner = walk?.partner === 'error' ? null : walk?.partner
-  const secret: GardenSecret = garden.secret ?? { mode: 'gift', choice: 0 }
-  const { mode, choice } = secret
-  const kind = mode === 'gift' ? '선물' : '벌칙'
-  const isMyGoalMet = challenge !== undefined && challenge.this_week.checked >= challenge.this_week.target
+  const challenge = loadedWalk === 'loading' || loadedWalk === 'error' ? null : loadedWalk
   // 취소했다 다시 체크하면 물방울을 또 받지 않음
-  const willEarnDrop = challenge !== undefined && Math.min(challenge.this_week.checked + 1, challenge.this_week.target) > garden.walks
-  const isPartnerGoalMet = partner != null && partner.filled >= partner.target
-  // 선물은 목표를 채운 사람이 받고, 벌칙은 목표를 채운 사람의 짝꿍이 함
-  const isMyFruitOpen = mode === 'gift' ? isMyGoalMet : isPartnerGoalMet
-  const isPartnerFruitOpen = mode === 'gift' ? isPartnerGoalMet : isMyGoalMet
+  const willEarnDrop = challenge !== null && Math.min(challenge.this_week.checked + 1, challenge.this_week.target) > garden.walks
 
   async function checkWalk(challengeId: number) {
     if (pending) return
@@ -64,10 +54,6 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
     } finally {
       setPending(false)
     }
-  }
-
-  function hide(secret: GardenSecret) {
-    void updateGarden({ type: 'secret', secret })
   }
 
   async function act(action: GardenAction, success: string) {
@@ -88,10 +74,6 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
         <span className="garden-wallet" aria-live="polite"><DropIcon size={18} /> 내 물방울 <strong>{balance}개</strong></span>
       </div>
       <div className="garden-toolbar">
-        <div className="garden-toggle" role="group" aria-label="비밀 열매 방식">
-          <button type="button" aria-pressed={mode === 'gift'} onClick={() => hide(switchSecret(secret, 'gift'))}>선물 버전</button>
-          <button type="button" aria-pressed={mode === 'penalty'} onClick={() => hide(switchSecret(secret, 'penalty'))}>벌칙 버전</button>
-        </div>
         <Link to="/games">미니게임 열기</Link>
       </div>
       <div className="garden-weather">
@@ -114,9 +96,6 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
               : <p>{loadedWalk === 'loading' ? '걷기 기록을 불러오고 있어요.'
                 : loadedWalk === 'error' ? '걷기 기록을 불러오지 못했어요.'
                 : '진행 중인 걷기 챌린지가 없어요.'}</p>}
-            {partner && <p className="garden-fruit">{isMyFruitOpen
-              ? `비밀 열매가 열렸어요. 어떤 ${kind}인지 ${partner.nickname}님에게 물어보세요.`
-              : `잠긴 비밀 열매 | ${mode === 'gift' ? '내가' : `${partner.nickname}님이`} 걷기 목표를 채우면 열려요.`}</p>}
             <div className="garden-actions">
               {challenge && <button type="button" disabled={pending || challenge.checked_today || challenge.decision_required}
                 onClick={() => void checkWalk(challenge.id)}>
@@ -130,37 +109,16 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
             <small>{gardenStages.map(({ name }) => name).join(' → ')}</small>
           </div>
         </section>
-        {partnerGardens.map(({ user_id, nickname, stage: partnerStage, pet }) => (
-          <section className="garden-card" aria-labelledby={`garden-partner-${user_id}`} key={user_id}>
-            <h2 id={`garden-partner-${user_id}`}>{nickname}님의 정원</h2>
-            {partnerStage === null ? <div className="garden-card-body"><p>아직 나무를 키우기 전이에요.</p></div> : <>
-              <GardenTree stage={partnerStage} pet={pet ?? undefined} scene={null} />
-              <div className="garden-card-body">
-                <p>{gardenStages[partnerStage].name}{pet !== null && gardenPets[pet] && `, 함께 있는 펫 ${gardenPets[pet].name}`}</p>
-              </div>
-            </>}
+        {partnerGardens?.map((partner) => <PartnerGardenCard key={partner.user_id} partner={partner} onChange={reloadPartners} />)}
+        {partnerGardens?.length === 0 && (
+          <section className="garden-card" aria-labelledby="garden-no-partner">
+            <h2 id="garden-no-partner">비밀 열매</h2>
+            <div className="garden-card-body">
+              <p>짝꿍을 맺으면 나무에 선물이나 벌칙을 숨길 수 있어요.</p>
+              <Link className="garden-start" to="/pairs">짝꿍 맺기</Link>
+            </div>
           </section>
-        ))}
-        <section className="garden-card" aria-labelledby="garden-buddy">
-          <h2 id="garden-buddy">짝꿍 열매</h2>
-          <div className="garden-card-body">
-            {partner ? <>
-              <p>{partner.nickname}님의 이번 주 걷기 <strong>{partner.filled} / {partner.target}회</strong></p>
-              <p className="garden-fruit">{isPartnerFruitOpen
-                ? `열린 비밀 열매 | 내가 숨긴 ${kind}, ${gardenSecrets[mode][choice]}`
-                : `잠긴 비밀 열매 | ${mode === 'gift' ? `${partner.nickname}님이` : '내가'} 걷기 목표를 채우면 열려요.`}</p>
-              <label className="garden-option">
-                짝꿍에게 숨길 {kind}
-                <select value={choice} disabled={isPartnerFruitOpen} onChange={(event) => hide({ ...secret, choice: Number(event.target.value) })}>
-                  {gardenSecrets[mode].map((item, index) => <option value={index} key={item}>{item}</option>)}
-                </select>
-              </label>
-              <small>숨긴 {kind}은 이 기기에만 저장돼요. 열매가 열리면 직접 알려 주세요.</small>
-            </> : loadedWalk === 'loading' ? <p>짝꿍 기록을 불러오고 있어요.</p>
-              : hasPartnerError ? <p>짝꿍 기록을 불러오지 못했어요.</p>
-              : <p>짝꿍과 함께하는 걷기 챌린지가 있으면 비밀 열매를 숨길 수 있어요.</p>}
-          </div>
-        </section>
+        )}
       </div>
       <section className="garden-shop" aria-labelledby="garden-shop-title">
         <h2 id="garden-shop-title">펫 상점</h2>

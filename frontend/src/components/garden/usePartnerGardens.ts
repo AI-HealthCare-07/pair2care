@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { listPartnerGardens, type PartnerGarden } from '../../api/gardens'
 import { isPairEnabled } from '../../api/pairs'
 
-/** 짝꿍 정원. 불러오는 중이거나 못 불러오면 빈 목록 → 내 나무만 보임 */
-export function usePartnerGardens(): PartnerGarden[] {
-  const [gardens, setGardens] = useState<PartnerGarden[]>([])
+/** 짝꿍 정원. 불러오는 중이거나 못 불러오면 gardens가 null → 내 나무만 보임 */
+export function usePartnerGardens() {
+  const [gardens, setGardens] = useState<PartnerGarden[] | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     if (!isPairEnabled) return
@@ -29,7 +30,7 @@ export function usePartnerGardens(): PartnerGarden[] {
       controller.abort()
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [])
+  }, [reloadKey])
 
-  return gardens
+  return { gardens, reload: () => setReloadKey((key) => key + 1) }
 }

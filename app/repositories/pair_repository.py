@@ -231,6 +231,18 @@ class PairRepository:
             )
         )
 
+    async def lock_accepted(self, user_id: int, partner_id: int, using_db: BaseDBAsyncClient) -> Pair | None:
+        """8-15 지금 맺어진 두 사람의 관계를 잠금. 누가 보낸 초대인지는 상관없음."""
+        return await (
+            self._model.filter(
+                Q(requester_id=user_id, partner_id=partner_id) | Q(requester_id=partner_id, partner_id=user_id),
+                status=PairStatus.ACCEPTED,
+            )
+            .using_db(using_db)
+            .select_for_update()
+            .first()
+        )
+
     async def list_valid_invites(self, requester_id: int, created_after: datetime) -> list[dict[str, Any]]:
         """8-5 내가 보낸 만료 전(created_at > created_after) PENDING. 최신 먼저, 같으면 id 큰 것 먼저."""
         return await (

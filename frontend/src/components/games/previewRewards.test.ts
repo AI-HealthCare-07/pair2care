@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { switchSecret } from './gardenRewards'
+import { gardenStageIndex, gardenStages } from './gardenRewards'
 import { usePreviewRewards } from './previewRewards'
 
 vi.mock('react', () => ({
@@ -61,12 +61,8 @@ describe('미리보기 물방울 지갑', () => {
     expect(usePreviewRewards(45).balance).toBe(9)
   })
 
-  it('선물과 벌칙을 오가도 골라 둔 것이 남음', () => {
-    const gift = { mode: 'gift', choice: 2 } as const
-    const penalty = switchSecret(gift, 'penalty')
-    expect(penalty).toMatchObject({ mode: 'penalty', choice: 0 })
-    expect(switchSecret({ ...penalty, choice: 1 }, 'gift')).toMatchObject({ mode: 'gift', choice: 2, otherChoice: 1 })
-    expect(switchSecret(gift, 'gift')).toBe(gift)
+  it('처음 받는 물방울만으로는 나무가 다 자라지 않음', () => {
+    expect(gardenStageIndex(usePreviewRewards(42).balance)).toBeLessThan(gardenStages.length - 1)
   })
 
   it('출석 기록이 남은 예전 지갑도 잔액을 이어서 씀', async () => {
