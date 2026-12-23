@@ -7,7 +7,7 @@
 //   관리 중 카드도 검진 줄은 보임 (#203). 병원 권유·링크는 없음 (관리 문구 "담당 의료진과…"와 겹쳐서)
 
 import { Link } from 'react-router-dom'
-import { healthAgeLine } from '../../prediction/healthAge'
+import { healthAgeLine, isLowButOlder } from '../../prediction/healthAge'
 import {
   CHECKUP_PROMPT_TEXT,
   checkupHeading,
@@ -15,6 +15,7 @@ import {
   HEALTH_AGE_SURVEY_ONLY_NOTE,
   INDEX_NAME_BY_DISEASE,
   LEVEL_LABEL,
+  LOW_BUT_OLDER_NOTE,
   MANAGED_MESSAGE,
   MANAGED_TITLE,
   MISSING_MESSAGE,
@@ -113,6 +114,7 @@ export default function DiseaseCard({ card, checkedOn = null }: Props) {
           {age.compareText}
         </p>
       )}
+      {isLowButOlder(level, age) && <p className="pred-card__sub">{LOW_BUT_OLDER_NOTE}</p>}
       {/* 검진 줄이 같이 보일 때만: 건강 나이에는 검진 수치가 안 들어간다는 것 (11/30 확정, #211 리뷰로 기준표 행 → 검진 줄) */}
       {age && showsSurveyOnlyNote(card) && <p className="pred-card__sub">{HEALTH_AGE_SURVEY_ONLY_NOTE}</p>}
 

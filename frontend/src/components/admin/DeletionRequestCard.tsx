@@ -99,7 +99,8 @@ export default function DeletionRequestCard({ item, onChanged }: Props) {
           팀 Gmail 보낸편지함에서 "계정 삭제를 마쳤어요" 메일을 찾아보고 골라 주세요.
         </p>
       )}
-      {error && (
+      {/* 처리는 됐는데 응답만 못 받은 경우 : 다시 읽어 완료면 앞의 오류는 안 보임 */}
+      {error && item.status !== 'DONE' && (
         <p className="meal-status meal-status--error" role="alert">
           {error}
         </p>

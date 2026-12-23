@@ -7,6 +7,7 @@
 //  - 화면 개선안 M03 (12/15) : 결과지 버튼을 맨 위 진한 버튼으로, 사진 저장 안 함과 걸리는 시간 한 줄, "또는 직접 입력" 구분,
 //    (가림은 CLOVA가 읽은 뒤 LLM 전에 해서 "가린 뒤 읽어요"라고 쓰지 않음, #417 CodeRabbit)
 //    인식 뒤 "확인 필요 N개"와 첫 칸 이동, 확인 안 한 칸이 남으면 저장 전에 한 번 더 물음 (막지는 않음, 현영 제안)
+//    확인 필요 칸 안의 체크를 누르면 노란 표시가 꺼지고 저장 때 안 물음. 풀면 다시 켜짐 (12/22 지연 QA)
 //  - "결과지 사진 찍기, PDF 올리기" : 4-6으로 읽은 값을 칸에 채움. 확인 필요 칸은 안내를 붙이고, 사용자가 고친 뒤 저장하면 source OCR (12/12)
 //    두 번째부터는 빈 칸만 채움 : 종합검진은 수치가 여러 쪽에 흩어져 있어 쪽마다 캡처해 올림
 // 빠진 것: 지난 검진 고치기(4-2·4-4, 마이)
@@ -18,6 +19,7 @@ import { readCheckupPhoto, type OcrKey, type OcrValues } from '../api/checkupOcr
 import { createCheckup } from '../api/checkups'
 import { ApiError, DEFAULT_ERROR_DETAIL, hasServerDetail } from '../api/client'
 import Button from '../components/common/Button'
+import Checkbox from '../components/common/Checkbox'
 import Input from '../components/common/Input'
 import TopBar from '../components/common/TopBar'
 import { useConfirm } from '../components/common/useConfirm'
@@ -31,7 +33,7 @@ const SAVE_FAILED = '저장하지 못했어요. 잠시 후 다시 시도해 주�
 const PREDICTION_FAILED = `검진은 저장했어요. ${INDEX_NAME} 계산만 잠깐 안 됐어요. 검진을 다시 저장하면 다시 계산돼요.`
 const PHOTO_FAILED = '결과지를 읽지 못했어요. 다시 올리거나 직접 입력해 주세요.'
 const PHOTO_EMPTY = '결과지에서 수치를 찾지 못했어요. 직접 입력해 주세요.'
-const CHECK_HINT = '결과지와 다르면 고쳐 주세요'
+const CHECK_HINT = '결과지와 같으면 체크, 다르면 고쳐 주세요'
 // 결과지에서 날짜를 못 읽으면 기본값(오늘)이 검진일로 저장되지 않게 고르라고 알림 (#392 CodeRabbit)
 const DATE_UNREAD_HINT = '결과지에서 날짜를 못 읽었어요. 검진 받은 날짜를 골라 주세요'
 const DATE_UNREAD_ERROR = '결과지에서 날짜를 못 읽었어요. 검진 받은 날짜가 맞는지 확인하고 다시 저장해 주세요'
@@ -67,6 +69,7 @@ export default function CheckupPage() {
   const [reading, setReading] = useState(false)
   const [photoMessage, setPhotoMessage] = useState<{ text: string; isError: boolean } | null>(null)
   const [needsCheck, setNeedsCheck] = useState<ReadonlySet<OcrKey>>(new Set())
+  const [askedKeys, setAskedKeys] = useState<ReadonlySet<OcrKey>>(new Set()) // 칸 안에 체크를 보일 칸. 체크해도 남아 있어 되돌릴 수 있음
   const [isDateUnread, setIsDateUnread] = useState(false)
   const [fromPhoto, setFromPhoto] = useState(false)
   const [dateFromPhoto, setDateFromPhoto] = useState(false)
@@ -121,7 +124,9 @@ export default function CheckupPage() {
     if (isDateFilled) newKeys.add('checked_on')
     else if (isDateEmpty && newKeys.size > 0) setIsDateUnread(true)
     // 새로 채운 칸만 확인 표시를 더함. 남겨 둔 칸의 표시는 그대로
-    setNeedsCheck((prev) => new Set([...prev, ...check.filter((key) => newKeys.has(key))]))
+    const newChecks = check.filter((key) => newKeys.has(key))
+    setNeedsCheck((prev) => new Set([...prev, ...newChecks]))
+    setAskedKeys((prev) => new Set([...prev, ...newChecks]))
     if (newKeys.size > 0) setFromPhoto(true)
     const hasEmpty = CHECKUP_FIELDS.some((field) => !current[field.key]?.trim() && filled[field.key] === undefined)
     setPhotoMessage(photoNote(foundCount, newKeys.size, hasEmpty))
@@ -190,14 +195,32 @@ export default function CheckupPage() {
     }
   }
 
-  // 사용자가 고친 칸은 확인 표시를 지움 (#382 현지 리뷰)
-  const clearCheck = (key: OcrKey) =>
-    setNeedsCheck((prev) => {
-      if (!prev.has(key)) return prev
+  const toggleKey = (set: typeof setNeedsCheck, key: OcrKey, isOn: boolean) =>
+    set((prev) => {
+      if (prev.has(key) === isOn) return prev
       const next = new Set(prev)
-      next.delete(key)
+      if (isOn) next.add(key)
+      else next.delete(key)
       return next
     })
+
+  // 사용자가 고친 칸은 확인 표시와 체크를 모두 지움 (#382 현지 리뷰)
+  const clearCheck = (key: OcrKey) => {
+    toggleKey(setNeedsCheck, key, false)
+    toggleKey(setAskedKeys, key, false)
+  }
+
+  const sameCheck = (key: OcrKey, name: string) =>
+    askedKeys.has(key) ? (
+      <Checkbox
+        className="checkup-same"
+        aria-label={`${name} 결과지와 같아요`}
+        checked={!needsCheck.has(key)}
+        onChange={(event) => toggleKey(setNeedsCheck, key, !event.target.checked)}
+      >
+        {null}
+      </Checkbox>
+    ) : undefined
 
   const renderField = (field: CheckupField) => (
     <Input
@@ -213,6 +236,7 @@ export default function CheckupPage() {
       }}
       error={fieldError?.key === field.key ? fieldError.message : undefined}
       hint={needsCheck.has(field.key) ? CHECK_HINT : undefined}
+      trailing={sameCheck(field.key, field.label)}
       className={needsCheck.has(field.key) ? 'checkup-field--check' : undefined}
     />
   )
@@ -281,6 +305,7 @@ export default function CheckupPage() {
           }}
           error={fieldError?.key === 'checked_on' ? fieldError.message : undefined}
           hint={isDateUnread ? DATE_UNREAD_HINT : needsCheck.has('checked_on') ? CHECK_HINT : undefined}
+          trailing={sameCheck('checked_on', '검진 받은 날짜')}
           className={isDateUnread || needsCheck.has('checked_on') ? 'checkup-field--check' : undefined}
         />
 

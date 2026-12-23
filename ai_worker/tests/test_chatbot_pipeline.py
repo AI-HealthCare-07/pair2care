@@ -9,11 +9,17 @@ from typing import Any, ClassVar
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import patch
 
-from ai_worker.chatbot.answer_check import allowed_numbers, forbidden_hits, unknown_number_units, unknown_numbers
+from ai_worker.chatbot.answer_check import (
+    allowed_numbers,
+    forbidden_hits,
+    has_unknown_foreign,
+    unknown_number_units,
+    unknown_numbers,
+)
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, input_hold
 from ai_worker.chatbot.intent import classify_intent
 from ai_worker.chatbot.llm import AnthropicChat, ChatFormatError, ToolCall, Usage, parse_answer
-from ai_worker.chatbot.pipeline import HISTORY_SERVER_ANSWER, answer_facts, answer_question, clean_history
+from ai_worker.chatbot.pipeline import HISTORY_SERVER_ANSWER, _join, answer_facts, answer_question, clean_history
 from ai_worker.chatbot.tool_base import ToolArgs, ToolContext, ToolResult
 from ai_worker.chatbot.tools.daily_action import DailyActionTool
 from ai_worker.tasks.guardrails import format_guardrail_log
@@ -144,6 +150,16 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert result.answer == "meal_record 기본 문장\n분석 중인 1끼는 합계에 안 들어갔어요."
         assert [(check.rule_id, check.detail) for check in result.guardrails] == [("G-CB-OUT-2", ("1", "mg"))]
 
+    def test_source_starts_on_a_new_line(self) -> None:
+        assert _join("남겨 보는 건 어때요? 출처 : 질병관리청") == "남겨 보는 건 어때요?\n출처 : 질병관리청"
+        assert _join("답이에요.", ["출처 : 질병관리청"]) == "답이에요.\n출처 : 질병관리청"
+        assert _join("건강 정보예요.출처 : 질병관리청") == "건강 정보예요.\n출처 : 질병관리청"
+        assert _join("체중이 높아요 (출처: 질병관리청)") == "체중이 높아요 (출처: 질병관리청)"
+
+    def test_out_of_scope_points_to_119(self) -> None:
+        # 증상을 범위 밖으로 잘못 보내도 진료, 119로 이어지게 (12/22 운영 QA, #580 지연)
+        assert FIXED_ANSWERS["out_of_scope"].endswith("몸이 많이 불편하면 119에 연락하거나 진료를 받아 보세요.")
+
     async def test_number_only_in_not_counted_line_is_not_allowed(self) -> None:
         # 답 끝에 붙이는 줄(출처 연도 등)의 숫자는 LLM이 못 봤으니 답에 나오면 막음 (#400 CodeRabbit). "2022년"은 원래 날짜라 안 봄
         source = "질병관리청 국민건강영양조사(2022-2024) 결과로 계산한 참고 정보예요."
@@ -161,6 +177,14 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert result.hold_reason == "answer_check_failed"
         # 로그에 걸린 금지어도 남김 (고정 목록 말이라 건강 값 아님, 12/15)
         assert (result.guardrails[-1].rule_id, result.guardrails[-1].detail) == ("G-CB-OUT-4", ("1", "위험도"))
+
+    async def test_foreign_word_falls_back_to_tool_sentence(self) -> None:
+        # 12/22 운영 "또는 이completed 이완기 90 이상" : 영어가 섞이면 Tool 문장으로 바꾸고, 로그엔 단어 대신 "외국어"만
+        llm = StubLLM([ToolCall("meal_record")], "나트륨은 이completed 1820mg이에요.")
+        result = await self.ask("오늘 나트륨 얼마나 먹었어?", llm)
+        assert result.hold_reason == "answer_check_failed"
+        assert result.answer.startswith("meal_record 기본 문장")
+        assert (result.guardrails[-1].rule_id, result.guardrails[-1].detail) == ("G-CB-OUT-4", ("1", "외국어"))
 
     async def test_index_name_blocked_when_risk_tool_has_no_data(self) -> None:
         # 위험도 Tool이 불렸어도 결과가 없으면(no_data) 위험도 말을 풀어 주지 않음 (#411 CodeRabbit)
@@ -320,6 +344,23 @@ class AnswerCheckTests(TestCase):
         assert forbidden_hits("나트륨 기록은 facts에 없어서 몰라요", ["meal_record"], []) == ["내부 말"]
         assert forbidden_hits("meal_record 기록이 없어요", ["meal_record"], []) == ["내부 말"]
         assert forbidden_hits("혈압은 128/82mmHg, 나트륨은 844mg, 520kcal예요", ["meal_record"], []) == []
+
+    def test_unknown_foreign(self) -> None:
+        facts = [{"foods": [{"name": "BBQ치킨"}], "partner": "Minji"}]
+        assert has_unknown_foreign("또는 이completed 이완기 90 이상", facts, "혈압 높으면 병원 가야 해?")
+        assert has_unknown_foreign("혈압이 高い 편이에요", facts, "혈압 어때?")
+        # 단위, facts에 있는 이름, 질문에 쓴 말은 그대로 통과
+        assert not has_unknown_foreign("128/82mmHg, 126mg/dL, 520kcal, HbA1c 6.5%, BMI", facts, "기준 알려 줘")
+        assert not has_unknown_foreign("혈압은 140/90 mm Hg예요", facts, "기준 알려 줘")
+        assert not has_unknown_foreign("bbq치킨을 minji님과 드셨어요", facts, "뭐 먹었어?")
+        assert not has_unknown_foreign("DASH 식단은 기록에 없어요", facts, "dash 식단 먹었어?")
+        # 한자와 가나가 붙은 질문에서 한자만 답에 써도 통과 (#593 CodeRabbit)
+        assert not has_unknown_foreign("高血圧은 관리가 필요해요", facts, "高血圧が心配")
+
+    def test_unknown_foreign_covers_other_scripts(self) -> None:
+        for word in ("sí", "εντάξει", "хорошо", "علم", "ठीक", "สวัสดี", "Ｈｅｌｌｏ"):
+            with self.subTest(word=word):
+                assert has_unknown_foreign(f"혈압은 {word} 정상이에요", [], "혈압 어때?")
 
     def test_index_name_allowed_when_risk_and_daily_action_together(self) -> None:
         # 두 Tool을 같이 부르면 금지어가 합쳐짐 → daily_action 금지어에 화면 이름이 있으면 정상 답도 막힘 (#411 CodeRabbit)

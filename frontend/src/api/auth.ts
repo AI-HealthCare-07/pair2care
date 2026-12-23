@@ -4,7 +4,7 @@
 import { apiFetch, setAccessToken, toApiError } from './client'
 
 /** 서버 config.TERMS_VERSION과 같아야 함 (다르면 400 "필수 약관에 모두 동의해 주세요.") */
-export const TERMS_VERSION = 'v1.1'
+export const TERMS_VERSION = 'v1.2'
 
 export type Gender = 'MALE' | 'FEMALE'
 // 필수 3종(이용약관 · 개인정보 · 민감정보) + 선택 MODEL_IMPROVEMENT(모델 개선에 데이터 활용) (api.md 2-1)
@@ -62,6 +62,16 @@ export async function login(email: string, password: string): Promise<LoginResul
   const data = await postJson<LoginResult>('/auth/login', { email, password })
   setAccessToken(data.access_token)
   return data
+}
+
+/** 비밀번호 찾기 1 (api.md 2-7): 가입된 이메일이면 메일로 6자리 번호가 감. 가입 여부는 알려 주지 않음. 1분에 한 번, 넘으면 429 */
+export async function requestPasswordReset(email: string): Promise<void> {
+  await postJson('/auth/password-reset', { email })
+}
+
+/** 비밀번호 찾기 2 (api.md 2-7): 번호가 틀리면 403, 만료는 410, 5번 틀리면 429 */
+export async function confirmPasswordReset(email: string, code: string, newPassword: string): Promise<void> {
+  await postJson('/auth/password-reset/confirm', { email, code, new_password: newPassword })
 }
 
 /** 로그아웃 (api.md 2-4): 로그인 없이 항상 204, 서버가 refresh 쿠키를 지움. pushEndpoint를 주면 이 기기 푸시 구독도 지움 */

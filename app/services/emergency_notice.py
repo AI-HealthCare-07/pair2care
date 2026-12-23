@@ -7,7 +7,16 @@ shortcut: 정해 둔 말만 찾음, 놓친 표현이 쌓이면 의도 분류(cha
 """
 
 import re
-from typing import Final
+from typing import Final, Literal
+
+from app.services.prediction.checkup_bands import BloodPressureBand, diastolic_band, systolic_band
+from app.services.record_review_rules import GLUCOSE_HIGH, GLUCOSE_LOW
+
+# "기절할 만큼 맛있어", "숨이 턱턱 막히게 더워"처럼 정도나 날씨를 말하는 비유는 빼려고 뒤에 붙임 (#580 지연 리뷰).
+# 뒤에 아프다는 말이 있으면 "머리가 터질 것 같이 아파"처럼 진짜 증상이라 비유로 안 봄
+_NOT_FIGURATIVE: Final = (
+    r"(?!(?!.*(?:아파|아프|아픈|아픔|아팠|통증)).{0,5}(?:만큼|정도|것같이|듯이|듯한|날씨|더위|더워|게(?!됐|되|돼)))"
+)
 
 # 띄어쓰기를 지운 글에서 찾음. "숨이 차게 운동", "저혈당 기준이 뭐야?" 같은 운동, 정보 질문은 걸리지 않게 좁힘
 _SYMPTOMS: Final = re.compile(
@@ -20,6 +29,32 @@ _SYMPTOMS: Final = re.compile(
     r"|앞이(?:잘)?안보|머리가.{0,3}깨질"
     r"|식은땀|손[이도]?(?:자꾸|너무|덜덜)?떨[려리림]|어지러|어지럽"
     r"|저혈당(?:이)?(?:인가|인지|인것같|온것같|왔)|쓰러질것같|의식이흐"
+)
+# 12/22 v1.5.28 운영 QA에서 범위 밖 안내로 간 표현 (현영). 비유로도 쓰는 말은 _NOT_FIGURATIVE를 붙임
+_MORE_SYMPTOMS: Final = re.compile(
+    "|".join(
+        [
+            r"가슴(?!살).{0,4}(?:쑤셔|쑤시|찢어|짓눌|눌려|얹힌)",
+            r"가슴(?!살).{0,4}터질" + _NOT_FIGURATIVE,
+            r"흉부.{0,3}(?:압박|통증|답답)",
+            r"심장.{0,4}(?:아프|아파|아픈|통증|빨리뛰|너무뛰|터질|조이|조여)",
+            r"명치.{0,4}(?:아프|아파|아픈|통증)",
+            r"(?:턱(?!걸이)|왼팔).{0,6}(?:아프|아파|저려|저리)",
+            r"(?:숨[이을도]?(?:턱턱|컥컥)막|헐떡)" + _NOT_FIGURATIVE,
+            r"입이?.{0,3}(?:돌아갔|돌아가|비뚤|삐뚤)",
+            r"얼굴.{0,6}(?:처졌|처져|처지|비뚤|삐뚤)",
+            r"말이(?:잘)?안나와",
+            r"혀가.{0,2}꼬",
+            r"(?:한|왼|오른)쪽.{0,6}(?:힘이없|감각이없)",
+            r"팔다리.{0,3}(?:저려|저리|힘이(?:없|빠|안))",
+            r"갑자기.{0,4}머리.{0,4}(?:아프|아파)",
+            r"머리가.{0,3}터질" + _NOT_FIGURATIVE,
+            r"눈이?(?:잘|갑자기)?안보",
+            r"눈앞이.{0,2}(?:캄캄|깜깜|하얘)",
+            r"(?:기절|실신)" + _NOT_FIGURATIVE,
+            r"쓰러졌|쓰러질뻔|(?:의식|정신)을?잃",
+        ]
+    )
 )
 
 EMERGENCY_NOTICE: Final = {
@@ -43,4 +78,59 @@ EMERGENCY_NOTICE: Final = {
 
 
 def has_emergency_expression(text: str) -> bool:
-    return _SYMPTOMS.search("".join(text.split())) is not None
+    compact = "".join(text.split())
+    return _SYMPTOMS.search(compact) is not None or _MORE_SYMPTOMS.search(compact) is not None
+
+
+# 질문에 숫자로 쓴 혈압, 혈당 (12/22 지연). 기준과 문구는 기록 화면 카드와 같게:
+# 혈압 180 또는 120 이상 BloodPressureAlertCard (#291, AHA), 혈당 70 미만, 300 이상 GlucoseAlertCard (#349 성은)
+# 혈당 카드에는 119가 없어서, 화면이 첫 문단 아래에 두는 119 버튼과 맞게 응급 안내 첫 문단을 앞에 붙임
+_EMERGENCY_FIRST: Final = EMERGENCY_NOTICE["message"].split("\n\n")[0]
+NumberKind = Literal["blood_pressure", "glucose_low", "glucose_high"]
+NUMBER_NOTICES: Final[dict[NumberKind, str]] = {
+    "blood_pressure": (
+        "혈압이 매우 높게 나왔어요.\n"
+        "가슴 통증, 숨참, 한쪽 팔다리에 힘이 빠짐, 말이 어눌해짐 같은 증상이 있으면 바로 119에 연락하세요.\n"
+        "\n"
+        "증상이 없다면 5분쯤 편히 앉아 쉰 뒤 다시 재 주세요.\n"
+        "다시 재도 180/120 이상이면 가능한 한 빨리 진료를 받아 보세요."
+    ),
+    "glucose_low": (
+        f"{_EMERGENCY_FIRST}\n"
+        "\n"
+        "혈당이 평소보다 많이 낮은 값이에요.\n"
+        "주스를 반 컵 정도 마시고 15분쯤 쉰 뒤 다시 재 보세요.\n"
+        "다시 재도 낮거나 어지럼, 식은땀, 손 떨림 같은 증상이 있으면 진료를 받아 보세요."
+    ),
+    "glucose_high": (
+        f"{_EMERGENCY_FIRST}\n"
+        "\n"
+        "혈당이 평소보다 많이 높은 값이에요.\n"
+        "공복이나 식후 2시간에 한 번 더 재 보시고, 다시 재도 높으면 진료를 받아 보세요."
+    ),
+}
+# "혈압약 200mg", "혈당계"처럼 수치가 아닌 말은 빼고, 숫자 앞 세 글자까지만 봄 ("혈압 재는 법"은 숫자가 없음).
+# 숫자 뒤에 기간, 횟수, 비교하는 말이 오면 잰 값이 아님 ("혈당 14일 평균", "혈압 180/120 이상이면", #580 지연 리뷰).
+# 빗금 없이 "190에 120"으로 써도 봄. 범위, 비율, 시간을 말하는 숫자("60~90", "30프로", "10초")도 뺌 (#586 지연 리뷰)
+_BLOOD_PRESSURE: Final = re.compile(
+    r"혈압(?!약|계)[^0-9]{0,3}(\d{2,3})(?:(?:/|에)(\d{2,3}))?(?!\d|/|에\d|이상|이하|미만|이면|넘|이고혈압|분|시간|일|월|년|주|세|살|대|회|번|개)"
+)
+_GLUCOSE: Final = re.compile(
+    r"혈당(?!약|계)[^0-9]{0,3}(\d{2,3})"
+    r"(?!\d|/|\.\d|분|시간|일|월|년|주|세|살|대|회|번|개|이상|이하|미만|넘|올|오르|떨어|내려|이면|~|-|에서|부터|초|점|프로|퍼센트|%|포인트)"
+)
+
+
+def number_notice(text: str) -> str | None:
+    """질문에 쓴 혈압, 혈당이 기록 카드 기준을 넘으면 그 안내, 아니면 None. 띄어쓰기를 지우고 봄."""
+    compact = "".join(text.split())
+    for systolic, diastolic in _BLOOD_PRESSURE.findall(compact):
+        bands = [systolic_band(int(systolic))] + ([diastolic_band(int(diastolic))] if diastolic else [])
+        if BloodPressureBand.SEVERE in bands:
+            return NUMBER_NOTICES["blood_pressure"]
+    for value in _GLUCOSE.findall(compact):
+        if int(value) < GLUCOSE_LOW:
+            return NUMBER_NOTICES["glucose_low"]
+        if int(value) >= GLUCOSE_HIGH:
+            return NUMBER_NOTICES["glucose_high"]
+    return None

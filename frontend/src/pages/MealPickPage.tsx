@@ -9,7 +9,8 @@ import { MealApiError, type MealDetail, type Portion } from '../api/meals'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import CandidateCard from '../components/meal/CandidateCard'
-import FoodSearch from '../components/meal/FoodSearch'
+import DeleteMealButton from '../components/meal/DeleteMealButton'
+import FoodSearch, { FoodSearchButton } from '../components/meal/FoodSearch'
 import MealPhoto from '../components/meal/MealPhoto'
 import { retryMessage, retryState } from '../components/meal/mealRetry'
 import MedicalNotice from '../components/common/MedicalNotice'
@@ -222,7 +223,18 @@ export default function MealPickPage() {
         {meal.status === 'COMPLETED' && (
           <>
             <h2 className="meal-section">사진과 가장 비슷한 음식을 골라 주세요</h2>
-            <p className="meal-section__desc">AI가 고른 후보예요. 가능성 높은 순서예요. 맞는 걸 눌러 주세요.</p>
+            {/* 27가지 = 분류 모델이 아는 음식 수 (api.md 10장). 모델에 음식을 더하면 같이 고침 */}
+            <p className="meal-section__desc">
+              AI가 고른 후보예요. 가능성 높은 순서예요.
+              <br />
+              AI는 27가지 음식을 알아봐요.
+              {!searchMissing && (
+                <>
+                  <br />
+                  맞는 게 없으면 직접 검색해 주세요.
+                </>
+              )}
+            </p>
           </>
         )}
 
@@ -268,9 +280,11 @@ export default function MealPickPage() {
               {searchMissingText(candidates.length)}
             </p>
           ) : (
-            <button type="button" className="meal-link" onClick={() => setSearching(true)}>
-              {retry === 'PICKED' ? '다른 음식 고르기' : meal.status === 'FAILED' ? '직접 고르기' : '목록에 없어요 → 직접 검색하기'}
-            </button>
+            <FoodSearchButton
+              lead={meal.status === 'FAILED' ? undefined : '찾는 음식이 없나요?'}
+              label={retry === 'PICKED' ? '다른 음식 고르기' : meal.status === 'FAILED' ? '직접 고르기' : '직접 검색하기'}
+              onClick={() => setSearching(true)}
+            />
           ))}
 
         {/* 인분 + 저장 */}
@@ -303,6 +317,7 @@ export default function MealPickPage() {
         )}
 
         <MedicalNotice />
+        <DeleteMealButton mealId={mealId} disabled={busy} />
       </div>
     </div>
   )

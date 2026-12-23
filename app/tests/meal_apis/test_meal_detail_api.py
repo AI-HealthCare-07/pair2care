@@ -1,4 +1,4 @@
-"""10장 식단 상세·음식 고르기 API (api.md 10-4·10-5, 피드백 10-9)."""
+"""10장 식단 상세·음식 고르기·지우기 API (api.md 10-4·10-5·10-7, 피드백 10-9)."""
 
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -12,6 +12,7 @@ from tortoise.contrib.test import TestCase
 from app.core import default_logger
 from app.main import app
 from app.models.foods import Food
+from app.models.meal_labels import MealLabel
 from app.models.meals import Meal, MealStatus
 from app.models.users import User
 from app.repositories.meal_repository import MealRepository
@@ -62,7 +63,7 @@ class TestMealDetailAPI(TestCase):
     # ---------- 소유자 확인 (라우터 의존성) ----------
 
     async def test_other_users_or_missing_meal_is_404(self) -> None:
-        """남의 식단·없는 식단은 GET·PATCH 모두 404, PATCH해도 남의 식단은 그대로."""
+        """남의 식단·없는 식단은 GET·PATCH·DELETE 모두 404, PATCH나 DELETE해도 남의 식단은 그대로."""
         async with new_client() as owner_client:
             owner = await self.login(owner_client, "meal-owner@example.com")
         food = await self.make_food()
@@ -74,11 +75,49 @@ class TestMealDetailAPI(TestCase):
             for meal_id in (others_meal.id, others_meal.id + 1000):
                 get_response = await client.get(f"{URL}/{meal_id}")
                 patch_response = await client.patch(f"{URL}/{meal_id}", json={"food_id": food.id, "portion": 1.5})
-                for response in (get_response, patch_response):
+                delete_response = await client.delete(f"{URL}/{meal_id}")
+                for response in (get_response, patch_response, delete_response):
                     assert response.status_code == status.HTTP_404_NOT_FOUND
                     assert response.json() == {"detail": MEAL_NOT_FOUND}
 
         assert await Meal.get(id=others_meal.id).values() == before
+
+    # ---------- 10-7 지우기 ----------
+
+    async def test_delete_removes_meal_label_photo_and_daily_total(self) -> None:
+        """분석 중이든 음식을 골랐든 204. 라벨과 사진도 지우고, 다른 기록은 남음. 다시 지우면 404."""
+        async with new_client() as client:
+            user = await self.login(client, "meal-delete@example.com")
+            food = await self.make_food()
+            chosen = await self.make_meal(user, food=food, portion=1, nutrients={"kcal": 126.0})
+            await MealLabel.create(meal=chosen, name="육개장", food=food)
+            analyzing = await self.make_meal(
+                user, status=MealStatus.PROCESSING, image_url=f"meals/{user.id}/{'b' * 32}.jpg"
+            )
+            kept = await self.make_meal(user, image_url=f"meals/{user.id}/{'c' * 32}.jpg")
+
+            with patch("app.services.meals.meal_storage.delete") as delete_photo:
+                for meal in (chosen, analyzing):
+                    response = await client.delete(f"{URL}/{meal.id}")
+                    assert response.status_code == status.HTTP_204_NO_CONTENT
+                again = await client.delete(f"{URL}/{chosen.id}")
+
+            day = (await client.get(URL, params={"date": "2026-11-19"})).json()
+
+        assert again.status_code == status.HTTP_404_NOT_FOUND
+        assert [call.args[0] for call in delete_photo.call_args_list] == [chosen.image_url, analyzing.image_url]
+        assert [item["id"] for item in day["items"]] == [kept.id]
+        assert day["daily_total"]["kcal"] == 0
+        assert not await MealLabel.exists()
+
+    async def test_delete_succeeds_even_if_photo_cleanup_fails(self) -> None:
+        async with new_client() as client:
+            user = await self.login(client, "meal-delete-photo@example.com")
+            meal = await self.make_meal(user)
+            with patch("app.services.meals.meal_storage.delete", side_effect=RuntimeError("R2")):
+                response = await client.delete(f"{URL}/{meal.id}")
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert not await Meal.exists(id=meal.id)
 
     # ---------- 10-4 고르기 전 ----------
 

@@ -57,6 +57,7 @@ INACTIVE_USER_DETAIL: Final = "Authenticate Failed."  # get_request_user와 같�
 
 UPLOADING_KEY_PREFIX: Final = "meal_uploading:"  # Redis 키 meal_uploading:<user_id>, 올리는 중인 요청마다 하나
 UPLOADING_STALE_SECONDS: Final = 10 * 60  # 서버가 꺼져 못 지운 표시는 이 시간 뒤 무시
+UPLOADING_REFRESH_SECONDS: Final = 60  # 올리는 동안 이 간격으로 표시를 새로 써서 오래 걸려도 무시되지 않게
 
 # 저장소 오류 : 로컬은 OSError, R2는 boto 오류. 설정 오류(MealStorageConfigError)는 잡지 않음 → 500
 STORAGE_ERRORS: Final = (OSError, BotoCoreError, ClientError)
@@ -164,23 +165,64 @@ async def delete_quietly(key: str) -> None:
         logger.warning("식단 사진 정리 실패: %s", type(error).__name__)
 
 
+async def _store(user_id: int, image: PrecheckedImage) -> str:
+    """사진 저장. 취소해도 저장 스레드는 못 멈춤 → 끝날 때까지 기다린 뒤 취소 (그동안 mark_uploading이 표시를 새로 씀)."""
+    storing = asyncio.create_task(run_in_threadpool(meal_storage.put, user_id, image.image_bytes, image.extension))
+    cancelled: asyncio.CancelledError | None = None
+    while not storing.done():
+        try:
+            await asyncio.wait([storing])
+        except asyncio.CancelledError as error:
+            cancelled = error
+    if cancelled is not None:
+        if not storing.cancelled() and (failure := storing.exception()) is not None:
+            logger.warning("취소된 식단 사진 저장 실패: %s", type(failure).__name__)
+        raise cancelled
+    return storing.result()
+
+
+async def _write_mark(key: str, upload_id: str) -> None:
+    async with redis_client() as redis:
+        await redis.zadd(key, {upload_id: time.time()})
+        await redis.expire(key, UPLOADING_STALE_SECONDS)
+
+
+async def _keep_mark(key: str, upload_id: str) -> None:
+    """올리는 동안 표시를 새로 씀. 한 번 실패해도 다음 차례에 다시 (Redis가 새로 떠서 표시가 사라져도 되살아남)."""
+    while True:
+        await asyncio.sleep(UPLOADING_REFRESH_SECONDS)
+        try:
+            async with asyncio.timeout(UPLOADING_REFRESH_SECONDS):
+                await _write_mark(key, upload_id)
+        except (RedisError, TimeoutError) as error:
+            logger.warning("식단 사진 업로드 표시 갱신 실패: %s", type(error).__name__)
+
+
 @asynccontextmanager
 async def mark_uploading(user_id: int) -> AsyncIterator[None]:
     """사진을 올리는 동안 Redis에 표시. 계정 삭제가 이 표시가 없어질 때까지 완료 처리를 미룸 (api.md 14-6)."""
     key, upload_id = f"{UPLOADING_KEY_PREFIX}{user_id}", uuid4().hex
     try:
-        async with redis_client() as redis:
-            await redis.zadd(key, {upload_id: time.time()})
-            await redis.expire(key, UPLOADING_STALE_SECONDS)
+        await _write_mark(key, upload_id)
     except RedisError as error:
         logger.warning("식단 사진 업로드 표시 실패: %s", type(error).__name__)
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=STORAGE_FAILED_DETAIL) from error
+    keeper = asyncio.create_task(_keep_mark(key, upload_id))
+    is_cancelled = False
     try:
         yield
+    except asyncio.CancelledError:
+        is_cancelled = True
+        raise
     finally:
+        keeper.cancel()
+        await asyncio.wait([keeper])  # 지운 뒤에 다시 쓰지 않게 끝난 것을 보고 지움
         try:
-            async with redis_client() as redis:
-                await redis.zrem(key, upload_id)
+            # 저장은 _store가 끝까지 기다리지만, 서버 종료로 그 기다림까지 끊길 때를 대비해 취소되면 표시를 남김
+            # → UPLOADING_STALE_SECONDS 동안 삭제 완료를 미룸
+            if not is_cancelled:
+                async with redis_client() as redis:
+                    await redis.zrem(key, upload_id)
         except RedisError as error:  # 못 지워도 UPLOADING_STALE_SECONDS 뒤에는 안 셈
             logger.warning("식단 사진 업로드 표시 지우기 실패: %s", type(error).__name__)
 
@@ -241,9 +283,7 @@ class MealUploadService:
                 if isinstance(prechecked, str):
                     raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=prechecked)
                 try:
-                    return await run_in_threadpool(
-                        meal_storage.put, user_id, prechecked.image_bytes, prechecked.extension
-                    )
+                    return await _store(user_id, prechecked)
                 except STORAGE_ERRORS as error:
                     logger.warning("식단 사진 저장 실패: %s", type(error).__name__)
                     raise HTTPException(

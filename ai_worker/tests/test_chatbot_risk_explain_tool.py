@@ -4,7 +4,9 @@
 """
 
 import json
+import re
 from datetime import date, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest import IsolatedAsyncioTestCase
@@ -15,12 +17,21 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from ai_worker.chatbot.tool_base import ToolContext, ToolResult
-from ai_worker.chatbot.tools.risk_explain import RiskExplainArgs, RiskExplainTool, disease_facts
+from ai_worker.chatbot.tools.risk_explain import (
+    GENERAL_INFO,
+    GENERAL_INFO_NOTICE,
+    RiskExplainArgs,
+    RiskExplainResult,
+    RiskExplainTool,
+    disease_facts,
+    general_info,
+)
 from app.services.prediction.display_text import (
     CHECKUP_ADVICE,
     HIGH_MESSAGE_WITH_NORMAL_CHECKUP,
     KNHANES_SOURCE_NOTICE,
     LEVEL_MESSAGE,
+    LOW_BUT_OLDER_NOTE,
     NO_DATA_TEXT,
     changed_input_text,
 )
@@ -86,6 +97,89 @@ def test_smoking_factor_follows_the_row_model_version() -> None:
     new = disease_facts("DIABETES", detail(51, factors=smoking, model_version="diabetes_risk:v3"), None, None)
     assert old["factors"][0]["text"] == "지금 일반담배를 피우지 않아요"
     assert new["factors"][0]["text"] == "지금 담배(궐련형 전자담배 포함)를 피우지 않아요"
+
+
+def test_smoking_reason_for_diabetes_is_kdca_general_info() -> None:
+    # "담배가 왜 당뇨지수를 올려?"에 "직접 올린다고 말하기 어려워요"로 시작하던 문제 (12/21 팀장님 확인)
+    # → 요인 줄에 질병관리청 흡연 페이지 원문 한 줄을 일반 건강정보로 같이 넘김
+    smoking = [{"feature": "smoking_current", "direction": "UP", "years": 1}]
+    (line,) = disease_facts("DIABETES", detail(51, factors=smoking, model_version="diabetes_risk:v3"), None, None)[
+        "factors"
+    ]
+    assert "당뇨병 발생 위험을 높입니다" in line["general_info"]
+    assert line["general_info_source"] == "질병관리청 국가건강정보포털 흡연"
+
+
+def test_general_info_texts_have_no_numbers() -> None:
+    # 숫자 대조(OUT-2)는 그 턴 facts의 숫자를 모두 허용함. 근거 문장에 "3.5배" 같은 집단 통계 숫자가 있으면
+    # LLM이 그 숫자를 개인 수치처럼 써도 통과함 (#566 CodeRabbit) → 근거 문장은 숫자 없는 원문만 씀.
+    # 당뇨 가족력은 같은 페이지 유전적 요인 칸의 숫자 없는 문장으로 (우리 모델 오즈비 1.4~1.6배와 "3.5배"가 달라 오해도 막음)
+    for item in GENERAL_INFO.values():
+        assert not any(char.isdigit() for char in item["text"]), item["id"]
+
+
+def test_general_info_notice_has_no_forbidden_words() -> None:
+    # 대체 답변 안내 문장도 공통 금지어, 위험도 Tool 금지어("확률", "걸릴", "위험도"), "때문"을 쓰지 않음
+    for word in (*COMMON_FORBIDDEN, *RiskExplainTool.forbidden_phrases, "때문"):
+        assert word not in GENERAL_INFO_NOTICE
+
+
+def answer_prompt_line(word: str) -> str:
+    prompt = (Path(__file__).parents[1] / "prompts" / "chatbot_answer.txt").read_text(encoding="utf-8")
+    (line,) = [line for line in prompt.splitlines() if word in line]
+    return line
+
+
+def test_answer_prompt_keeps_age_words_for_health_age_only() -> None:
+    # "혈당 관리 지수는 50대 수준"처럼 관리 지수를 나이로 말하던 문제 (12/22)
+    line = answer_prompt_line("[health_age_compare]")
+    assert "건강 나이에만 쓰는 말" in line
+    assert "관리 지수가 몇 살이냐고 물어도" in line
+    # 예시에 실제 값을 넣으면 Haiku가 facts 대신 예시를 베껴도 알 수 없음
+    assert re.search(r"\d", line) is None
+    assert not any(label in line for label in ("낮음", "주의", "높음"))
+
+
+def test_answer_prompt_does_not_name_whose_record() -> None:
+    # "제 기록", "제 점수"는 챗봇 자기 것처럼 들림 → 누구 것인지 빼고 말함 (#576 팀장님)
+    assert "누구 것인지 빼고" in answer_prompt_line('"회원님"')
+    # 프롬프트에 "내 점수"가 있으면 "제 점수를 올렸다고 단정할 수 없어요"로 따라 씀 (12/22 비교)
+    assert "내 점수" not in answer_prompt_line("factors의 general_info는")
+
+
+def test_answer_prompt_uses_health_age_note() -> None:
+    # "두 결과를 원인과 결과로 잇지 마" 규칙이 있어서, 이유 문장은 그대로 말해도 된다고 따로 적음 (12/22)
+    assert "그대로 말해" in answer_prompt_line("health_age_note")
+
+
+def test_general_info_by_factor_group() -> None:
+    # 당뇨 음주: 음주, 당뇨병 페이지에는 없고 "당뇨병전단계" 글에 있음. 근거가 없을 때는 챗봇이
+    # "질병관리청 일반 건강정보는 제공되지 않아서"라고 틀리게 말했음 (12/22 운영 확인)
+    alcohol = general_info("DIABETES", "alcohol_frequency")
+    assert alcohol is not None and "음주는 특히 유의할 당뇨병의 위험요소입니다" in alcohol["text"]
+    assert general_info("DIABETES", "alcohol_amount") == alcohol
+    # 음주는 횟수와 양이 같은 문장, 가족력은 누구 것이든 같은 문장
+    assert general_info("HYPERTENSION", "alcohol_amount") == general_info("HYPERTENSION", "alcohol_frequency")
+    assert general_info("HYPERTENSION", "mother_hypertension_history") == general_info(
+        "HYPERTENSION", "sibling_hypertension_history"
+    )
+    # 고혈압 흡연은 위험요인 목록과 "직접 원인 근거는 제한적" 문장을 같이 (모델도 오즈비 구간이 1을 걸침)
+    smoking = general_info("HYPERTENSION", "smoking_current")
+    assert smoking is not None and "근거는 제한적" in smoking["text"]
+
+
+def test_general_info_file_is_kdca_and_has_no_blocked_words() -> None:
+    # 출처는 질병관리청 국가건강정보포털만. 원문에 답 검사 금지어가 있으면 LLM이 옮겨 쓰다 막힘 (OUT-4)
+    # 흡연 페이지의 "2형 당뇨병 위험도가 30~40% 증가" 문장은 "위험도" 때문에 안 씀 (12/14 이름 결정)
+    blocked = (*COMMON_FORBIDDEN, *RiskExplainTool.forbidden_phrases)
+    for item_id, item in GENERAL_INFO.items():
+        disease, group = item_id.split(".")
+        assert disease in ("DIABETES", "HYPERTENSION")
+        assert group in ("bmi", "family_history", "smoking_current", "alcohol")
+        assert item["url"].startswith("https://health.kdca.go.kr/healthinfo/")
+        assert item["title"].startswith("질병관리청 국가건강정보포털")
+        for word in blocked:
+            assert word not in item["text"], (item_id, word)
 
 
 class RiskExplainToolTests(IsolatedAsyncioTestCase):
@@ -164,13 +258,31 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         self.assertEqual((item["level"], item["level_label"]), ("CAUTION", "주의"))
         self.assertEqual(item["level_message"], "생활습관을 조금씩 바꿔 보면 좋아요")
         self.assertEqual((item["health_age"], item["health_age_compare"]), ("50대 수준", "실제 나이보다 높게 나왔어요"))
-        # 요인은 화면처럼 최대 3개, years가 없으면 구간 없이 문장만
+        # 요인은 화면처럼 최대 3개, years가 없으면 구간 없이 문장만.
+        # 요인마다 질병관리청 일반 건강정보(general_info)와 출처 이름(general_info_source)
+        bmi, family = general_info("DIABETES", "bmi"), general_info("DIABETES", "father_diabetes_history")
+        alcohol = general_info("DIABETES", "alcohol_frequency")
+        assert bmi is not None and family is not None and alcohol is not None
         self.assertEqual(
             item["factors"],
             [
-                {"text": "체중(BMI)이 같은 성별 평균보다 높아요", "years": "+5~9살"},
-                {"text": "아버지 가족력이 있어요", "years": "+5~9살"},
-                {"text": "술 마시는 횟수가 평균보다 적어요"},
+                {
+                    "text": "체중(BMI)이 같은 성별 평균보다 높아요",
+                    "years": "+5~9살",
+                    "general_info": bmi["text"],
+                    "general_info_source": bmi["title"],
+                },
+                {
+                    "text": "아버지 가족력이 있어요",
+                    "years": "+5~9살",
+                    "general_info": family["text"],
+                    "general_info_source": family["title"],
+                },
+                {
+                    "text": "술 마시는 횟수가 평균보다 적어요",
+                    "general_info": alcohol["text"],
+                    "general_info_source": alcohol["title"],
+                },
             ],
         )
         for key in ("change", "change_text", "checkup_lines", "checkup_advice"):
@@ -322,7 +434,84 @@ class RiskExplainToolTests(IsolatedAsyncioTestCase):
         self.assertIn("체중(BMI)이 같은 성별 평균보다 높아요 (건강 나이 +5~9살).", text)
         self.assertIn("아버지 가족력이 있어요 (건강 나이 +5~9살).", text)
         self.assertIn("술 마시는 횟수가 평균보다 적어요.", text)  # 구간이 없는 요인은 문장만
+        # "왜" 질문에 대체 답변이 나가도 이유가 빠지지 않게 일반 건강정보와 출처를 요인 줄 뒤에 (12/21)
+        bmi = general_info("DIABETES", "bmi")
+        assert bmi is not None
+        self.assertIn(f"{bmi['text']} (출처: {bmi['title']})", text)
         self.assertNotIn("담배", text)  # 요인은 화면처럼 3개까지 (FACTOR_LIMIT), 4번째 흡연은 안 나옴
+        # 대체 답변은 프롬프트를 안 거침 → "내 점수 원인 아님" 안내를 끝 문장 바로 앞에 한 번 (#566 CodeRabbit, 팀장님 리뷰)
+        self.assertTrue(text.endswith(f"{GENERAL_INFO_NOTICE}\n자세한 내용은 결과 화면에서 볼 수 있어요."))
+        self.assertEqual(text.count(GENERAL_INFO_NOTICE), 1)
+
+    async def test_low_index_with_older_health_age_explains_why(self) -> None:
+        # "낮음인데 건강 나이는 왜 50대야?"에 답할 이유가 facts에 없었음 (12/22) → 화면 카드와 같은 한 줄 (#590)
+        body = latest(predictions=[model_row("DIABETES", 51, "LOW"), model_row("HYPERTENSION", 52)])
+        result = await self.run_tool(body, {51: detail(51, "LOW"), 52: detail(52)})
+        hypertension, diabetes = result.facts["diseases"]
+        self.assertEqual(diabetes["health_age_note"], LOW_BUT_OLDER_NOTE)
+        self.assertNotIn("health_age_note", hypertension)  # 주의 단계는 건강 나이가 높아도 안 넣음
+        text = RiskExplainTool().fallback_text(result)
+        self.assertIn(f"실제 나이보다 높게 나왔어요.\n{LOW_BUT_OLDER_NOTE}.\n", text)
+        self.assertEqual(text.count(LOW_BUT_OLDER_NOTE), 1)
+
+    async def test_general_info_notice_after_last_kdca_line_for_both_diseases(self) -> None:
+        # 두 질환 다 붙으면 안내가 첫 질환 뒤에 있어서 둘째 질환 문장을 덮지 못했음 (#566 팀장님 리뷰) → 모든 질병관리청 문장 뒤에 한 번
+        result = await self.run_tool(latest(), {51: detail(51), 52: detail(52)})
+        text = RiskExplainTool().fallback_text(result)
+        self.assertEqual(text.count(GENERAL_INFO_NOTICE), 1)
+        last_source = text.rfind("(출처: ")
+        self.assertNotEqual(last_source, -1)
+        self.assertGreater(text.index(GENERAL_INFO_NOTICE), last_source)
+        # 두 질환 출처가 각각 나와야 "두 질환을 다 덮는다"가 확인됨 (#566 CodeRabbit)
+        for disease in ("HYPERTENSION", "DIABETES"):
+            info = general_info(disease, "bmi")
+            assert info is not None
+            self.assertIn(f"(출처: {info['title']})", text)
+
+    async def test_fallback_general_info_only_for_up_factors(self) -> None:
+        # "담배를 피우지 않아요" 뒤에 "당뇨병 발생 위험을 높입니다"가 붙던 것 (#566 팀장님 리뷰) → 대체 답변은 올린(UP) 요인에만
+        smoking = [{"feature": "smoking_current", "direction": "DOWN", "years": -1}]
+        body = detail(51, factors=smoking, model_version="diabetes_risk:v3")
+        result = await self.run_tool(latest(), {51: body}, disease="DIABETES")
+        text = RiskExplainTool().fallback_text(result)
+        self.assertIn("지금 담배(궐련형 전자담배 포함)를 피우지 않아요", text)
+        self.assertNotIn("출처:", text)
+        self.assertNotIn(GENERAL_INFO_NOTICE, text)
+        # LLM에 넘기는 facts는 고치기 전과 같음: 일반 건강정보는 그대로, 방향은 facts 밖(RiskExplainResult)에만.
+        # 방향을 facts에 넣었더니 Haiku가 "(UP)", "담배를 끊고 계신"처럼 facts에 없는 말을 했음 (12/22 비교)
+        (line,) = result.facts["diseases"][0]["factors"]
+        self.assertNotIn("direction", line)
+        self.assertIn("general_info", line)
+        assert isinstance(result, RiskExplainResult)
+        self.assertEqual(result.factor_directions, (("DOWN",),))
+
+    async def test_fallback_without_directions_adds_no_general_info(self) -> None:
+        # 방향을 모르는 ToolResult(공통 틀이 다시 만든 경우 등)면 일반 건강정보를 안 붙임: 낮춘 요인에 잘못 붙지 않게
+        result = await self.run_tool(latest(), {51: detail(51)}, disease="DIABETES")
+        plain = ToolResult(result.tool, result.status, result.facts, result.reason)
+        text = RiskExplainTool().fallback_text(plain)
+        self.assertNotIn("출처:", text)
+        self.assertNotIn(GENERAL_INFO_NOTICE, text)
+
+    async def test_fallback_same_kdca_sentence_only_once(self) -> None:
+        # 고혈압 체중, 흡연이 같은 "주요 위험요인으로는 ~" 문장을 두 번 넣던 것 (#566 팀장님 리뷰) → 이미 나온 문장은 빼고
+        factors = [
+            {"feature": "bmi", "direction": "UP", "years": 5},
+            {"feature": "smoking_current", "direction": "UP", "years": 1},
+        ]
+        body = detail(52, factors=factors, model_version="hypertension_risk:v3")
+        result = await self.run_tool(latest(), {52: body}, disease="HYPERTENSION")
+        text = RiskExplainTool().fallback_text(result)
+        self.assertEqual(text.count("주요 위험요인으로는"), 1)
+        self.assertIn("만성 고혈압의 직접 원인이라는 근거는 제한적입니다.", text)  # 흡연에만 있는 문장은 남김
+
+    async def test_no_general_info_notice_without_general_info(self) -> None:
+        # 일반 건강정보가 없는 요인만 있으면 안내도 없음 (지금은 모든 요인에 근거가 있어서 없는 경우를 만들어 봄)
+        alcohol = [{"feature": "alcohol_frequency", "direction": "UP", "years": None}]
+        with patch(f"{MODULE}.general_info", return_value=None):
+            result = await self.run_tool(latest(), {51: detail(51, factors=alcohol)}, disease="DIABETES")
+        text = RiskExplainTool().fallback_text(result)
+        self.assertNotIn(GENERAL_INFO_NOTICE, text)
 
     async def test_diseases_follow_screen_order(self) -> None:
         # 결과 화면 카드는 고혈압 → 당뇨 (labels.ts DISEASE_ORDER, #384 리뷰 대조)

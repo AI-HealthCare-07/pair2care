@@ -26,7 +26,7 @@ Table users {
   email varchar(255) [not null, unique]
   hashed_password varchar(128) [not null]
   nickname varchar(50) [not null]
-  gender gender_type [not null]
+  gender gender_type [null]      // 가입 때 필수, 계정 삭제 때만 비움 (api.md 2-8)
   birthday date [not null]
   quiet_start time [null]        // 방해 금지 시작 (null이면 사용 안 함)
   quiet_end time [null]          // 방해 금지 끝 (시작보다 이르면 다음 날까지)
@@ -459,9 +459,14 @@ Table cheers {
   id bigint [pk, increment]
   from_user_id bigint [not null, ref: > users.id]
   to_user_id bigint [not null, ref: > users.id]
-  challenge_id bigint [null, ref: > challenges.id]
-  message varchar(255) [not null]
+  challenge_id bigint [not null, ref: > challenges.id]
+  message varchar(255) [not null] // API는 50자까지 받음
+  sent_on date [not null] // 보낸 날짜(KST)
   created_at datetime [not null]
+
+  indexes {
+    (challenge_id, from_user_id, sent_on) [unique] // 챌린지마다 하루 1번
+  }
   Note: 'REQ-PAIR-004'
 }
 

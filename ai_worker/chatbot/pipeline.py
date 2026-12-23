@@ -5,6 +5,7 @@
 """
 
 import asyncio
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Final
@@ -13,8 +14,10 @@ from pydantic import ValidationError
 
 import ai_worker.chatbot.tools  # noqa: F401  Tool을 TOOLS에 등록
 from ai_worker.chatbot.answer_check import (
+    FOREIGN_WORD,
     allowed_numbers,
     forbidden_hits,
+    has_unknown_foreign,
     is_bad_shape,
     unknown_number_units,
 )
@@ -119,7 +122,8 @@ def _join(*parts: str | list[str]) -> str:
     lines: list[str] = []
     for part in parts:
         lines += part if isinstance(part, list) else [part]
-    return "\n".join(line for line in lines if line)
+    # 출처는 답과 이어 읽히지 않게 늘 새 줄 (12/22 지연 QA), LLM이 띄어쓰기를 빼먹어도 (#577 CodeRabbit). risk_explain의 "(출처: ...)"는 괄호로 구분돼 그대로 둠
+    return re.sub(r"(?:\s+|(?<=[.!?]))(?=출처 ?:)", "\n", "\n".join(line for line in lines if line))
 
 
 async def _run_tools(ctx: ToolContext, calls: list[ToolCall], out: ChatAnswer) -> list[ToolResult]:
@@ -138,7 +142,7 @@ async def _run_tools(ctx: ToolContext, calls: list[ToolCall], out: ChatAnswer) -
     return results
 
 
-def _failed_checks(answer: str, ok: list[ToolResult], out: ChatAnswer) -> bool:
+def _failed_checks(question: str, answer: str, ok: list[ToolResult], out: ChatAnswer) -> bool:
     """OUT-2 숫자 대조, OUT-4 금지 표현. 개수와 숫자 단위, 걸린 금지어만 기록 (건강 값은 안 남김).
 
     단위와 금지어는 "맞는 답이 막혔는지, 지어낸 점수인지" 로그로 바로 보려고 남김 (12/15 성은 공유, 운영 G-CB-OUT-2:blocked:2)
@@ -152,6 +156,8 @@ def _failed_checks(answer: str, ok: list[ToolResult], out: ChatAnswer) -> bool:
         [result.tool for result in ok],
         [phrase for result in ok for phrase in TOOLS[result.tool].forbidden_phrases],
     )
+    if has_unknown_foreign(answer, seen, question):
+        phrases.append(FOREIGN_WORD)  # 걸린 단어는 답의 일부라 로그에 안 남김
     if unknown:
         out.guardrails.append(GuardrailCheck(G_CB_OUT_2, "output", "blocked", (str(len(unknown)), *unknown)))
     if phrases:
@@ -282,7 +288,7 @@ async def _answer(
     if is_bad_shape(answer):
         out.guardrails.append(GuardrailCheck(G_CB_OUT_1, "output", "blocked", ("length",)))
         return hold("llm_error")
-    if _failed_checks(answer, ok, out):
+    if _failed_checks(question, answer, ok, out):
         fallback = [TOOLS[result.tool].fallback_text(result) for result in ok]
         return hold("answer_check_failed", _join(fallback, not_counted_lines(" ".join(fallback), ok), empty_lines))
 

@@ -112,6 +112,25 @@ class TestRecommendations(TruncationTestCase):
         assert (await self.client.post(DAILY)).status_code == 200
         assert selector.await_count == 1
 
+    async def test_usage_is_kept_when_recommendation_is_erased_during_call(self) -> None:
+        """모델을 부르는 사이 계정 삭제로 추천이 지워져도 이미 쓴 사용량은 번호 없이 남음 (#572 코드래빗)."""
+        user = await User.get(email=EMAIL)
+        current = week_start(datetime.now(KST).date())
+        await HealthLog.create(user_id=user.id, log_type=HealthLogType.WALK_DAYS, value=0, measured_at=current)
+
+        async def erased_meanwhile(*_args):
+            await Recommendation.filter(user_id=user.id).delete()
+            await User.filter(id=user.id).update(is_active=False)
+            return "prevention_walk", {"input_tokens": 7, "output_tokens": 2}
+
+        self.enterContext(patch("ai_worker.tasks.llm_recommendation.AnthropicSelector.choose", erased_meanwhile))
+        assert (await self.client.post(DAILY)).status_code == 202
+        message_id, fields = await read_task(self.redis)
+        await process_message(self.redis, message_id, fields)
+        assert not await Recommendation.filter(user_id=user.id).exists()
+        usage = await LlmUsageLog.get()
+        assert (usage.user_id, usage.recommendation_id, usage.input_tokens, usage.is_success) == (None, None, 7, True)
+
     async def test_weekly_record_scope_and_fallback(self) -> None:
         user = await User.get(email=EMAIL)
         other_email = "other-recommendation@example.com"

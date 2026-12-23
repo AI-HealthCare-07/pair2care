@@ -26,7 +26,7 @@
 ### 회원·건강 프로필 — 김지연
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
 |---|---|---|---|
-| `users` | 회원 (템플릿 있음, `phone_number` 제거, 실명 대신 닉네임) | email, hashed_password, nickname, gender, birthday, quiet_start·quiet_end(방해 금지 시간, null이면 안 씀), region(날씨·미세먼지용 시·도 17개 중 하나, null이면 안 씀 — api.md 11-7 초안), is_active, admin_role(백오피스 역할 `SUPER_ADMIN`/`ADMIN`/`VIEWER`, 일반 회원은 null, 12/17 `is_admin` 대신. `is_admin`은 안 쓰지만 다음 배포까지 남김), role_version(역할이 바뀔 때마다 1씩 오름, 기본 0, 12/22), last_login | USER-001~004, NOTI-001 |
+| `users` | 회원 (템플릿 있음, `phone_number` 제거, 실명 대신 닉네임) | email, hashed_password, nickname, gender(가입 때 필수, 계정 삭제 때만 비움), birthday, quiet_start·quiet_end(방해 금지 시간, null이면 안 씀), region(날씨·미세먼지용 시·도 17개 중 하나, null이면 안 씀 — api.md 11-7 초안), is_active, admin_role(백오피스 역할 `SUPER_ADMIN`/`ADMIN`/`VIEWER`, 일반 회원은 null, 12/17 `is_admin` 대신. `is_admin`은 안 쓰지만 다음 배포까지 남김), role_version(역할이 바뀔 때마다 1씩 오름, 기본 0, 12/22), last_login | USER-001~004, NOTI-001 |
 | `user_consents` | 약관·개인정보·민감정보(필수)·모델 개선 활용(선택) 동의 기록. 동의·철회할 때마다 행을 쌓고, 현재 상태는 종류별 최신 행 | user_id, agreement(TERMS/PRIVACY/SENSITIVE_HEALTH 필수, MODEL_IMPROVEMENT 선택), version, is_agreed, created_at | USER-005 |
 | `account_deletion_requests` | 계정 삭제 요청 (12/22, api.md 2-9, 14-5, 14-6). 한 사람에 한 행, 처리한 뒤에도 기록으로 남음 | user_id(FK, 유니크), erased_at, processed_by_id(FK), processing_started_at, photos_erased_at, mail_started_at, notify_email(완료 메일을 보내면 비움), notified_at, created_at | ADMIN-003 |
 | `admin_role_events` | 관리자 역할 변경 이력 (12/22, api.md 14-11, 14-12). 바뀔 때마다 한 행, 고치거나 지우지 않음. 이름과 이메일은 옮겨 적지 않음 | actor_id(FK, 바꾼 총괄), target_id(FK, 대상), old_role, new_role(null은 일반 회원), reason_code(ASSIGN/DUTY_CHANGE/REVOKE/DELETION_REQUEST), resulting_version(바꾼 뒤 `users.role_version`, target_id와 묶어 유니크), changed_at(생성 시각이라 created_at 대신) | ADMIN-007 |
@@ -47,7 +47,7 @@
 | `challenge_participants` | 챌린지 참여자 (개인 1명, 1:1 짝꿍 2명, 1:N 2~4명) | challenge_id, user_id, status(INVITED/JOINED/LEFT), times_per_week(개인 목표, null이면 챌린지 값), joined_at(수락 시각), hidden_at(내 목록에서 숨긴 시각, null 가능, 12/15 초안) | PAIR-002 |
 | `challenge_checks` | 날짜별 완료 체크. 연속 달성·달성률 계산 | challenge_id, user_id, checked_on (challenge_id+user_id+checked_on 유니크) | CHAL-002~003, PAIR-003 |
 | `pairs` | 짝꿍 관계 | requester_id, partner_id(null 가능), invite_code, pair_key(작은 id:큰 id, unique), status(PENDING/ACCEPTED/ENDED), accepted_at, 이메일 초대용 invitee_user_id·token_hash(SHA-256, unique)·is_email_invite (모두 null 가능, 12/18) | PAIR-001 |
-| `cheers` | 응원 | from_user_id, to_user_id, challenge_id, message | PAIR-004 |
+| `cheers` | 짝꿍 응원, 챌린지마다 하루 1번 (12/22) | from_user_id, to_user_id, challenge_id, message, sent_on(보낸 날짜 KST) (challenge_id+from_user_id+sent_on 유니크) | PAIR-004 |
 
 ### 건강 기록 — 이지희
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
@@ -138,7 +138,7 @@ erDiagram
   users ||--o{ challenge_checks : "완료"
   users ||--o{ cheers : "보낸 응원"
   users ||--o{ cheers : "받은 응원"
-  challenges |o--o{ cheers : "응원한 챌린지"
+  challenges ||--o{ cheers : "응원한 챌린지"
   users ||--o{ health_logs : "기록"
   users ||--o{ meals : "식단"
   foods |o--o{ meals : "선택한 음식"

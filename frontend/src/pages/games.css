@@ -1,5 +1,5 @@
 /* 하단 탭 밖 전체 화면 (S-06, S-09와 같은 방식). 틀린 그림 찾기만 두 그림을 나란히 보게 넓힘 */
-.games-screen { max-width: 375px; min-height: 100dvh; margin: 0 auto; }
+.games-screen { max-width: var(--app-width); min-height: 100dvh; margin: 0 auto; }
 .games-screen:has(.games-scenes) { max-width: 860px; }
 .games-content { padding: 16px; }
 .games-content p { margin: 0 0 16px; color: var(--color-muted); line-height: 1.55; }

@@ -58,11 +58,36 @@ export async function createEmailInvite(email: string): Promise<Pick<CreatedInvi
   return response.json()
 }
 
-/** 받은 초대 : 공유 링크(/invite/코드)는 code, 메일 링크(/invite#t=토큰)는 token */
-export type ReceivedInvite = { code: string } | { token: string }
+/** 받은 초대 : 공유 링크(/invite/코드)는 code, 메일 링크(/invite#t=토큰)는 token, 내 계정에 연결된 초대는 pairId */
+export type ReceivedInvite = { code: string } | { token: string } | { pairId: number }
 
-/** 8-3 초대 미리보기 (링크를 연 사람), 메일 링크는 8-3b. 토큰은 주소에 안 남게 본문으로 보냄 */
+export interface LinkedInvite extends InvitePreview {
+  pair_id: number
+}
+
+/** 8-4c 메일로 받은 초대를 내 계정에 연결 → 탭을 닫거나 다시 로그인해도 listReceivedInvites에 남음 */
+export async function claimInvite(token: string): Promise<void> {
+  if (isChallengeDemo) return (await loadMock()).claimInvite(token)
+  const response = await apiFetch('/pairs/invites/claim', { method: 'POST', body: JSON.stringify({ token }) })
+  if (!response.ok) throw await toApiError(response)
+}
+
+/** 8-5b 내 계정으로 받은 수락 전 초대 */
+export async function listReceivedInvites(signal?: AbortSignal): Promise<LinkedInvite[]> {
+  if (isChallengeDemo) return (await loadMock()).listReceivedInvites()
+  const response = await apiFetch('/pairs/invites/received', { signal })
+  if (!response.ok) throw await toApiError(response)
+  const payload: { items: LinkedInvite[] } = await response.json()
+  return payload.items
+}
+
+/** 8-3 초대 미리보기 (링크를 연 사람), 메일 링크는 8-3b, 연결된 초대는 8-5b에서 찾음. 토큰은 주소에 안 남게 본문으로 보냄 */
 export async function readInvite(invite: ReceivedInvite, signal: AbortSignal): Promise<InvitePreview> {
+  if ('pairId' in invite) {
+    const linked = (await listReceivedInvites(signal)).find((item) => item.pair_id === invite.pairId)
+    if (!linked) throw new ApiError(404, '초대를 찾을 수 없어요.')
+    return linked
+  }
   if (isChallengeDemo) return (await loadMock()).readInvite(invite)
   const response =
     'token' in invite
@@ -72,13 +97,15 @@ export async function readInvite(invite: ReceivedInvite, signal: AbortSignal): P
   return response.json()
 }
 
-/** 8-4 초대 수락 → 새 짝꿍, 메일 링크는 8-4b */
+/** 8-4 초대 수락 → 새 짝꿍, 메일 링크는 8-4b, 연결된 초대는 8-4d */
 export async function acceptInvite(invite: ReceivedInvite): Promise<{ pair_id: number; partner: PairPartner }> {
   if (isChallengeDemo) return (await loadMock()).acceptInvite(invite)
   const response =
     'token' in invite
       ? await apiFetch('/pairs/invites/accept', { method: 'POST', body: JSON.stringify(invite) })
-      : await apiFetch('/pairs/invites/' + encodeURIComponent(invite.code) + '/accept', { method: 'POST' })
+      : 'pairId' in invite
+        ? await apiFetch('/pairs/invites/received/' + invite.pairId + '/accept', { method: 'POST' })
+        : await apiFetch('/pairs/invites/' + encodeURIComponent(invite.code) + '/accept', { method: 'POST' })
   if (!response.ok) throw await toApiError(response)
   return response.json()
 }

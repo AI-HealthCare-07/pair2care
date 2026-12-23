@@ -14,20 +14,18 @@ import { moveRadioFocus } from '../components/common/radioKeys'
 import { signup, TERMS_VERSION, type Agreement, type Gender } from '../api/auth'
 import { ApiError } from '../api/client'
 import { EMAIL_RULE } from '../auth/emailRule'
+import { PASSWORD_HINT, PASSWORD_RULE } from '../auth/passwordRule'
+import { linkPendingInvite } from '../pair/useReceivedInvites'
 import { useAuth } from '../auth/useAuth'
 import TermsModal from '../components/auth/TermsModal'
 import { AlertIcon } from '../components/common/UiIcons'
-
-// 서버 규칙과 같음 (api.md 2-1): 8자 이상, 영문·숫자·특수문자(키보드 기호) 각 1개 이상, 공백·한글 안 됨
-const PASSWORD_RULE = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[!-/:-@[-`{-~])[!-~]{8,}$/
-const PASSWORD_HINT = '8자 이상, 영문+숫자+특수문자(!@#$ 등)'
 
 const TERMS: { key: Agreement; label: string; required: boolean }[] = [
   { key: 'TERMS', label: '(필수) 이용약관', required: true },
   { key: 'PRIVACY', label: '(필수) 개인정보 수집 및 이용', required: true },
   { key: 'SENSITIVE_HEALTH', label: '(필수) 건강정보(민감정보) 처리', required: true },
   // 기본 해제, 안 해도 가입됨. 마이에서 켜고 끌 수 있음 (2-6, docs/feedback-loop.md)
-  { key: 'MODEL_IMPROVEMENT', label: '(선택) 예측 모델 개선에 내 데이터 활용', required: false },
+  { key: 'MODEL_IMPROVEMENT', label: '(선택) 예측 모델과 식단 사진 분류 개선에 내 데이터 활용', required: false },
 ]
 const NONE_AGREED: Record<Agreement, boolean> = { TERMS: false, PRIVACY: false, SENSITIVE_HEALTH: false, MODEL_IMPROVEMENT: false }
 
@@ -107,6 +105,7 @@ export default function SignupPage() {
         birthday,
         consents: TERMS.map((t) => ({ agreement: t.key, version: TERMS_VERSION, is_agreed: agreed[t.key] })),
       })
+      void linkPendingInvite() // 초대 메일로 가입했으면 새 계정에 연결 (api.md 8-4c). 실패해도 가입은 그대로
       await reload() // 가드가 새 로그인 상태를 알게 (안 하면 /login으로 튕김)
       navigate(result.has_health_profile ? '/home' : '/onboarding', { replace: true })
     } catch (err) {

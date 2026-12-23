@@ -1,11 +1,11 @@
-"""챗봇 질문 받기와 답 조회 (api.md 13-1, 13-2). 답은 AI 워커가 만듦 (13-3).
+"""챗봇 질문 받기와 답 조회, 지난 대화 보기와 지우기 (api.md 13-1, 13-2, 13-4, 13-5). 답은 AI 워커가 만들고 chat_messages에 저장함 (13-3).
 
-대화는 DB에 저장하지 않음. 질문은 Redis `chat:q:{task_id}`, 답은 `chat:a:{task_id}`에 10분만 둠.
+질문은 Redis `chat:q:{task_id}`, 답은 `chat:a:{task_id}`에 10분만 둠.
 큐 메시지에는 질문 글을 넣지 않음 (건강 수치가 들 수 있어서, 11-6과 같은 규칙).
 """
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -19,15 +19,18 @@ from app.core import config
 from app.core.exceptions import AppError, ErrorCode
 from app.core.logger import default_logger as logger
 from app.dtos.chat import ChatQuestionRequest
+from app.repositories.chat_message_repository import ChatMessageRepository
 from app.services.crisis_notice import CRISIS_NOTICE, has_crisis_expression
-from app.services.emergency_notice import EMERGENCY_NOTICE, has_emergency_expression
+from app.services.emergency_notice import EMERGENCY_NOTICE, has_emergency_expression, number_notice
 from shared.tasks import KST, STREAM_KEY, TaskMessage, TaskType
 
 CHAT_TTL_SEC = 600  # 질문과 답을 Redis에 두는 시간 (10분)
+KEEP_DAYS = 30  # 13-3 [제안] 대화 보관. 워커가 새벽에 지우고, 13-4도 이 날수로 거름
 DAILY_LIMIT = 50  # 사용자당 KST 하루 질문 수 [제안]
 DAILY_COUNT_TTL_SEC = 2 * 24 * 3600  # 날짜가 키에 있어서 지나면 안 쓰임. 넉넉히 이틀 뒤 지움
 QUEUE_ERROR = "작업을 시작하지 못했어요. 잠시 후 다시 시도해 주세요."
 DAILY_LIMIT_DETAIL = "오늘 질문할 수 있는 횟수를 다 썼어요. 내일 다시 물어봐 주세요."
+CLEAR_ERROR = "대화를 지우지 못했어요. 잠시 후 다시 시도해 주세요."
 NOT_FOUND_DETAIL = "답을 찾을 수 없어요. 다시 물어봐 주세요."
 
 
@@ -37,6 +40,11 @@ def question_key(task_id: str) -> str:
 
 def answer_key(task_id: str) -> str:
     return f"chat:a:{task_id}"
+
+
+def cleared_key(user_id: int) -> str:
+    """13-5로 지운 시각. 워커가 그 전에 한 질문의 답을 저장하지 않게 봄."""
+    return f"chat:cleared:{user_id}"
 
 
 def daily_count_key(user_id: int, now: datetime) -> str:
@@ -56,6 +64,38 @@ def open_redis() -> Redis:
 
 
 class ChatService:
+    def __init__(self) -> None:
+        self.message_repo = ChatMessageRepository()
+
+    async def list_messages(self, user_id: int, limit: int, cursor: int | None) -> dict[str, Any]:
+        """13-4. 커서는 id 비교라 그 행이 30일이 지나 지워졌어도 이어서 볼 수 있음."""
+        since = datetime.now(KST) - timedelta(days=KEEP_DAYS)
+        rows = await self.message_repo.list_page(user_id, since, limit + 1, cursor)
+        has_next = len(rows) > limit
+        rows = rows[:limit]
+        return {
+            "items": [
+                {
+                    "id": row.id,
+                    "question": row.question,
+                    "answer": row.answer,
+                    "hold_reason": row.hold_reason,
+                    "created_at": row.created_at.astimezone(KST).isoformat(),
+                }
+                for row in rows
+            ],
+            "next_cursor": rows[-1].id if has_next else None,
+        }
+
+    async def clear_messages(self, user_id: int) -> None:
+        """13-5. 지운 시각을 먼저 두고 지움 : 순서가 바뀌면 그 사이에 워커가 저장한 행이 남을 수 있음."""
+        try:
+            async with open_redis() as redis:
+                await redis.set(cleared_key(user_id), datetime.now(KST).isoformat(), ex=CHAT_TTL_SEC)
+        except RedisError as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CLEAR_ERROR) from exc
+        await self.message_repo.delete_all(user_id)
+
     async def ask(self, user_id: int, data: ChatQuestionRequest) -> tuple[int, dict[str, Any]]:
         # 1. 위기 표현은 109, 응급 증상은 119 안내를 큐에 안 넣고 바로 (워커가 멈춰도 나가게, 하루 횟수에도 안 셈)
         notice, hold_reason = None, None
@@ -63,6 +103,9 @@ class ChatService:
             notice, hold_reason = CRISIS_NOTICE, "crisis"
         elif has_emergency_expression(data.question):
             notice, hold_reason = EMERGENCY_NOTICE, "emergency"
+        elif (number_message := number_notice(data.question)) is not None:
+            # 숫자로 쓴 혈압, 혈당은 기록 카드와 같은 안내. 화면은 응급 카드로 보여 줌 (12/22 지연)
+            notice, hold_reason = {**EMERGENCY_NOTICE, "message": number_message}, "emergency"
         if notice is not None:
             logger.info(
                 "%s 안내 1건 (챗봇 질문)", "위기 표현" if hold_reason == "crisis" else "응급 증상"

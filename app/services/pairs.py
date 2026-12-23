@@ -16,7 +16,9 @@ from app.dtos.pairs import PairEndExpectedStatus
 from app.models.pairs import PairStatus
 from app.models.users import User
 from app.repositories.pair_repository import PairRepository, is_pair_key_conflict
+from app.services.active_user import lock_active_user
 from app.services.health_log_rules import KST
+from app.services.invite_email import invite_html
 from app.services.mail import send_mail
 from app.services.meal_feedback_rules import as_kst
 from app.services.pair_challenge_exit import leave_pair_challenges
@@ -85,7 +87,7 @@ def kst_day_start(now: datetime) -> datetime:
 
 
 def one_line(text: str) -> str:
-    """메일 제목용: 줄바꿈·연속 공백을 공백 하나로 (헤더에 줄바꿈이 있으면 메시지를 만들 수 없음). 닉네임은 길이만 검사함."""
+    """메일에 넣을 닉네임용: 줄바꿈·연속 공백을 공백 하나로 (헤더에 줄바꿈이 있으면 메시지를 만들 수 없음). 닉네임은 길이만 검사함."""
     return " ".join(text.split())
 
 
@@ -101,11 +103,13 @@ def confirmed_invitee(found: dict[str, Any] | None, locked: dict[int, dict[str, 
 
 async def send_invite_mail(to: str, nickname: str, url: str, pair_id: int) -> None:
     """응답 뒤 BackgroundTasks로 보냄. 어떤 예외든 여기서 잡음 (주소·토큰은 로그에 안 남김, send_mail이 가린 주소만)."""
+    name = one_line(nickname)
     try:
         await send_mail(
             to=to,
-            subject=INVITE_MAIL_SUBJECT.format(nickname=one_line(nickname)),
-            body=INVITE_MAIL_BODY.format(nickname=nickname, url=url),
+            subject=INVITE_MAIL_SUBJECT.format(nickname=name),
+            body=INVITE_MAIL_BODY.format(nickname=name, url=url),
+            html=invite_html(name, url),
         )
     except Exception as error:  # noqa: BLE001 - 응답은 이미 나갔고, 실패를 보낸 사람에게 알리지 않음 (가입 여부 비노출)
         logger.warning("짝꿍 초대 메일 실패 : pair_id=%s %s", pair_id, type(error).__name__)
@@ -128,7 +132,8 @@ class PairService:
         """
         invite_code = secrets.token_urlsafe(INVITE_CODE_BYTES)
         async with in_transaction() as conn:
-            await self._lock_and_check_valid_limit(user.id, conn)
+            await lock_active_user(user.id, conn)
+            await self._check_valid_limit(user.id, conn)
             pair = await self._pairs.create_invite(user.id, invite_code, conn)
         return {
             "pair_id": pair.id,
@@ -157,6 +162,7 @@ class PairService:
         lock_ids = {user.id} if found is None else {user.id, found["id"]}
         async with in_transaction() as conn:
             locked = await self._pairs.lock_users_in_id_order(lock_ids, conn)
+            await lock_active_user(user.id, conn)  # 이미 잠근 행, 탈퇴했으면 401
             await self._check_valid_limit(user.id, conn)
             sent_today = await self._pairs.count_email_invites_since(user.id, kst_day_start(now_kst()), conn)
             if sent_today >= EMAIL_INVITE_DAILY_LIMIT:
@@ -177,11 +183,6 @@ class PairService:
             "status": pair.status,
             "created_at": as_kst(pair.created_at).isoformat(),
         }
-
-    async def _lock_and_check_valid_limit(self, user_id: int, conn: BaseDBAsyncClient) -> None:
-        """트랜잭션 첫 문장으로 내 User 행을 잠근 뒤 5개 상한 검사 (공유 링크 8-2)."""
-        await self._pairs.lock_requester(user_id, conn)
-        await self._check_valid_limit(user_id, conn)
 
     async def _check_valid_limit(self, user_id: int, conn: BaseDBAsyncClient) -> None:
         """내 User 행을 잠근 뒤에 부름. 만료 전 PENDING(공유·이메일 합산)이 5개면 409."""
@@ -209,8 +210,46 @@ class PairService:
     async def accept_email_invite(self, user: User, token: str) -> dict[str, Any]:
         """8-4b. 행을 잠근 뒤 대상 확인(잠근 값으로) → 404, 그 뒤는 8-4와 같은 검사·갱신."""
         async with in_transaction() as conn:
+            await lock_active_user(user.id, conn)  # 잠금 순서는 계정 삭제와 같이 users → pairs
             invite = await self._pairs.lock_email_invite(hash_invite_token(token), conn)
             if invite is None or not can_open_email_invite(invite, user.id):
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
+            return await self._accept_locked(user, invite, conn)
+
+    async def claim_email_invite(self, user: User, token: str) -> None:
+        """8-4c 받은 초대를 내 계정에 연결 → 탭을 닫거나 다시 로그인해도 8-5b에 남음. 수락은 아님.
+
+        못 하는 이유(없음·남의 것·보낸 본인·끝남·만료)는 모두 같은 404.
+        """
+        now = now_kst()
+        if not await self._pairs.claim_email_invite(hash_invite_token(token), user.id, now, expired_on_or_before(now)):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
+
+    async def list_received_invites(self, user: User) -> dict[str, Any]:
+        """8-5b 내가 받은 만료 전 이메일 초대. 이미 짝꿍인 사람이 보낸 건 수락할 수 없어서 뺌."""
+        invites = await self._pairs.list_received(user.id, expired_on_or_before(now_kst()))
+        if not invites:
+            return {"items": []}
+        accepted = await self._pairs.list_accepted(user.id)
+        partner_ids = {pair["requester_id"] for pair in accepted} | {pair["partner_id"] for pair in accepted}
+        return {
+            "items": [
+                {
+                    "pair_id": invite["id"],
+                    "requester_nickname": invite["requester_nickname"],
+                    "status": PairStatus.PENDING,
+                    "expires_at": (as_kst(invite["created_at"]) + INVITE_TTL).isoformat(),
+                }
+                for invite in invites
+                if invite["requester_id"] not in partner_ids
+            ]
+        }
+
+    async def accept_received_invite(self, user: User, pair_id: int) -> dict[str, Any]:
+        """8-4d 내 계정에 연결된 초대를 토큰 없이 수락. 행을 잠근 뒤 8-4와 같은 검사·갱신."""
+        async with in_transaction() as conn:
+            invite = await self._pairs.lock_received(pair_id, user.id, conn)
+            if invite is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)
             return await self._accept_locked(user, invite, conn)
 
@@ -223,6 +262,7 @@ class PairService:
         partner는 수락한 나 기준 상대방(초대한 사람)의 user_id·닉네임만.
         """
         async with in_transaction() as conn:
+            await lock_active_user(user.id, conn)  # 잠금 순서는 계정 삭제와 같이 users → pairs
             invite = await self._pairs.lock_invite(invite_code, conn)
             if invite is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_DETAIL)

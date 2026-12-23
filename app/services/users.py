@@ -7,6 +7,7 @@ from tortoise.transactions import in_transaction
 from app.dtos.users import UserInfoResponse, UserUpdateRequest
 from app.models.users import User
 from app.repositories.user_repository import UserRepository
+from app.services.active_user import lock_active_user
 
 
 class UserManageService:
@@ -20,7 +21,8 @@ class UserManageService:
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="성별과 생년월일은 바꿀 수 없어요. 고치려면 관리자에게 요청해 주세요.",
             )
-        async with in_transaction():
+        async with in_transaction() as conn:
+            await lock_active_user(user.id, conn)
             await self.repo.update_instance(user=user, data=self._changes(data))
             await user.refresh_from_db()
         return user

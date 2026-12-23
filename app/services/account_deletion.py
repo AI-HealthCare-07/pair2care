@@ -13,6 +13,7 @@ from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
 
 from app.core import config, default_logger
+from app.core.config import Env
 from app.models.account_deletion_requests import AccountDeletionRequest
 from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
 from app.models.challenges import Challenge, ChallengeStatus
@@ -77,29 +78,17 @@ DONE_MAIL_BODY: Final = """안녕하세요, Pair n Care예요.
 요청하신 계정 삭제를 {erased_on}에 마쳤어요. 지운 기록은 되돌릴 수 없어요.
 
 지운 것
-- 이메일, 닉네임, 비밀번호, 생년월일, 지역, 방해 금지 시간 (알아볼 수 없는 값으로 바꾼 것 포함)
+- 이메일, 닉네임, 비밀번호, 성별, 생년월일, 지역, 방해 금지 시간 (알아볼 수 없는 값으로 바꾼 것 포함)
 - 설문, 검진 수치, 관리 지수, 건강 기록, 식단 기록과 사진, 추천, 챗봇 대화
 - 동의 기록, 알림 설정, 알림을 받을 브라우저 정보
 
 남는 것
-- 성별 (이것만으로는 누구인지 알 수 없어요)
 - 챌린지 제목과 체크 기록 (이름은 "탈퇴한 사용자"로 보여요)
 - AI 사용량 기록 (질문 내용 없이 사용량과 비용만)
 
 같은 이메일로 언제든 다시 가입할 수 있어요.
 그동안 함께해 주셔서 고마워요.
 """
-
-
-async def request_account_deletion(user_id: int, background_tasks: BackgroundTasks) -> None:
-    """2-9 요청 저장. 처음 요청일 때만 팀 메일로 알림 (다시 눌러도 받은 것으로 답함)."""
-    async with in_transaction() as conn:
-        # 관리자 지정(14-11)과 같은 users 행을 잠가서 순서를 정함 : 접수가 먼저면 지정이 409, 지정이 먼저면 회수 전까지 삭제 처리가 409
-        await User.filter(id=user_id).using_db(conn).select_for_update().get()
-        request, is_new = await AccountDeletionRequest.get_or_create(user_id=user_id, using_db=conn)
-    if is_new:
-        default_logger.info("계정 삭제 요청 : user_id=%s", user_id)
-        background_tasks.add_task(alert_team, request.user_id)
 
 
 async def alert_team(user_id: int) -> None:
@@ -116,6 +105,16 @@ async def alert_team(user_id: int) -> None:
 
 
 class AccountDeletionService:
+    async def request(self, user_id: int, background_tasks: BackgroundTasks) -> None:
+        """2-9 요청 저장. 처음 요청일 때만 팀 메일로 알림 (다시 눌러도 받은 것으로 답함)."""
+        async with in_transaction() as conn:
+            # 관리자 지정(14-11)과 같은 users 행을 잠가서 순서를 정함 : 접수가 먼저면 지정이 409, 지정이 먼저면 회수 전까지 삭제 처리가 409
+            await User.filter(id=user_id).using_db(conn).select_for_update().get()
+            request, is_new = await AccountDeletionRequest.get_or_create(user_id=user_id, using_db=conn)
+        if is_new:
+            default_logger.info("계정 삭제 요청 : user_id=%s", user_id)
+            background_tasks.add_task(alert_team, request.user_id)
+
     async def summary(self) -> dict[str, int]:
         """14-0 숫자 카드용 : 아직 안 끝난 요청 수."""
         return {"deletion_requests": await AccountDeletionRequest.filter(notified_at__isnull=True).count()}
@@ -229,9 +228,13 @@ class AccountDeletionService:
 
     async def _notify(self, request: AccountDeletionRequest, claimed_at: datetime) -> None:
         assert request.erased_at is not None and request.notify_email is not None  # _erase_account가 채움
+        if config.ENV != Env.LOCAL and not config.SMTP_USER:
+            # send_mail이 보낸 척만 하고 끝나면 주소가 지워져 다시 보낼 수 없음 → 덜 끝남으로 남김
+            default_logger.warning("계정 삭제 완료 메일 못 보냄 (SMTP_USER 없음) : request_id=%s", request.id)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED_DETAIL)
         mine = AccountDeletionRequest.filter(id=request.id, processing_started_at=claimed_at)
         async with in_transaction() as conn:
-            # 막기 직전에 인증을 통과한 짧은 저장(검진, 동의, 닉네임 등)이 커밋 뒤에 끼어들었을 수 있어 한 번 더 지움
+            # 저장하는 쪽도 users 행을 잠그고 탈퇴를 확인하지만(active_user.py), 빠뜨린 곳이 있을 때를 대비해 한 번 더 지움
             await User.filter(id=request.user_id).using_db(conn).select_for_update().get()
             await erase_rows(request.user_id, datetime.now(KST), conn)
             if not await mine.using_db(conn).update(mail_started_at=datetime.now(KST)):
@@ -270,6 +273,7 @@ async def erase_rows(user_id: int, now: datetime, conn: BaseDBAsyncClient) -> No
             email=f"deleted_{user_id}@invalid",
             nickname=WITHDRAWN_NICKNAME,
             hashed_password=UNUSABLE_PASSWORD,
+            gender=None,
             birthday=ERASED_BIRTHDAY,
             region=None,
             quiet_start=None,
@@ -280,9 +284,9 @@ async def erase_rows(user_id: int, now: datetime, conn: BaseDBAsyncClient) -> No
 
 
 async def leave_pairs(user_id: int, now: datetime, conn: BaseDBAsyncClient) -> None:
-    """모든 짝꿍과 보낸 초대를 8-6 끊기와 같이 처리. 1:1 챌린지는 상대가 "종료 / 혼자 계속"을 고름."""
+    """모든 짝꿍, 보낸 초대, 받은 이메일 초대를 8-6 끊기와 같이 처리. 1:1 챌린지는 상대가 "종료 / 혼자 계속"을 고름."""
     pairs = (
-        await Pair.filter(Q(requester_id=user_id) | Q(partner_id=user_id))
+        await Pair.filter(Q(requester_id=user_id) | Q(partner_id=user_id) | Q(invitee_user_id=user_id))
         .exclude(status=PairStatus.ENDED)
         .using_db(conn)
         .select_for_update()

@@ -1,6 +1,6 @@
 // frontend/src/pages/AdminDeletionsPage.tsx
 // 백오피스 계정 삭제 요청 (api.md 14-5, 14-6, 12/22). 총괄만 (서버가 403이면 대시보드로)
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { DeletionRequest } from '../api/admin'
 import { adminApi } from '../api/adminApi'
@@ -24,14 +24,18 @@ export default function AdminDeletionsPage() {
   const [items, setItems] = useState<DeletionRequest[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const isMounted = useRef(true) // 화면을 떠난 뒤 온 응답이 다른 화면을 대시보드로 바꾸지 않게
+
   const load = useCallback(
     () =>
       adminApi.listDeletionRequests().then(
         (list) => {
+          if (!isMounted.current) return
           setItems(list)
           setError(null)
         },
         (err: unknown) => {
+          if (!isMounted.current) return
           setError(toMessage(err, '요청을 불러오지 못했어요.'))
         },
       ),
@@ -39,7 +43,11 @@ export default function AdminDeletionsPage() {
   )
 
   useEffect(() => {
+    isMounted.current = true
     void load()
+    return () => {
+      isMounted.current = false
+    }
   }, [load])
 
   // 회원 상세의 "삭제 요청 보기"(#deletion-번호)로 왔으면 그 카드로. 목록을 받은 뒤 한 번만

@@ -26,12 +26,11 @@ import { canInstall, promptInstall, subscribeInstall } from '../notifications/in
 import { profileAnswers, profileSummary } from '../survey/profileSummary'
 import '../components/home/home.css'
 
-type PushNotice = 'guide' | 'soon' | 'unsupported' | 'denied' | 'enabled' | 'disabled' | 'error'
+type PushNotice = 'guide' | 'unsupported' | 'denied' | 'enabled' | 'disabled' | 'error'
 
 const PUSH_NOTICE_TEXT: Record<Exclude<PushNotice, 'guide'>, string> = {
-  soon: '알림은 준비 중이에요. 곧 여기서 켤 수 있어요.',
   unsupported: '이 브라우저에서는 알림을 받을 수 없어요. 크롬이나 사파리로 열어 주세요.',
-  denied: '알림이 막혀 있어요. 기기 설정에서 Pair n Care 알림을 허용한 뒤 다시 켜 주세요.',
+  denied: '알림이 막혀 있어요. 기기 설정에서 Pair\u00a0n\u00a0Care 알림을 허용한 뒤 다시 켜 주세요.',
   enabled: '알림을 켰어요. 짝꿍 소식과 챌린지 알림이 이 기기로 와요.',
   disabled: '이 기기 알림을 껐어요.',
   error: '알림 설정을 바꾸지 못했어요. 잠시 뒤 다시 시도해 주세요.',
@@ -148,8 +147,8 @@ export default function MyPage() {
       } else {
         setPushNotice('denied')
       }
-    } catch (err) {
-      setPushNotice(err instanceof ApiError && err.status === 503 ? 'soon' : 'error')
+    } catch {
+      setPushNotice('error')
     } finally {
       setPushBusy(false)
     }
@@ -324,10 +323,10 @@ export default function MyPage() {
           disabled={modelImprovement === null || consentSaving}
           onChange={() => void toggleModelImprovement()}
         >
-          예측 모델 개선에 내 데이터 활용
+          예측 모델과 식단 사진 분류 개선에 내 데이터 활용
         </Switch>
         <p className="home-muted">
-          동의한 뒤의 설문과 검진만 이름 없이 학습에 사용해요. 끄면 다음 학습부터 사용하지 않아요.
+          동의한 뒤의 설문, 검진, 식단 사진만 이름 없이 학습에 사용해요. 끄면 다음 학습부터 사용하지 않아요.
         </p>
         {/* status 문단은 항상 두고 글자만 바꿈: 문단이 글자와 같이 새로 생기면 VoiceOver가 안 읽을 때가 있음 (#193 현지 리뷰) */}
         <p className="home-muted home-live" role="status">
@@ -369,6 +368,9 @@ export default function MyPage() {
             <span className="home-muted">{me.email}</span>
           </p>
         )}
+        <Link className="my-profile__edit" to="/my/password">
+          비밀번호 변경
+        </Link>
         <Button variant="secondary" loading={loggingOut} onClick={() => void handleLogout()}>
           {loggingOut ? '로그아웃하고 있어요' : '로그아웃'}
         </Button>

@@ -14,7 +14,8 @@ import type { Disease, RiskLevel } from '../api/predictions'
 import { MEDICAL_NOTICE_LINES } from '../components/common/medicalNoticeText'
 import { formatAmount } from '../components/meal/mealFeedback'
 import { DISEASE_LABEL, INDEX_NAME_BY_DISEASE, LEVEL_LABEL, LEVEL_MESSAGE, MANAGED_MESSAGE, MANAGED_TITLE } from '../prediction/labels'
-import { RECORD_TYPES, formatLogValue, type RecordType } from './recordTypes'
+import { RECORD_TYPES, type RecordType } from './recordTypes'
+import { averageText } from './weekSummary'
 
 /** 나트륨 하루 기준치 (api.md 10-9 daily_reference, S-23과 같은 값) */
 export const DAILY_SODIUM_MG = 2000
@@ -42,7 +43,7 @@ function recordLine(disease: Disease, logs: DashboardSummary['logs']): FocusLink
   const type = typeOf((t) => t.trendDisease === disease)
   const log: SummaryLog | undefined = logs[type.logType]
   const text = log
-    ? `이번 주 평균 ${formatLogValue(type, log.avg_value, log.avg_value2 ?? null)} (${log.count ?? 0}번 기록)`
+    ? `이번 주 평균 ${averageText(type, log.avg_value, log.avg_value2 ?? null)} (${log.count ?? 0}번 기록)`
     : `이번 주 ${type.title} 기록이 아직 없어요.`
   return { text, ...linkTo(type) }
 }

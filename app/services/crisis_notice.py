@@ -4,7 +4,8 @@
 자살예방 상담전화 109를 안내함. 자유 입력이 있는 기능은 모두 이 모듈 하나를 씀:
   - 지금: 건강 기록 메모 (6-1·6-3, app/services/health_logs.py)
   - 챌린지 제목 (8-7, app/services/challenges.py), 리마인더 제목 (12-4, 명세)
-  - 나중에: 식단 챗봇·짝꿍 응원 메시지 → LLM에 보내기 **전에** has_crisis_expression으로 먼저 검사
+  - 짝꿍 응원 (8-12, app/services/pair_today.py). 짝꿍에게 가는 글이라 아래 규칙과 달리 저장하지도 보내지도 않음
+  - 나중에: 식단 챗봇 → LLM에 보내기 **전에** has_crisis_expression으로 먼저 검사
     (이 모듈은 app·DB에 의존하지 않아서 ai_worker에서도 그대로 import 가능)
 규칙
   - 글은 그대로 저장함 (지우거나 막지 않음). 응답에 안내만 붙여서 화면이 안내 카드를 띄움
