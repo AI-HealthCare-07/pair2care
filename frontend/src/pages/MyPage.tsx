@@ -367,6 +367,9 @@ export default function MyPage() {
             <span className="home-muted">{me.email}</span>
           </p>
         )}
+        <Link className="my-profile__edit" to="/my/password">
+          비밀번호 변경
+        </Link>
         <Button variant="secondary" loading={loggingOut} onClick={() => void handleLogout()}>
           {loggingOut ? '로그아웃하고 있어요' : '로그아웃'}
         </Button>

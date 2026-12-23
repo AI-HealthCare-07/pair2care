@@ -18,7 +18,7 @@
 
 /* 입력칸 아래 안내 (비밀번호 규칙): 칸과 6px */
 .auth__group { display: flex; flex-direction: column; gap: 6px; }
-.auth__hint { margin: 0; font-size: 15px; line-height: 22px; color: var(--color-muted); }
+.auth__hint { margin: 0; word-break: keep-all; overflow-wrap: anywhere; font-size: 15px; line-height: 22px; color: var(--color-muted); }
 .auth__hint.is-error { color: var(--ui-error, #b3261e); }
 
 /* 성별·생년월일처럼 라벨 아래 여러 칸 */
@@ -47,9 +47,6 @@
 .auth__links a { color: var(--color-primary); font-weight: 500; text-decoration: none; }
 .auth__links a:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 2px; }
 .auth .is-invalid .ui-field__input { border-color: var(--ui-error, #b3261e); } /* 비밀번호 규칙이 안 맞을 때 칸 테두리도 빨갛게 */
-/* 링크처럼 보이는 버튼 (비밀번호 찾기 준비 중 안내) */
-.auth__link-button { padding: 0; border: 0; background: none; font: inherit; color: var(--color-primary); font-weight: 500; cursor: pointer; }
-.auth__link-button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 2px; }
 .auth__note { margin: 0; font-size: 15px; line-height: 22px; color: var(--color-muted); text-align: center; }
 
 /* 시작 화면(S-01, M00): 로고 위 120px, 버튼 묶음은 화면 아래로 */

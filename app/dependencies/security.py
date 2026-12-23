@@ -17,7 +17,8 @@ async def get_request_user(credential: Annotated[HTTPAuthorizationCredentials, D
     user_id = verified.payload["user_id"]
     user = await UserRepository().get_user(user_id)
     # 막힌 계정(is_active=false)은 이미 로그인한 기기도 다음 요청부터 401 (api.md 2-8)
-    if not user or not user.is_active:
+    # 비밀번호를 바꾸기 전에 받은 토큰도 401 (다른 기기 로그인 끊기, api.md 2-5)
+    if not user or not user.is_active or not verified.is_issued_for(user):
         raise HTTPException(detail="Authenticate Failed.", status_code=status.HTTP_401_UNAUTHORIZED)
     return user
 

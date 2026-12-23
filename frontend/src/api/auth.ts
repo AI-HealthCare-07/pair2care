@@ -64,6 +64,16 @@ export async function login(email: string, password: string): Promise<LoginResul
   return data
 }
 
+/** 비밀번호 찾기 1 (api.md 2-7): 가입된 이메일이면 메일로 6자리 번호가 감. 가입 여부는 알려 주지 않음. 1분에 한 번, 넘으면 429 */
+export async function requestPasswordReset(email: string): Promise<void> {
+  await postJson('/auth/password-reset', { email })
+}
+
+/** 비밀번호 찾기 2 (api.md 2-7): 번호가 틀리면 403, 만료는 410, 5번 틀리면 429 */
+export async function confirmPasswordReset(email: string, code: string, newPassword: string): Promise<void> {
+  await postJson('/auth/password-reset/confirm', { email, code, new_password: newPassword })
+}
+
 /** 로그아웃 (api.md 2-4): 로그인 없이 항상 204, 서버가 refresh 쿠키를 지움. pushEndpoint를 주면 이 기기 푸시 구독도 지움 */
 export async function logout(pushEndpoint?: string): Promise<void> {
   try {
