@@ -85,7 +85,7 @@ export default function RecordsPage() {
   if (!type) return <Navigate to={`/records/${DEFAULT_RECORD_KIND}`} replace />
   return (
     <main ref={pageRef} className="record-page">
-      <h1 className="record-page__title">기록</h1>
+      <h1 className="ui-visually-hidden">기록</h1>
       <FocusCard summary={summary} />
       <WeeklySurveyCard done={summary?.weekly_survey_done ?? null} />
       <ChallengeRateCard />

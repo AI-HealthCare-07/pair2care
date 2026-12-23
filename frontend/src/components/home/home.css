@@ -13,9 +13,13 @@
 }
 .home-header__title {
   margin: 4px 0 0;
-  font-size: 24px;
+  font-size: 22px; /* "오늘 챌린지 3개 중 1개 했어요"가 360px에서 한 줄 */
   line-height: 1.4;
 }
+.home-progress { display: flex; gap: 6px; margin-top: 12px; }
+.home-progress span { flex: 1; height: 8px; border-radius: 4px; background: var(--color-line); }
+.home-progress .home-progress__on { background: var(--color-primary); }
+.home-header__create { margin-top: 12px; }
 
 .home-card {
   display: grid;
@@ -126,7 +130,6 @@
 /* 오늘 할 챌린지가 없을 때 카드 (12/4) */
 .home-challenges__empty { justify-items: center; text-align: center; }
 .home-challenges__empty p { margin: 0; }
-.home-challenges__empty .ui-btn { justify-self: stretch; }
 /* 다 고른 뒤 : 고른 내용 한 줄 + 바꾸기 (칩은 접음) */
 .home-feedback--done { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
 .home-feedback__edit { flex: none; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--color-primary); font: inherit; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
@@ -134,8 +137,7 @@
 
 /* S-27 마이 내 건강 정보 (최근 설문 답, 12/10) : 날짜는 제목 아래, 숫자 타일, 구분선 있는 표 줄, 카드 폭 접기 줄, 맨 아래 수정 줄 */
 /* 마이 제목 줄 : 관리자면 오른쪽에 백오피스 아이콘 */
-.my-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.my-header__admin { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--color-line); border-radius: 50%; background: var(--color-surface); color: var(--color-primary); }
+.my-header__admin { justify-self: end; display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--color-line); border-radius: 50%; background: var(--color-surface); color: var(--color-primary); }
 .my-header__admin:hover { border-color: var(--color-primary); }
 .my-header__admin:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .my-profile__head { display: grid; gap: 2px; }

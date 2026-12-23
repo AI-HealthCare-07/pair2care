@@ -8,13 +8,6 @@
   color: var(--color-text);
 }
 
-.record-page__title {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
 /* ───── 항목 탭 (가로 스크롤) ───── */
 /* 옆에 탭이 더 있으면 그쪽 끝을 흐리게 + 오른쪽 › 버튼 (12/10 멘토링 "오른쪽에 더 있는지 모르겠다") */
 .record-tabs-wrap { position: relative; }

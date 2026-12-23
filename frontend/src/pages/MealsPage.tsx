@@ -162,7 +162,7 @@ export default function MealsPage() {
 
   return (
     <div className="meal-page" ref={pageRef} style={{ minHeight, boxSizing: 'border-box' }}>
-      <h1 className="meal-page__title">기록</h1>
+      <h1 className="ui-visually-hidden">기록</h1>
       <ChallengeRateCard />
       <RecordTabs />
 
