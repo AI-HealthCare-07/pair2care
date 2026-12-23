@@ -43,6 +43,53 @@
   font-weight: 700;
 }
 
+/* ───── 날짜 이동 (‹ 12월 22일 (화) ›) ───── */
+.meal-day {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin: -8px -8px 0;
+}
+
+.meal-day__center {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 8px;
+  min-width: 0;
+}
+
+.meal-day__arrow,
+.meal-day__today {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.meal-day__arrow {
+  flex: none;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.meal-day__today {
+  padding: 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.meal-day button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
 .meal-card__hint {
   font-size: 13px;
   color: var(--color-muted);

@@ -28,7 +28,8 @@ import { MOCK_DATE } from './meals.mockDate'
 // 설정 · 유틸
 // ─────────────────────────────────────────────
 
-// 가짜 데이터가 들어 있는 날짜는 meals.mockDate.ts (다른 날짜로 listMeals를 부르면 빈 목록)
+// 가짜 데이터가 들어 있는 날짜는 meals.mockDate.ts와 그 전날 (다른 날짜로 listMeals를 부르면 빈 목록)
+const DAY_BEFORE = '2026-11-18'
 
 const NUTRIENT_KEYS = ['kcal', 'carbs_g', 'sugar_g', 'sodium_mg', 'protein_g', 'fat_g'] as const
 const FEEDBACK_KEYS: FeedbackKey[] = ['sodium_mg', 'sugar_g', 'carbs_g']
@@ -37,7 +38,7 @@ const DAILY_REFERENCE: Record<FeedbackKey, number> = { sodium_mg: 2000, sugar_g:
 const wait = (ms = 250) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 const round1 = (n: number) => Math.round(n * 10) / 10
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
-const at = (hhmm: string) => `${MOCK_DATE}T${hhmm}:00+09:00`
+const at = (hhmm: string, day = MOCK_DATE) => `${day}T${hhmm}:00+09:00`
 
 /** 화면에서 진단 여부별 강조를 바꿔 보려고 만든 스위치 (10-9 focus·watch·notice 규칙). 기본값은 10-9 예시(고혈압 진단 + 당뇨 주의) */
 export const mockProfile = {
@@ -111,11 +112,11 @@ function pickFood(id: number, portion: Portion) {
   }
 }
 
-function baseMeal(id: number, hhmm: string, status: MealDetail['status']): MealDetail {
+function baseMeal(id: number, hhmm: string, status: MealDetail['status'], day = MOCK_DATE): MealDetail {
   return {
     id,
     image_url: '', // 화면에서 빈 값이면 기본 이미지 자리 표시
-    eaten_at: at(hhmm),
+    eaten_at: at(hhmm, day),
     category: 'MEAL',
     status,
     retry_count: 0,
@@ -125,13 +126,16 @@ function baseMeal(id: number, hhmm: string, status: MealDetail['status']): MealD
     portion: 1.0,
     nutrients: null,
     feedback: null,
-    created_at: at(hhmm),
-    updated_at: at(hhmm),
+    created_at: at(hhmm, day),
+    updated_at: at(hhmm, day),
   }
 }
 
 function initialMeals(): MealDetail[] {
   return [
+    // 전날 점심, 저녁 → 지난 식단 보기 확인용
+    { ...baseMeal(90, '12:30', 'COMPLETED', DAY_BEFORE), ...pickFood(10, 0.5) },
+    { ...baseMeal(91, '18:30', 'COMPLETED', DAY_BEFORE), ...pickFood(4, 1.0) },
     // 아침: 육개장 1인분 골라 둔 상태 (10-9 예시의 "아침 식단")
     { ...baseMeal(100, '08:00', 'COMPLETED'), ...pickFood(14, 1.0) },
     // 점심: 분석 끝, 아직 안 고름 → S-22 확인용
@@ -183,17 +187,18 @@ function finishClassify(mealId: number, taskId: string) {
 // 피드백 계산 (10-9 규칙)
 // ─────────────────────────────────────────────
 
-function sortedPickedMeals(): MealDetail[] {
+/** 그 날짜의 식단을 먹은 시각 순으로 (서버 10-3과 같게) */
+function mealsOfDay(day: string): MealDetail[] {
   return meals
-    .filter((m) => m.food && m.nutrients)
+    .filter((m) => m.eaten_at.slice(0, 10) === day)
     .sort((a, b) => (a.eaten_at < b.eaten_at ? -1 : a.eaten_at > b.eaten_at ? 1 : a.id - b.id))
 }
 
 function computeFeedback(meal: MealDetail): MealFeedback | null {
   if (!meal.food || !meal.nutrients) return null
 
-  // 이 끼니까지 누적: eaten_at 이하 (같은 시각이면 id 순). 값이 null인 끼니는 0으로 더함
-  const upTo = sortedPickedMeals().filter(
+  // 그날 이 끼니까지 누적: eaten_at 이하 (같은 시각이면 id 순). 값이 null인 끼니는 0으로 더함
+  const upTo = mealsOfDay(meal.eaten_at.slice(0, 10)).filter(
     (m) => m.eaten_at < meal.eaten_at || (m.eaten_at === meal.eaten_at && m.id <= meal.id),
   )
 
@@ -203,7 +208,7 @@ function computeFeedback(meal: MealDetail): MealFeedback | null {
     if (value == null) {
       return { key, meal_value: null, meal_percent: null, running_total: null, daily_reference: ref, percent: null, level: null }
     }
-    const total = round1(upTo.reduce((sum, m) => sum + (m.nutrients![key] ?? 0), 0))
+    const total = round1(upTo.reduce((sum, m) => sum + (m.nutrients?.[key] ?? 0), 0))
     const mealPercent = round1((value * 100) / ref)
     const percent = round1((total * 100) / ref)
     // 둘 다 해당하면 DAILY_OVER가 우선. 부족은 안내하지 않음
@@ -264,23 +269,18 @@ export async function retryMeal(id: number): Promise<MealTaskResponse> {
 
 export async function listMeals(date: string): Promise<MealListResponse> {
   await wait()
-  const picked = date === MOCK_DATE ? sortedPickedMeals() : []
-  const items: MealListItem[] =
-    date === MOCK_DATE
-      ? [...meals]
-          .sort((a, b) => (a.eaten_at < b.eaten_at ? -1 : a.eaten_at > b.eaten_at ? 1 : a.id - b.id))
-          .map((m) => ({
-            id: m.id,
-            image_url: m.image_url,
-            eaten_at: m.eaten_at,
-            status: m.status,
-            food: m.food ? { id: m.food.id, name: m.food.name, model_label: m.food.model_label } : null,
-            portion: m.portion,
-            nutrients: m.nutrients,
-          }))
-      : []
+  const dayMeals = mealsOfDay(date)
+  const items: MealListItem[] = dayMeals.map((m) => ({
+    id: m.id,
+    image_url: m.image_url,
+    eaten_at: m.eaten_at,
+    status: m.status,
+    food: m.food ? { id: m.food.id, name: m.food.name, model_label: m.food.model_label } : null,
+    portion: m.portion,
+    nutrients: m.nutrients,
+  }))
   const daily_total = {} as Nutrients
-  for (const k of NUTRIENT_KEYS) daily_total[k] = round1(picked.reduce((s, m) => s + (m.nutrients![k] ?? 0), 0))
+  for (const k of NUTRIENT_KEYS) daily_total[k] = round1(dayMeals.reduce((s, m) => s + (m.nutrients?.[k] ?? 0), 0))
   return clone({ date, items, daily_total })
 }
 
