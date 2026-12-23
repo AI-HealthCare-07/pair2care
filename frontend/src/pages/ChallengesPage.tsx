@@ -206,7 +206,10 @@ export default function ChallengesPage() {
               </li>
             ))}
           </ul>
-          {view.items.some((item) => item.this_week.checked >= item.this_week.target) && <GoalSurveyNote title="이번 주 목표를 채운 챌린지가 있어요" />}
+          {/* 오늘 받은 목록일 때만. 켜 둔 채 새 주가 되면 지난주 달성과 설문 완료가 남지 않게 (#616 CodeRabbit) */}
+          {listDay === today && view.items.some((item) => item.this_week.checked >= item.this_week.target) && (
+            <GoalSurveyNote title="이번 주 목표를 채운 챌린지가 있어요" />
+          )}
         </div>
       )}
 

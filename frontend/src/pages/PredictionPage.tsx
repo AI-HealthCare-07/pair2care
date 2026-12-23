@@ -18,16 +18,19 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { listChallenges, type Challenge } from '../api/challenges'
+import { listCheckups } from '../api/checkups'
 import { ApiError } from '../api/client'
 import type { PredictionDetail } from '../api/predictions'
 import { predictionsApi } from '../api/predictionsApi'
 import { challengesForResult } from '../challenges/indexLink'
+import { compareCheckups, type CheckupComparison } from '../checkup/compareCheckups'
 import Button from '../components/common/Button'
 import MedicalNotice from '../components/common/MedicalNotice'
 import { HomeIcon } from '../components/common/NavIcons'
 import TopBar from '../components/common/TopBar'
 import ReceivedInvites from '../components/pair/ReceivedInvites'
 import { useReceivedInvites } from '../pair/useReceivedInvites'
+import CheckupCompareCard from '../components/prediction/CheckupCompareCard'
 import { GeneralCheckupCard } from '../components/prediction/CheckupLines'
 import CompareCard from '../components/prediction/CompareCard'
 import DiseaseCard from '../components/prediction/DiseaseCard'
@@ -69,6 +72,7 @@ interface Details {
 }
 
 const HOME_PATH = '/home'
+const CHECKUP_COMPARE_LIMIT = 50 // 옛날 검진을 넣어도 그 앞 날짜까지 닿게 (4-2 최대값)
 
 const detailOf = (settled: PromiseSettledResult<PredictionDetail>): PredictionDetail | null =>
   settled.status === 'fulfilled' ? settled.value : null
@@ -88,7 +92,8 @@ async function loadDetails(view: PredictionView): Promise<Details> {
 
 export default function PredictionPage() {
   const navigate = useNavigate()
-  const isCheckupSaved = (useLocation().state as { isCheckupSaved?: unknown } | null)?.isCheckupSaved === true // S-07에서 저장하고 옴
+  const savedState = (useLocation().state as { savedCheckupOn?: unknown } | null)?.savedCheckupOn
+  const savedCheckupOn = typeof savedState === 'string' ? savedState : null // S-07에서 저장하고 온 검진 날짜
   const [searchParams] = useSearchParams()
   const mockScenario = searchParams.get('mock')
   const [state, setState] = useState<LoadState>({ status: 'loading' })
@@ -96,6 +101,7 @@ export default function PredictionPage() {
   const [reloadKey, setReloadKey] = useState(0)
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
+  const [checkupComparison, setCheckupComparison] = useState<CheckupComparison | null>(null)
 
   // effect 안에서는 Promise 콜백에서만 setState (react-hooks/set-state-in-effect, MealsPage와 같은 방식)
   useEffect(() => {
@@ -121,6 +127,21 @@ export default function PredictionPage() {
       ignore = true
     }
   }, [mockScenario, reloadKey, navigate])
+
+  // 지난 검진과 비교 : 검진을 저장하고 왔을 때만. 못 불러오면 카드만 빠지고 결과는 그대로
+  useEffect(() => {
+    if (!savedCheckupOn) return
+    let ignore = false
+    listCheckups(CHECKUP_COMPARE_LIMIT).then(
+      (records) => {
+        if (!ignore) setCheckupComparison(compareCheckups(records, savedCheckupOn))
+      },
+      () => undefined,
+    )
+    return () => {
+      ignore = true
+    }
+  }, [savedCheckupOn])
 
   // "그동안 한 챌린지"용. 보조 정보라 따로 부르고, 실패하면 그 줄만 뺌
   useEffect(() => {
@@ -260,12 +281,13 @@ export default function PredictionPage() {
         {state.status === 'ready' && state.view.kind === 'RESULT' && (
           <>
             <h2 className="pred-title">{'지금 생활습관을 기준으로\n계산한 참고값이에요'}</h2>
-            {isCheckupSaved && (
+            {savedCheckupOn && (
               <p className="pred-info pred-info--page" role="status">
                 <InfoIcon className="pred-info__icon" size={18} />
                 <span>{CHECKUP_SAVED_NOTICE}</span>
               </p>
             )}
+            {checkupComparison && <CheckupCompareCard comparison={checkupComparison} />}
             {state.view.cards.map((card) => (
               <DiseaseCard key={card.disease} card={card} checkedOn={checkedOn} />
             ))}
