@@ -23,10 +23,9 @@ import {
   portionLabel,
   sortedItems,
 } from '../components/meal/mealFeedback'
+import { mealListPath, mealToday } from '../components/meal/mealDays'
 import { foodName } from '../components/meal/mealFormat'
 import '../components/meal/meal.css'
-
-const LIST_PATH = '/records/meals'
 
 export default function MealResultPage() {
   const navigate = useNavigate()
@@ -55,7 +54,9 @@ export default function MealResultPage() {
     return load()
   }, [mealId, load])
 
-  const goList = () => navigate(LIST_PATH)
+  // 이 식단의 날짜 목록으로. 못 불러왔으면 오늘
+  const listPath = mealListPath(meal?.eaten_at, mealToday())
+  const goList = () => navigate(listPath)
 
   if (!Number.isInteger(mealId) || error || !meal) {
     return (
@@ -167,7 +168,7 @@ export default function MealResultPage() {
         <Button variant="secondary" onClick={() => navigate(`/records/meals/${meal.id}`, { replace: true })}>
           음식이나 인분 고치기
         </Button>
-        <DeleteMealButton mealId={mealId} />
+        <DeleteMealButton mealId={mealId} listPath={listPath} />
       </div>
     </div>
   )

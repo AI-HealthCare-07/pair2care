@@ -17,6 +17,7 @@ import MedicalNotice from '../components/common/MedicalNotice'
 import PortionChips from '../components/meal/PortionChips'
 import { servingText } from '../components/meal/mealFormat'
 import { fromCandidate, fromFood, saveState, searchMissingText, selectedChoice, showSaveArea, type Choice } from '../components/meal/mealPick'
+import { mealListPath, mealToday } from '../components/meal/mealDays'
 import { afterSavePath } from '../components/meal/mealSlots'
 import '../components/meal/meal.css'
 
@@ -117,8 +118,11 @@ export default function MealPickPage() {
     if (searchMissing) searchMissingRef.current?.focus()
   }, [searchMissing])
 
+  // 이 식단의 날짜 목록으로. 아직 못 불러왔으면 오늘
+  const listPath = mealListPath(meal?.eaten_at, mealToday())
+
   function goBack() {
-    navigate('/records/meals')
+    navigate(listPath)
   }
 
   async function handleRetry() {
@@ -317,7 +321,7 @@ export default function MealPickPage() {
         )}
 
         <MedicalNotice />
-        <DeleteMealButton mealId={mealId} disabled={busy} />
+        <DeleteMealButton mealId={mealId} listPath={listPath} disabled={busy} />
       </div>
     </div>
   )

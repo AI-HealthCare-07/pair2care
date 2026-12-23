@@ -22,7 +22,7 @@ export const DAILY_ACTION_QUESTION = '오늘의 한 가지랑 그 이유 알려 
 const EMPTY_LINKS: Record<string, NextLink> = {
   record_review: { label: '기록하러 가기', to: '/records' },
   // 식단은 둘 다 "식단 화면 가기" : 분석 중, 음식 안 고름도 no_evidence라 "기록하러"면 같은 사진을 또 올릴 수 있고,
-  // 식단 화면은 오늘만 보여서 어제 답의 근거로 "보기"라 하면 안 맞음 (#448 현지 리뷰, CodeRabbit)
+  // 이 링크는 오늘 식단을 열어서 어제 답의 근거로 "보기"라 하면 안 맞음 (#448 현지 리뷰, CodeRabbit)
   meal_record: { label: '식단 화면 가기', to: '/records/meals' },
   challenge_progress: { label: '챌린지 만들러 가기', to: '/challenges/new' },
   risk_explain: { label: '결과 화면 가기', to: '/prediction' },

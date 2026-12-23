@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PORTIONS } from './meals'
-import { getMeal, listFoods, listMeals, updateMeal } from './meals.mock'
+import { getMeal, listFoods, listMeals, resetMock, updateMeal } from './meals.mock'
 import { MOCK_DATE } from './meals.mockDate'
 
 describe('가짜 식단 API (서버 규칙과 같게)', () => {
@@ -17,5 +17,18 @@ describe('가짜 식단 API (서버 규칙과 같게)', () => {
       expect([saved.portion, saved.nutrients?.sodium_mg]).toEqual([portion, 882 * portion])
     }
     expect((await getMeal(meal.id)).portion).toBe(3)
+  })
+
+  it('지난날 식단은 그 날짜로만 나오고 하루 합계와 누적도 날짜마다 따로 셈 (10-3, 10-9)', async () => {
+    resetMock()
+    const today = await listMeals(MOCK_DATE)
+    const before = await listMeals('2026-11-18')
+    expect(today.items.map((m) => m.id)).toEqual([100, 101, 104, 102, 103])
+    expect(before.items.map((m) => m.id)).toEqual([90, 91])
+    expect(before.daily_total.kcal).toBe(640) // 삼계탕 0.5인분 396 + 김치찌개 1인분 244
+    expect((await listMeals('2026-11-17')).items).toEqual([])
+    // 전날 식단이 오늘 첫 끼니의 누적에 더해지지 않음
+    const first = (await getMeal(100)).feedback!.items[0]
+    expect(first.running_total).toBe(first.meal_value)
   })
 })

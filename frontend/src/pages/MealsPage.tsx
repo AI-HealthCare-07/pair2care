@@ -2,23 +2,23 @@
 // S-21 기록 > 식단 탭 (Figma M07-b) · REQ-FOOD-001 · api.md 10-1, 10-3
 // 기록 화면의 항목 탭(혈압·혈당·…·식단)은 RecordTabs 공통 컴포넌트 (식단 탭을 누르면 이 화면)
 
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { mealsApi } from '../api/mealsApi'
 import { MealApiError, isMealFeatureMissing, type MealListResponse } from '../api/meals'
 import Button from '../components/common/Button'
 import ChallengeRateCard from '../components/record/ChallengeRateCard'
 import RecordTabs from '../components/record/RecordTabs'
 import MedicalNotice from '../components/common/MedicalNotice'
+import MealDayNav from '../components/meal/MealDayNav'
+import { dayFromQuery, mealListPath, mealToday } from '../components/meal/mealDays'
 import {
   DAILY_KCAL,
   firstEmptySlot,
-  formatMonthDay,
   mealRoute,
   rowSummary,
   slotOf,
   slotUpload,
-  todayKst,
   type Slot,
 } from '../components/meal/mealSlots'
 import PhotoCropModal from '../components/meal/PhotoCropModal'
@@ -30,73 +30,75 @@ import Skeleton from '../components/common/Skeleton'
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
+/** 한 날짜의 조회 결과. day가 지금 보는 날짜와 다르면 아직 불러오는 중 */
+type DayResult = { day: string; data?: MealListResponse; error?: string }
+
 export default function MealsPage() {
   const navigate = useNavigate()
   const fileRef = useRef<HTMLInputElement>(null)
-  // "+ 기록" 칸으로 파일 창을 열었으면 그 끼니, "식단 사진 올리기"면 null. 창을 열 때마다 새로 씀
-  const slotRef = useRef<Slot | null>(null)
+  // "+ 기록" 칸으로 파일 창을 열었으면 그 날짜와 끼니, "식단 사진 올리기"면 null. 창을 열 때마다 새로 씀.
+  // 날짜도 담아 둠 → 사진을 고르는 중에 브라우저 뒤로 가기로 보는 날짜가 바뀌어도 누른 날에 저장됨
+  const slotRef = useRef<{ date: string; slot: Slot } | null>(null)
 
-  // 가짜 모드(VITE_USE_MOCK=true)면 가짜 데이터가 들어 있는 날짜, 아니면 오늘(KST)
-  const [date] = useState(() => mealsApi.demoDate ?? todayKst())
-  const [data, setData] = useState<MealListResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  // 보는 날짜는 주소(?date=)에 둠 → 상세에서 돌아오거나 새로 고쳐도 그대로.
+  // 오늘은 날짜를 옮길 때만 다시 셈 → 자정을 넘겨 켜 둔 화면에서도 "+ 기록"은 보던 날에 저장됨
+  const [params] = useSearchParams()
+  const [today, setToday] = useState(mealToday)
+  const date = dayFromQuery(params.get('date'), today)
+  const isToday = date === today
+  const [result, setResult] = useState<DayResult | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
+  // 날짜를 옮길 때 페이지가 짧아져 ‹ ›가 손가락 밑에서 밀리지 않게, 옮기기 전 높이를 지킴
+  const pageRef = useRef<HTMLDivElement>(null)
+  const [minHeight, setMinHeight] = useState<number>()
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [picked, setPicked] = useState<{ file: File; url: string } | null>(null) // 음식 부분을 고르는 중인 사진
   // 서버에 식단 API가 아직 없음 (404) → 오류 대신 준비 중 안내, 올리기 막음
   const [unavailable, setUnavailable] = useState(false)
 
-  const load = useCallback(async () => {
-    try {
-      setData(await mealsApi.listMeals(date))
-      setLoadError(null)
-      setUnavailable(false) // 준비 중이었다가 API가 생겼으면 원래 화면으로 (#264 CodeRabbit)
-    } catch (err) {
-      if (isMealFeatureMissing(err)) {
-        setUnavailable(true)
-        setLoadError(null) // 오류 안내와 준비 중 안내가 같이 보이지 않게
-      } else setLoadError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
-    } finally {
-      setLoading(false)
-    }
-  }, [date])
-
-  // 첫 조회: effect 안에서 setState를 바로 부르지 않고 Promise 콜백에서 부름 (react-hooks/set-state-in-effect)
+  // 날짜를 빨리 여러 번 옮기면 늦게 온 지난 응답은 버림
   useEffect(() => {
     let ignore = false
     mealsApi
       .listMeals(date)
-      .then((res) => {
+      .then((data) => {
         if (ignore) return
-        setData(res)
-        setLoadError(null)
+        setResult({ day: date, data })
+        setUnavailable(false) // 준비 중이었다가 API가 생겼으면 원래 화면으로 (#264 CodeRabbit)
       })
       .catch((err) => {
         if (ignore) return
         if (isMealFeatureMissing(err)) {
+          setResult({ day: date }) // 오류 안내와 준비 중 안내가 같이 보이지 않게
           setUnavailable(true)
-          setLoadError(null)
-        } else setLoadError(err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.')
-      })
-      .finally(() => {
-        if (!ignore) setLoading(false)
+          return
+        }
+        setUnavailable(false)
+        setResult({ day: date, error: err instanceof MealApiError ? err.message : '식단을 불러오지 못했어요.' })
       })
     return () => {
       ignore = true
     }
-  }, [date])
+  }, [date, reloadKey])
 
   function retryLoad() {
-    setLoading(true)
-    void load()
+    setResult(null)
+    setReloadKey((key) => key + 1)
+  }
+
+  function moveTo(day: string, now = mealToday()) {
+    setToday(now)
+    setUploadError(null)
+    setMinHeight(pageRef.current?.offsetHeight)
+    navigate(mealListPath(day, now), { replace: true, preventScrollReset: true })
   }
 
   function openPicker(slot: Slot | null) {
     const blocked = slot ? slotUpload(date, slot, new Date()).blocked : undefined
     setUploadError(blocked ?? null)
     if (blocked) return
-    slotRef.current = slot
+    slotRef.current = slot && { date, slot }
     fileRef.current?.click()
   }
 
@@ -127,18 +129,17 @@ export default function MealsPage() {
     setUploadError(null)
     try {
       // 파일 창을 띄워 둔 사이 끼니가 바뀔 수 있어 올리기 직전에 계산
-      const slot = slotRef.current
-      const eatenAt = slot ? slotUpload(date, slot, new Date()).eatenAt : undefined
+      const target = slotRef.current
+      const eatenAt = target ? slotUpload(target.date, target.slot, new Date()).eatenAt : undefined
       const res = await mealsApi.uploadMeal(file, eatenAt)
       navigate(`/records/meals/${res.meal_id}`) // S-22에서 분석 결과를 기다림
     } catch (err) {
       if (isMealFeatureMissing(err)) {
         setUnavailable(true)
-        setLoadError(null)
       } else if (err instanceof MealApiError) {
         setUploadError(err.message)
         // 503: 기록은 FAILED로 남아 있으므로 목록을 다시 불러와 보여 줌 (api.md 10-1)
-        if (err.status === 503) void load()
+        if (err.status === 503) setReloadKey((key) => key + 1)
       } else {
         setUploadError('사진을 올리지 못했어요. 잠시 후 다시 시도해 주세요.')
       }
@@ -147,27 +148,36 @@ export default function MealsPage() {
     }
   }
 
+  const loading = result?.day !== date
+  const { data, error: loadError } = loading ? {} : result
   const items = data?.items ?? []
   const totalKcal = data?.daily_total.kcal ?? 0
   const percent = Math.min(100, (totalKcal / DAILY_KCAL) * 100)
-  const emptySlot = firstEmptySlot(items)
+  const emptySlot = isToday ? firstEmptySlot(items) : null // 지난날은 보기만
 
   return (
-    <div className="meal-page">
+    <div className="meal-page" ref={pageRef} style={{ minHeight, boxSizing: 'border-box' }}>
       <h1 className="meal-page__title">기록</h1>
       <ChallengeRateCard />
       <RecordTabs />
 
-      <section className="meal-card" aria-labelledby="meal-today-title">
-        <div className="meal-card__head">
-          <h2 className="meal-card__title" id="meal-today-title">
-            오늘 식단 ({formatMonthDay(date)})
-          </h2>
-        </div>
+      <section className="meal-card" aria-labelledby="meal-day-title">
+        <MealDayNav
+          id="meal-day-title"
+          day={date}
+          today={today}
+          disabled={uploading}
+          onChange={moveTo}
+          onToday={() => {
+            const now = mealToday()
+            moveTo(now, now)
+          }}
+        />
 
         <div className="meal-total">
           <div>
-            <span className="meal-total__value">{Math.round(totalKcal)}</span>
+            {/* 불러오기 전이나 실패면 0kcal로 보이지 않게 */}
+            <span className="meal-total__value">{data ? Math.round(totalKcal) : '-'}</span>
             <span className="meal-total__unit">kcal</span>
           </div>
           <span className="meal-total__ref">기준 {DAILY_KCAL.toLocaleString('ko-KR')}kcal</span>
@@ -178,14 +188,14 @@ export default function MealsPage() {
           aria-label="하루 열량"
           aria-valuemin={0}
           aria-valuemax={DAILY_KCAL}
-          aria-valuenow={Math.round(totalKcal)}
+          aria-valuenow={data ? Math.round(totalKcal) : undefined}
         >
           <div className="meal-bar__fill" style={{ width: `${percent}%` }} />
         </div>
 
         {loading && <Skeleton label="식단 기록을 불러오고 있어요." lines={[70, 50]} />}
 
-        {loadError && (
+        {loadError && !unavailable && (
           <p className="meal-status meal-status--error" role="alert">
             {loadError}
             <button type="button" className="meal-retry" onClick={retryLoad}>
@@ -231,6 +241,8 @@ export default function MealsPage() {
               </ul>
             )}
 
+            {!isToday && items.length === 0 && <p className="meal-status">이날은 식단 기록이 없어요.</p>}
+
             {emptySlot && (
               <button type="button" className="meal-empty" onClick={() => openPicker(emptySlot)} disabled={uploading}>
                 <span className="meal-empty__text">
@@ -243,23 +255,25 @@ export default function MealsPage() {
           </>
         )}
 
-        <Button
-          variant="secondary"
-          fullWidth
-          className="meal-mt-16"
-          onClick={() => openPicker(null)}
-          loading={uploading}
-          disabled={unavailable}
-        >
-          {uploading ? (
-            '사진을 올리고 있어요'
-          ) : (
-            <span className="ui-icon-label">
-              <CameraIcon />
-              식단 사진 올리기
-            </span>
-          )}
-        </Button>
+        {isToday && (
+          <Button
+            variant="secondary"
+            fullWidth
+            className="meal-mt-16"
+            onClick={() => openPicker(null)}
+            loading={uploading}
+            disabled={unavailable}
+          >
+            {uploading ? (
+              '사진을 올리고 있어요'
+            ) : (
+              <span className="ui-icon-label">
+                <CameraIcon />
+                식단 사진 올리기
+              </span>
+            )}
+          </Button>
+        )}
         <input
           ref={fileRef}
           type="file"
@@ -272,7 +286,7 @@ export default function MealsPage() {
           <PhotoCropModal file={picked.file} url={picked.url} onDone={(file) => void upload(file)} onClose={closeCrop} />
         )}
 
-        {uploadError && (
+        {isToday && uploadError && (
           <p className="meal-status meal-status--error" role="alert">
             {uploadError}
           </p>
