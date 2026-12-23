@@ -4,20 +4,33 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Final, Literal
 
+import asyncmy  # type: ignore[import-untyped]  # asyncmy에 타입 정보가 없음
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 
 from app.core import config
 from app.core.logger import default_logger as logger
-from app.models.users import User
 
 CHECK_TIMEOUT_SECONDS: Final = 2.0  # 하나가 멈춰도 응답이 오래 걸리지 않게 (15-1)
 CheckState = Literal["ok", "error"]
 
 
 async def _ping_db() -> None:
-    await User._meta.db.execute_query("SELECT 1")  # 다른 서비스처럼 모델의 연결을 씀 (테스트 DB 이름과 상관없이)
+    # 풀 연결을 쓰면 시간 초과로 끊길 때 덜 읽은 답이 남아 다음 요청이 앞 결과를 받음. 그래서 따로 열고 꼭 닫음
+    # database는 지정하지 않음 (SELECT 1은 DB가 필요 없고, 테스트 DB 이름과도 상관없게)
+    connection = await asyncmy.connect(
+        host=config.DB_HOST,
+        port=config.DB_PORT,
+        user=config.DB_USER,
+        password=config.DB_PASSWORD,
+        connect_timeout=CHECK_TIMEOUT_SECONDS,
+    )
+    try:
+        async with connection.cursor() as cursor:
+            await cursor.execute("SELECT 1")
+    finally:
+        connection.close()
 
 
 async def _ping_redis() -> None:

@@ -59,3 +59,39 @@ class TestHealthApi(TestCase):
         with patch(PING_DB, _fail):
             _, body = await _get()
         assert set(body) == {"status", "db", "redis"}  # 에러 내용, 버전, 호스트는 안 보임
+
+
+class _FakeCursor:
+    async def __aenter__(self) -> "_FakeCursor":
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+    async def execute(self, _: str) -> None:
+        raise ConnectionError("slow")
+
+
+class _FakeConnection:
+    def __init__(self) -> None:
+        self.is_closed = False
+
+    def cursor(self) -> _FakeCursor:
+        return _FakeCursor()
+
+    def close(self) -> None:
+        self.is_closed = True
+
+
+class TestPingDbConnection(TestCase):
+    async def test_closes_own_connection_even_when_query_fails(self) -> None:
+        connection = _FakeConnection()
+
+        async def _connect(**_: object) -> _FakeConnection:
+            return connection
+
+        with patch("app.services.health_check.asyncmy.connect", _connect):
+            code, body = await _get()
+        assert code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert body["db"] == "error"
+        assert connection.is_closed  # 풀 연결을 쓰지 않으니 끊겨도 다음 요청에 남지 않음
