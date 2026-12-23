@@ -33,7 +33,10 @@ function useNavHidden(): boolean {
       setHiddenOn(state.hidden ? pathname : null)
     }
     window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      setHiddenOn(null) // 스크롤 없이 되돌아와도 숨은 채로 열리지 않게 (#610 현지 님)
+    }
   }, [pathname])
   return hiddenOn === pathname
 }
