@@ -1,4 +1,9 @@
 /* 백오피스 사진 라벨링 (AdminMealsPage, AdminMealCard). 색은 index.css 토큰, 상태 문구는 meal.css 그대로 */
+/* meal-page 위 여백(56px)은 상단바 없는 화면용이라 줄임 */
+.meal-page.admin-page {
+  padding-top: 30px;
+}
+
 .admin-page__intro {
   margin: 0 0 16px;
   color: var(--color-muted);
@@ -36,7 +41,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 12px;
+  padding: 20px;
   border: 1px solid var(--color-line);
   border-radius: 20px;
   background: #fff;
@@ -62,7 +67,17 @@
   font-weight: 400;
 }
 
+.admin-card__photo {
+  position: relative;
+}
+
+/* 사진 오른쪽 위에 얹음 */
 .admin-card__badges {
+  justify-content: flex-end;
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -108,7 +123,15 @@
 }
 
 .admin-card__candidate {
+  display: inline-block; /* 후보 사이에서만 줄이 바뀌게 */
+  margin-right: 4px;
   white-space: nowrap; /* "김치찌개 9%"가 이름과 숫자 사이에서 안 끊기게 */
+}
+
+.admin-card__none {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 14px;
 }
 
 .admin-card__quick {
@@ -121,6 +144,11 @@
   height: 36px;
   padding: 0 14px;
   font-size: 14px;
+}
+
+/* 사진 라벨링의 빠르게 고르기 */
+.admin-card__body .admin-chip.ui-chip {
+  height: 32px;
 }
 
 .admin-page__more {
@@ -231,7 +259,7 @@
 .admin-food__unit {
   display: flex;
   gap: 6px;
-  margin-top: 30px; /* 입력칸 위 라벨 높이만큼 내려 줄을 맞춤 */
+  margin-top: 24px; /* 라벨 높이 22px + 입력칸(40px)과의 높이 차 절반 */
 }
 
 .admin-food__nutrients {
@@ -255,101 +283,246 @@
   display: contents;
 }
 
-/* 어드민 메인 숫자 카드 (AdminHomePage) */
-.admin-stat {
-  gap: 4px;
-  padding: 20px;
+/* 라벨링과 음식 후보 카드의 입력칸. 폰은 16px 아래로 줄이면 iOS가 화면을 확대함 */
+.admin-fieldset .ui-field__input {
+  height: 40px;
+  padding: 0 12px;
+  font-size: 16px;
 }
 
-.admin-stat__value {
-  margin: 8px 0 0;
-  color: var(--color-primary);
-  font-size: 40px;
-  font-weight: 800;
-  line-height: 1.1;
+.admin-card__body > .ui-btn,
+.admin-food > .ui-btn {
+  height: 44px;
+  font-size: 16px;
 }
 
-.admin-stat__unit {
-  margin-left: 4px;
-  font-size: 18px;
+.admin-fieldset .ui-field__label {
+  margin-bottom: 4px;
+  font-size: 13px;
+  line-height: 18px;
 }
 
-.admin-stat__label {
-  margin: 0;
+.admin-fieldset .ui-field__note {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+@media (min-width: 900px) {
+  .admin-fieldset .ui-field__input {
+    font-size: 14px;
+  }
+}
+
+/* 제목이 있는 큰 카드 (대시보드, 삭제 요청) */
+.admin-panel {
+  margin-bottom: 16px;
+  padding: 20px 20px 8px;
+}
+
+.admin-panel__title {
+  margin: 0 0 4px;
+  font-size: 16px;
   font-weight: 700;
 }
 
-.admin-stat__note {
-  margin: 0 0 12px;
+.admin-panel__count {
+  margin-left: 4px;
   color: var(--color-muted);
   font-size: 14px;
+}
+
+.admin-panel__note {
+  margin: 0 0 8px;
+  color: var(--color-muted);
+  font-size: 13px;
   line-height: 1.5;
   word-break: keep-all;
 }
 
-/* 계정 삭제 요청 카드 */
-.admin-deletion {
-  gap: 12px;
-  padding: 16px;
+/* 삭제 요청 : 제목은 카드 밖에 둠 */
+.admin-group {
+  margin-top: 24px;
 }
 
-/* 회원 상세에서 "삭제 요청 보기"로 온 카드 */
-.admin-deletion:focus {
+.admin-group .admin-panel__title {
+  margin-bottom: 8px;
+}
+
+.admin-group .admin-panel {
+  margin-bottom: 0;
+  padding: 6px 20px;
+}
+
+.admin-group .admin-panel__note {
+  margin: 14px 0;
+}
+
+/* 대시보드 : 처리할 일 */
+.admin-tasks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-tasks li + li,
+.admin-deletion + .admin-deletion {
+  border-top: 1px solid var(--color-line);
+}
+
+.admin-task {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 12px 0;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.admin-task__text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.admin-task__title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.admin-task__note {
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.admin-task__count {
+  flex: none;
+  min-width: 48px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  box-sizing: border-box;
+  background: var(--meal-track, #e3e6f8);
+  color: var(--color-muted);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.admin-task__count.is-waiting {
+  background: var(--color-primary-weak, #eef0ff);
+  color: var(--color-primary);
+}
+
+.admin-task__count.is-urgent {
+  background: var(--color-warn-bg);
+  color: var(--color-warn-text);
+}
+
+.admin-task__go {
+  flex: none;
+  transform: rotate(-90deg);
+}
+
+a.admin-task:hover .admin-task__title,
+a.admin-number:hover .admin-number__value {
+  color: var(--color-primary);
+}
+
+a.admin-task:focus-visible,
+a.admin-number:focus-visible {
+  border-radius: 8px;
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
 
-/* 대시보드 */
-.admin-section {
-  margin: 28px 0 12px;
-  font-size: 18px;
-  font-weight: 700;
-}
-
-.admin-tabs + .admin-section {
-  margin-top: 0;
-}
-
-.admin-page__foot {
-  margin: 8px 0 0;
-}
-
-.admin-grid--pair {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.admin-grid--three {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.admin-grid--pair,
-.admin-grid--three {
-  gap: 8px;
-  align-items: stretch;
+/* 대시보드 : 회원과 관리자 수 */
+.admin-numbers {
+  display: flex;
+  margin: 4px 0 12px;
 }
 
 .admin-number {
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0;
-  padding: 16px;
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
   color: var(--color-text);
-  font-size: 14px;
   text-decoration: none;
 }
 
+.admin-number + .admin-number {
+  padding-left: 16px;
+  border-left: 1px solid var(--color-line);
+}
+
 .admin-number__label {
-  font-weight: 700;
+  color: var(--color-muted);
+  font-size: 13px;
 }
 
 .admin-number__value {
-  color: var(--color-primary);
-  font-size: 28px;
-  font-weight: 800;
-  line-height: 1.1;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.3;
 }
 
-a.admin-number:focus-visible {
+.admin-number__unit {
+  margin-left: 2px;
+  font-size: 14px;
+}
+
+.admin-grid--stats {
+  gap: 0 16px;
+}
+
+/* 계정 삭제 요청 한 줄. 넓은 화면은 버튼이 오른쪽 */
+.admin-deletion {
+  display: grid;
+  gap: 8px;
+  padding: 14px 0;
+}
+
+.admin-deletion .meal-status {
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  text-align: left;
+}
+
+.admin-deletion__action,
+.admin-deletion__mail {
+  justify-self: end;
+}
+
+.admin-deletion__mail {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.admin-deletion__action.ui-btn,
+.admin-deletion__mail .ui-btn {
+  height: 36px;
+  padding: 0 14px;
+  border-width: 1px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+/* 되돌릴 수 없는 처리 */
+.admin-deletion__action.ui-btn.is-danger {
+  border-color: #b3261e;
+  color: #b3261e;
+}
+
+/* 회원 상세에서 "삭제 요청 보기"로 온 줄 */
+.admin-deletion:focus {
+  border-radius: 8px;
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
@@ -377,6 +550,44 @@ a.admin-number:focus-visible {
 .admin-filter__actions {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+/* 폰은 글자를 16px 아래로 줄이면 iOS가 입력할 때 화면을 확대함 → 넓은 화면에서만 14px */
+.admin-filter .ui-field__input,
+.admin-filter .ui-select__control,
+.admin-filter .ui-btn {
+  height: 44px;
+  font-size: 16px;
+}
+
+.admin-filter .ui-field__input {
+  padding: 0 12px;
+}
+
+/* 날짜 칸의 line-height는 칸 높이에서 테두리를 뺀 값 (common.css와 같은 이유) */
+.admin-filter .ui-field__input[type='date'] {
+  line-height: 41px;
+}
+
+.admin-filter .ui-select__control {
+  padding: 0 32px 0 12px;
+}
+
+.admin-filter .ui-select__icon {
+  right: 8px;
+}
+
+.admin-filter .ui-field__label {
+  margin-bottom: 4px;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.admin-filter .ui-field__note {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 /* 회원, 관리자 표. 폰에서는 한 줄이 카드 하나 */
@@ -409,7 +620,7 @@ a.admin-number:focus-visible {
 
 .admin-table td[data-label] {
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr);
+  grid-template-columns: 112px minmax(0, 1fr);
 }
 
 .admin-table td[data-label]::before {
@@ -434,16 +645,22 @@ a.admin-number:focus-visible {
   white-space: nowrap;
 }
 
+.admin-table td.admin-table__action {
+  text-align: right;
+}
+
 .admin-table__open {
-  width: 100%;
-  min-height: 44px;
+  min-height: 36px;
   margin-top: 8px;
-  border: 1.5px solid var(--color-primary);
-  border-radius: 12px;
+  padding: 0 14px;
+  border: 1px solid var(--color-primary);
+  border-radius: 10px;
   background: #fff;
   color: var(--color-primary);
   font: inherit;
+  font-size: 13px;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -469,6 +686,12 @@ a.admin-number:focus-visible {
   font-weight: 700;
 }
 
+.admin-member .ui-btn {
+  height: 40px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
 .admin-member dd {
   overflow-wrap: anywhere;
 }
@@ -478,7 +701,34 @@ a.admin-number:focus-visible {
   outline: none;
 }
 
-/* 관리자 관리 */
+/* 권한 관리 */
+/* 화면을 바꾸는 버튼 묶음. 안쪽의 거르기와 단계가 달라 보이게 한 덩어리로 묶음 */
+.admin-segment {
+  display: flex;
+  flex: 1 1 260px;
+  gap: 4px;
+  max-width: 400px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #e2e5f4;
+}
+
+.admin-segment .ui-chip {
+  flex: 1;
+  height: 44px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.admin-segment .ui-chip.is-selected {
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(20 30 80 / 18%);
+}
+
 .admin-managers__head {
   display: flex;
   flex-wrap: wrap;
@@ -488,12 +738,44 @@ a.admin-number:focus-visible {
   margin-bottom: 16px;
 }
 
+.admin-managers__tools {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* 폭을 정해 두면 역할을 바꿔 불러오는 동안 줄지 않음 */
+.admin-managers__tools .ui-select {
+  width: 116px;
+}
+
+.admin-managers__tools .ui-select__control {
+  height: 36px;
+  padding: 0 32px 0 12px;
+  border-width: 1px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.admin-managers__tools .ui-select__icon {
+  right: 8px;
+}
+
+.admin-managers__tools .ui-select__option {
+  font-size: 14px;
+}
+
 .admin-managers__head .ui-btn {
-  height: 44px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 14px;
 }
 
 .admin-table__buttons {
   display: flex;
+  justify-content: flex-end;
   gap: 8px;
 }
 
@@ -563,8 +845,69 @@ a.admin-number:focus-visible {
     top: 72px; /* 상단바 56px 아래 */
   }
 
+  /* 조건을 한 줄로 놓고, 자리가 모자라면 다음 줄로 */
+  .admin-filter {
+    flex-flow: row wrap;
+    align-items: flex-start;
+    padding: 12px 16px;
+  }
+
+  .admin-filter > .ui-field {
+    flex: 1 1 200px;
+  }
+
+  .admin-filter__search {
+    flex: 1 1 420px;
+    margin-top: 22px; /* 옆 날짜 칸의 라벨 높이만큼 내려 줄을 맞춤 */
+  }
+
+  /* 접속기록은 버튼까지 한 줄 */
+  .admin-filter > .ui-field ~ .admin-filter__actions {
+    margin-top: 22px;
+  }
+
+  /* 상세가 옆에 뜨면 검색 칸이 혼자 한 줄, 계정 구분은 날짜 칸 옆 */
+  .admin-page--detail .admin-filter__search {
+    margin-top: 0;
+  }
+
+  .admin-page--detail .admin-filter .admin-card__quick {
+    margin-top: 22px;
+  }
+
+  .admin-filter__search {
+    grid-template-columns: 108px minmax(0, 1fr);
+  }
+
   .admin-filter__dates {
+    flex: 0 1 300px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .admin-filter__actions {
+    display: flex;
+    margin-left: auto;
+  }
+
+  .admin-filter .ui-field__input,
+  .admin-filter .ui-select__control,
+  .admin-filter .ui-btn {
+    height: 36px;
+    border-radius: 10px;
+    font-size: 14px;
+  }
+
+  .admin-filter .ui-field__input[type='date'] {
+    line-height: 33px;
+  }
+
+  .admin-filter .ui-select__option {
+    font-size: 14px;
+  }
+
+  .admin-filter .ui-btn {
+    padding: 0 16px;
   }
 
   .admin-table {
@@ -623,11 +966,46 @@ a.admin-number:focus-visible {
   }
 
   .admin-table__open {
-    width: auto;
-    min-height: 36px;
+    min-height: 30px;
     margin: 0;
-    padding: 0 12px;
+    padding: 0 10px;
+    border-radius: 8px;
+  }
+
+  .admin-table td.admin-table__action {
+    text-align: left;
+  }
+
+  .admin-table td.admin-table__extra {
     white-space: nowrap;
+  }
+
+  .admin-deletion {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .admin-deletion > * {
+    grid-column: 1;
+  }
+
+  .admin-deletion > .admin-deletion__action,
+  .admin-deletion > .admin-deletion__mail {
+    grid-area: 1 / 2 / span 3;
+    align-self: center;
+  }
+
+  .admin-deletion .admin-card__facts {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .admin-deletion .admin-card__facts dd {
+    margin-right: 12px;
+  }
+
+  .admin-table__buttons {
+    justify-content: flex-start;
+    gap: 6px;
   }
 
   /* 상세가 옆에 뜨면 표가 좁아져서 날짜 두 칸은 상세에서 봄 */

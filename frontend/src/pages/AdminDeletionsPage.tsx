@@ -11,6 +11,12 @@ import { useAdminError } from '../components/admin/useAdminError'
 import '../components/meal/meal.css'
 import '../components/admin/admin.css'
 
+// 서버가 안 끝난 요청은 오래된 순, 끝난 요청은 최근 순으로 줌
+const GROUPS = [
+  { title: '처리할 요청', isDone: false, emptyText: '지금 처리할 요청이 없어요.' },
+  { title: '처리 완료', isDone: true, emptyText: null },
+]
+
 export default function AdminDeletionsPage() {
   const navigate = useNavigate()
   const toMessage = useAdminError()
@@ -46,12 +52,10 @@ export default function AdminDeletionsPage() {
 
   return (
     <div className="meal-screen admin-screen">
-      <TopBar title="삭제 요청" onBack={() => navigate('/my')} />
+      <TopBar title="백오피스" onBack={() => navigate('/my')} />
       <main className="meal-page admin-page">
         <AdminTabs />
         <p className="admin-page__intro">
-          마이 화면에서 들어온 계정 삭제 요청이에요.
-          <br />
           처리하면 계정과 건강 기록, 식단 사진을 지우고, 끝나면 가입한 이메일로 알려요.
           <br />
           짝꿍의 챌린지와 기록은 그대로 남아요.
@@ -63,11 +67,23 @@ export default function AdminDeletionsPage() {
         )}
         {items === null && !error && <p className="meal-status">불러오고 있어요.</p>}
         {items?.length === 0 && <p className="meal-status">들어온 삭제 요청이 없어요.</p>}
-        <div className="admin-grid">
-          {items?.map((item) => (
-            <DeletionRequestCard key={item.id} item={item} onChanged={load} />
-          ))}
-        </div>
+        {GROUPS.map(({ title, isDone, emptyText }) => {
+          const group = items?.filter((item) => (item.status === 'DONE') === isDone)
+          if (!items?.length || !group || (group.length === 0 && !emptyText)) return null
+          return (
+            <section key={title} className="admin-group" aria-label={title}>
+              <h2 className="admin-panel__title">
+                {title} <span className="admin-panel__count">{group.length}건</span>
+              </h2>
+              <div className="admin-card admin-panel">
+                {group.length === 0 && <p className="admin-panel__note">{emptyText}</p>}
+                {group.map((item) => (
+                  <DeletionRequestCard key={item.id} item={item} onChanged={load} />
+                ))}
+              </div>
+            </section>
+          )
+        })}
       </main>
     </div>
   )

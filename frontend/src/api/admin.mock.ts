@@ -3,6 +3,9 @@
 // 사진은 실제 사용자 사진을 쓰지 않으려고 음식 이름을 적은 색 그림으로 대신함. 음식 id는 meals.mock.ts 18종과 같음.
 import { RoleChangeError } from './admin'
 import type {
+  AccessLog,
+  AccessLogList,
+  AccessLogQuery,
   AdminMealItem,
   AdminMealLabel,
   AdminMealList,
@@ -162,7 +165,7 @@ let deletions: DeletionRequest[] = [
   { id: 1, user_id: 41, masked_email: 'ab***@example.com', status: 'REQUESTED', requested_at: at(21, '09:30'), erased_at: null },
   { id: 2, user_id: 52, masked_email: 'ha***@example.com', status: 'REQUESTED', requested_at: at(22, '10:10'), erased_at: null },
   { id: 5, user_id: 4, masked_email: 'fo***@mail.test', status: 'REQUESTED', requested_at: at(22, '11:20'), erased_at: null },
-  { id: 4, user_id: 33, masked_email: null, status: 'MAIL_CHECK', requested_at: at(20, '11:00'), erased_at: at(20, '13:10') },
+  { id: 4, user_id: 33, masked_email: 'we***@example.com', status: 'MAIL_CHECK', requested_at: at(20, '11:00'), erased_at: at(20, '13:10') },
   { id: 3, user_id: 17, masked_email: null, status: 'DONE', requested_at: at(18, '14:00'), erased_at: at(18, '16:20') },
 ]
 
@@ -185,6 +188,13 @@ export async function processDeletionRequest(id: number): Promise<DeletionReques
   deletions = deletions.map((row) => (row.id === id ? after : row))
   if (isMailFailed) throw new MealApiError(503, '계정과 사진은 지웠는데 완료 메일을 보내지 못했어요. 잠시 뒤 다시 눌러 주세요.')
   return after
+}
+
+export async function resolveMailCheck(id: number, wasSent: boolean): Promise<DeletionRequest> {
+  if (!wasSent) return processDeletionRequest(id)
+  await wait()
+  deletions = deletions.map((row) => (row.id === id ? { ...row, masked_email: null, status: 'DONE' } : row))
+  return deletions.find((row) => row.id === id)!
 }
 
 // ─────────────────────────────────────────────
@@ -325,6 +335,37 @@ export async function changeAdminRole(id: number, body: RoleChangeBody): Promise
 export async function listRoleEvents(cursor?: number | null): Promise<RoleEventList> {
   await superOnly()
   const rows = roleEvents.filter((row) => !cursor || row.id < cursor)
+  const page = rows.slice(0, LIST_SIZE)
+  return { items: page, next_cursor: rows.length > LIST_SIZE ? page[page.length - 1].id : null }
+}
+
+// 14-13 접속기록 (가짜). 권한 없음, 대상 있음, 결과 모름, 긴 IPv6가 하나씩 보이게
+const ACCESS_SAMPLES: Pick<AccessLog, 'user_id' | 'target_id' | 'action' | 'ip' | 'status_code'>[] = [
+  { user_id: 1, target_id: 41, action: 'GET_MEMBER', ip: '203.0.113.7', status_code: 200 },
+  { user_id: 1, target_id: 23, action: 'CHANGE_ADMIN_ROLE', ip: '203.0.113.7', status_code: 200 },
+  { user_id: 33, target_id: null, action: 'GET_SUMMARY', ip: '198.51.100.24', status_code: 403 },
+  { user_id: 1, target_id: 52, action: 'PROCESS_DELETION_REQUEST', ip: '203.0.113.7', status_code: null },
+  { user_id: 6, target_id: null, action: 'PUT_MEAL_LABEL', ip: '2001:0db8:85a3:0000:0000:8a2e:0370:7334', status_code: 200 },
+  { user_id: 1, target_id: 52, action: 'PROCESS_DELETION_REQUEST', ip: '203.0.113.7', status_code: 503 },
+  { user_id: 1, target_id: null, action: 'SEARCH_MEMBERS', ip: '203.0.113.7', status_code: 200 },
+]
+const accessLogs = Array.from({ length: 45 }, (_, i): AccessLog => ({
+  ...ACCESS_SAMPLES[i % ACCESS_SAMPLES.length],
+  id: 45 - i,
+  created_at: new Date(Date.now() - i * 3 * 3_600_000).toISOString(),
+}))
+
+export async function listAccessLogs(query: AccessLogQuery, cursor?: number | null): Promise<AccessLogList> {
+  await superOnly()
+  const rows = accessLogs.filter((row) => {
+    const day = seoulDay(row.created_at)
+    return (
+      (!cursor || row.id < cursor) &&
+      (query.user_id === undefined || row.user_id === query.user_id) &&
+      (!query.date_from || day >= query.date_from) &&
+      (!query.date_to || day <= query.date_to)
+    )
+  })
   const page = rows.slice(0, LIST_SIZE)
   return { items: page, next_cursor: rows.length > LIST_SIZE ? page[page.length - 1].id : null }
 }

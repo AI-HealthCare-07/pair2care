@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { changeAdminRole, listManagers, listMembers, RoleChangeError } from './admin'
+import { changeAdminRole, listAccessLogs, listManagers, listMembers, RoleChangeError } from './admin'
 import { setAccessToken } from './client'
 
 describe('회원 현황 API (14-7, 14-8, 14-10)', () => {
@@ -29,6 +29,10 @@ describe('회원 현황 API (14-7, 14-8, 14-10)', () => {
   it('검색어가 없으면 목록 주소', async () => {
     await listMembers({ kind: 'MEMBER', joined_from: '2026-12-22' })
     expect(sent()).toMatchObject({ url: '/admin/members?kind=MEMBER&joined_from=2026-12-22', method: 'GET' })
+  })
+  it('접속기록 조건과 다음 쪽', async () => {
+    await listAccessLogs({ user_id: 41, date_from: '2026-12-22' }, 30)
+    expect(sent()).toMatchObject({ url: '/admin/access-logs?user_id=41&date_from=2026-12-22&cursor=30', method: 'GET' })
   })
   it('관리자 역할 거르기', async () => {
     await listManagers('ADMIN')

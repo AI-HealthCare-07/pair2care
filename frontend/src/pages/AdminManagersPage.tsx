@@ -1,5 +1,5 @@
 // frontend/src/pages/AdminManagersPage.tsx
-// 백오피스 관리자 관리 (/admin/managers, api.md 14-10 ~ 14-12). 총괄만. 목록, 지정과 변경과 회수, 변경 이력
+// 백오피스 권한 관리 (/admin/managers, api.md 14-10 ~ 14-13). 총괄만. 목록, 지정과 변경과 회수, 변경 이력, 접속기록
 // 총괄 역할은 여기서 못 바꿈 (operations.md 2장)
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -9,7 +9,9 @@ import { adminApi } from '../api/adminApi'
 import { useAuth } from '../auth/useAuth'
 import Button from '../components/common/Button'
 import Chip from '../components/common/Chip'
+import Select from '../components/common/Select'
 import TopBar from '../components/common/TopBar'
+import AccessLogTable from '../components/admin/AccessLogTable'
 import AdminTabs from '../components/admin/AdminTabs'
 import ListStatus from '../components/admin/ListStatus'
 import RoleDialog, { type RoleDialogMode, type RoleTarget } from '../components/admin/RoleDialog'
@@ -20,6 +22,8 @@ import '../components/meal/meal.css'
 import '../components/admin/admin.css'
 
 const ROLES: AdminRole[] = ['SUPER_ADMIN', 'ADMIN', 'VIEWER']
+
+const VIEWS = { managers: '관리자 목록', events: '변경 이력', access: '접속기록' }
 
 const targetOf = (manager: Manager): RoleTarget => ({
   id: manager.id,
@@ -37,7 +41,7 @@ export default function AdminManagersPage() {
   // 대시보드에서 고른 역할, 회원 상세에서 지정하려는 회원
   const passed = useLocation().state as { role?: AdminRole; assignId?: number } | null
   const [filter, setFilter] = useState<{ role: AdminRole | null }>({ role: passed?.role ?? null })
-  const [isHistory, setIsHistory] = useState(false)
+  const [view, setView] = useState<keyof typeof VIEWS>('managers')
   const [dialog, setDialog] = useState<RoleDialogMode | null>(
     passed?.assignId ? { kind: 'assign', memberId: passed.assignId } : null,
   )
@@ -78,19 +82,32 @@ export default function AdminManagersPage() {
 
   return (
     <div className="meal-screen admin-screen">
-      <TopBar title="관리자 관리" onBack={() => navigate('/my')} />
+      <TopBar title="백오피스" onBack={() => navigate('/my')} />
       <main className="meal-page admin-page">
         <AdminTabs />
         <div className="admin-managers__head">
-          <div className="admin-card__quick" role="radiogroup" aria-label="보기">
-            <Chip mode="radio" className="admin-chip" selected={!isHistory} onClick={() => setIsHistory(false)}>
-              관리자 목록
-            </Chip>
-            <Chip mode="radio" className="admin-chip" selected={isHistory} onClick={() => setIsHistory(true)}>
-              변경 이력
-            </Chip>
+          <div className="admin-segment" role="radiogroup" aria-label="보기">
+            {(Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map((key) => (
+              <Chip key={key} mode="radio" selected={view === key} onClick={() => setView(key)}>
+                {VIEWS[key]}
+              </Chip>
+            ))}
           </div>
-          <Button onClick={() => open({ kind: 'assign' })}>관리자 지정</Button>
+          {view === 'managers' && (
+            <div className="admin-managers__tools">
+              <Select
+                aria-label="역할 거르기"
+                placeholder="역할"
+                options={[null, ...ROLES].map((role) => ({
+                  value: role ?? '',
+                  label: `${role ? ROLE_TEXT[role] : '전체'}${counts ? ` ${role ? counts[role] : total}명` : ''}`,
+                }))}
+                value={filter.role ?? ''}
+                onChange={(role) => setFilter({ role: (role || null) as AdminRole | null })}
+              />
+              <Button onClick={() => open({ kind: 'assign' })}>관리자 지정</Button>
+            </div>
+          )}
         </div>
         {done && (
           <div ref={doneRef} className="admin-done" role="status" tabIndex={-1}>
@@ -100,24 +117,10 @@ export default function AdminManagersPage() {
             )}
           </div>
         )}
-        {isHistory ? (
-          <RoleEventTable key={done?.text} />
-        ) : (
+        {view === 'events' && <RoleEventTable key={done?.text} />}
+        {view === 'access' && <AccessLogTable />}
+        {view === 'managers' && (
           <>
-            <div className="admin-page__filters" role="radiogroup" aria-label="역할 거르기">
-              {[null, ...ROLES].map((role) => (
-                <Chip
-                  key={role ?? 'all'}
-                  mode="radio"
-                  className="admin-chip"
-                  selected={filter.role === role}
-                  onClick={() => setFilter({ role })}
-                >
-                  {role ? ROLE_TEXT[role] : '전체'}
-                  {counts && ` ${role ? counts[role] : total}명`}
-                </Chip>
-              ))}
-            </div>
             {counts && counts.SUPER_ADMIN !== 1 && (
               <p className="admin-check" role="status">
                 총괄이 {counts.SUPER_ADMIN}명이에요. 한 명이어야 해서 확인이 필요해요.
@@ -133,7 +136,7 @@ export default function AdminManagersPage() {
                 <caption className="ui-visually-hidden">관리자 목록</caption>
                 <thead>
                   <tr>
-                    <th scope="col">번호</th>
+                    <th scope="col">회원 번호</th>
                     <th scope="col">닉네임</th>
                     <th scope="col">이메일</th>
                     <th scope="col">마지막 로그인</th>
@@ -147,7 +150,7 @@ export default function AdminManagersPage() {
                 <tbody>
                   {list.items.map((manager) => (
                     <tr key={manager.id}>
-                      <td data-label="번호">{manager.id}</td>
+                      <td data-label="회원 번호">{manager.id}</td>
                       <td className="admin-table__name">
                         {manager.nickname}
                         {manager.id === myId && ' (본인)'}

@@ -81,7 +81,7 @@ export default function AdminMembersPage() {
 
   return (
     <div className="meal-screen admin-screen">
-      <TopBar title="회원 현황" onBack={id ? close : () => navigate('/my')} />
+      <TopBar title="백오피스" onBack={id ? close : () => navigate('/my')} />
       <main className={`meal-page admin-page${id ? ' admin-page--detail' : ''}`}>
         <AdminTabs />
         <div className="admin-split">
@@ -143,7 +143,7 @@ export default function AdminMembersPage() {
                 <caption className="ui-visually-hidden">회원 목록, 최근 가입순</caption>
                 <thead>
                   <tr>
-                    <th scope="col">번호</th>
+                    <th scope="col">회원 번호</th>
                     <th scope="col">닉네임</th>
                     <th scope="col">이메일</th>
                     <th scope="col" className="admin-table__extra">가입일</th>
@@ -157,7 +157,7 @@ export default function AdminMembersPage() {
                 <tbody>
                   {list.items.map((member) => (
                     <tr key={member.id} className={String(member.id) === id ? 'is-selected' : undefined}>
-                      <td data-label="번호">{member.id}</td>
+                      <td data-label="회원 번호">{member.id}</td>
                       <td className="admin-table__name">{member.nickname}</td>
                       <td data-label="이메일">{member.email}</td>
                       <td data-label="가입일" className="admin-table__extra">

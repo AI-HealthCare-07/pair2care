@@ -17,9 +17,9 @@ export default function RoleEventTable() {
           <caption className="ui-visually-hidden">관리자 역할 변경 이력, 최근 순</caption>
           <thead>
             <tr>
-              <th scope="col">대상</th>
+              <th scope="col">대상 회원 번호</th>
               <th scope="col">처리 시각</th>
-              <th scope="col">처리한 사람</th>
+              <th scope="col">처리한 회원 번호</th>
               <th scope="col">이전 역할</th>
               <th scope="col">새 역할</th>
               <th scope="col">이유</th>
@@ -28,9 +28,9 @@ export default function RoleEventTable() {
           <tbody>
             {list.items.map((event) => (
               <tr key={event.id}>
-                <td className="admin-table__name">{event.target_id}번 회원</td>
+                <td data-label="대상 회원 번호">{event.target_id}</td>
                 <td data-label="처리 시각">{dateTimeText(event.changed_at)}</td>
-                <td data-label="처리한 사람">{event.actor_id}번</td>
+                <td data-label="처리한 회원 번호">{event.actor_id}</td>
                 <td data-label="이전 역할">{roleName(event.old_role)}</td>
                 <td data-label="새 역할">{roleName(event.new_role)}</td>
                 <td data-label="이유">{REASON_TEXT[event.reason_code]}</td>

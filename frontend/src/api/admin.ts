@@ -120,7 +120,7 @@ export async function putFoodCandidate(name: string, body: FoodNutrition): Promi
 export interface DeletionRequest {
   id: number
   user_id: number
-  /** 요청한 사람과 맞춰 볼 때 씀. 지운 뒤에는 null */
+  /** 요청한 사람과 맞춰 볼 때 씀. 지운 뒤에는 MAIL_CHECK만 완료 메일을 받을 주소로 옴 */
   masked_email: string | null
   /** INCOMPLETE : 계정은 지웠는데 사진 삭제나 완료 메일이 남음. 다시 처리하면 이어서 함. MAIL_CHECK : 메일이 갔는지 몰라 다시 보내지 않음 */
   status: 'REQUESTED' | 'INCOMPLETE' | 'MAIL_CHECK' | 'DONE'
@@ -136,6 +136,14 @@ export async function listDeletionRequests(): Promise<DeletionRequest[]> {
 /** 계정, 건강 기록, 사진을 지우고 완료 메일을 보냄. 되돌릴 수 없음 */
 export async function processDeletionRequest(id: number): Promise<DeletionRequest> {
   return request<DeletionRequest>(`/admin/deletion-requests/${id}/process`, { method: 'POST' })
+}
+
+/** 14-14 MAIL_CHECK를 보낸편지함에서 확인한 결과. 안 갔으면(false) 서버가 다시 보냄 */
+export async function resolveMailCheck(id: number, wasSent: boolean): Promise<DeletionRequest> {
+  return request<DeletionRequest>(`/admin/deletion-requests/${id}/mail-check`, {
+    method: 'POST',
+    body: JSON.stringify({ was_sent: wasSent }),
+  })
 }
 
 // ─────────────────────────────────────────────
@@ -273,4 +281,57 @@ export interface RoleEventList {
 /** 14-12 최근 변경순 */
 export async function listRoleEvents(cursor?: number | null): Promise<RoleEventList> {
   return request<RoleEventList>(`/admin/manager-role-events${cursor ? `?cursor=${cursor}` : ''}`)
+}
+
+// ─────────────────────────────────────────────
+// 14-13 운영진 접속기록 (총괄만)
+// ─────────────────────────────────────────────
+
+/** 서버 AdminAction과 같은 이름 (app/models/admin_access_logs.py) */
+export type AdminAction =
+  | 'GET_SUMMARY'
+  | 'LIST_MEALS'
+  | 'PUT_MEAL_LABEL'
+  | 'LIST_FOOD_CANDIDATES'
+  | 'PUT_FOOD_CANDIDATE'
+  | 'LIST_DELETION_REQUESTS'
+  | 'PROCESS_DELETION_REQUEST'
+  | 'RESOLVE_MAIL_CHECK'
+  | 'LIST_MEMBERS'
+  | 'SEARCH_MEMBERS'
+  | 'GET_MEMBER'
+  | 'LIST_MANAGERS'
+  | 'CHANGE_ADMIN_ROLE'
+  | 'LIST_ROLE_EVENTS'
+  | 'LIST_ACCESS_LOGS'
+
+export interface AccessLog {
+  id: number
+  /** 요청한 사람. 권한이 없어 막힌 회원일 수도 있음 */
+  user_id: number
+  target_id: number | null
+  action: AdminAction
+  ip: string | null
+  /** null이면 결과를 모름 */
+  status_code: number | null
+  created_at: string
+}
+
+export interface AccessLogList {
+  items: AccessLog[]
+  next_cursor: number | null
+}
+
+/** 날짜는 한국 날짜 YYYY-MM-DD, 양 끝 포함 */
+export interface AccessLogQuery {
+  user_id?: number
+  date_from?: string
+  date_to?: string
+}
+
+/** 14-13 최신부터. 이 목록을 본 것도 기록에 남음 */
+export async function listAccessLogs(query: AccessLogQuery, cursor?: number | null): Promise<AccessLogList> {
+  const entries = Object.entries(cursor ? { ...query, cursor } : query)
+  const params = new URLSearchParams(entries.map(([key, value]) => [key, String(value)]))
+  return request<AccessLogList>(`/admin/access-logs?${params}`)
 }

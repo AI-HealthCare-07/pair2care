@@ -9,7 +9,7 @@ import chevronIcon from '../../assets/icon-chevron-down.svg'
 const TABS = [
   { to: '/admin', text: '대시보드' },
   { to: '/admin/members', text: '회원 현황', needsSuper: true },
-  { to: '/admin/managers', text: '관리자 관리', needsSuper: true },
+  { to: '/admin/managers', text: '권한 관리', needsSuper: true },
   { to: '/admin/meals', text: '사진 라벨링', needsLabel: true },
   { to: '/admin/foods', text: '새 음식 후보', needsLabel: true },
   { to: '/admin/deletions', text: '삭제 요청', needsSuper: true },

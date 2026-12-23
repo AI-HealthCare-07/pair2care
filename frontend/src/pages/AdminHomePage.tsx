@@ -14,6 +14,7 @@ import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import AdminTabs from '../components/admin/AdminTabs'
 import { ROLE_TEXT } from '../components/admin/adminMember'
+import chevronIcon from '../assets/icon-chevron-down.svg'
 import '../components/meal/meal.css'
 import '../components/admin/admin.css'
 
@@ -47,46 +48,39 @@ export default function AdminHomePage() {
     }
   }, [attempt, navigate])
 
-  const deletionCard = summary && {
-    id: 'admin-deletions',
+  const deletionTask = summary && {
     title: '삭제 요청',
-    value: summary.deletion_requests,
+    count: summary.deletion_requests,
     unit: '건',
-    label: '처리할 계정 삭제 요청',
     note: summary.mail_check_count
       ? `그중 완료 메일을 확인할 요청 ${summary.mail_check_count}건`
-      : '계정과 건강 기록을 지우고 요청한 사람에게 메일로 알려요',
+      : '계정과 건강 기록을 지우고 메일로 알려요',
     to: '/admin/deletions',
     canOpen: isSuper,
-    action: '처리하러 가기',
+    isUrgent: true,
   }
-  const labelCards = summary && [
+  const labelTasks = summary && [
     {
-      id: 'admin-meals',
       title: '사진 라벨링',
-      value: summary.unlabeled_meals,
+      count: summary.unlabeled_meals,
       unit: '장',
-      label: '정답을 안 단 팀 테스트 사진',
-      note: `그중 모델과 사용자 선택이 다른 사진 ${summary.mismatch_meals}장, 정답 단 사진 ${summary.labeled_meals}장`,
+      note: `정답을 안 단 사진이에요. 모델과 선택이 다른 사진 ${summary.mismatch_meals}장, 정답 단 사진 ${summary.labeled_meals}장`,
       to: '/admin/meals',
       canOpen: canLabel,
-      action: '라벨 달러 가기',
     },
     {
-      id: 'admin-foods',
       title: '새 음식 후보',
-      value: summary.candidates_without_nutrition,
+      count: summary.candidates_without_nutrition,
       unit: '개',
-      label: '영양 정보가 없는 음식',
-      note: `모델이 모르는 음식 ${summary.food_candidates}개 중`,
+      note: `모델이 모르는 음식 ${summary.food_candidates}개 중 영양 정보가 없는 음식`,
       to: '/admin/foods',
       canOpen: canLabel,
-      action: '영양 정보 넣으러 가기',
     },
   ]
   // 총괄은 되돌릴 수 없는 삭제 요청을 먼저, 나머지는 사진부터
-  const cards = deletionCard && labelCards && (isSuper ? [deletionCard, ...labelCards] : [...labelCards, deletionCard])
-  const hasNothingToDo = canLabel && cards?.every((card) => !card.canOpen || card.value === 0)
+  const tasks: Task[] | null | undefined =
+    deletionTask && labelTasks && (isSuper ? [deletionTask, ...labelTasks] : [...labelTasks, deletionTask])
+  const hasNothingToDo = canLabel && tasks?.every((task) => !task.canOpen || task.count === 0)
 
   return (
     <div className="meal-screen admin-screen">
@@ -116,89 +110,121 @@ export default function AdminHomePage() {
             불러오고 있어요.
           </p>
         )}
-        {cards && (
-          <>
-            <h2 className="admin-section">{canLabel ? '처리할 일' : '운영 현황'}</h2>
-            {hasNothingToDo && <p className="admin-page__intro">지금 처리할 일이 없어요.</p>}
-            {!canLabel && <p className="admin-page__intro">조회 관리자는 개수만 볼 수 있어요.</p>}
-          </>
-        )}
-        <div className="admin-grid">
-          {cards?.map((card) => (
-            <section key={card.to} className="admin-card admin-stat" aria-labelledby={`${card.id}-title`}>
-              <h3 id={`${card.id}-title`} className="admin-card__title">
-                {card.title}
-              </h3>
-              <p className="admin-stat__value">
-                {card.value}
-                <span className="admin-stat__unit">{card.unit}</span>
-              </p>
-              <p className="admin-stat__label">{card.label}</p>
-              <p className="admin-stat__note">{card.note}</p>
-              {card.canOpen && (
-                <Link className="ui-btn ui-btn--primary ui-btn--full" to={card.to}>
-                  {card.action}
-                </Link>
-              )}
-            </section>
-          ))}
-        </div>
-        {summary && (
-          <>
-            <h2 className="admin-section">회원 현황</h2>
-            <div className="admin-grid admin-grid--pair">
-              <NumberCard
-                value={summary.member_count}
-                label="현재 일반 회원"
-                to={isSuper ? '/admin/members' : undefined}
-              />
-              <NumberCard
-                value={summary.joined_today_count}
-                label="현재 회원 중 오늘 가입"
-                to={isSuper ? '/admin/members' : undefined}
-                state={{ joinedOn: loaded?.joinedOn }}
-              />
-            </div>
-            <p className="admin-page__intro admin-page__foot">팀 테스트 계정과 관리자는 빼고 세어요.</p>
-          </>
-        )}
-        {isSuper && summary?.manager_counts && (
-          <>
-            <h2 className="admin-section">관리자 현황</h2>
-            <div className="admin-grid admin-grid--three">
-              {(Object.entries(summary.manager_counts) as [AdminRole, number][]).map(([managerRole, count]) => (
-                <NumberCard
-                  key={managerRole}
-                  value={count}
-                  label={ROLE_TEXT[managerRole]}
-                  to="/admin/managers"
-                  state={{ role: managerRole }}
-                />
+        {tasks && (
+          <section className="admin-card admin-panel" aria-labelledby="admin-tasks">
+            <h2 id="admin-tasks" className="admin-panel__title">
+              {canLabel ? '처리할 일' : '운영 현황'}
+            </h2>
+            {hasNothingToDo && <p className="admin-panel__note">지금 처리할 일이 없어요.</p>}
+            {!canLabel && <p className="admin-panel__note">조회 관리자는 개수만 볼 수 있어요.</p>}
+            <ul className="admin-tasks">
+              {tasks.map((task) => (
+                <li key={task.to}>
+                  <TaskRow {...task} />
+                </li>
               ))}
-            </div>
-          </>
+            </ul>
+          </section>
+        )}
+        {summary && (
+          <div className="admin-grid admin-grid--stats">
+            <section className="admin-card admin-panel" aria-labelledby="admin-member-stats">
+              <h2 id="admin-member-stats" className="admin-panel__title">
+                회원 현황
+              </h2>
+              <p className="admin-panel__note">팀 테스트 계정과 관리자는 빼고 세어요.</p>
+              <div className="admin-numbers">
+                <NumberCell
+                  value={summary.member_count}
+                  label="일반 회원"
+                  to={isSuper ? '/admin/members' : undefined}
+                />
+                <NumberCell
+                  value={summary.joined_today_count}
+                  label="그중 오늘 가입"
+                  to={isSuper ? '/admin/members' : undefined}
+                  state={{ joinedOn: loaded?.joinedOn }}
+                />
+              </div>
+            </section>
+            {isSuper && summary.manager_counts && (
+              <section className="admin-card admin-panel" aria-labelledby="admin-manager-stats">
+                <h2 id="admin-manager-stats" className="admin-panel__title">
+                  관리자 현황
+                </h2>
+                <p className="admin-panel__note">숫자를 누르면 그 역할만 모아 봐요.</p>
+                <div className="admin-numbers">
+                  {(Object.entries(summary.manager_counts) as [AdminRole, number][]).map(([managerRole, count]) => (
+                    <NumberCell
+                      key={managerRole}
+                      value={count}
+                      label={ROLE_TEXT[managerRole]}
+                      to="/admin/managers"
+                      state={{ role: managerRole }}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
         )}
       </main>
     </div>
   )
 }
 
-/** 작은 숫자 카드. to가 있으면 카드 전체가 링크 */
-function NumberCard({ value, label, to, state }: { value: number; label: string; to?: string; state?: object }) {
+interface Task {
+  title: string
+  count: number
+  unit: string
+  note: string
+  to: string
+  /** 이 역할이 그 화면을 열 수 있음 */
+  canOpen: boolean
+  isUrgent?: boolean
+}
+
+/** 처리할 일 한 줄. 열 수 있으면 줄 전체가 링크 */
+function TaskRow({ title, count, unit, note, to, canOpen, isUrgent = false }: Task) {
+  const tone = count === 0 ? '' : isUrgent ? ' is-urgent' : ' is-waiting'
+  const body = (
+    <>
+      <span className="admin-task__text">
+        <span className="admin-task__title">{title}</span>
+        <span className="admin-task__note">{note}</span>
+      </span>
+      <span className={`admin-task__count${tone}`}>
+        {count}
+        {unit}
+      </span>
+      {canOpen && <img className="admin-task__go" src={chevronIcon} width={20} height={20} alt="" />}
+    </>
+  )
+  return canOpen ? (
+    <Link className="admin-task" to={to}>
+      {body}
+    </Link>
+  ) : (
+    <div className="admin-task">{body}</div>
+  )
+}
+
+/** 숫자 한 칸. to가 있으면 칸 전체가 링크 */
+function NumberCell({ value, label, to, state }: { value: number; label: string; to?: string; state?: object }) {
   const body = (
     <>
       <span className="admin-number__label">{label}</span>
       <span className="admin-number__value">
         {value}
-        <span className="admin-stat__unit">명</span>
+        <span className="admin-number__unit">명</span>
       </span>
     </>
   )
   return to ? (
-    <Link className="admin-card admin-number" to={to} state={state}>
+    <Link className="admin-number" to={to} state={state}>
       {body}
     </Link>
   ) : (
-    <p className="admin-card admin-number">{body}</p>
+    <div className="admin-number">{body}</div>
   )
 }

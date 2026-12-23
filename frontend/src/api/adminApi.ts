@@ -19,6 +19,8 @@ export const adminApi = {
   listDeletionRequests: () => (useMock ? loadMock().then((m) => m.listDeletionRequests()) : real.listDeletionRequests()),
   processDeletionRequest: (id: number) =>
     useMock ? loadMock().then((m) => m.processDeletionRequest(id)) : real.processDeletionRequest(id),
+  resolveMailCheck: (...args: Parameters<typeof real.resolveMailCheck>) =>
+    useMock ? loadMock().then((m) => m.resolveMailCheck(...args)) : real.resolveMailCheck(...args),
   listMembers: (...args: Parameters<typeof real.listMembers>) =>
     useMock ? loadMock().then((m) => m.listMembers(...args)) : real.listMembers(...args),
   getMember: (id: number) => (useMock ? loadMock().then((m) => m.getMember(id)) : real.getMember(id)),
@@ -28,4 +30,6 @@ export const adminApi = {
     useMock ? loadMock().then((m) => m.changeAdminRole(...args)) : real.changeAdminRole(...args),
   listRoleEvents: (cursor?: number | null) =>
     useMock ? loadMock().then((m) => m.listRoleEvents(cursor)) : real.listRoleEvents(cursor),
+  listAccessLogs: (...args: Parameters<typeof real.listAccessLogs>) =>
+    useMock ? loadMock().then((m) => m.listAccessLogs(...args)) : real.listAccessLogs(...args),
 }
