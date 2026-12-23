@@ -313,8 +313,6 @@
 .games-wallet h2 { font-size: 16px; margin: 0; }
 .games-wallet strong { color: var(--color-primary); }
 .games-rewards > p { margin: 5px 0 10px; font-size: 13px; }
-.games-reward-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.games-content .games-reward-status { margin: 8px 0 0; }
 .games-content .games-balance { color: var(--color-primary); margin-bottom: 8px; font-weight: 700; }
 .games-no-drops a { color: var(--color-primary); }
 .games-success-panel .games-no-drops { margin: 10px 0 0; }

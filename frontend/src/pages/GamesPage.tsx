@@ -65,7 +65,6 @@ export default function GamesPage() {
   const hasHistory = useHasHistory()
   const { state } = useAuth()
   const rewards = usePreviewRewards(state.status === 'authed' ? state.me.id : 0)   // RequireAuth 안이라 늘 authed
-  const [rewardMessage, setRewardMessage] = useState('')
   const game = games.find(({ id }) => id === gameId)
 
   if (game) return <GameScreen key={game.id} game={game} balance={rewards.balance} spendDrop={rewards.spendDrop} />
@@ -80,15 +79,8 @@ export default function GamesPage() {
             <h2 id="games-rewards-title">내 물방울</h2>
             <strong><DropIcon size={18} className="ui-icon--inline" /> {rewards.balance}개</strong>
           </div>
-          <p>게임에 다시 들어와 시작할 때 물방울 1개를 써요. 성공하면 무료로 다음 레벨에 가고, 플레이 중에는 물방울 {levelSkipCost}개로 건너뛸 수 있어요.</p>
-          <div className="games-reward-actions">
-            <button className="ui-btn ui-btn--secondary ui-btn--full" type="button" disabled={rewards.checkedIn}
-              onClick={async () => { if (await rewards.checkIn()) setRewardMessage('출석으로 물방울 1개를 받았어요.') }}>
-              {rewards.checkedIn ? '오늘 출석 완료' : '오늘 출석하기 (+1)'}
-            </button>
-          </div>
+          <p>물방울은 걷기 챌린지를 체크하면 받아요. 게임에 다시 들어와 시작할 때 1개를 쓰고, 성공하면 무료로 다음 레벨에 가요. 플레이 중에는 물방울 {levelSkipCost}개로 건너뛸 수 있어요.</p>
           <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/garden">정원 열기</Link>
-          {rewardMessage && <p className="games-reward-status" role="status">{rewardMessage}</p>}
         </section>
         <ul className="games-list">
           {games.map(({ id, title, rule }) => (
@@ -183,7 +175,7 @@ function GameScreen({ game, balance, spendDrop }: {
         {balance === 0 && !started && (
           <p className="games-no-drops" role="status">
             {noDrops ? '물방울이 부족해 게임을 시작할 수 없어요. ' : ''}
-            <Link to="/games" replace>물방울 받으러 가기</Link>
+            <Link to="/garden">물방울 받으러 가기</Link>
           </p>
         )}
         {!started ? (

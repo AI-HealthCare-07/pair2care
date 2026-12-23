@@ -14,11 +14,10 @@ const seoulOffsetMs = 9 * 60 * 60 * 1000   // 한국은 서머타임이 없어 �
 
 type Wallet = {
   balance: number
-  attendanceDays: string[]
   garden?: Garden
 }
 
-const startingWallet: Wallet = { balance: startingBalance, attendanceDays: [] }
+const startingWallet: Wallet = { balance: startingBalance }
 const fallbackWallets = new Map<string, Wallet>()   // 저장에 실패한 값만 사용자별로 메모리에 둠 (있으면 저장된 값보다 먼저 읽음)
 
 // 같은 브라우저에서 여러 계정으로 로그인해도 물방울이 섞이지 않게 키에 사용자 id를 붙임
@@ -29,8 +28,7 @@ function storageKey(userId: number) {
 function parseWallet(stored: string | null): Wallet | undefined {
   if (!stored) return
   const wallet = JSON.parse(stored) as Wallet
-  if (Number.isSafeInteger(wallet.balance) && wallet.balance >= 0 &&
-    Array.isArray(wallet.attendanceDays)) return wallet
+  if (Number.isSafeInteger(wallet.balance) && wallet.balance >= 0) return wallet
 }
 
 function readWallet(key: string): Wallet {
@@ -112,13 +110,6 @@ export function usePreviewRewards(userId: number) {
     updateGarden: (action: GardenAction) => update((current) =>
       applyGardenAction(current, weekStartOf(dayFormat.format(new Date())), action),
     ),
-    checkedIn: wallet.attendanceDays.includes(today),
-    checkIn: () => update((current) => {
-      const day = dayFormat.format(new Date())
-      return current.attendanceDays.includes(day) ? current : {
-        ...current, balance: current.balance + 1, attendanceDays: [...current.attendanceDays, day],
-      }
-    }),
     spendDrop: async (amount = 1, canSave?: () => boolean) => {
       if (!Number.isSafeInteger(amount) || amount < 1) return false
       return update((current) => current.balance < amount ? current : {

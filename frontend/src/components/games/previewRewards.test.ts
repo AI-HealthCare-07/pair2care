@@ -53,8 +53,14 @@ describe('미리보기 물방울 지갑', () => {
     setItem.mockImplementation((key, value) => saved.set(key, value))
   })
 
+  it('출석 기록이 남은 예전 지갑도 잔액을 이어서 씀', async () => {
+    saved.set(walletKey, JSON.stringify({ balance: 7, attendanceDays: ['2026-12-22'] }))
+    expect(await usePreviewRewards(42).spendDrop()).toBe(true)
+    expect(usePreviewRewards(42).balance).toBe(6)
+  })
+
   it('잔액 부족이나 잘못된 비용에서는 저장된 지갑을 유지함', async () => {
-    const existing = JSON.stringify({ balance: 1, attendanceDays: ['2026-12-23'] })
+    const existing = JSON.stringify({ balance: 1 })
     saved.set(walletKey, existing)
     const rewards = usePreviewRewards(42)
 
