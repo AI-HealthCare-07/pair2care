@@ -83,6 +83,11 @@
   gap: 6px;
 }
 
+/* 사진 위아래 띠와 색이 비슷해도 보이게 흰 테두리 */
+.admin-card__badges .admin-badge {
+  box-shadow: 0 0 0 2px #fff;
+}
+
 .admin-card__badges:empty {
   display: none;
 }
