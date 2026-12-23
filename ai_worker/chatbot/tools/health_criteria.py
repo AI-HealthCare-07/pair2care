@@ -94,7 +94,7 @@ class HealthCriteriaTool:
         bands = ", ".join(f"{b['band']} {b['range']}" for b in facts["bands"])
         return (
             f"{facts['measure']} 기준({facts['unit']})은 {bands}예요. "
-            f"{facts['visit_advice']}. {facts['note']}. 출처 : {facts['basis']}"
+            f"{facts['note']}. {facts['visit_advice']}. 출처 : {facts['basis']}"
         )
 
 

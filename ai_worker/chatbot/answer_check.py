@@ -27,7 +27,7 @@ RISK_TOOL: Final = "risk_explain"
 FOREIGN_WORD: Final = "외국어"
 # 글자 종류마다 따로 끊음 : 질문 "高血圧が心配"의 高血圧을 답에 써도 막지 않게 (#593 CodeRabbit)
 _FOREIGN_RE: Final = re.compile(
-    r"[A-Za-z]{2,}"
+    r"[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff]{2,}"  # 악센트 붙은 영문 포함 (×, ÷는 뺌)
     r"|[\u0370-\u03ff]+"  # 그리스어
     r"|[\u0400-\u04ff]+"  # 키릴
     r"|[\u0590-\u0e7f]+"  # 히브리어, 아랍어, 힌디어 등 인도 문자, 태국어
@@ -35,9 +35,9 @@ _FOREIGN_RE: Final = re.compile(
     r"|[\u4e00-\u9fff]+"  # 한자
     r"|[\uff21-\uff3a\uff41-\uff5a]+"  # 전각 영문
 )
-# facts나 질문에 없어도 써도 되는 단위와 이름 (소문자로 비교. "hba"는 HbA1c)
+# facts나 질문에 없어도 써도 되는 단위와 이름 (소문자로 비교. "hba"는 HbA1c, "mm", "hg"는 띄어 쓴 mm Hg)
 _KNOWN_FOREIGN: Final = frozenset(
-    ("mmhg", "mg", "dl", "kg", "cm", "ml", "km", "kcal", "bmi", "hba", "ldl", "hdl", "ai", "pair", "care")
+    ("mmhg", "mm", "hg", "mg", "dl", "kg", "cm", "ml", "km", "kcal", "bmi", "hba", "ldl", "hdl", "ai", "pair", "care")
 )
 
 # 숫자 + (천, 만) + 뒤에 붙은 글자. 소수, 쉼표 허용
