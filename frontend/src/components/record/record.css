@@ -6,7 +6,12 @@
   flex-direction: column;
   gap: 16px;
   color: var(--color-text);
+  overflow-anchor: none; /* 뒤로 왔을 때 위 카드가 늦게 뜨면 브라우저가 스크롤을 탭 줄까지 밀어 내리는 것을 막음 */
 }
+
+/* 탭 줄 아래 내용. 불러오는 동안 짧아져도 화면이 위로 당겨지지 않게, 탭 줄이 맨 위까지 올라올 만큼은 늘 채움
+   (216px : 탭 줄, 간격, 아래 여백) */
+.record-body { display: flex; flex-direction: column; gap: 16px; min-height: calc(100dvh - 216px); }
 
 /* ───── 항목 탭 (가로 스크롤) ───── */
 /* 옆에 탭이 더 있으면 그쪽 끝을 흐리게 + 오른쪽 › 버튼 (12/10 멘토링 "오른쪽에 더 있는지 모르겠다") */

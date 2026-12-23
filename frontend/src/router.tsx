@@ -1,4 +1,5 @@
 import { createBrowserRouter, Outlet, ScrollRestoration } from 'react-router-dom'
+import RecordsLayout from './layouts/RecordsLayout'
 import TabLayout from './layouts/TabLayout'
 import StartPage from './pages/StartPage'
 import ChatPage from './pages/ChatPage'
@@ -77,9 +78,13 @@ export const router = createBrowserRouter([
               { path: '/challenges/past', element: <PastChallengesPage /> },   // 지난 챌린지 모두 보기 (S-13에서, 12/11)
               { path: '/challenges/:id', element: <ChallengeDetailPage /> },
               { path: '/pairs', element: <PairsPage /> },
-              { path: '/records', element: <RecordsPage /> },
-              { path: '/records/:kind', element: <RecordsPage /> },        // S-19 항목별 탭 (식단은 아래 /records/meals가 먼저 잡음)
-              { path: '/records/meals', element: <MealsPage /> },
+              { element: <RecordsLayout />,   // 위 카드와 탭 줄은 그대로 두고 내용만 바꿈
+                children: [
+                  { path: '/records', element: <RecordsPage /> },
+                  { path: '/records/:kind', element: <RecordsPage /> },        // S-19 항목별 탭 (식단은 아래 /records/meals가 먼저 잡음)
+                  { path: '/records/meals', element: <MealsPage /> },
+                ],
+              },
               { path: '/my', element: <MyPage /> },
             ],
           },
