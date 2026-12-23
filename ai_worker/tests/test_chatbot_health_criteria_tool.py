@@ -9,12 +9,14 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from ai_worker.chatbot.answer_check import allowed_numbers, forbidden_hits, is_bad_shape, unknown_numbers
+from ai_worker.chatbot.answer_check import allowed_numbers, forbidden_hits, unknown_numbers
 from ai_worker.chatbot.intent import classify_intent, is_medical
+from ai_worker.chatbot.llm import INTENT_PROMPT
 from ai_worker.chatbot.tool_base import ToolContext
 from ai_worker.chatbot.tools.health_criteria import CRITERIA, HealthCriteriaArgs, HealthCriteriaTool
 from app.services.health_log_rules import KST
 from app.services.prediction.checkup_bands import diastolic_band, fasting_glucose_band, hba1c_band, systolic_band
+from app.services.prediction.display_text import CHECKUP_ADVICE
 
 CTX = ToolContext(user_id=7, today=date(2026, 12, 17), now=datetime(2026, 12, 17, 13, 0, tzinfo=KST))
 MEASURES = ["blood_pressure", "fasting_glucose", "hba1c"]
@@ -107,9 +109,10 @@ async def test_fallback_passes_answer_check(measure: str) -> None:
     text = tool.fallback_text(result)
 
     assert "출처 : 질병관리청" in text and result.facts["note"] in text
+    # LLM 답이 막혀도 병원 확인 안내는 나가야 함 (#593 CodeRabbit). 기본 문장은 300자 확인(OUT-1)을 다시 안 거침
+    assert result.facts["visit_advice"] in text
     assert unknown_numbers(text, allowed_numbers([result.facts])) == []
     assert forbidden_hits(text, [tool.name], tool.forbidden_phrases) == []
-    assert not is_bad_shape(text)
 
 
 @pytest.mark.parametrize("raw", [{}, {"measure": "weight"}, {"measure": "hba1c", "user_id": 1}])
@@ -123,6 +126,27 @@ async def test_criteria_questions_are_not_medical_in_rules(question: str) -> Non
     # 12/17 현영 운영 버그 : 규칙은 정상이었고 하이쿠가 MEDICAL로 보냄 → 분류 프롬프트 예시로 고침
     assert not is_medical(question)
     assert await classify_intent(question) == "HEALTH_RECORD"
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["혈압 높으면 병원 가야 해?", "혈당높으면 병원가야하는거야??", "당화혈색소가 높으면 병원에 가 봐야 하나?"],
+)
+async def test_visit_questions_go_to_criteria_not_medical(question: str) -> None:
+    # 12/22 운영 : 같은 질문이 약 상담 문장과 기준 답으로 갈림 → 분류 프롬프트 예시로 고침
+    assert await classify_intent(question) == "HEALTH_RECORD"
+    assert f"\n{question} → HEALTH_RECORD\n" in INTENT_PROMPT.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("measure", MEASURES)
+async def test_visit_advice_matches_result_screen(measure: str) -> None:
+    facts = (await HealthCriteriaTool().run(CTX, HealthCriteriaArgs(measure=measure))).facts  # type: ignore[arg-type]
+
+    assert CHECKUP_ADVICE in facts["visit_advice"]
+    # 빨리 진료를 권하는 말은 "매우 높음" 구간이 있는 혈압에만
+    assert ("가능한 빨리 진료를" in facts["visit_advice"]) == (measure == "blood_pressure")
+    assert forbidden_hits(facts["visit_advice"], ["health_criteria"], []) == []
+    assert facts["not_counted"] == [f"출처 : {facts['basis']}"]  # 출처는 서버가 붙임
 
 
 def test_tools_package_import_registers_health_criteria() -> None:

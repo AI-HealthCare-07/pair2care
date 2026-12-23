@@ -288,10 +288,11 @@ description = (
 - 무엇 : "고혈압 기준이 뭐야?", "공복혈당 정상 범위가 얼마야?"처럼 기록이 아닌 기준 질문에 공식 기준표를 돌려줌. 내 기록은 안 읽음
 - 인자 : `measure: Literal["blood_pressure", "fasting_glucose", "hba1c"]`
 - 근거 : 새 기준을 만들지 않음. 검진 화면 구간 `app/services/prediction/checkup_bands.py`와 같은 값 (질병관리청 국가건강정보포털, 고혈압 진료지침 분류, 12/1 성은 원문 확인). 테스트가 경계값을 `checkup_bands` 함수와 대조하고, 범위 글 속 숫자도 모두 실제 경계값인지 봐서 한쪽만 바뀌거나 글에 오타가 나면 깨짐. 공복혈당 낮은 편은 "(검진 기준, 기록 알림은 70 미만)"을 붙임 (#500 현영 리뷰)
-- facts : `measure`(한국어 이름), `unit`, `bands[]` = `{band, range}`(구간 이름은 검진 화면 문구와 같게), `basis`, `note`("한 번 잰 값으로 정하지 않고 여러 번 잰 값과 의료진 확인이 필요해요")
-- 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "혈압 기준(mmHg)은 (구간 범위, ...)예요. (note). 출처 : (basis)". 출처는 위와 같이 새 줄
+- facts : `measure`(한국어 이름), `unit`, `bands[]` = `{band, range}`(구간 이름은 검진 화면 문구와 같게), `basis`, `note`("한 번 잰 값으로 정하지 않고 여러 번 잰 값과 의료진 확인이 필요해요"), `visit_advice`, `not_counted`(출처 줄)
+- 결과는 늘 `ok`. 검사에 걸리면 `fallback_text` : "혈압 기준(mmHg)은 (구간 범위, ...)예요. (note). (visit_advice). 출처 : (basis)". 출처는 위와 같이 새 줄
 - 내 값이 어느 구간인지는 `record_review`(현영), `risk_explain`(성은)으로 감. description에 적어 둠
 - 의도 분류 : `chatbot_intent.txt` HEALTH_RECORD에 "기준, 정상 범위 질문은 병 이름이 있어도 약 질문이 아님" 한 줄과 예시 4개, 규칙 폴백 `HEALTH_WORDS`에 "당화혈색소"
+- 병원에 가야 하는지 묻는 질문 (12/22) : "혈압 높으면 병원 가야 해?"가 약 상담 문장과 기준 답으로 갈려서, 분류 예시 3개와 툴 콜링 한 줄을 더해 이 Tool로 보냄. `visit_advice` = 결과 화면 검진 안내와 같은 문구(전단계부터 확인 권유, 혈압 "매우 높음"은 가능한 빨리 진료). 출처 줄은 `not_counted`로 서버가 붙임
 - `forbidden_phrases` : 없음 (공통 금지어 진단, 치료 등으로 충분)
 
 ## 12. 전국 건강통계 Tool은 이렇게 (지연)
