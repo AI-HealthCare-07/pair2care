@@ -86,6 +86,7 @@ class TestPairToday(TestCase):
             "cheer_options": [],
             "sent_cheer": None,
             "received_cheer": None,
+            "is_received_yesterday": False,
         }
 
     async def test_pair_without_challenge(self) -> None:
@@ -126,6 +127,7 @@ class TestPairToday(TestCase):
             "cheer_options": list(PARTNER_DONE),
             "sent_cheer": None,
             "received_cheer": None,
+            "is_received_yesterday": False,
         }
         assert both_done["i_checked_today"] is True
         assert both_done["cheer_options"] == list(BOTH_DONE)
@@ -206,7 +208,12 @@ class TestCheers(TestCase):
         assert (first.status_code, first.json()) == (201, {"sent_cheer": PRESET})
         assert (again.status_code, again.json()["detail"]) == (429, "오늘은 이미 응원을 보냈어요.")
         assert back.status_code == 201
-        assert mine.json() == {"cheer_options": list(NOT_YET), "sent_cheer": PRESET, "received_cheer": "고마워요"}
+        assert mine.json() == {
+            "cheer_options": list(NOT_YET),
+            "sent_cheer": PRESET,
+            "received_cheer": "고마워요",
+            "is_received_yesterday": False,
+        }
         assert (home["sent_cheer"], home["received_cheer"]) == (PRESET, "고마워요")
         saved = await Cheer.get(from_user_id=d.me.id)
         assert (saved.to_user_id, saved.challenge_id) == (d.partner.id, challenge_id)
@@ -221,7 +228,12 @@ class TestCheers(TestCase):
             ).status_code == 200
             got = await d.host.get(f"{URL}/{challenge_id}/cheers")
 
-        assert got.json() == {"cheer_options": [], "sent_cheer": "고마워요", "received_cheer": PRESET}
+        assert got.json() == {
+            "cheer_options": [],
+            "sent_cheer": "고마워요",
+            "received_cheer": PRESET,
+            "is_received_yesterday": False,
+        }
 
     async def test_can_send_again_after_midnight_kst(self) -> None:
         async with duo("cheer-midnight") as d:
@@ -257,6 +269,8 @@ class TestCheers(TestCase):
         assert home["received_cheer"] == "밤에 보낸 말"
         assert newer["received_cheer"] == "새로 보낸 말"
         assert later["received_cheer"] is None
+        # 어제 것인지 화면이 구분할 수 있게 (#595 현지 리뷰)
+        assert [got["is_received_yesterday"] for got in (next_day, home, newer, later)] == [True, True, False, False]
 
     async def test_message_length_and_whitespace(self) -> None:
         async with duo("cheer-length") as d:
