@@ -3,9 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import type { Challenge } from '../api/challenges'
+import type { LatestPrediction } from '../api/predictions'
 import { GoalSurveyNoteView } from '../components/challenge/GoalSurveyNote'
 import CompareCard from '../components/prediction/CompareCard'
-import { doneChallenges, INDEX_LINK_TEXT } from './indexLink'
+import type { DiseaseCard, PredictionView } from '../prediction/view'
+import { challengesForResult, doneChallenges, INDEX_LINK_TEXT } from './indexLink'
 
 describe('이번 주 목표를 채웠을 때 안내', () => {
   const note = (isSurveyDone: boolean | null) =>
@@ -23,6 +25,11 @@ describe('이번 주 목표를 채웠을 때 안내', () => {
   it('이미 했으면 버튼 없이 안내만', () => {
     expect(note(true)).toContain('이미 마쳤어요')
     expect(note(true)).not.toContain('<a ')
+  })
+
+  it('설문에서 다시 묻는 것만 말함 (물, 걷기를 채운 사람이 헷갈리지 않게, #616 리뷰)', () => {
+    expect(note(false)).toContain('몸무게, 음주, 흡연이 달라졌다면')
+    expect(note(true)).toContain('몸무게, 음주, 흡연이 달라지면')
   })
 
   it('했는지 못 불러왔으면 목표를 채웠다는 말만', () => {
@@ -65,6 +72,23 @@ describe('그동안 한 챌린지 (S-09)', () => {
     const html = renderToStaticMarkup(<CompareCard groups={[{ disease: 'HYPERTENSION', change: 'DOWN', changes: [] }]} isFirst={false} challenges={[challenge(1, 2, 9)]} />)
     expect(html.indexOf('지난번과 비교')).toBeGreaterThan(-1)
     expect(html.indexOf('그동안 한 챌린지')).toBeGreaterThan(html.indexOf('지난번보다'))
+  })
+
+  it('관리 지수 결과가 하나라도 있을 때만 넘김. 두 질환 다 관리 중이면 뺌 (#616 리뷰)', () => {
+    const items = [challenge(1, 2, 9)]
+    const managed: DiseaseCard = { kind: 'MANAGED', disease: 'DIABETES', lines: [] }
+    const result: DiseaseCard = {
+      kind: 'RESULT',
+      disease: 'HYPERTENSION',
+      model: {} as LatestPrediction,
+      checkup: null,
+      lines: [],
+      showAdvice: false,
+      prompt: null,
+    }
+    const view = (cards: DiseaseCard[]): PredictionView => ({ kind: 'RESULT', cards, metabolic: null, checkedOn: null })
+    expect(challengesForResult(view([{ ...managed, disease: 'HYPERTENSION' }, managed]), items)).toEqual([])
+    expect(challengesForResult(view([result, managed]), items)).toEqual(items)
   })
 
   it('처음 계산한 결과면 안내만', () => {

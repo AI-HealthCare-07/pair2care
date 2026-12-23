@@ -21,6 +21,7 @@ import { listChallenges, type Challenge } from '../api/challenges'
 import { ApiError } from '../api/client'
 import type { PredictionDetail } from '../api/predictions'
 import { predictionsApi } from '../api/predictionsApi'
+import { challengesForResult } from '../challenges/indexLink'
 import Button from '../components/common/Button'
 import MedicalNotice from '../components/common/MedicalNotice'
 import { HomeIcon } from '../components/common/NavIcons'
@@ -270,7 +271,7 @@ export default function PredictionPage() {
             ))}
             {state.view.metabolic && <MetabolicCard metabolic={state.view.metabolic} />}
             <FactorsCard groups={state.details.factorGroups} />
-            <CompareCard groups={state.details.compare} isFirst={state.details.isFirst} challenges={challenges} />
+            <CompareCard groups={state.details.compare} isFirst={state.details.isFirst} challenges={challengesForResult(state.view, challenges)} />
             <div className="pred-next">
               <Button variant="secondary" fullWidth onClick={() => navigate('/challenges/new')}>
                 {NEXT_ACTION_BUTTON}
