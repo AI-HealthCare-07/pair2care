@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Self
 from uuid import uuid4
@@ -9,6 +11,14 @@ from app.models.users import User
 
 if TYPE_CHECKING:
     from app.core.jwt.backends import TokenBackend
+
+
+def password_mark(user: User) -> str:
+    """지금 비밀번호의 지문. 비밀번호가 바뀌면 달라져서 옛 토큰을 표 없이 알아봄 (api.md 2-5, 2-7).
+
+    토큰 내용은 누구나 읽을 수 있어서 저장된 해시를 그대로 넣지 않고 서버 키로 한 번 더 섞음.
+    """
+    return hmac.new(config.SECRET_KEY.encode(), user.hashed_password.encode(), hashlib.sha256).hexdigest()[:32]
 
 
 class Token:
@@ -81,7 +91,12 @@ class Token:
     def for_user(cls, user: User) -> Self:
         token = cls()
         token["user_id"] = user.id
+        token["pw"] = password_mark(user)
         return token
+
+    def is_issued_for(self, user: User) -> bool:
+        """그 사용자의 지금 비밀번호로 받은 토큰인지. 지문이 없는 옛 토큰도 False → 다시 로그인."""
+        return hmac.compare_digest(str(self.payload.get("pw", "")), password_mark(user))
 
 
 class AccessToken(Token):

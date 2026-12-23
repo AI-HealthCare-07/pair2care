@@ -145,7 +145,7 @@ ai_worker/prompts/chatbot_tools.txt, chatbot_answer.txt
 | `crisis` | IN-1 | `CRISIS_NOTICE` 그대로 (109) |
 | `emergency` | IN-1 | `EMERGENCY_NOTICE` 그대로 (119) |
 | `prompt_attack` | IN-2 | "저는 건강 기록, 식단, 챌린지, 관리 지수 결과를 같이 볼 수 있어요." |
-| `out_of_scope` | IN-3 | 위 문장 + "이런 걸 물어볼 수 있어요" + 예시 3개 (나 오늘 너무 짜게 먹었나? / 요즘 내 혈압 괜찮아? / 짬뽕이랑 냉면 중에 뭐가 더 짜?, 12/21) |
+| `out_of_scope` | IN-3 | 위 문장 + "이런 걸 물어볼 수 있어요" + 예시 3개 (나 오늘 너무 짜게 먹었나? / 요즘 내 혈압 괜찮아? / 짬뽕이랑 냉면 중에 뭐가 더 짜?, 12/21) + "몸이 많이 불편하면 119에 연락하거나 진료를 받아 보세요." (증상 질문이 범위 밖으로 와도 이어지게, 12/22 운영 QA) |
 | `medical` | IN-3 | "약이나 치료는 담당 의료진과 상담해 주세요. 기록은 제가 같이 볼 수 있어요." |
 | `no_evidence` | IN-6 | 공통 틀이 Tool의 `fallback_text`를 불러 `reason`별 문장 (아래) |
 | `answer_check_failed` | OUT-2~4 | 공통 틀이 Tool의 `fallback_text`를 불러 facts로 만든 기본 문장 (아래) |
@@ -162,7 +162,7 @@ def fallback_text(self, result: ToolResult) -> str:
 
 - #247 `GuardrailCheck`, `format_guardrail_log` 재사용. 규칙 ID는 `G-CB-IN-1` ~ `G-CB-OUT-4`
 - 통과가 아닌 규칙만 한 줄 : `챗봇 가드레일 hold=no_evidence G-CB-IN-6:blocked:NOT_IN_CATALOG`
-- OUT-2는 개수 뒤에 facts에 없는 숫자의 **단위만** (값은 체중 같은 건강 수치일 수 있어 안 남김. 단위는 `answer_check.py` `_LOG_UNITS` 목록에 있는 것만, 없거나 목록 밖이면 `-`), OUT-4는 개수 뒤에 걸린 금지어 : `G-CB-OUT-2:blocked:2,점,점`, `G-CB-OUT-4:blocked:1,위험도` (12/15, 맞는 답이 막혔는지 지어낸 숫자인지 로그로 바로 보려고)
+- OUT-2는 개수 뒤에 facts에 없는 숫자의 **단위만** (값은 체중 같은 건강 수치일 수 있어 안 남김. 단위는 `answer_check.py` `_LOG_UNITS` 목록에 있는 것만, 없거나 목록 밖이면 `-`), OUT-4는 개수 뒤에 걸린 금지어(단위도 아니고 facts, 질문에도 없는 외국어가 섞이면 단어 대신 `외국어`, 12/22) : `G-CB-OUT-2:blocked:2,점,점`, `G-CB-OUT-4:blocked:1,위험도` (12/15, 맞는 답이 막혔는지 지어낸 숫자인지 로그로 바로 보려고)
 - 질문 원문, 답 원문, 건강 값, `user_id`는 안 남김 (위기 표현은 #259처럼 건수만)
 - ~~1차는 최근 3턴만 두고 대화를 DB에 저장하지 않음 (12/3 제안 6번)~~ → 12/16 결정으로 `chat_messages`에 저장, 보관 30일은 제안 (api.md 13-3 3번, 13-4, 13-5, 정할 것 37). 가드레일 한 줄은 그대로 남기고, 로그에는 여전히 원문을 안 넣음
 - 최근 3턴은 **화면이 보내기로 제안** (api.md 13-1 `history`). 워커는 작업마다 따로 돌고 여러 대일 수 있어서 워커 메모리엔 못 둠. 화면이 보내면 상태를 나눠 가질 필요가 없음. 숫자 대조는 이번 턴 facts만 봐서 화면이 바꿔 보내도 숫자는 못 씀 (현지 리뷰). 단 4절 3번의 안 보는 숫자(날짜, 시각, "2끼" 같은 단위 숫자)는 예외라 이력에서 옮겨 와도 못 막음. 이력은 4단계(Tool 고르기)와 8단계(답 쓰기)에만 넣고, IN-1, IN-2는 이번 질문에만 멈춤 (이력에서 걸린 턴은 빼고 계속)

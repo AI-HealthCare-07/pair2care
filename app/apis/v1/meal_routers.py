@@ -1,9 +1,9 @@
-"""10장 식단 API (10-1 사진 올리기, 10-3 하루 목록, 10-4 상세, 10-5 음식·인분 고르기)."""
+"""10장 식단 API (10-1 사진 올리기, 10-3 하루 목록, 10-4 상세, 10-5 음식·인분 고르기, 10-7 지우기)."""
 
 from datetime import date, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 
 from app.dependencies.security import get_request_user
 from app.dtos.meals import MealUpdateRequest
@@ -62,3 +62,13 @@ async def update_meal(
 ) -> dict[str, Any]:
     """10-5 음식·인분 고르기."""
     return await service.update(meal, data)
+
+
+@meal_router.delete("/{meal_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_meal(
+    meal: Annotated[Meal, Depends(get_owned_meal)],
+    service: Annotated[MealService, Depends(MealService)],
+) -> Response:
+    """10-7 지우기."""
+    await service.delete(meal)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

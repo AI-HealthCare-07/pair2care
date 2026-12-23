@@ -16,16 +16,16 @@
 //         (이름 목록: api/predictions.mockScenarios.ts. 다시 계산 성공은 failed, 또 실패는 failed_again)
 
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
-import { isPairEnabled } from '../api/pairs'
 import type { PredictionDetail } from '../api/predictions'
 import { predictionsApi } from '../api/predictionsApi'
 import Button from '../components/common/Button'
 import MedicalNotice from '../components/common/MedicalNotice'
 import { HomeIcon } from '../components/common/NavIcons'
 import TopBar from '../components/common/TopBar'
-import { readPendingInvite } from '../auth/pendingInvite'
+import ReceivedInvites from '../components/pair/ReceivedInvites'
+import { useReceivedInvites } from '../pair/useReceivedInvites'
 import { GeneralCheckupCard } from '../components/prediction/CheckupLines'
 import CompareCard from '../components/prediction/CompareCard'
 import DiseaseCard from '../components/prediction/DiseaseCard'
@@ -37,7 +37,6 @@ import {
   FAILED_MESSAGE,
   FAILED_TITLE,
   INDEX_NAME,
-  INVITE_CARD_BUTTON,
   INVITE_CARD_TEXT,
   INVITE_CARD_TITLE,
   KNHANES_SOURCE_NOTICE,
@@ -150,19 +149,17 @@ export default function PredictionPage() {
   }
 
   const goHome = () => navigate(HOME_PATH)
-  const [pendingInvite] = useState(() => (isPairEnabled ? readPendingInvite() : null))
+  const invites = useReceivedInvites()
   const isGeneral = state.status === 'ready' && state.view.kind === 'GENERAL'
   // 결과를 먼저 보여 주고, 다음 할 일로 초대를 이어 줌 (설문 뒤 바로 초대로 보내면 #255 가드와 목적지가 갈라짐, 12/7 결정)
   // 결과 맨 아래라 위험도 보는 데 방해가 안 돼서, 홈에 다녀와도 초대 화면을 열 때까지 남김 (성은 님, 12/7)
-  const inviteCard = pendingInvite && (
+  const inviteCard = invites.length > 0 && (
     <section className="pred-card pred-invite" aria-labelledby="pred-invite-title">
       <h3 className="pred-card__name" id="pred-invite-title">
         {INVITE_CARD_TITLE}
       </h3>
       <p className="pred-invite__text">{INVITE_CARD_TEXT}</p>
-      <Link className="ui-btn ui-btn--accent ui-btn--full" to={pendingInvite}>
-        {INVITE_CARD_BUTTON}
-      </Link>
+      <ReceivedInvites links={invites} />
     </section>
   )
   const checkedOn = state.status === 'ready' && state.view.kind === 'RESULT' ? state.view.checkedOn : null

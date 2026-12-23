@@ -13,7 +13,7 @@ import {
   setMockPredictionScenario,
 } from '../api/predictions.mock'
 import { MOCK_PREDICTION_SCENARIOS } from '../api/predictions.mockScenarios'
-import { decadeOf, healthAgeLine } from './healthAge'
+import { decadeOf, healthAgeLine, isLowButOlder } from './healthAge'
 import {
   bloodPressureText,
   BLOOD_PRESSURE_BAND_TEXT,
@@ -201,6 +201,18 @@ describe('healthAgeLine (건강 나이 한 줄)', () => {
 
   it('decadeOf: 만 나이 → 10살 구간', () => {
     expect([decadeOf(30), decadeOf(39), decadeOf(45), decadeOf(69)]).toEqual([30, 30, 40, 60])
+  })
+})
+
+describe('isLowButOlder (낮음인데 건강 나이는 높게, 12/22)', () => {
+  const higher = healthAgeLine({ decade: 50, out_of_range: null, actual_age: 45 })
+  const similar = healthAgeLine({ decade: 40, out_of_range: null, actual_age: 45 })
+
+  it('지수가 낮음이고 건강 나이가 실제보다 높을 때만', () => {
+    expect(isLowButOlder('LOW', higher)).toBe(true)
+    expect(isLowButOlder('CAUTION', higher)).toBe(false)
+    expect(isLowButOlder('LOW', similar)).toBe(false)
+    expect(isLowButOlder('LOW', null)).toBe(false)
   })
 })
 

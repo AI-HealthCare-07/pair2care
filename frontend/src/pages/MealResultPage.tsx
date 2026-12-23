@@ -12,6 +12,7 @@ import { MealApiError, type MealDetail } from '../api/meals'
 import Button from '../components/common/Button'
 import MedicalNotice from '../components/common/MedicalNotice'
 import TopBar from '../components/common/TopBar'
+import DeleteMealButton from '../components/meal/DeleteMealButton'
 import {
   NUTRIENT_LABEL,
   NUTRIENT_UNIT,
@@ -166,6 +167,7 @@ export default function MealResultPage() {
         <Button variant="secondary" onClick={() => navigate(`/records/meals/${meal.id}`, { replace: true })}>
           음식이나 인분 고치기
         </Button>
+        <DeleteMealButton mealId={mealId} />
       </div>
     </div>
   )
