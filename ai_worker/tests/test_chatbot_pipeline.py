@@ -592,3 +592,12 @@ class DiseaseGuessTests(IsolatedAsyncioTestCase):
         said = "고혈압이 있다고 하셨으니 나트륨은 1,820mg으로 많은 편이에요."
         result = await self.ask("고혈압 있는데 짬뽕 먹어도 돼?", StubLLM([ToolCall("meal_record")], said), history)
         assert result.hold_reason is None
+
+    async def test_denial_or_other_person_keeps_earlier_guess(self) -> None:
+        # 진단받은 건 아니라는 말, 남의 병 이야기는 앞의 짐작을 덮지 않음 (#585 지연 리뷰)
+        history = [{"question": GUESS, "answer": "짬뽕 나트륨은 1,820mg이에요."}]
+        said = "고혈압이라고 하셨으니 1,820mg은 많은 편이에요."
+        for question in ("고혈압 진단받은 건 아닌데 라면은?", "엄마가 고혈압 있는데 나는 라면 먹어도 돼?"):
+            with self.subTest(question=question):
+                result = await self.ask(question, StubLLM([ToolCall("meal_record")], said), history)
+                assert result.hold_reason == "answer_check_failed"
