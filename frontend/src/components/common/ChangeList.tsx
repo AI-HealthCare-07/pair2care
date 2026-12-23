@@ -5,10 +5,10 @@
 import type { ChangeRow } from '../../records/riskTrend'
 import './common.css'
 
-export default function ChangeList({ rows }: { rows: ChangeRow[] }) {
+export default function ChangeList({ rows, title = '달라진 응답' }: { rows: ChangeRow[]; title?: string }) {
   return (
     <div className="change-list">
-      <p className="change-list__title">달라진 응답</p>
+      <p className="change-list__title">{title}</p>
       <dl>
         {rows.map((row) => (
           <div className="change-list__row" key={row.name}>

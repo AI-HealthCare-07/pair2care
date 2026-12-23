@@ -26,13 +26,17 @@ export async function createCheckup(checkedOn: string, values: CheckupValues, so
 /** 4-2 목록의 한 행 (안 넣은 칸은 null) */
 export type CheckupRecord = { id: number; checked_on: string } & Record<CheckupKey, number | null>
 
+/** 4-2 최근 검진 목록 (날짜 최신순, 같은 날이면 나중에 넣은 것 먼저) */
+export async function listCheckups(limit: number): Promise<CheckupRecord[]> {
+  if (useMock) return [MOCK_LATEST_CHECKUP, MOCK_PREVIOUS_CHECKUP].slice(0, limit)
+  const res = await apiFetch(`/checkup-records?limit=${limit}`)
+  if (!res.ok) throw await toApiError(res)
+  return ((await res.json()) as { items: CheckupRecord[] }).items
+}
+
 /** 4-2 가장 최근 검진 한 건 (날짜 최신순 첫 행). 없으면 null */
 export async function getLatestCheckup(): Promise<CheckupRecord | null> {
-  if (useMock) return MOCK_LATEST_CHECKUP
-  const res = await apiFetch('/checkup-records?limit=1')
-  if (!res.ok) throw await toApiError(res)
-  const body = (await res.json()) as { items: CheckupRecord[] }
-  return body.items[0] ?? null
+  return (await listCheckups(1))[0] ?? null
 }
 
 // 가짜 모드 : api.md 4-1 예시 값 (중성지방, HDL은 안 넣은 경우)
@@ -46,4 +50,16 @@ const MOCK_LATEST_CHECKUP: CheckupRecord = {
   triglyceride: null,
   hdl_cholesterol: null,
   hba1c: 5.8,
+}
+
+// 가짜 모드 : 지난 검진 (S-09 지난 검진과 비교). 당화혈색소는 안 넣은 경우
+const MOCK_PREVIOUS_CHECKUP: CheckupRecord = {
+  ...MOCK_LATEST_CHECKUP,
+  id: 0,
+  checked_on: '2025-05-12',
+  systolic_bp: 138,
+  diastolic_bp: 88,
+  fasting_glucose: 112,
+  waist_cm: 92.5,
+  hba1c: null,
 }

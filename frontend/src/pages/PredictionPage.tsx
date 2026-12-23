@@ -17,15 +17,18 @@
 
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { listCheckups } from '../api/checkups'
 import { ApiError } from '../api/client'
 import type { PredictionDetail } from '../api/predictions'
 import { predictionsApi } from '../api/predictionsApi'
+import { compareCheckups, type CheckupComparison } from '../checkup/compareCheckups'
 import Button from '../components/common/Button'
 import MedicalNotice from '../components/common/MedicalNotice'
 import { HomeIcon } from '../components/common/NavIcons'
 import TopBar from '../components/common/TopBar'
 import ReceivedInvites from '../components/pair/ReceivedInvites'
 import { useReceivedInvites } from '../pair/useReceivedInvites'
+import CheckupCompareCard from '../components/prediction/CheckupCompareCard'
 import { GeneralCheckupCard } from '../components/prediction/CheckupLines'
 import CompareCard from '../components/prediction/CompareCard'
 import DiseaseCard from '../components/prediction/DiseaseCard'
@@ -67,6 +70,7 @@ interface Details {
 }
 
 const HOME_PATH = '/home'
+const CHECKUP_COMPARE_LIMIT = 10 // 같은 날 나눠 넣은 검진이 있어도 앞 날짜까지 닿게
 
 const detailOf = (settled: PromiseSettledResult<PredictionDetail>): PredictionDetail | null =>
   settled.status === 'fulfilled' ? settled.value : null
@@ -93,6 +97,7 @@ export default function PredictionPage() {
   const [reloadKey, setReloadKey] = useState(0)
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
+  const [checkupComparison, setCheckupComparison] = useState<CheckupComparison | null>(null)
 
   // effect 안에서는 Promise 콜백에서만 setState (react-hooks/set-state-in-effect, MealsPage와 같은 방식)
   useEffect(() => {
@@ -118,6 +123,21 @@ export default function PredictionPage() {
       ignore = true
     }
   }, [mockScenario, reloadKey, navigate])
+
+  // 지난 검진과 비교 : 검진을 저장하고 왔을 때만. 못 불러오면 카드만 빠지고 결과는 그대로
+  useEffect(() => {
+    if (!isCheckupSaved) return
+    let ignore = false
+    listCheckups(CHECKUP_COMPARE_LIMIT).then(
+      (records) => {
+        if (!ignore) setCheckupComparison(compareCheckups(records))
+      },
+      () => undefined,
+    )
+    return () => {
+      ignore = true
+    }
+  }, [isCheckupSaved])
 
   function reload() {
     setState({ status: 'loading' })
@@ -251,6 +271,7 @@ export default function PredictionPage() {
                 <span>{CHECKUP_SAVED_NOTICE}</span>
               </p>
             )}
+            {checkupComparison && <CheckupCompareCard comparison={checkupComparison} />}
             {state.view.cards.map((card) => (
               <DiseaseCard key={card.disease} card={card} checkedOn={checkedOn} />
             ))}
