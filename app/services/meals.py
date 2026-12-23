@@ -84,6 +84,8 @@ class MealService:
             "retry_count": meal.retry_count,
             "model_version": meal.model_version,
             "candidates": await self._candidates(meal),
+            # 워커가 음식 사진이 아닌 것 같으면 빈 배열을 저장함 (10-2). 후보가 foods에서 빠져 응답만 비는 경우와 구분
+            "is_food_suspect": meal.status == MealStatus.COMPLETED and meal.candidates == [],
             "food": None if food is None else {"id": food.id, **food_summary(food)},
             "portion": to_number(meal.portion),
             "nutrients": meal.nutrients,

@@ -1530,6 +1530,7 @@ S-21, C-02 · REQ-FOOD-001, NFR-005
 - 연결·인증은 12-6 그대로 (`POST /api/v1/events/ticket` → `GET /api/v1/events?ticket=...`). 식단 전용 SSE 주소는 따로 두지 않음
 - 워커 처리: `status = PROCESSING` → 분류 → `candidates`·`model_version` 저장, `COMPLETED` / 3번 실패하면 `FAILED`, `retry_count + 1` → `ai:results`에 발행
   - 분류는 DINOv3 모델만 씀, 비전 LLM 호출 없음 (정할 것 21)
+  - **음식 사진이 아닌 것 같으면 `candidates`를 빈 배열로 저장하고 `COMPLETED`** (12/23 팀 회의). 분류와 같은 특징으로 음식인지 보는 작은 층(`ai_worker/tasks/model_files/food_gate.json`)을 하나 더 봄. 이 파일이 없거나 지금 모델과 안 맞으면 판별 없이 지금처럼 후보 5개를 저장함. 실패가 아니라서 `retry_count`는 그대로
   - 사진은 `meal_storage.get(meals.image_url)`로 읽음 (10-1 "사진 저장소")
   - **다시 해도 같은 실패는 재시도 없이 바로** `FAILED`, `retry_count + 1`: 사진이 없음(`FileNotFoundError`), 사진을 열 수 없음, 모델 라벨이 `foods`에 없음, 모델 파일을 읽지 못함
   - 그 밖의 오류(R2 연결, 권한, DB 등)는 3번까지 재시도. 한 번 시도에서 사진 읽기와 분류는 60초 안에 끝나야 함 (사진 읽기 connect 5초 + read 30초, boto3 자체 재시도 없음, 12/9 이지희와 합의). 모델 첫 로드와 DB 작업(상태 바꾸기, 결과 저장)은 이 제한 밖. 사진 읽기와 분류 제한은 3번 합쳐도(약 183초) 다른 워커가 가져가는 5분보다 짧음. 모델 첫 로드와 DB 작업은 보통 짧지만 제한이 없어서, 이 작업들이 멈추면 다른 워커가 메시지를 가져갈 수 있음
@@ -1607,6 +1608,7 @@ S-22, S-23 · REQ-FOOD-001~003
     { "food_id": 13, "model_label": "순두부찌개", "name": "순두부찌개_해물", "score": 0.012 },
     { "food_id": 3, "model_label": "감자탕", "name": "감자탕", "score": 0.006 }
   ],
+  "is_food_suspect": false,
   "food": null,
   "portion": 1.0,
   "nutrients": null,
@@ -1615,7 +1617,8 @@ S-22, S-23 · REQ-FOOD-001~003
   "updated_at": "2026-11-19T12:31:05+09:00"
 }
 ```
-- `candidates`: `COMPLETED`일 때 확률 높은 순 5개, 그 전·`FAILED`면 null. `score`는 0~1 (소수 셋째 자리)
+- `candidates`: `COMPLETED`일 때 확률 높은 순 5개(음식 사진이 아닌 것 같으면 `[]`), 그 전·`FAILED`면 null. `score`는 0~1 (소수 셋째 자리)
+- `is_food_suspect` (12/23): 워커가 음식 사진이 아닌 것 같다고 본 식단이면 true (`COMPLETED`이고 저장한 `candidates`가 빈 배열). 이때 `candidates`는 `[]`. 후보 음식이 `foods`에서 빠져 응답만 비는 경우는 false. 잘못 볼 수 있어서 막지 않고, S-22가 후보 대신 안내와 직접 검색을 보여 줌. 음식을 골라 저장한 뒤에도 값은 그대로
 - `food`: 고르기 전엔 null. 고른 뒤엔 `foods` 행 요약 `{ id, name, model_label, serving_size, serving_unit }` (`model_label`은 검색용 음식이면 null)
 - 화면은 S-22에서 후보를 미리 선택하지 않음. 사용자가 직접 누른 음식만 10-5로 저장하고, 이미 저장한 식단은 저장한 `food`가 선택된 채 열림 (12/16, 5주차 멘토링)
 - 후보마다 `foods`의 1인분 값을 붙여 응답함 (`serving_size`, `serving_unit`, `kcal`). DB의 `candidates`에는 `food_id`·`score`만 저장하고 응답할 때 붙임 → S-22에서 고르기 전에도 "1인분 797mL · 390kcal"을 보여 주고, 저장 기본값은 `portion` 1.0
@@ -2276,7 +2279,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 }
 ```
 
-- `candidates` : 모델 후보 앞 3개 (`FAILED`면 빈 배열)
+- `candidates` : 모델 후보 앞 3개 (`FAILED`거나 음식 사진이 아닌 것 같다고 본 식단이면 빈 배열)
 - `chosen_food` : 사용자가 고른 음식 (안 골랐으면 null)
 - `mismatch` : 사용자가 고른 음식이 모델 1위와 다름 → 모델이 틀렸을 가능성이 커서 화면에서 먼저 보여 줌
 

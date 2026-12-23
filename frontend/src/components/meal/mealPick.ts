@@ -59,6 +59,11 @@ export const fromFood = (f: Food): Choice => ({
   kcal: f.kcal,
 })
 
+/** 음식 사진이 아닌 것 같아 후보가 없는 식단인지. 잘못 본 것일 수 있어 음식을 고르면 안내를 지움 (api.md 10-4) */
+export function isFoodNotFound(meal: Partial<Pick<MealDetail, 'is_food_suspect'>>, hasChoice: boolean): boolean {
+  return meal.is_food_suspect === true && !hasChoice
+}
+
 /**
  * 화면에 선택돼 보이고 저장될 음식: 직접 누른 음식 > 이미 저장한 음식, 둘 다 없으면 null.
  * 후보를 미리 선택하지 않음 (1순위가 틀려도 확인 없이 저장되지 않게, api.md 10-4)

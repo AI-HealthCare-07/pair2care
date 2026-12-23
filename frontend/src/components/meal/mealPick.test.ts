@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Food, MealCandidate, MealDetail } from '../../api/meals'
-import { fromCandidate, fromFood, PICK_FIRST_HINT, PICK_FROM_LIST_HINT, saveState, searchMissingText, selectedChoice, showSaveArea } from './mealPick'
+import { fromCandidate, fromFood, isFoodNotFound, PICK_FIRST_HINT, PICK_FROM_LIST_HINT, saveState, searchMissingText, selectedChoice, showSaveArea } from './mealPick'
 
 describe('saveState', () => {
   it('고른 음식이 없으면 저장을 막고 먼저 누르라고 안내함', () => {
@@ -27,6 +27,24 @@ describe('showSaveArea (인분과 저장 버튼)', () => {
 
   it('누를 후보도 고른 음식도 없으면 숨김', () => {
     expect(showSaveArea({ hasChoice: false, candidateCount: 0 })).toBe(false)
+  })
+})
+
+describe('isFoodNotFound (음식 사진이 아닌 것 같을 때, api.md 10-4)', () => {
+  it('서버가 의심한 사진이고 아직 음식을 안 골랐으면 안내함', () => {
+    expect(isFoodNotFound({ is_food_suspect: true }, false)).toBe(true)
+  })
+
+  it('검색으로 음식을 골랐거나 저장했으면 안내를 지움 (잘못 의심한 사진)', () => {
+    expect(isFoodNotFound({ is_food_suspect: true }, true)).toBe(false)
+  })
+
+  it('의심하지 않은 사진이면 후보가 비어도 안내하지 않음', () => {
+    expect(isFoodNotFound({ is_food_suspect: false }, false)).toBe(false)
+  })
+
+  it('이 값이 없던 서버 응답이면 안내하지 않음 (화면이 먼저 배포된 경우)', () => {
+    expect(isFoodNotFound({}, false)).toBe(false)
   })
 })
 
