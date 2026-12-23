@@ -85,7 +85,7 @@ class MealService:
             "model_version": meal.model_version,
             "candidates": await self._candidates(meal),
             # 워커가 음식 사진이 아닌 것 같으면 빈 배열을 저장함 (10-2). 후보가 foods에서 빠져 응답만 비는 경우와 구분
-            "is_food_suspect": meal.status == MealStatus.COMPLETED and meal.candidates == [],
+            "is_food_suspect": is_food_suspect(meal.status, meal.candidates),
             "food": None if food is None else {"id": food.id, **food_summary(food)},
             "portion": to_number(meal.portion),
             "nutrients": meal.nutrients,
@@ -236,6 +236,11 @@ def photo_url(meal_id: int, key: str) -> str:
     except Exception as error:  # noqa: BLE001 - 사진 주소 하나 때문에 목록·상세 전체가 실패하지 않게
         logger.warning("식단 %s 사진 주소를 만들지 못해 빈 주소로 응답 (%s)", meal_id, type(error).__name__)
         return ""
+
+
+def is_food_suspect(meal_status: MealStatus, candidates: list[dict[str, Any]] | None) -> bool:
+    """워커가 음식 사진이 아닌 것 같다고 본 식단인지 (10-4, 14-1). candidates는 DB에 저장된 값"""
+    return meal_status == MealStatus.COMPLETED and candidates == []
 
 
 def photo_urls(meals: list[tuple[int, str]]) -> list[str]:

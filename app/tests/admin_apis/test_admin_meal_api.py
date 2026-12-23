@@ -26,6 +26,7 @@ ITEM_FIELDS = {
     "status",
     "model_version",
     "candidates",
+    "is_food_suspect",
     "chosen_food",
     "mismatch",
     "label",
@@ -132,6 +133,28 @@ class TestAdminMealAPI(TestCase):
         assert item["label"] is None
         assert body["items"][1]["candidates"] == []
         assert body["items"][1]["mismatch"] is False
+
+    async def test_mismatch_includes_food_wrongly_seen_as_not_food(self) -> None:
+        """음식이 아닌 것 같다고 거른 사진인데 음식을 골라 저장함 = 잘못 거른 사진 (#612 리뷰). 목록과 개수가 같은 기준."""
+        owner = await self.make_user("owner-gate@example.com")
+        kimbap = await self.make_food("김밥")
+        gone = {"food_id": kimbap.id + 1000, "score": 0.7}  # foods에서 빠진 후보
+        cases: list[tuple[dict[str, Any], bool, bool]] = [
+            ({"candidates": [], "food": kimbap}, True, True),
+            ({"candidates": []}, True, False),  # 안 고름 : 정말 음식이 아닐 수 있음
+            ({"candidates": None, "food": kimbap, "status": MealStatus.FAILED}, False, False),
+            ({"candidates": [{"food_id": kimbap.id, "score": 0.9}], "food": kimbap}, False, False),
+            ({"candidates": [gone, {"food_id": kimbap.id, "score": 0.2}], "food": kimbap}, False, True),
+        ]
+        expected = {(await self.make_meal(owner, **values)).id: (gate, miss) for values, gate, miss in cases}
+
+        async with new_client() as client:
+            await self.login(client, "admin-gate@example.com", role=AdminRole.ADMIN)
+            items = (await client.get(URL)).json()["items"]
+            summary = (await client.get("/api/v1/admin/summary")).json()
+
+        assert {i["meal_id"]: (i["is_food_suspect"], i["mismatch"]) for i in items} == expected
+        assert summary["mismatch_meals"] == 2
 
     async def test_food_without_model_label_is_shown_by_name(self) -> None:
         """사용자가 고른 음식이나 이미 연결된 라벨의 음식이 검색용 음식(model_label null)이면 이름은 name으로."""

@@ -13,6 +13,8 @@ import { useSeoulToday } from '../challenges/seoulToday'
 import { retryChallengePath } from '../challenges/challengeForm'
 import { monthDay, periodText, recordWeeks } from '../challenges/record'
 import { DELETE_CONFIRM, END_CONFIRM, manageActions } from '../challenges/manage'
+import ChallengeIndexLink from '../components/challenge/ChallengeIndexLink'
+import GoalSurveyNote from '../components/challenge/GoalSurveyNote'
 import { ChallengeCheers } from '../components/pair/CheerBox'
 import '../components/challenge/challenge.css'
 import '../components/pair/pair.css'
@@ -181,6 +183,9 @@ export default function ChallengeDetailPage() {
   const validId = Number.isSafeInteger(challengeId) && challengeId > 0
   // 버튼과 완료 안내는 기록과 지금 한국 날짜로 판단 (달력과 같은 기준, 지희 #353)
   const checkedToday = detail ? detail.myChecks.includes(today) : false
+  const isThisWeekMet = detail
+    ? recordWeeks(detail.startsOn, detail.endsOn, detail.myChecks, detail.timesPerWeek, today).some((week) => week.weekStart === thisWeek && week.isMet)
+    : false
   return (
     <div className="challenge-detail">
       <TopBar title="챌린지" onBack={back} />
@@ -260,6 +265,7 @@ export default function ChallengeDetailPage() {
             짝꿍을 초대하면 함께하는 챌린지도 만들 수 있어요. <Link to="/pairs">짝꿍 초대하러 가기 →</Link>
           </p>
         )}
+        {detail && !detail.isOver && isThisWeekMet && <GoalSurveyNote title="이번 주 목표를 채웠어요" />}
         {detail && <ChallengeSettings challenge={detail} today={today} />}
         {progress && detail && !detail.isOver && (
           <section className="challenge-detail__card" aria-labelledby="progress-title">
@@ -353,6 +359,7 @@ function ChallengeSettings({ challenge, today }: { challenge: Detail; today: str
           </div>
         )}
       </dl>
+      {!challenge.isOver && <ChallengeIndexLink templateId={challenge.templateId} />}
     </section>
   )
 }

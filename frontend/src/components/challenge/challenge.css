@@ -91,3 +91,12 @@
 .challenge-invite p { margin: 0; }
 .challenge-invite__title { font-size: 17px; font-weight: 700; }
 .challenge-invite__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* 이번 주 목표를 채웠을 때 화면 안 안내 (12/23) */
+.challenge-goal { display: grid; gap: 8px; padding: 14px 16px; border-radius: 14px; background: var(--color-primary-weak, #eef0ff); font-size: 15px; line-height: 1.5; word-break: keep-all; }
+.challenge-goal p { margin: 0; }
+.challenge-goal strong { color: var(--color-primary); font-size: 17px; }
+
+/* 상세의 관리 지수와 이어지는 점 (12/23) */
+.challenge-index-link { padding: 12px 14px; border-radius: 12px; background: var(--color-primary-weak, #eef0ff); font-size: 15px; line-height: 1.5; word-break: keep-all; }
+.challenge-index-link strong { display: block; color: var(--color-primary); font-size: 14px; }

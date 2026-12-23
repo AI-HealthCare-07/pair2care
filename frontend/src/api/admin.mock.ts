@@ -42,32 +42,37 @@ const at = (day: number, hhmm: string) => `2026-12-${String(day).padStart(2, '0'
 
 let items: AdminMealItem[] = [
   {
+    meal_id: 49, image_url: picture('휘핑크림 음료 사진', '#8a6d5b'), eaten_at: at(16, '16:30'), status: 'COMPLETED',
+    model_version: 'food-cls-v3', candidates: [], is_food_suspect: true,
+    chosen_food: { id: 901, name: '카페라떼' }, mismatch: true, label: null,
+  },
+  {
     meal_id: 48, image_url: picture('쫀득이 사진', '#a0522d'), eaten_at: at(16, '15:10'), status: 'COMPLETED',
     model_version: 'food-cls-v2',
     candidates: [{ food_id: 14, name: '육개장', score: 0.41 }, { food_id: 6, name: '닭개장', score: 0.22 }, { food_id: 4, name: '김치찌개', score: 0.09 }],
-    chosen_food: null, mismatch: false, label: null,
+    is_food_suspect: false, chosen_food: null, mismatch: false, label: null,
   },
   {
     meal_id: 47, image_url: picture('짬뽕 사진', '#b83b2e'), eaten_at: at(16, '12:20'), status: 'COMPLETED',
     model_version: 'food-cls-v2',
     candidates: [{ food_id: 14, name: '육개장', score: 0.48 }, { food_id: 16, name: '짬뽕', score: 0.37 }, { food_id: 4, name: '김치찌개', score: 0.05 }],
-    chosen_food: { id: 16, name: '짬뽕' }, mismatch: true, label: null,
+    is_food_suspect: false, chosen_food: { id: 16, name: '짬뽕' }, mismatch: true, label: null,
   },
   {
     meal_id: 45, image_url: picture('흐린 사진', '#7a7f99'), eaten_at: at(15, '19:00'), status: 'FAILED',
-    model_version: null, candidates: [], chosen_food: null, mismatch: false, label: null,
+    model_version: null, candidates: [], is_food_suspect: false, chosen_food: null, mismatch: false, label: null,
   },
   {
     meal_id: 44, image_url: picture('냉면 사진', '#4a6fd1'), eaten_at: at(15, '13:00'), status: 'COMPLETED',
     model_version: 'food-cls-v2',
     candidates: [{ food_id: 5, name: '냉면', score: 0.91 }, { food_id: 15, name: '잔치국수', score: 0.04 }, { food_id: 17, name: '칼국수', score: 0.01 }],
-    chosen_food: { id: 5, name: '냉면' }, mismatch: false, label: null,
+    is_food_suspect: false, chosen_food: { id: 5, name: '냉면' }, mismatch: false, label: null,
   },
   {
     meal_id: 40, image_url: picture('떡볶이 사진', '#c0392b'), eaten_at: at(14, '18:30'), status: 'COMPLETED',
     model_version: 'food-cls-v2',
     candidates: [{ food_id: 4, name: '김치찌개', score: 0.33 }, { food_id: 16, name: '짬뽕', score: 0.21 }, { food_id: 14, name: '육개장', score: 0.18 }],
-    chosen_food: null, mismatch: false,
+    is_food_suspect: false, chosen_food: null, mismatch: false,
     label: { name: '떡볶이', food: null, labeled_at: at(15, '10:00') },
   },
 ]

@@ -26,5 +26,10 @@ export function quickNames(item: AdminMealItem): string[] {
   return [...new Set(names)]
 }
 
+/** 후보가 없는 사진의 "모델 추측" 글. 음식이 아닌 것 같다고 거른 것과 분석 실패를 나눔 (api.md 14-1) */
+export function noAnswerText(item: Pick<AdminMealItem, 'is_food_suspect'>): string {
+  return item.is_food_suspect ? '음식이 아닌 것 같다고 봄' : '모델 답 없음'
+}
+
 /** 점수 → "41%" */
 export const percent = (score: number) => `${Math.round(score * 100)}%`

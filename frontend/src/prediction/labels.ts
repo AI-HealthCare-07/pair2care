@@ -53,6 +53,9 @@ export const YEARS_NOTICE = '숫자는 같은 성별 평균인 사람보다 건�
 export const COMPARE_TITLE = '지난번과 비교'
 /** 처음 계산한 결과라 지난번이 없을 때 (화면 개선안 M04, 12/15) */
 export const COMPARE_FIRST_NOTE = '처음 계산한 결과라 비교할 지난번이 없어요. 다음 주간 재설문 뒤에 달라진 점을 보여 드려요'
+/** 지난번과 비교 아래 "그동안 한 챌린지" (12/23). 지수가 바뀐 원인처럼 읽히지 않게 계산 기준을 같이 적음 */
+export const DONE_CHALLENGES_TITLE = '그동안 한 챌린지'
+export const CHALLENGE_NOT_IN_INDEX_NOTE = `${INDEX_NAME}는 챌린지 체크가 아니라 설문 답으로 계산해요`
 /** 결과 화면 다음 행동 (화면 개선안 M04, 원래 이름 유지 : 성은 12/15) */
 export const NEXT_ACTION_BUTTON = '건강 습관 챌린지 만들기'
 /** 지수는 낮음인데 건강 나이는 실제보다 높을 때, 둘이 왜 다른지 (멘토님 질문, 성은 님 문구 12/22) */
