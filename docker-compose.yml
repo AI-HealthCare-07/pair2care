@@ -107,7 +107,7 @@ services:
   # 5. Nginx (웹 서버 - 요청 리버스 프록시로 전달)
   nginx:
     container_name: nginx
-    image: nginx:latest
+    image: nginx:1.31.10
     volumes:
       - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf
       - static_volume:/vol/web/static
