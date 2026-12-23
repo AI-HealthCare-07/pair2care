@@ -47,3 +47,19 @@ def test_worker_preloads_before_taking_tasks() -> None:
     ):
         asyncio.run(worker.main())
     assert order == ["preload", "recover"]
+
+
+def test_worker_starts_when_preload_fails() -> None:
+    # SDK를 못 불러와도 식단 분류 같은 다른 작업은 받아야 함 (#606 CodeRabbit, 현지)
+    recover = AsyncMock(side_effect=StopWorkerError)
+    with (
+        patch.object(worker, "Redis", return_value=MagicMock()),
+        patch.object(worker, "ensure_group", AsyncMock()),
+        patch.object(worker, "preload_sdk", side_effect=ImportError),
+        patch.object(worker, "recover_own_pending", recover),
+        patch.object(worker.logger, "exception") as log,
+        pytest.raises(StopWorkerError),
+    ):
+        asyncio.run(worker.main())
+    recover.assert_awaited_once()
+    log.assert_called_once()

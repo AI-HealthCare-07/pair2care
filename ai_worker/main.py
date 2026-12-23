@@ -215,7 +215,10 @@ async def main() -> None:
     logger.info("워커 시작: %s", CONSUMER_NAME)
     if mock_line := startup_line():  # 로컬 부하 테스트 전용 LLM 모킹 (운영 ENV=prod면 꺼짐)
         logger.warning(mock_line)
-    preload_sdk()  # 작업을 받기 전에 (첫 챗봇 질문이 느려지지 않게)
+    try:
+        preload_sdk()  # 작업을 받기 전에 (첫 챗봇 질문이 느려지지 않게)
+    except Exception:  # 못 불러와도 식단 분류 같은 다른 작업은 계속 처리
+        logger.exception("anthropic SDK 미리 불러오기 실패")
     await recover_own_pending(redis)  # A. 시작할 때 한 번: 죽기 전에 못 끝낸 내 메시지부터
 
     loop = asyncio.get_running_loop()
