@@ -46,6 +46,36 @@ async def accept_email_invite(
     return await service.accept_email_invite(user, data.token)
 
 
+@pair_router.post("/invites/claim", status_code=status.HTTP_204_NO_CONTENT)
+async def claim_email_invite(
+    data: PairInviteTokenRequest,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairService, Depends(PairService)],
+) -> None:
+    """8-4c 받은 이메일 초대를 내 계정에 연결 (수락은 아님)."""
+    await service.claim_email_invite(user, data.token)
+
+
+# /invites/{invite_code}보다 먼저 있어야 함 (received가 초대 코드로 잡히지 않게)
+@pair_router.get("/invites/received")
+async def list_received_invites(
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairService, Depends(PairService)],
+) -> dict[str, Any]:
+    """8-5b 내가 받은 이메일 초대."""
+    return await service.list_received_invites(user)
+
+
+@pair_router.post("/invites/received/{pair_id}/accept")
+async def accept_received_invite(
+    pair_id: int,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairService, Depends(PairService)],
+) -> dict[str, Any]:
+    """8-4d 내 계정에 연결된 초대 수락."""
+    return await service.accept_received_invite(user, pair_id)
+
+
 @pair_router.get("/invites/{invite_code}", dependencies=[Depends(get_request_user)])
 async def preview_invite(
     invite_code: str,
