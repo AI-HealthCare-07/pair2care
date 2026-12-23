@@ -28,6 +28,7 @@ from app.models.challenge_checks import ChallengeCheck
 from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
 from app.models.challenges import Challenge, ChallengeStatus
 from app.models.checkup_records import CheckupRecord
+from app.models.cheers import Cheer
 from app.models.health_logs import HealthLog, HealthLogType
 from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
 from app.models.meals import Meal, MealStatus
@@ -60,6 +61,7 @@ from app.services.llm_usage import save_usage_log
 from app.services.mail import MailSendError
 from app.services.meal_upload import UPLOADING_KEY_PREFIX, is_uploading, mark_uploading
 from app.services.notification_settings import NotificationSettingService
+from app.services.pair_today import PairTodayService
 from app.services.pairs import PairService
 from app.services.push_subscriptions import PushSubscriptionService
 from app.services.recommendations import RecommendationService
@@ -139,6 +141,10 @@ class TestAdminDeletionAPI(TestCase):
         lonely_group = await self.challenge(target, {target: JOINED, buddy: INVITED})
         await ChallengeCheck.create(challenge=shared, user=buddy, checked_on=self.now.date())
         await ChallengeCheck.create(challenge=shared, user=target, checked_on=self.now.date())
+        for sender, receiver in ((target, buddy), (buddy, target)):
+            await Cheer.create(
+                challenge=shared, from_user=sender, to_user=receiver, message="같이 걸어요", sent_on=self.now.date()
+            )
         for user in (target, buddy):
             await HealthLog.create(user=user, log_type="WEIGHT", value=60, measured_at=self.now)
             meal = await Meal.create(user=user, image_url="x", eaten_at=self.now, status=MealStatus.COMPLETED)
@@ -181,6 +187,12 @@ class TestAdminDeletionAPI(TestCase):
         assert await HealthLog.filter(user_id=buddy.id).count() == await Meal.filter(user_id=buddy.id).count() == 1
         assert await UserConsent.filter(user_id=buddy.id).exists()
         assert await ChallengeCheck.filter(challenge_id=shared.id).count() == 2
+        # 응원은 직접 쓴 글이라 본인이 쓴 것만 지움. 짝꿍이 쓴 것은 짝꿍 것이라 남음 (12/23 지연)
+        # 인증을 먼저 통과한 응원이 늦게 와도, 챌린지에서 나간 상태라 저장되지 않음
+        with pytest.raises(HTTPException) as caught:
+            await PairTodayService().cheer(target, shared.id, "늦은 응원")
+        assert caught.value.status_code == status.HTTP_404_NOT_FOUND
+        assert await Cheer.all().values_list("from_user_id", flat=True) == [buddy.id]
         assert await self.status_of(shared, buddy) == JOINED and await self.status_of(shared, target) == LEFT
         await pair.refresh_from_db()
         await invite.refresh_from_db()

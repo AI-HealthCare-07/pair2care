@@ -16,6 +16,7 @@ from ai_worker.chatbot.answer_check import (
     unknown_number_units,
     unknown_numbers,
 )
+from ai_worker.chatbot.disease_guess import CONSULT_LINES
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, input_hold
 from ai_worker.chatbot.intent import classify_intent
 from ai_worker.chatbot.llm import AnthropicChat, ChatFormatError, ToolCall, Usage, parse_answer
@@ -536,3 +537,124 @@ class HaikuPickToolsTests(IsolatedAsyncioTestCase):
     async def test_cut_after_tool_keeps_the_tool(self) -> None:
         calls, _ = await self.pick([SimpleNamespace(type="tool_use", name="record_review", input={"log_type": "bp"})])
         assert calls == [ToolCall("record_review", {"log_type": "bp"})]
+
+
+GUESS = "나 고혈압인 것 같은데 짬뽕 먹어도 돼?"
+CONSULT = CONSULT_LINES["고혈압"]
+
+
+class DiseaseGuessTests(IsolatedAsyncioTestCase):
+    """병을 짐작만 한 질문 (12/22 QA E2) : 진단받은 것처럼 받지 않고 상담 문장을 붙임."""
+
+    def setUp(self) -> None:
+        self.meal = FakeTool("meal_record", MEAL_OK)
+        self.empty = FakeTool("record_review", ToolResult("record_review", "no_data", {}, "NO_RECORD"))
+        patcher = patch.dict(
+            "ai_worker.chatbot.pipeline.TOOLS", {"meal_record": self.meal, "record_review": self.empty}, clear=True
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    async def ask(self, question: str, llm: StubLLM, history: list[dict[str, str]] | None = None):
+        return await answer_question(CTX, question, history or [], llm)
+
+    async def test_consult_line_goes_last_but_not_into_history(self) -> None:
+        llm = StubLLM([ToolCall("meal_record")], "짬뽕 나트륨은 1,820mg으로 하루 기준의 91%예요.")
+        result = await self.ask(GUESS, llm)
+        assert result.hold_reason is None
+        assert result.answer.endswith(f"분석 중인 1끼는 합계에 안 들어갔어요.\n{CONSULT}")
+        assert result.history_answer == llm.answer
+
+    async def test_consult_line_on_no_evidence_failed_check_and_out_of_scope(self) -> None:
+        no_evidence = await self.ask(GUESS, StubLLM([ToolCall("record_review")], "안 불려야 함"))
+        failed = await self.ask(GUESS, StubLLM([ToolCall("meal_record")], "나트륨은 9,999mg이에요."))
+        out_of_scope = await self.ask(GUESS, StubLLM(intent="OUT_OF_SCOPE"))
+        for result, reason in (
+            (no_evidence, "no_evidence"),
+            (failed, "answer_check_failed"),
+            (out_of_scope, "out_of_scope"),
+        ):
+            with self.subTest(reason=reason):
+                assert result.hold_reason == reason
+                assert result.answer.endswith(f"\n{CONSULT}")
+                assert CONSULT not in (result.history_answer or "")
+
+    async def test_no_consult_line_on_medical_or_plain_question(self) -> None:
+        medical = await self.ask(GUESS, StubLLM(intent="MEDICAL"))
+        assert (medical.hold_reason, medical.answer) == ("medical", FIXED_ANSWERS["medical"])  # 이미 상담 안내
+        plain = await self.ask("짬뽕 먹어도 돼?", StubLLM([ToolCall("meal_record")], "나트륨은 1,820mg이에요."))
+        assert CONSULT not in plain.answer
+
+    async def test_guess_is_told_to_llm_only_when_guessed(self) -> None:
+        llm = StubLLM([ToolCall("meal_record")], "나트륨은 1,820mg이에요.")
+        await self.ask(GUESS, llm)
+        assert llm.facts == {
+            "meal_record": [MEAL_LLM_FACTS],
+            "disease_guess": ["고혈압"],
+        }  # 키 이름은 프롬프트에만, 값은 한글
+        plain = StubLLM([ToolCall("meal_record")], "나트륨은 1,820mg이에요.")
+        await self.ask("짬뽕 먹어도 돼?", plain)
+        assert "disease_guess" not in plain.facts
+
+    async def test_answer_treating_guess_as_diagnosis_is_blocked(self) -> None:
+        said = "고혈압이 있다고 하셨으니 나트륨은 1,820mg으로 많은 편이에요."
+        result = await self.ask(GUESS, StubLLM([ToolCall("meal_record")], said))
+        assert result.hold_reason == "answer_check_failed"
+        assert result.answer == f"meal_record 기본 문장\n분석 중인 1끼는 합계에 안 들어갔어요.\n{CONSULT}"
+        log = format_guardrail_log(result.guardrails)
+        assert "G-CB-OUT-4:blocked" in log and "고혈압" not in log  # 병 이름은 로그에 안 남김
+
+    async def test_follow_up_after_guess_is_blocked_without_consult_line(self) -> None:
+        # 이어 묻기는 막기만 하고 상담 문장은 짐작한 턴에만 (12/22 현지 님)
+        history = [{"question": GUESS, "answer": "짬뽕 나트륨은 1,820mg이에요."}]
+        for said in ("고혈압이시니 라면도 1,820mg이면 많아요.", "당뇨가 있으시니 1,820mg은 많아요."):
+            with self.subTest(said=said):
+                result = await self.ask("그럼 라면은?", StubLLM([ToolCall("meal_record")], said), history)
+                assert result.hold_reason == "answer_check_failed"
+                assert CONSULT not in result.answer
+
+    async def test_has_disease_words_pass_without_guess(self) -> None:
+        # 짐작이 없으면 그대로 : "기록이 있으시니" 같은 말도, 진단받았다고 직접 한 질문도 막지 않음
+        said = "고혈압이 있다고 하셨으니 나트륨은 1,820mg으로 많은 편이에요."
+        result = await self.ask("고혈압 있는데 짬뽕 먹어도 돼?", StubLLM([ToolCall("meal_record")], said))
+        assert result.hold_reason is None
+        result = await self.ask(GUESS, StubLLM([ToolCall("meal_record")], "기록이 있으시니 1,820mg이에요."))
+        assert result.hold_reason is None
+
+    async def test_current_question_saying_disease_overrides_earlier_guess(self) -> None:
+        # 앞에서 짐작했어도 이번 질문이 "고혈압 있는데"면 그 말을 따름 (#585 코드래빗)
+        history = [{"question": GUESS, "answer": "짬뽕 나트륨은 1,820mg이에요."}]
+        said = "고혈압이 있다고 하셨으니 나트륨은 1,820mg으로 많은 편이에요."
+        result = await self.ask("고혈압 있는데 짬뽕 먹어도 돼?", StubLLM([ToolCall("meal_record")], said), history)
+        assert result.hold_reason is None
+
+    async def test_denial_or_other_person_keeps_earlier_guess(self) -> None:
+        # 진단받은 건 아니라는 말, 남의 병 이야기는 앞의 짐작을 덮지 않음 (#585 지연 리뷰)
+        history = [{"question": GUESS, "answer": "짬뽕 나트륨은 1,820mg이에요."}]
+        said = "고혈압이라고 하셨으니 1,820mg은 많은 편이에요."
+        for question in (
+            "고혈압 진단받은 건 아닌데 라면은?",
+            "엄마가 고혈압 있는데 나는 라면 먹어도 돼?",
+            "고혈압 있다고 한 건 아닌데 라면은?",
+            "당뇨 있는데 라면은?",  # 다른 병을 밝혀도 고혈압은 아직 짐작 (#585 후속)
+        ):
+            with self.subTest(question=question):
+                result = await self.ask(question, StubLLM([ToolCall("meal_record")], said), history)
+                assert result.hold_reason == "answer_check_failed"
+
+    async def test_stated_disease_passes_while_other_is_guessed(self) -> None:
+        # 당뇨는 직접 밝혔고 고혈압만 짐작 : 당뇨를 전제한 답은 막지 않음 (#585 후속)
+        said = "당뇨가 있으시니 1,820mg은 많은 편이에요."
+        result = await self.ask("당뇨 있는데 고혈압인 것 같아", StubLLM([ToolCall("meal_record")], said))
+        assert result.hold_reason is None
+        assert result.answer.endswith(CONSULT)
+
+    async def test_disease_stated_in_history_stays_stated(self) -> None:
+        # 짐작 → "고혈압 있는데" → 이어 묻기 : 예전 짐작으로 돌아가지 않음 (#585 후속)
+        history = [
+            {"question": GUESS, "answer": "짬뽕 나트륨은 1,820mg이에요."},
+            {"question": "고혈압 있는데 라면은?", "answer": "나트륨은 1,820mg이에요."},
+        ]
+        said = "고혈압이 있다고 하셨으니 1,820mg은 많은 편이에요."
+        result = await self.ask("그럼 어제는?", StubLLM([ToolCall("meal_record")], said), history)
+        assert result.hold_reason is None

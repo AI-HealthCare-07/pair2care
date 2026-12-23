@@ -188,7 +188,7 @@ export default function CheckupPage() {
         setSaving(false)
         return
       }
-      navigate('/prediction', { replace: true })
+      navigate('/prediction', { replace: true, state: { isCheckupSaved: true } }) // S-09가 "검진을 저장했어요" 한 줄을 보여 줌
     } catch (error) {
       setFormError(hasServerDetail(error) ? error.message : SAVE_FAILED)
       setSaving(false)

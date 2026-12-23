@@ -19,6 +19,7 @@ from app.models.challenge_participants import ChallengeParticipant, ParticipantS
 from app.models.challenges import Challenge, ChallengeStatus
 from app.models.chat_messages import ChatMessage
 from app.models.checkup_records import CheckupRecord
+from app.models.cheers import Cheer
 from app.models.health_logs import HealthLog
 from app.models.health_profiles import HealthProfile
 from app.models.llm_usage_logs import LlmUsageLog
@@ -79,7 +80,7 @@ DONE_MAIL_BODY: Final = """안녕하세요, Pair n Care예요.
 
 지운 것
 - 이메일, 닉네임, 비밀번호, 성별, 생년월일, 지역, 방해 금지 시간 (알아볼 수 없는 값으로 바꾼 것 포함)
-- 설문, 검진 수치, 관리 지수, 건강 기록, 식단 기록과 사진, 추천, 챗봇 대화
+- 설문, 검진 수치, 관리 지수, 건강 기록, 식단 기록과 사진, 추천, 챗봇 대화, 짝꿍에게 보낸 응원
 - 동의 기록, 알림 설정, 알림을 받을 브라우저 정보
 
 남는 것
@@ -265,6 +266,8 @@ async def erase_rows(user_id: int, now: datetime, conn: BaseDBAsyncClient) -> No
     )
     for model in ERASED_MODELS:
         await model.filter(user_id=user_id).using_db(conn).delete()
+    # 본인이 쓴 응원만. 받은 응원은 짝꿍이 쓴 것이라 남김 (12/23 지연)
+    await Cheer.filter(from_user_id=user_id).using_db(conn).delete()
     await (
         User.filter(id=user_id)
         .using_db(conn)

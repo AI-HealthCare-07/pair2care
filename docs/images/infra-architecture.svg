@@ -1,27 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 660" role="img" aria-label="사용자 요청이 nginx와 FastAPI를 거치고, 무거운 작업은 Redis Stream을 통해 AI 워커가 처리한 뒤 신호로 돌아오는 서버 구성도. 바깥 서비스는 Claude API, CLOVA OCR, Cloudflare R2, Hugging Face이고, 배포는 GitHub Actions에서 Docker Hub를 거쳐 서버 러너가 받음.">
-<rect width="1160" height="660" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 690" role="img" aria-label="nginx가 서버 폴더의 React 화면 파일을 사용자에게 주고, API 요청은 FastAPI로 넘김. 도커 컨테이너 6개가 한 서버 안에 있음. 무거운 작업은 Redis Stream을 통해 AI 워커가 처리한 뒤 신호로 돌아오는 서버 구성도. 바깥 서비스는 Claude API, CLOVA OCR, Cloudflare R2, Hugging Face, 푸시 서비스, Gmail이고, 배포는 GitHub Actions에서 Docker Hub를 거쳐 서버 러너가 받음.">
+<style>text{font-family:Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}</style>
+<rect width="1160" height="690" fill="#ffffff"/>
 <defs>
 <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6070"/></marker>
 <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1e3bd6"/></marker>
 </defs>
-<g font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif" font-size="13" fill="#111318">
+<g font-family="Pretendard, sans-serif" font-size="13" fill="#111318">
 
+<!-- 사용자 -->
 <rect x="20" y="225" width="130" height="96" rx="12" fill="#f3f4f7" stroke="#d9dce3"/>
 <text x="85" y="262" text-anchor="middle" font-size="15" font-weight="700">사용자</text>
 <text x="85" y="284" text-anchor="middle" fill="#5b6070">폰 브라우저</text>
 <text x="85" y="302" text-anchor="middle" fill="#5b6070">(PWA)</text>
 
+<!-- EC2 -->
 <rect x="190" y="30" width="640" height="508" rx="16" fill="none" stroke="#111318" stroke-width="1.5"/>
 <text x="210" y="56" font-size="15" font-weight="800">AWS EC2 t3.small</text>
-<text x="210" y="76" fill="#5b6070">vCPU 2, 메모리 1.9GiB, 스왑 4GB, Docker Compose</text>
+<text x="210" y="76" fill="#5b6070">서버 전체 : vCPU 2, 메모리 1.9GiB, 스왑 4GB</text>
+
+<!-- 도커 테두리 : 화면 파일은 도커 밖 서버 폴더라 ㄴ자로 비켜 감 -->
+<path d="M414 90 H812 a10 10 0 0 1 10 10 V518 a10 10 0 0 1 -10 10 H215 a10 10 0 0 1 -10 -10 V198 a10 10 0 0 1 10 -10 H394 a10 10 0 0 0 10 -10 V100 a10 10 0 0 1 10 -10 z" fill="#f7f8fd" stroke="#5b6070" stroke-width="1.5" stroke-dasharray="8 4"/>
+<text x="418" y="113" font-size="14" font-weight="800">Docker Compose</text>
+<text x="418" y="132" font-size="12" fill="#5b6070">컨테이너 6개, 같은 네트워크</text>
+
+<rect x="215" y="96" width="170" height="62" rx="12" fill="#f3f4f7" stroke="#d9dce3"/>
+<text x="300" y="122" text-anchor="middle" font-size="15" font-weight="700">React 화면 파일</text>
+<text x="300" y="143" text-anchor="middle" font-size="12" fill="#5b6070">서버 폴더 (빌드한 결과)</text>
+<line x1="295" y1="158" x2="295" y2="196" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="305" y="180" font-size="12" fill="#5b6070">읽기만 함</text>
 
 <rect x="215" y="200" width="160" height="120" rx="12" fill="#fff" stroke="#111318"/>
 <text x="295" y="230" text-anchor="middle" font-size="15" font-weight="700">nginx</text>
-<text x="295" y="254" text-anchor="middle" fill="#5b6070">화면 파일 제공</text>
+<text x="295" y="254" text-anchor="middle" fill="#5b6070">화면 파일 보내기</text>
 <text x="295" y="273" text-anchor="middle" fill="#5b6070">/api 프록시</text>
 <text x="295" y="292" text-anchor="middle" fill="#5b6070">레이트 리밋</text>
 
-<rect x="420" y="200" width="165" height="120" rx="12" fill="#fff" stroke="#111318"/>
+<rect x="420" y="200" width="165" height="120" rx="12" fill="#fff" stroke="#c8371e" stroke-width="2.5"/>
 <text x="502" y="230" text-anchor="middle" font-size="15" font-weight="700">FastAPI</text>
 <text x="502" y="254" text-anchor="middle" fill="#5b6070">API, 인증</text>
 <text x="502" y="273" text-anchor="middle" fill="#5b6070">예측은 바로 계산 (ms)</text>
@@ -31,27 +45,30 @@
 <text x="720" y="470" text-anchor="middle" font-size="15" font-weight="700">MySQL 8.0</text>
 <text x="720" y="490" text-anchor="middle" fill="#5b6070">볼륨 mysql_data</text>
 
-<rect x="635" y="90" width="170" height="135" rx="12" fill="#e8ecfd" stroke="#1e3bd6"/>
-<text x="720" y="116" text-anchor="middle" font-size="15" font-weight="700">Redis</text>
-<text x="720" y="137" text-anchor="middle" fill="#1e3bd6">Stream ai:tasks</text>
-<text x="720" y="155" text-anchor="middle" fill="#1e3bd6">Pub/Sub ai:results</text>
-<text x="720" y="176" text-anchor="middle" font-size="12" fill="#5b6070">잠깐 두는 값 (최대 10분)</text>
-<text x="720" y="193" text-anchor="middle" font-size="12" fill="#5b6070">결과지 사진, 챗봇 질문과 답</text>
-<text x="720" y="210" text-anchor="middle" font-size="12" fill="#5b6070">하루 횟수 키</text>
+<rect x="635" y="98" width="170" height="127" rx="12" fill="#e8ecfd" stroke="#1e3bd6"/>
+<text x="720" y="119" text-anchor="middle" font-size="15" font-weight="700">Redis</text>
+<text x="720" y="137" text-anchor="middle" font-size="11" fill="#5b6070">임시 값 : 사진, 챗봇 답, 횟수</text>
+<rect x="642" y="146" width="156" height="34" rx="7" fill="#fff" stroke="#1e3bd6"/>
+<text x="720" y="160" text-anchor="middle" font-size="12" font-weight="700" fill="#1e3bd6">작업 줄 (Stream)</text>
+<text x="720" y="174" text-anchor="middle" font-size="11" fill="#5b6070">ai:tasks, 남아서 기다림</text>
+<rect x="642" y="185" width="156" height="34" rx="7" fill="#fff" stroke="#1e3bd6"/>
+<text x="720" y="199" text-anchor="middle" font-size="12" font-weight="700" fill="#1e3bd6">끝남 알림 (Pub/Sub)</text>
+<text x="720" y="213" text-anchor="middle" font-size="11" fill="#5b6070">ai:results, 듣는 순간만</text>
 
-<rect x="635" y="255" width="170" height="150" rx="12" fill="#e8ecfd" stroke="#1e3bd6"/>
+<rect x="635" y="255" width="170" height="150" rx="12" fill="#e8ecfd" stroke="#c8371e" stroke-width="2.5"/>
 <text x="720" y="280" text-anchor="middle" font-size="15" font-weight="700">AI 워커</text>
 <text x="720" y="300" text-anchor="middle" fill="#1e3bd6">챗봇, 오늘의 한 가지</text>
 <text x="720" y="317" text-anchor="middle" fill="#1e3bd6">결과지 OCR</text>
 <text x="720" y="334" text-anchor="middle" fill="#1e3bd6">식단 분류 DINOv3</text>
 <text x="720" y="356" text-anchor="middle" font-size="12" fill="#5b6070">작업은 한 번에 하나씩</text>
-<text x="720" y="373" text-anchor="middle" font-size="12" fill="#5b6070">모델은 첫 식단 작업 때 올림</text>
-<text x="720" y="390" text-anchor="middle" font-size="12" fill="#5b6070">파일은 볼륨 ml_models</text>
+<text x="720" y="373" text-anchor="middle" font-size="12" fill="#5b6070">파일은 볼륨 ml_models</text>
+<text x="720" y="390" text-anchor="middle" font-size="12" font-weight="700">컨테이너 메모리 한도 1GB</text>
 
 <rect x="215" y="400" width="160" height="68" rx="12" fill="#fff" stroke="#5b6070" stroke-dasharray="5 4"/>
 <text x="295" y="428" text-anchor="middle" font-size="15" font-weight="700">certbot</text>
 <text x="295" y="450" text-anchor="middle" fill="#5b6070">HTTPS 인증서 (ZeroSSL)</text>
 
+<!-- 바깥 서비스 -->
 <text x="880" y="56" font-size="15" font-weight="800">바깥 서비스</text>
 <rect x="880" y="80" width="260" height="66" rx="12" fill="#fff" stroke="#111318"/>
 <text x="1010" y="108" text-anchor="middle" font-size="15" font-weight="700">Claude API</text>
@@ -62,9 +79,14 @@
 <rect x="880" y="345" width="260" height="66" rx="12" fill="#fff" stroke="#111318"/>
 <text x="1010" y="373" text-anchor="middle" font-size="15" font-weight="700">Cloudflare R2</text>
 <text x="1010" y="394" text-anchor="middle" fill="#5b6070">식단 사진 (FastAPI 저장, 워커 읽기)</text>
+<rect x="880" y="452" width="260" height="84" rx="12" fill="#fff" stroke="#111318"/>
+<text x="1010" y="478" text-anchor="middle" font-size="15" font-weight="700">푸시 서비스, Gmail</text>
+<text x="1010" y="499" text-anchor="middle" fill="#5b6070">챌린지 알림 (FastAPI, 워커)</text>
+<text x="1010" y="519" text-anchor="middle" fill="#5b6070">짝꿍 초대 메일 (FastAPI)</text>
 <rect x="880" y="265" width="260" height="56" rx="12" fill="#fff" stroke="#5b6070" stroke-dasharray="5 4"/>
 <text x="1010" y="298" text-anchor="middle" fill="#5b6070">Hugging Face (백본 처음 받을 때만)</text>
 
+<!-- 요청 길 (회색) -->
 <line x1="150" y1="262" x2="211" y2="262" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 <text x="169" y="252" text-anchor="middle" font-size="11" fill="#5b6070">HTTPS</text>
 <line x1="375" y1="245" x2="416" y2="245" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
@@ -72,14 +94,15 @@
 <path d="M589 300 H612 V475 H631" fill="none" stroke="#5b6070" stroke-width="1.6" marker-start="url(#a)" marker-end="url(#a)"/>
 <text x="606" y="420" text-anchor="end" font-size="12" fill="#5b6070">읽기, 쓰기</text>
 
-<path d="M545 200 V140 H631" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
-<text x="552" y="130" font-size="12" fill="#1e3bd6" font-weight="700">① 작업 넣기</text>
-<line x1="700" y1="225" x2="700" y2="251" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
-<text x="689" y="244" text-anchor="end" font-size="12" fill="#1e3bd6" font-weight="700">② 가져감</text>
-<line x1="745" y1="255" x2="745" y2="229" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
-<text x="756" y="246" font-size="12" fill="#1e3bd6" font-weight="700">③ 끝남 발행</text>
-<path d="M635 170 H600 V215 H589" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
-<text x="596" y="190" text-anchor="end" font-size="12" fill="#1e3bd6" font-weight="700">④ 받음</text>
+<!-- 무거운 작업 길 (파랑) -->
+<path d="M530 200 V163 H638" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
+<text x="538" y="156" font-size="12" fill="#1e3bd6" font-weight="700">① 작업 넣기</text>
+<path d="M798 163 H813 V268 H809" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
+<text x="807" y="245" text-anchor="end" font-size="12" fill="#1e3bd6" font-weight="700">② 가져감</text>
+<line x1="670" y1="255" x2="670" y2="223" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
+<text x="678" y="245" font-size="12" fill="#1e3bd6" font-weight="700">③ 알림</text>
+<path d="M642 202 H604 V228 H589" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
+<text x="626" y="194" text-anchor="end" font-size="12" fill="#1e3bd6" font-weight="700">④ 받음</text>
 <path d="M415 300 H385" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
 <path d="M215 300 H156" fill="none" stroke="#1e3bd6" stroke-width="2" marker-end="url(#b)"/>
 <path d="M156 313 H211" fill="none" stroke="#1e3bd6" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#b)"/>
@@ -89,14 +112,18 @@
 <line x1="720" y1="409" x2="720" y2="442" stroke="#1e3bd6" stroke-width="2" marker-start="url(#b)" marker-end="url(#b)"/>
 <text x="731" y="430" font-size="12" fill="#1e3bd6">읽기, 저장</text>
 
+<!-- 바깥 호출 -->
 <path d="M805 280 H845 V113 H876" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 <path d="M845 203 H876" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 <path d="M805 378 H876" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
-<text x="840" y="370" text-anchor="middle" font-size="12" fill="#5b6070">사진 읽기</text>
+<text x="855" y="371" text-anchor="middle" font-size="11" fill="#5b6070">사진 읽기</text>
 <path d="M805 300 H876" fill="none" stroke="#5b6070" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#a)"/>
-<path d="M440 320 V518 H900 V415" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
-<text x="908" y="470" font-size="12" fill="#5b6070">식단 사진 저장</text>
+<path d="M440 320 V518 H876" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M860 518 V398 H876" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="868" y="434" font-size="12" fill="#5b6070">식단 사진 저장</text>
+<path d="M805 394 H843 V480 H876" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 
+<!-- 배포 -->
 <text x="20" y="565" font-size="15" font-weight="800">배포 (GitHub Actions, 직접 누름)</text>
 <rect x="20" y="575" width="200" height="62" rx="12" fill="#f3f4f7" stroke="#d9dce3"/>
 <text x="120" y="602" text-anchor="middle" font-weight="700">GitHub</text>
@@ -109,11 +136,16 @@
 <text x="710" y="622" text-anchor="middle" fill="#5b6070">app-vX, ai-vX 이미지</text>
 <rect x="880" y="575" width="260" height="62" rx="12" fill="#f3f4f7" stroke="#d9dce3"/>
 <text x="1010" y="602" text-anchor="middle" font-weight="700">서버 자체 러너</text>
-<text x="1010" y="622" text-anchor="middle" fill="#5b6070">마이그레이션 먼저, 컨테이너 교체</text>
+<text x="1010" y="622" text-anchor="middle" fill="#5b6070" font-size="12.5">화면 복사, 마이그레이션, 컨테이너 교체</text>
 <line x1="220" y1="606" x2="296" y2="606" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 <line x1="520" y1="606" x2="596" y2="606" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
 <line x1="820" y1="606" x2="876" y2="606" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M410 637 V655 H1010 V641" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="710" y="674" text-anchor="middle" font-size="12" fill="#5b6070">화면 파일은 Docker Hub를 거치지 않고 바로 전달</text>
 <path d="M940 575 V556 H780 V542" fill="none" stroke="#5b6070" stroke-width="1.6" marker-end="url(#a)"/>
-<text x="948" y="569" font-size="12" fill="#5b6070">이미지 받아 교체</text>
+<text x="948" y="569" font-size="12" fill="#5b6070">서버에 반영</text>
 </g>
+<!-- 부하가 먼저 걸리는 곳 (docs/load-test.md) -->
+<g font-size="12" font-weight="700" text-anchor="middle"><rect x="613" y="395" width="52" height="22" rx="11" fill="#c8371e"/><text x="639" y="410" fill="#fff">부하 1</text>
+<rect x="456" y="310" width="52" height="22" rx="11" fill="#c8371e"/><text x="482" y="325" fill="#fff">부하 2</text></g>
 </svg>
