@@ -13,7 +13,7 @@ from ai_worker.chatbot.answer_check import allowed_numbers, forbidden_hits, unkn
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, input_hold
 from ai_worker.chatbot.intent import classify_intent
 from ai_worker.chatbot.llm import AnthropicChat, ChatFormatError, ToolCall, Usage, parse_answer
-from ai_worker.chatbot.pipeline import HISTORY_SERVER_ANSWER, answer_facts, answer_question, clean_history
+from ai_worker.chatbot.pipeline import HISTORY_SERVER_ANSWER, _join, answer_facts, answer_question, clean_history
 from ai_worker.chatbot.tool_base import ToolArgs, ToolContext, ToolResult
 from ai_worker.chatbot.tools.daily_action import DailyActionTool
 from ai_worker.tasks.guardrails import format_guardrail_log
@@ -143,6 +143,16 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert result.hold_reason == "answer_check_failed"
         assert result.answer == "meal_record 기본 문장\n분석 중인 1끼는 합계에 안 들어갔어요."
         assert [(check.rule_id, check.detail) for check in result.guardrails] == [("G-CB-OUT-2", ("1", "mg"))]
+
+    def test_source_starts_on_a_new_line(self) -> None:
+        assert _join("남겨 보는 건 어때요? 출처 : 질병관리청") == "남겨 보는 건 어때요?\n출처 : 질병관리청"
+        assert _join("답이에요.", ["출처 : 질병관리청"]) == "답이에요.\n출처 : 질병관리청"
+        assert _join("건강 정보예요.출처 : 질병관리청") == "건강 정보예요.\n출처 : 질병관리청"
+        assert _join("체중이 높아요 (출처: 질병관리청)") == "체중이 높아요 (출처: 질병관리청)"
+
+    def test_out_of_scope_points_to_119(self) -> None:
+        # 증상을 범위 밖으로 잘못 보내도 진료, 119로 이어지게 (12/22 운영 QA, #580 지연)
+        assert FIXED_ANSWERS["out_of_scope"].endswith("몸이 많이 불편하면 119에 연락하거나 진료를 받아 보세요.")
 
     async def test_number_only_in_not_counted_line_is_not_allowed(self) -> None:
         # 답 끝에 붙이는 줄(출처 연도 등)의 숫자는 LLM이 못 봤으니 답에 나오면 막음 (#400 CodeRabbit). "2022년"은 원래 날짜라 안 봄

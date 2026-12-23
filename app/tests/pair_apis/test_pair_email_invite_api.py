@@ -195,7 +195,7 @@ class TestPairEmailInviteAPI(TestCase):
                     assert "fail-to@example.com" not in text and token not in text
 
     async def test_mail_subject_folds_line_breaks_in_nickname(self) -> None:
-        """닉네임에 줄바꿈이 있어도 제목은 한 줄(공백으로)이라 메일이 실제 발송 단계까지 감. 본문 문구는 그대로.
+        """닉네임에 줄바꿈이 있어도 제목은 한 줄(공백으로)이라 메일이 실제 발송 단계까지 감. 글자 본문과 HTML 본문이 같이 들어감.
 
         공통 메일 모듈의 메시지 만들기까지 실제로 돌리고 SMTP 연결(_send_once)만 막음 (실제 발송 없음).
         """
@@ -218,7 +218,12 @@ class TestPairEmailInviteAPI(TestCase):
         assert "\n" not in subject and "\r" not in subject
         assert "민 준님이 짝꿍 초대를 보냈어요" in subject
         assert message["To"] == "fold-to@example.com"
-        assert f"{TEST_FRONTEND_BASE_URL}/invite#t=" in message.get_content()
+        assert message.get_content_type() == "multipart/alternative"
+        plain = message.get_body(("plain",)).get_content()
+        html = message.get_body(("html",)).get_content()
+        url = next(line for line in plain.splitlines() if line.startswith(f"{TEST_FRONTEND_BASE_URL}/invite#t="))
+        assert html.count(f'href="{url}"') == 2  # 버튼과 복사용 주소가 글자 본문의 링크와 같음
+        assert "민 준</span>님이" in html and "민 준님이" in plain
 
     async def test_invitee_changed_before_lock_gets_no_invite(self) -> None:
         """대상 조회 뒤 잠금 전에 대상이 비활성·이메일 변경·삭제되면 미가입과 똑같이: 201·같은 키, 대상 null, 입력한 주소로 메일."""
@@ -405,6 +410,84 @@ class TestPairEmailInviteAPI(TestCase):
             assert (await invitee.post(f"{INVITES_URL}/{code}/accept")).status_code == status.HTTP_200_OK
             response = await invitee.post(ACCEPT_URL, json={"token": token2})
         assert response.status_code == status.HTTP_409_CONFLICT and response.json() == {"detail": ALREADY_PAIRED}
+
+    # ---------- 8-4c 연결, 8-5b 받은 목록, 8-4d 수락 ----------
+
+    async def received(self, client: AsyncClient) -> list[dict[str, Any]]:
+        response = await client.get(f"{INVITES_URL}/received")
+        assert response.status_code == status.HTTP_200_OK
+        items: list[dict[str, Any]] = response.json()["items"]
+        return items
+
+    async def test_claimed_invite_stays_after_login_again(self) -> None:
+        """가입 전에 받은 초대를 연결하면 다시 로그인해도 목록에 남고, 토큰 없이 수락할 수 있음."""
+        _, token, body = await self.email_invite("claim-from@example.com", "claim-to@example.com")
+        async with new_client() as client:
+            me = await self.login(client, "claim-to@example.com")
+            assert await self.received(client) == []
+            for _ in range(2):  # 다시 해도 같음
+                claimed = await client.post(f"{INVITES_URL}/claim", json={"token": token})
+                assert claimed.status_code == status.HTTP_204_NO_CONTENT
+            assert (await Pair.get(id=body["pair_id"])).status == PairStatus.PENDING  # 연결은 수락이 아님
+        async with new_client() as again:
+            await self.login(again, "claim-to@example.com")
+            [item] = await self.received(again)
+            assert set(item) == {"pair_id", "requester_nickname", "status", "expires_at"}
+            assert (item["pair_id"], item["requester_nickname"]) == (body["pair_id"], "민준")
+            accepted = await again.post(f"{INVITES_URL}/received/{body['pair_id']}/accept")
+            assert accepted.status_code == status.HTTP_200_OK
+            assert await self.received(again) == []
+            assert (await Pair.get(id=body["pair_id"])).partner_id == me.id  # type: ignore[attr-defined]
+
+    async def test_claim_rejections_are_same_404(self) -> None:
+        """보낸 본인, 이미 다른 회원 것, 없는 토큰, 취소, 만료는 모두 같은 404이고 남의 초대는 수락할 수 없음."""
+        _, token, body = await self.email_invite("cl-from@example.com", "cl-to@example.com")
+        _, ended_token, ended = await self.email_invite("cl-from2@example.com", "cl-to2@example.com")
+        _, old_token, old = await self.email_invite("cl-from3@example.com", "cl-to3@example.com")
+        await Pair.filter(id=ended["pair_id"]).update(status=PairStatus.ENDED)
+        await Pair.filter(id=old["pair_id"]).update(created_at=datetime.now(KST) - INVITE_TTL)
+
+        async def claim(client: AsyncClient, value: str) -> tuple[int, Any]:
+            response = await client.post(f"{INVITES_URL}/claim", json={"token": value})
+            return response.status_code, response.json() if response.content else None
+
+        not_found = (status.HTTP_404_NOT_FOUND, {"detail": INVITE_NOT_FOUND})
+        async with new_client() as sender, new_client() as first, new_client() as second:
+            await self.login(sender, "cl-from@example.com")
+            await self.login(first, "cl-first@example.com")
+            await self.login(second, "cl-second@example.com")
+            assert await claim(sender, token) == not_found
+            assert (await claim(first, token))[0] == status.HTTP_204_NO_CONTENT
+            for value in (token, "no-such-token", ended_token, old_token):
+                assert await claim(second, value) == not_found
+            stolen = await second.post(f"{INVITES_URL}/received/{body['pair_id']}/accept")
+            assert (stolen.status_code, stolen.json()) == not_found
+            assert await self.received(second) == []
+            assert len(await self.received(first)) == 1
+
+    async def test_received_hides_unusable_invites(self) -> None:
+        """이미 회원이면 연결 없이도 목록에 나옴. 만료, 탈퇴한 사람, 이미 짝꿍이 보낸 초대는 뺌."""
+        me = await self.signup("rc-to@example.com")
+        sent = [await self.email_invite(f"rc-from{i}@example.com", "rc-to@example.com") for i in range(4)]
+        ids = [body["pair_id"] for _, _, body in sent]
+        await Pair.filter(id=ids[1]).update(created_at=datetime.now(KST) - INVITE_TTL)
+        await User.filter(email="rc-from2@example.com").update(is_active=False)
+        partner = await User.get(email="rc-from3@example.com")
+        await Pair.create(
+            requester_id=me.id,
+            partner_id=partner.id,
+            invite_code="rc-pair",
+            pair_key=f"{me.id}:{partner.id}",
+            status=PairStatus.ACCEPTED,
+            accepted_at=datetime.now(KST),
+        )
+        async with new_client() as client:
+            await self.login(client, "rc-to@example.com")
+            assert [item["pair_id"] for item in await self.received(client)] == [ids[0]]
+
+    async def test_received_requires_login(self) -> None:
+        async with new_client() as client:
+            assert (await client.get(f"{INVITES_URL}/received")).status_code == status.HTTP_401_UNAUTHORIZED
 
     async def test_token_body_validation(self) -> None:
         async with new_client() as client:

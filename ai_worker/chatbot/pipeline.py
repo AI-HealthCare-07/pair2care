@@ -5,6 +5,7 @@
 """
 
 import asyncio
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Final
@@ -119,7 +120,8 @@ def _join(*parts: str | list[str]) -> str:
     lines: list[str] = []
     for part in parts:
         lines += part if isinstance(part, list) else [part]
-    return "\n".join(line for line in lines if line)
+    # 출처는 답과 이어 읽히지 않게 늘 새 줄 (12/22 지연 QA), LLM이 띄어쓰기를 빼먹어도 (#577 CodeRabbit). risk_explain의 "(출처: ...)"는 괄호로 구분돼 그대로 둠
+    return re.sub(r"(?:\s+|(?<=[.!?]))(?=출처 ?:)", "\n", "\n".join(line for line in lines if line))
 
 
 async def _run_tools(ctx: ToolContext, calls: list[ToolCall], out: ChatAnswer) -> list[ToolResult]:

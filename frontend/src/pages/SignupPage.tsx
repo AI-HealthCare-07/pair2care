@@ -15,6 +15,7 @@ import { signup, TERMS_VERSION, type Agreement, type Gender } from '../api/auth'
 import { ApiError } from '../api/client'
 import { EMAIL_RULE } from '../auth/emailRule'
 import { PASSWORD_HINT, PASSWORD_RULE } from '../auth/passwordRule'
+import { linkPendingInvite } from '../pair/useReceivedInvites'
 import { useAuth } from '../auth/useAuth'
 import TermsModal from '../components/auth/TermsModal'
 import { AlertIcon } from '../components/common/UiIcons'
@@ -104,6 +105,7 @@ export default function SignupPage() {
         birthday,
         consents: TERMS.map((t) => ({ agreement: t.key, version: TERMS_VERSION, is_agreed: agreed[t.key] })),
       })
+      void linkPendingInvite() // 초대 메일로 가입했으면 새 계정에 연결 (api.md 8-4c). 실패해도 가입은 그대로
       await reload() // 가드가 새 로그인 상태를 알게 (안 하면 /login으로 튕김)
       navigate(result.has_health_profile ? '/home' : '/onboarding', { replace: true })
     } catch (err) {

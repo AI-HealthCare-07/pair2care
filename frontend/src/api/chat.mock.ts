@@ -1,7 +1,8 @@
 // frontend/src/api/chat.mock.ts
 // 가짜 모드 챗봇 답. 낱말만 보고 공통 틀 7절 문장이나 Tool 답 예시를 돌려줌 (진짜는 워커가 Tool과 LLM으로 만듦)
 import { INDEX_NAME } from '../prediction/labels'
-import type { ChatAnswer } from './chat'
+import { dateInSeoul } from './challenges'
+import type { ChatAnswer, PastPage } from './chat'
 
 const SCOPE = `저는 건강 기록, 식단, 챌린지, ${INDEX_NAME} 결과를 같이 볼 수 있어요.`
 
@@ -25,5 +26,25 @@ export async function askQuestion(question: string): Promise<ChatAnswer> {
   if (/나트륨|식단|먹었|짜/.test(text))
     return { answer: '12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.', holdReason: null, tools: ['meal_record'] }
   if (/챌린지/.test(text)) return { answer: '이번 주 "점심 먹고 10분 걷기"는 목표 3번 중 2번 채웠어요.', holdReason: null, tools: ['challenge_progress'] }
-  return { answer: `${SCOPE}\n\n이런 걸 물어볼 수 있어요\n• 나 오늘 너무 짜게 먹었나?\n• 요즘 내 혈압 괜찮아?\n• 짬뽕이랑 냉면 중에 뭐가 더 짜?`, holdReason: 'out_of_scope' }
+  return { answer: `${SCOPE}\n\n이런 걸 물어볼 수 있어요\n• 나 오늘 너무 짜게 먹었나?\n• 요즘 내 혈압 괜찮아?\n• 짬뽕이랑 냉면 중에 뭐가 더 짜?\n\n몸이 많이 불편하면 119에 연락하거나 진료를 받아 보세요.`, holdReason: 'out_of_scope' }
+}
+
+// 가짜 지난 대화 : 이틀 전 2개(더 보기), 어제 2개, 오늘 1개
+let PAST = [
+  { day: -2, question: '이번 주 챌린지 몇 번 했어?', answer: '이번 주 "점심 먹고 10분 걷기"는 목표 3번 중 1번 채웠어요.' },
+  { day: -2, question: '나트륨을 줄이려면?', answer: '나트륨 하루 기준치는 2,000mg예요 (식약처 1일 영양성분 기준치). 다음 식사에서 국물 음식이 있다면 국물을 조금 남겨 보는 건 어때요?\n출처 : 질병관리청 국가건강정보포털 고혈압' },
+  { day: -1, question: '요즘 내 혈압 괜찮아?', answer: '이번 주 혈압은 2번 재서 평균 130.5/85예요.' },
+  { day: -1, question: '오늘 나트륨 얼마나 먹었어?', answer: '기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.' },
+  { day: 0, question: '나 얼마나 걸었어?', answer: '이번 주 걸음 수는 오늘까지 평균 9,446보예요.' },
+]
+
+export async function getPastTurns(cursor: number | null): Promise<PastPage> {
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  const all = PAST.map((turn, index) => ({ id: index + 1, question: turn.question, answer: turn.answer, createdAt: `${dateInSeoul(turn.day)}T09:3${index}:00+09:00` }))
+  return cursor === null ? { turns: all.slice(2), nextCursor: all.length > 2 ? 3 : null } : { turns: all.filter((turn) => turn.id < cursor), nextCursor: null }
+}
+
+export async function clearPastTurns(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  PAST = []
 }
