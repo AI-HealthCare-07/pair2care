@@ -52,8 +52,9 @@ export default function LoginPage() {
       navigate(afterLoginPath(fromState(location.state), result.has_health_profile), { replace: true }) // 보려던 화면이 있으면 거기로
     } catch (err) {
       if (err instanceof ApiError && err.status === 429 && err.retryAfter) {
-        setNow(Date.now())
-        setLock(createLock(email, err.retryAfter, Date.now()))
+        const lockedAt = Date.now() // 두 번 읽으면 처음에 1초 길게 보일 수 있음
+        setNow(lockedAt)
+        setLock(createLock(email, err.retryAfter, lockedAt))
       } else setAlert(toAlert(err))
     } finally {
       setLoading(false)
@@ -86,7 +87,10 @@ export default function LoginPage() {
         inputMode="email"
         placeholder="example@email.com"
         value={email}
-        onChange={(e) => setEmail(e.target.value)}
+        onChange={(e) => {
+          setEmail(e.target.value)
+          setAlert(null) // 실패 횟수는 이메일마다라 앞 이메일의 문구를 남기지 않음
+        }}
       />
       <Input
         label="비밀번호"
