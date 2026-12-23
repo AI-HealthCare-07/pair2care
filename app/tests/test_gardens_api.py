@@ -158,3 +158,17 @@ class TestGardens(TestCase):
         async with in_transaction() as conn:
             await erase_rows(partner.id, datetime.now(KST), conn)
         assert not await GardenFruit.all().exists()
+
+    async def test_opened_fruit_stays_open_after_smaller_tree_is_saved(self) -> None:
+        """새 기기에서 다시 키우기 시작해 낮은 단계가 저장된 경우."""
+        async with new_client() as host, new_client() as guest:
+            me = await login(host, "fruit-again-me@example.com")
+            partner = await login(guest, "fruit-again-partner@example.com")
+            await make_pair(me, partner)
+            await host.put(fruit_url(partner), json={"mode": "GIFT", "choice": 2})
+            await guest.put(MINE, json={"stage": 4, "pet": None})
+            await guest.put(MINE, json={"stage": 0, "pet": None})
+            assert (await host.get(PARTNERS)).json()["items"][0]["stage"] == 0
+            assert (await seen_fruit(guest))["partner_choice"] == 2
+            for body in ({"mode": "GIFT", "choice": 0}, {"mode": "PENALTY"}):
+                assert (await host.put(fruit_url(partner), json=body)).status_code == 409

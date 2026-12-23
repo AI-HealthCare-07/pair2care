@@ -17,12 +17,13 @@ it('앞선 저장이 끝난 뒤에 가장 최근 값만 이어서 보냄', async
   save.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve })).mockResolvedValue()
   const first = shareGarden(1, 1, null)
   void shareGarden(1, 1, 3)
-  void shareGarden(1, 2, 3)
+  const last = shareGarden(1, 2, 3)
   expect(save).toHaveBeenCalledTimes(1)
   finishFirst()
   await first
+  expect(await last).toBe(true) // 기다리던 화면에도 저장이 끝난 것을 알림
   expect(save.mock.calls).toEqual([[1, null], [2, 3]])
-  await shareGarden(1, 2, 3)
+  expect(await shareGarden(1, 2, 3)).toBe(false)
   expect(save).toHaveBeenCalledTimes(2)
 })
 

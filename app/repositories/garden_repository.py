@@ -6,11 +6,18 @@ from app.models.gardens import Garden, GardenFruit
 
 
 class GardenRepository:
-    async def save(self, user_id: int, stage: int, pet: int | None, using_db: BaseDBAsyncClient) -> None:
-        await Garden.update_or_create(defaults={"stage": stage, "pet": pet}, using_db=using_db, user_id=user_id)
+    async def save(self, user_id: int, stage: int, pet: int | None, is_full: bool, using_db: BaseDBAsyncClient) -> None:
+        """is_full이면 다 자란 기록을 남김. 아니어도 전에 남긴 기록은 지우지 않음."""
+        values = {"stage": stage, "pet": pet} | ({"has_grown": True} if is_full else {})
+        await Garden.update_or_create(defaults=values, using_db=using_db, user_id=user_id)
 
-    async def list_by_users(self, user_ids: list[int], using_db: BaseDBAsyncClient | None = None) -> dict[int, Garden]:
-        return {garden.user_id: garden for garden in await Garden.filter(user_id__in=user_ids).using_db(using_db)}
+    async def list_by_users(self, user_ids: list[int]) -> dict[int, Garden]:
+        return {garden.user_id: garden for garden in await Garden.filter(user_id__in=user_ids)}
+
+    async def lock_by_users(self, user_ids: list[int], using_db: BaseDBAsyncClient) -> dict[int, Garden]:
+        """8-15 열렸는지 볼 때. 잠가야 짝꿍이 방금 저장한 단계까지 보임."""
+        gardens = Garden.filter(user_id__in=user_ids).using_db(using_db).select_for_update().order_by("user_id")
+        return {garden.user_id: garden for garden in await gardens}
 
     async def list_fruits(self, pair_ids: list[int]) -> dict[int, GardenFruit]:
         return {fruit.pair_id: fruit for fruit in await GardenFruit.filter(pair_id__in=pair_ids)}

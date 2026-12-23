@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { saveGardenFruit, type FruitMode, type PartnerGarden } from '../../api/gardens'
+import { saveGardenFruit, type FruitMode, type GardenFruit, type PartnerGarden } from '../../api/gardens'
 import { gardenPets, gardenSecrets, gardenStages } from '../games/gardenRewards'
 import GardenTree from './GardenTree'
 
@@ -8,8 +8,12 @@ const modes: { mode: FruitMode; label: string }[] = [
   { mode: 'PENALTY', label: '벌칙 버전' },
 ]
 
-/** 짝꿍의 나무와 둘이 서로 숨긴 비밀 열매 (api.md 8-14, 8-15). onChange : 저장한 뒤 다시 불러오기 */
-export default function PartnerGardenCard({ partner, onChange }: { partner: PartnerGarden; onChange: () => void }) {
+/** 짝꿍의 나무와 둘이 서로 숨긴 비밀 열매 (api.md 8-14, 8-15). onSaved : 저장한 열매 보여 주기, onFail : 짝꿍이 먼저 바꿨을 수 있어 다시 불러오기 */
+export default function PartnerGardenCard({ partner, onSaved, onFail }: {
+  partner: PartnerGarden
+  onSaved: (fruit: GardenFruit) => void
+  onFail: () => void
+}) {
   const { user_id: partnerId, nickname, stage, pet, fruit } = partner
   const [isSaving, setIsSaving] = useState(false)
   const [message, setMessage] = useState('')
@@ -21,13 +25,13 @@ export default function PartnerGardenCard({ partner, onChange }: { partner: Part
     if (isSaving) return
     setIsSaving(true)
     try {
-      await saveGardenFruit(partnerId, mode, choice)
+      onSaved(await saveGardenFruit(partnerId, mode, choice))
       setMessage(choice === undefined ? '' : `${nickname}님에게 ${kind}을 숨겼어요.`)
     } catch (problem) {
       setMessage(problem instanceof Error ? problem.message : '비밀 열매를 저장하지 못했어요.')
+      onFail()
     } finally {
       setIsSaving(false)
-      onChange()
     }
   }
 

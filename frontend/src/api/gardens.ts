@@ -21,6 +21,7 @@ export interface PartnerGarden {
   fruit: GardenFruit
 }
 
+const demoChoices: Partial<Record<FruitMode, number>> = {}
 let demoFruit: GardenFruit = {
   mode: 'GIFT', is_mode_locked: false, my_choice: null, is_my_fruit_open: false, partner_choice: null, is_partner_fruit_open: false,
 }
@@ -41,7 +42,8 @@ export async function saveMyGarden(stage: number, pet: number | null): Promise<v
 /** choice를 빼면 방식만 바꿈 */
 export async function saveGardenFruit(partnerId: number, mode: FruitMode, choice?: number): Promise<GardenFruit> {
   if (isChallengeDemo) {
-    demoFruit = { ...demoFruit, mode, my_choice: choice ?? null }
+    if (choice !== undefined) demoChoices[mode] = choice
+    demoFruit = { ...demoFruit, mode, my_choice: demoChoices[mode] ?? null }
     return demoFruit
   }
   const response = await apiFetch(`/garden/partners/${partnerId}/fruit`, { method: 'PUT', body: JSON.stringify({ mode, choice }) })

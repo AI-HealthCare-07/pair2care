@@ -10,6 +10,9 @@ class Garden(models.Model):
     user = fields.OneToOneField("models.User", related_name="garden", on_delete=fields.CASCADE)
     stage = fields.SmallIntField()  # 0 새싹, 1 묘목, 2 작은 나무, 3 큰 나무, 4 열매
     pet = fields.SmallIntField(null=True)  # 나무 옆에 둔 펫 번호 (0~9, 화면 gardenPets 순서). 없으면 null
+    has_grown = fields.BooleanField(
+        default=False
+    )  # 한 번이라도 다 자랐는지. 다른 기기가 낮은 단계를 저장해도 열린 열매가 안 닫히게
     updated_at = fields.DatetimeField(auto_now=True)
 
     user_id: int  # 외래키 id 칸 (Tortoise가 만들어 줌, 타입 검사용 선언만)

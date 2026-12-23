@@ -48,7 +48,7 @@
 | `challenge_checks` | 날짜별 완료 체크. 연속 달성·달성률 계산 | challenge_id, user_id, checked_on (challenge_id+user_id+checked_on 유니크) | CHAL-002~003, PAIR-003 |
 | `pairs` | 짝꿍 관계 | requester_id, partner_id(null 가능), invite_code, pair_key(작은 id:큰 id, unique), status(PENDING/ACCEPTED/ENDED), accepted_at, 이메일 초대용 invitee_user_id·token_hash(SHA-256, unique)·is_email_invite (모두 null 가능, 12/18) | PAIR-001 |
 | `cheers` | 짝꿍 응원, 챌린지마다 하루 1번 (12/22) | from_user_id, to_user_id, challenge_id, message, sent_on(보낸 날짜 KST) (challenge_id+from_user_id+sent_on 유니크) | PAIR-004 |
-| `gardens` | 짝꿍에게 보여 줄 내 정원, 사용자당 1행 (12/23) | user_id(유니크), stage(나무 0~4단계), pet(펫 번호 0~9, null 가능), updated_at | PAIR-003, GAME-001 |
+| `gardens` | 짝꿍에게 보여 줄 내 정원, 사용자당 1행 (12/23) | user_id(유니크), stage(나무 0~4단계), pet(펫 번호 0~9, null 가능), has_grown(한 번이라도 다 자랐는지), updated_at | PAIR-003, GAME-001 |
 | `garden_fruits` | 짝꿍 한 쌍의 비밀 열매, 관계당 1행 (12/23) | pair_id(유니크), mode(GIFT/PENALTY, 둘이 같이 씀), requester_gift, requester_penalty, partner_gift, partner_penalty(숨긴 번호 0~2, null 가능), updated_at | PAIR-003, GAME-001 |
 
 ### 건강 기록 — 이지희

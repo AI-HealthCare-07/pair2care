@@ -14,10 +14,11 @@ const seoulOffsetMs = 9 * 60 * 60 * 1000   // 한국은 서머타임이 없어 �
 
 type Wallet = {
   balance: number
+  attendanceDays?: string[]   // 이제 안 씀. 배포 전부터 열어 둔 화면은 이 칸이 없으면 지갑을 처음 값으로 덮어써서 빈 채로 남김
   garden?: Garden
 }
 
-const startingWallet: Wallet = { balance: startingBalance }
+const startingWallet: Wallet = { balance: startingBalance, attendanceDays: [] }
 const fallbackWallets = new Map<string, Wallet>()   // 저장에 실패한 값만 사용자별로 메모리에 둠 (있으면 저장된 값보다 먼저 읽음)
 
 // 같은 브라우저에서 여러 계정으로 로그인해도 물방울이 섞이지 않게 키에 사용자 id를 붙임

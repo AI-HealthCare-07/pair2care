@@ -18,7 +18,7 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
   const { balance, garden, updateGarden } = usePreviewRewards(userId)
   const [refresh, setRefresh] = useState(0)
   const loadedWalk = useGardenWalk(updateGarden, refresh)
-  const { gardens: partnerGardens, reload: reloadPartners } = usePartnerGardens()
+  const { gardens: partnerGardens, hasFailed: hasPartnerFailed, reload: reloadPartners, showFruit } = usePartnerGardens()
   useShareGarden(userId, garden, reloadPartners)
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState<{ place: 'tree' | 'shop'; text: string } | null>(null)
@@ -109,7 +109,19 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
             <small>{gardenStages.map(({ name }) => name).join(' → ')}</small>
           </div>
         </section>
-        {partnerGardens?.map((partner) => <PartnerGardenCard key={partner.user_id} partner={partner} onChange={reloadPartners} />)}
+        {partnerGardens?.map((partner) => (
+          <PartnerGardenCard key={partner.user_id} partner={partner}
+            onSaved={(fruit) => showFruit(partner.user_id, fruit)} onFail={reloadPartners} />
+        ))}
+        {!partnerGardens && hasPartnerFailed && (
+          <section className="garden-card" aria-labelledby="garden-partner-failed">
+            <h2 id="garden-partner-failed">짝꿍 정원</h2>
+            <div className="garden-card-body">
+              <p role="alert">짝꿍 정원을 불러오지 못했어요.</p>
+              <div className="garden-actions"><button type="button" onClick={reloadPartners}>다시 불러오기</button></div>
+            </div>
+          </section>
+        )}
         {partnerGardens?.length === 0 && (
           <section className="garden-card" aria-labelledby="garden-no-partner">
             <h2 id="garden-no-partner">비밀 열매</h2>

@@ -40,8 +40,8 @@ class FruitView:
         self.my_field = choice_field(is_requester, fruit.mode)
         self.my_choice: int | None = getattr(fruit, self.my_field)
         self.partner_choice: int | None = getattr(fruit, choice_field(not is_requester, fruit.mode))
-        is_my_tree_full = mine is not None and mine.stage == FULL_STAGE
-        is_partner_tree_full = partner is not None and partner.stage == FULL_STAGE
+        is_my_tree_full = mine is not None and mine.has_grown
+        is_partner_tree_full = partner is not None and partner.has_grown
         is_gift = fruit.mode == FruitMode.GIFT
         self.is_mine_open = is_partner_tree_full if is_gift else is_my_tree_full
         self.is_partner_open = is_my_tree_full if is_gift else is_partner_tree_full
@@ -73,7 +73,7 @@ class GardenService:
     async def save(self, user: User, data: GardenSaveRequest) -> None:
         async with in_transaction() as conn:
             await lock_active_user(user.id, conn)  # 계정 삭제가 끝난 뒤 정원이 다시 남지 않게
-            await self._gardens.save(user.id, data.stage, data.pet, using_db=conn)
+            await self._gardens.save(user.id, data.stage, data.pet, is_full=data.stage == FULL_STAGE, using_db=conn)
 
     async def list_partners(self, user: User) -> PartnerGardensResponse:
         """지금 맺어진(ACCEPTED) 짝꿍만, 최근에 맺은 짝꿍 먼저."""
@@ -106,7 +106,7 @@ class GardenService:
             if pair is None:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_PARTNER_DETAIL)
             is_requester = pair.requester_id == user.id  # type: ignore[attr-defined]
-            gardens = await self._gardens.list_by_users([user.id, partner_id], using_db=conn)
+            gardens = await self._gardens.lock_by_users([user.id, partner_id], using_db=conn)
             trees = (gardens.get(user.id), gardens.get(partner_id))
             fruit = await self._gardens.get_or_create_fruit(pair.id, using_db=conn)
             if data.mode != fruit.mode:

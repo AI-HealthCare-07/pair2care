@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { listPartnerGardens, type PartnerGarden } from '../../api/gardens'
+import { listPartnerGardens, type GardenFruit, type PartnerGarden } from '../../api/gardens'
 import { isPairEnabled } from '../../api/pairs'
 
-/** 짝꿍 정원. 불러오는 중이거나 못 불러오면 gardens가 null → 내 나무만 보임 */
+/** 짝꿍 정원. gardens가 null이면 불러오는 중이거나(hasFailed false) 못 불러온 것(true) */
 export function usePartnerGardens() {
   const [gardens, setGardens] = useState<PartnerGarden[] | null>(null)
+  const [hasFailed, setHasFailed] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
@@ -16,9 +17,13 @@ export function usePartnerGardens() {
       const { signal } = controller
       listPartnerGardens(signal).then(
         (items) => {
-          if (!signal.aborted) setGardens(items)
+          if (signal.aborted) return
+          setGardens(items)
+          setHasFailed(false)
         },
-        () => {}, // 못 불러오면 보던 정원을 그대로 둠
+        () => {
+          if (!signal.aborted) setHasFailed(true) // 보던 정원은 그대로 둠
+        },
       )
     }
     const onVisible = () => {
@@ -32,5 +37,11 @@ export function usePartnerGardens() {
     }
   }, [reloadKey])
 
-  return { gardens, reload: () => setReloadKey((key) => key + 1) }
+  const reload = () => setReloadKey((key) => key + 1)
+  /** 저장한 열매를 바로 보여 주고, 짝꿍이 바꾼 것도 맞추려고 다시 불러옴 */
+  function showFruit(partnerId: number, fruit: GardenFruit) {
+    setGardens((items) => items && items.map((item) => (item.user_id === partnerId ? { ...item, fruit } : item)))
+    reload()
+  }
+  return { gardens, hasFailed, reload, showFruit }
 }

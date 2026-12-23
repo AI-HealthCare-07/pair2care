@@ -27,7 +27,7 @@ export function useGardenWalk(updateGarden: (action: GardenAction) => Promise<bo
       try {
         const [challenges, templates] = await Promise.all([listChallenges(signal), listChallengeTemplates(signal)])
         if (signal.aborted) return
-        show(pickWalkChallenge(challenges, templates), week)
+        show(pickWalkChallenge(challenges, templates, dateInSeoul()), week)
       } catch {
         // 다시 부르다 실패하면 보던 기록을 그대로 둠
         if (!signal.aborted) setWalk((current) => (current === 'loading' ? 'error' : current))
