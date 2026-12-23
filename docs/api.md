@@ -2307,7 +2307,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
   "mail_check_count": 0, "manager_counts": { "SUPER_ADMIN": 1, "ADMIN": 2, "VIEWER": 1 } }
 ```
 - `unlabeled_meals`, `labeled_meals` : 14-1과 같은 대상(팀 테스트 계정의 분석 끝난 식단)에서 라벨 없는 것, 있는 것
-- `mismatch_meals` : 라벨 없는 것 중 사용자가 고른 음식이 모델 1위와 다른 것 (14-1 `mismatch`와 같은 기준, 먼저 볼 사진)
+- `mismatch_meals` : 라벨 없는 것 중 사용자가 고른 음식이 모델 답과 다른 것 (14-1 `mismatch`와 같은 기준, 먼저 볼 사진)
 - `food_candidates`, `candidates_without_nutrition` : 14-3 목록의 개수와 그중 영양 정보가 없는 것
 - `deletion_requests` : 14-5에서 아직 안 끝난 요청 수 (12/22)
 - `member_count` : 활성 일반 회원 수. 관리자와 팀 테스트 계정(`@example.com`)은 뺌. 삭제를 접수만 한 회원은 셈 (14-7 기본 목록과 같은 대상)
@@ -2329,6 +2329,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
       "status": "COMPLETED",
       "model_version": "food-cls-v3",
       "candidates": [{"food_id": 7, "name": "육개장", "score": 0.61}],
+      "is_food_suspect": false,
       "chosen_food": {"id": 3, "name": "김밥"},
       "mismatch": true,
       "label": {"name": "쫀득이", "food": null, "labeled_at": "2026-12-17T14:00:00+09:00"}
@@ -2340,7 +2341,8 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 
 - `candidates` : 모델 후보 앞 3개 (`FAILED`거나 음식 사진이 아닌 것 같다고 본 식단이면 빈 배열)
 - `chosen_food` : 사용자가 고른 음식 (안 골랐으면 null)
-- `mismatch` : 사용자가 고른 음식이 모델 1위와 다름 → 모델이 틀렸을 가능성이 커서 화면에서 먼저 보여 줌
+- `is_food_suspect` (12/23) : 모델이 음식 사진이 아닌 것 같다고 봄 (10-4와 같은 기준). 화면은 "모델 답 없음"(분석 실패)과 나눠서 보여 줌
+- `mismatch` : 사용자가 고른 음식이 모델 답과 다름 → 모델이 틀렸을 가능성이 커서 화면에서 배지로 표시. 모델 1위와 다른 음식을 골랐거나, `is_food_suspect`인데 음식을 고른 것(음식을 잘못 거른 사진, #612 리뷰). 음식을 안 골랐거나 `FAILED`면 false
 
 ### 14-2. 정답 라벨 달기, 고치기 `PUT /api/v1/admin/meals/{meal_id}/label` → 200 / 403 / 404 / 422
 
