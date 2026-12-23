@@ -71,6 +71,7 @@ describe('그동안 한 챌린지 (S-09)', () => {
   it('변화가 있으면 지난번과 비교 아래에 같이 보임', () => {
     const html = renderToStaticMarkup(<CompareCard groups={[{ disease: 'HYPERTENSION', change: 'DOWN', changes: [] }]} isFirst={false} challenges={[challenge(1, 2, 9)]} />)
     expect(html.indexOf('지난번과 비교')).toBeGreaterThan(-1)
+    expect(html.indexOf('지난번보다')).toBeGreaterThan(-1)
     expect(html.indexOf('그동안 한 챌린지')).toBeGreaterThan(html.indexOf('지난번보다'))
   })
 
