@@ -16,7 +16,7 @@ import { retryMessage, retryState } from '../components/meal/mealRetry'
 import MedicalNotice from '../components/common/MedicalNotice'
 import PortionChips from '../components/meal/PortionChips'
 import { servingText } from '../components/meal/mealFormat'
-import { fromCandidate, fromFood, saveState, searchMissingText, selectedChoice, showSaveArea, type Choice } from '../components/meal/mealPick'
+import { fromCandidate, fromFood, isFoodNotFound, saveState, searchMissingText, selectedChoice, showSaveArea, type Choice } from '../components/meal/mealPick'
 import { dayFromState, mealListPath, mealToday } from '../components/meal/mealDays'
 import { afterSavePath } from '../components/meal/mealSlots'
 import '../components/meal/meal.css'
@@ -181,6 +181,8 @@ export default function MealPickPage() {
   const retry = retryState(meal)
   const save = saveState({ searching, hasChoice: selected !== null })
 
+  const foodNotFound = isFoodNotFound(meal, selected !== null)
+
   const showPicker = meal.status === 'COMPLETED' || meal.status === 'FAILED'
 
   return (
@@ -225,8 +227,19 @@ export default function MealPickPage() {
           </div>
         )}
 
+        {/* 음식 사진이 아닌 것 같음 (12/23 팀 회의). 잘못 볼 수 있어 막지 않고 직접 검색으로 이어 줌 */}
+        {foodNotFound && (
+          <div className="meal-wait" role="status">
+            <p className="meal-wait__title">사진에서 음식을 찾지 못했어요</p>
+            <p className="meal-wait__desc">
+              {!searchMissing && '음식 사진이 맞다면 직접 검색해 주세요. '}
+              잘못 올린 사진이면 맨 아래에서 지울 수 있어요.
+            </p>
+          </div>
+        )}
+
         {/* 후보 5개 */}
-        {meal.status === 'COMPLETED' && (
+        {meal.status === 'COMPLETED' && !meal.is_food_suspect && (
           <>
             <h2 className="meal-section">사진과 가장 비슷한 음식을 골라 주세요</h2>
             {/* 27가지 = 분류 모델이 아는 음식 수 (api.md 10장). 모델에 음식을 더하면 같이 고침 */}
@@ -244,7 +257,7 @@ export default function MealPickPage() {
           </>
         )}
 
-        {showPicker && (
+        {showPicker && !foodNotFound && (
           <div className="meal-candidates" role="radiogroup" aria-label="음식 후보">
             {isExtra && selected && (
               <CandidateCard
@@ -287,7 +300,7 @@ export default function MealPickPage() {
             </p>
           ) : (
             <FoodSearchButton
-              lead={meal.status === 'FAILED' ? undefined : '찾는 음식이 없나요?'}
+              lead={meal.status === 'FAILED' || foodNotFound ? undefined : '찾는 음식이 없나요?'}
               label={retry === 'PICKED' ? '다른 음식 고르기' : meal.status === 'FAILED' ? '직접 고르기' : '직접 검색하기'}
               onClick={() => setSearching(true)}
             />

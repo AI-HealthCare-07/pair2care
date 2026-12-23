@@ -29,6 +29,7 @@ from ai_worker.tasks.meal_candidates import (
     MealImageError,
     MealModelError,
 )
+from ai_worker.tasks.meal_food_gate import FoodGate
 from app.core import config as app_config
 from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
@@ -47,6 +48,8 @@ class FakeClassifier:
         self.candidates = candidates
         self.seen: list[bytes] = []
         self.labels = [f"라벨{index}" for index in range(label_count)]  # 체크포인트 class_names 수만 봄
+        self.feature_count = 2
+        self.food_gate: FoodGate | None = None
 
     def classify(self, image_bytes: bytes) -> list[Candidate]:
         self.seen.append(image_bytes)
@@ -118,6 +121,16 @@ class TestMealClassifyWorker(TruncationTestCase):
         ]
         assert saved.model_version == MODEL_VERSION
         assert saved.food_id is None  # 고르는 건 사용자 몫 (10-5)
+
+    async def test_not_food_photo_completes_with_empty_candidates(self) -> None:
+        # 음식 사진이 아닌 것 같으면 분류기가 빈 목록을 줌 → 실패가 아니라 COMPLETED + [] (api.md 10-2)
+        self.classifier.candidates = []
+        meal = await self.make_meal()
+        await process_message(self.redis, *await self.send(meal))
+
+        saved = await Meal.get(id=meal.id)
+        assert (saved.status, saved.candidates, saved.retry_count) == (MealStatus.COMPLETED, [], 0)
+        assert saved.model_version == MODEL_VERSION
 
     async def test_completed_result_is_published_before_ack(self) -> None:
         # 발행 전에 워커가 죽으면 다시 처리해야 알림을 잃지 않음 → 발행이 ACK보다 먼저 (api.md 10-2)
@@ -560,6 +573,24 @@ class TestMealClassifyWorker(TruncationTestCase):
         assert (await Meal.get(id=first.id)).model_version is None
         assert old_model.seen == []  # 어긋난 모델로는 한 장도 분류하지 않음
         assert load.call_count == 2  # 캐시에 넣지 않아 다음 식단 작업 때 다시 불러 봄
+
+    async def test_food_gate_is_attached_only_when_file_matches_model(self) -> None:
+        checkpoint = b"fake-checkpoint"
+        gate = {
+            "version": "food-gate-test",
+            "backbone_revision": config.MEAL_BACKBONE_REVISION,
+            "checkpoint_sha256": hashlib.sha256(checkpoint).hexdigest(),
+            "threshold": 0.4,
+            "weight": [1.0, 0.0],
+            "bias": 0.0,
+        }
+        path = Path(self.enterContext(TemporaryDirectory())) / "food_gate.json"
+        self.enterContext(patch.object(meal_runner, "FOOD_GATE_PATH", path))
+        for sha256, expected in ((gate["checkpoint_sha256"], "food-gate-test"), ("0" * 64, None)):
+            path.write_text(json.dumps(gate | {"checkpoint_sha256": sha256}), encoding="utf-8")
+            self.use_real_loader(Mock(return_value=self.classifier), checkpoint)
+            loaded = meal_runner.get_classifier().food_gate
+            assert (loaded.version if loaded else None) == expected
 
     async def test_model_load_logs_checkpoint_hash_and_version(self) -> None:
         # 어떤 체크포인트가 서빙 중인지 로그로 확인 (MLflow 기록과 맞춰 보기)

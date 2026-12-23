@@ -19,6 +19,7 @@ from tortoise.transactions import in_transaction
 from ai_worker.core import config
 from ai_worker.core import default_logger as logger
 from ai_worker.tasks.meal_candidates import MODEL_CLASS_COUNT, MODEL_VERSION, Candidate, MealImageError, MealModelError
+from ai_worker.tasks.meal_food_gate import FOOD_GATE_PATH, FoodGate, load_food_gate
 from app.core.db.databases import TORTOISE_ORM
 from app.models.foods import Food
 from app.models.meals import Meal, MealStatus
@@ -45,6 +46,8 @@ UNRETRYABLE_ERRORS: tuple[type[Exception], ...] = (
 
 class MealClassifier(Protocol):
     labels: list[str]
+    feature_count: int
+    food_gate: FoodGate | None
 
     def classify(self, image_bytes: bytes) -> list[Candidate]: ...
 
@@ -90,14 +93,22 @@ def get_classifier() -> MealClassifier:
             raise
         # 어떤 체크포인트가 서빙 중인지 MLflow 기록과 맞춰 볼 수 있게 남김 (캐시에 넣기 전에 → 실패하면 다음에 다시)
         digest = checkpoint_digest(config.MEAL_MODEL_PATH)
-        logger.info("식단 모델 로드: %s, 체크포인트 sha256 %s", MODEL_VERSION, digest)
+        logger.info("식단 모델 로드: %s, 체크포인트 sha256 %s", MODEL_VERSION, digest[:12])
+        classifier.food_gate = load_food_gate(
+            FOOD_GATE_PATH,
+            backbone_revision=config.MEAL_BACKBONE_REVISION,
+            checkpoint_sha256=digest,
+            n_features=classifier.feature_count,
+        )
+        if classifier.food_gate is not None:
+            logger.info("음식 판별 켬: %s", classifier.food_gate.version)
         _classifier = classifier
     return _classifier
 
 
 def checkpoint_digest(path: str) -> str:
-    """체크포인트 파일 SHA-256 앞 12자리 (선형 헤드라 파일이 작아 한 번에 읽음)"""
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
+    """체크포인트 파일 SHA-256 (선형 헤드라 파일이 작아 한 번에 읽음)"""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 async def _init_db() -> None:
@@ -107,7 +118,8 @@ async def _init_db() -> None:
 
 
 async def to_saved_candidates(candidates: list[Candidate]) -> list[dict[str, int | float]]:
-    """모델 라벨을 foods.id로 바꿈. DB에는 food_id, score만 두고 1인분 값은 10-4 응답 때 붙임"""
+    """모델 라벨을 foods.id로 바꿈. DB에는 food_id, score만 두고 1인분 값은 10-4 응답 때 붙임.
+    음식 사진이 아닌 것 같으면(빈 목록) 그대로 빈 목록 → 10-4의 is_food_suspect"""
     labels = [candidate.model_label for candidate in candidates]
     food_ids = dict(await Food.filter(model_label__in=labels).values_list("model_label", "id"))
     unknown = [label for label in labels if label not in food_ids]

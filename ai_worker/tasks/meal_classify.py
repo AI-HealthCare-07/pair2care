@@ -40,6 +40,7 @@ from ai_worker.tasks.meal_candidates import (  # 예외는 torch 없이 쓰려�
     MealModelError,
     top_candidates,
 )
+from ai_worker.tasks.meal_food_gate import FoodGate
 
 # ImageNet 평균·표준편차 (DINOv3 기본 전처리, 학습 때와 같음)
 IMAGE_MEAN: Final = (0.485, 0.456, 0.406)
@@ -175,9 +176,15 @@ class MealClassifier:
         self.checkpoint = checkpoint
         self.backbone = backbone
         self.labels = list(checkpoint.class_names)
+        self.feature_count = checkpoint.mu.numel()
+        # 워커(meal_runner)만 켬. 학습, 평가 코드는 늘 후보를 받아야 해서 기본은 끔
+        self.food_gate: FoodGate | None = None
 
     def classify(self, image_bytes: bytes) -> list[Candidate]:
-        """사진 바이트 → top-5 후보 (확률 높은 순). 사진을 못 열면 MealImageError"""
+        """사진 바이트 → top-5 후보 (확률 높은 순). 사진을 못 열면 MealImageError.
+
+        food_gate를 켰을 때 음식 사진이 아닌 것 같으면 빈 목록 (api.md 10-2)
+        """
         ckpt = self.checkpoint
         pixels = decode_image(image_bytes, ckpt.img_size)
         with torch.inference_mode():
@@ -185,6 +192,8 @@ class MealClassifier:
             if features.shape[1] != ckpt.mu.numel():
                 raise MealModelError(f"백본 특징 {features.shape[1]}차원이 체크포인트 {ckpt.mu.numel()}차원과 달라요")
             features = (features - ckpt.mu) / ckpt.sd
+            if self.food_gate is not None and not self.food_gate.is_food(features[0].tolist()):
+                return []
             logits = features @ ckpt.head_weight.T + ckpt.head_bias
             probs = logits.softmax(dim=1)[0].tolist()
         return top_candidates(probs, self.labels)
