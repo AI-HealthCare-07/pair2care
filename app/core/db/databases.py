@@ -8,6 +8,8 @@ TORTOISE_APP_MODELS = [
     "aerich.models",
     "app.models.users",
     "app.models.account_deletion_requests",
+    "app.models.admin_role_events",
+    "app.models.admin_access_logs",
     "app.models.user_consents",
     "app.models.health_profiles",
     "app.models.checkup_records",

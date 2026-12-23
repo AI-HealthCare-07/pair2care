@@ -81,9 +81,9 @@ R2의 원본은 **지우지 않음**. 사용자가 자기 식단 기록에서 �
 ### 1-4. 끝난 뒤
 
 - 요청한 사람에게 지운 날짜와 범위를 알림 (화면으로 처리하면 완료 메일이 자동으로 감, 직접 알렸으면 1-2 "삭제 요청 행"의 마지막 문장을 실행)
-- 화면에 "메일 확인 필요"가 뜨면 메일을 보내는 도중 서버나 DB에 문제가 생긴 것. 팀 Gmail 보낸편지함에서 "계정 삭제를 마쳤어요" 메일을 그 시각으로 찾아봄. 받는 주소는 `account_deletion_requests.notify_email`에 있음
-  - 갔으면 : `UPDATE account_deletion_requests SET notified_at = NOW(6), notify_email = NULL WHERE id = {요청 id};`
-  - 안 갔으면 : `UPDATE account_deletion_requests SET mail_started_at = NULL WHERE id = {요청 id};` 뒤에 화면에서 다시 누름
+- 화면에 "메일 확인 필요"가 뜨면 메일을 보내는 도중 서버나 DB에 문제가 생긴 것. 팀 Gmail 보낸편지함에서 "계정 삭제를 마쳤어요" 메일을 화면의 이메일(앞 두 글자와 도메인)과 삭제 시각으로 찾아봄
+  - 갔으면 : "메일이 갔어요"를 누름. 처리 완료로 바뀌고 받는 주소를 지워서 다시 보낼 수 없음
+  - 안 갔으면 : "안 갔어요, 다시 보내기"를 누름 (api.md 14-14)
 - 처리한 날짜와 `user_id`만 팀 노션에 남김 (개인정보는 남기지 않음)
 - **DB 백업 : 최대 30일** (12/22 결정). 배포 전에 손으로 받아 서버에 둔 백업도 받은 날부터 30일 안에 지움. 서버가 매일 새벽 4시에 백업하고 25일이 지난 `*.sql.gz`를 지움 (12/23에 켬, `infra-architecture.md` "DB 백업"). 이름이 `.sql`로 끝나는 파일은 자동으로 안 지워지니 손으로 지움
 - 백업으로 DB를 되돌리면 그사이 삭제한 계정이 다시 살아남. 되돌린 뒤 팀 노션에 남긴 `user_id`를 보고 1-2를 다시 함
@@ -94,32 +94,64 @@ R2의 원본은 **지우지 않음**. 사용자가 자기 식단 기록에서 �
 
 ## 2. 백오피스 역할 지정 (담당 : 김지연)
 
-백오피스(api.md 14장)는 `users.admin_role`로 들어감. 초대 화면이 없어서 지금은 운영 DB에서 직접 지정함 (12/17).
+백오피스(api.md 14장)는 `users.admin_role`로 들어감. **운영과 조회 역할은 총괄이 백오피스 > 권한 관리에서 지정, 변경, 회수함** (12/22, api.md 14-11). 바뀔 때마다 이력이 남음.  
+총괄 역할은 화면에서 바꿀 수 없어서 아래 2-1대로 운영 DB에서 바꿈.
 
-마이그레이션 16번이 예전 `is_admin = 1` 계정을 `ADMIN`으로 옮김. `is_admin` 칸은 배포 중 옛 서버와 되돌리기를 위해 남겨 두고(쓰지 않음) 다음 배포에서 지움. 배포 뒤 아래 "지금 역할 확인"으로 보고, 총괄만 `SUPER_ADMIN`으로 올림.
+마이그레이션 16번이 예전 `is_admin = 1` 계정을 `ADMIN`으로 옮김. `is_admin` 칸은 배포 중 옛 서버와 되돌리기를 위해 남겨 두고(쓰지 않음) 다음 배포에서 지움. 배포 뒤 2-1의 "지금 역할 확인"으로 보고, 총괄만 `SUPER_ADMIN`으로 올림.
 
 | 역할 | 누구 | 할 수 있는 것 |
 |---|---|---|
-| `SUPER_ADMIN` | 총괄 1명 (김지연) | 운영 전반, 역할 지정과 회수 |
+| `SUPER_ADMIN` | 총괄 1명 (김지연) | 운영 전반, 역할 지정과 회수, 계정 삭제 처리, 회원과 관리자 현황 조회 |
 | `ADMIN` | 운영에 필요한 사람 | 식단 사진 라벨링 등 |
 | `VIEWER` | 현황만 보는 사람 | 개인을 알 수 없는 집계만 |
 
 - 반드시 그 사람 **개인 계정**에 지정함. 공용 계정은 만들지 않음 (누가 했는지 남기려고)
 - 총괄은 항상 1명만. 바꿀 때는 새 총괄을 지정하고 같은 트랜잭션에서 이전 총괄을 내림
-- 지정, 회수한 날짜와 `user_id`, 역할을 팀 노션에 남김 (비밀번호, 토큰은 남기지 않음)
+- 지정하기 전에 그 사람에게 회원 번호를 따로 확인함. 닉네임이나 이메일이 비슷하다고 지정하지 않음
+- 삭제를 접수한 관리자는 먼저 화면에서 회수하고, 삭제 요청 화면에서 따로 처리함
+- 이력을 볼 수 있는 사람은 총괄뿐임. 이력은 최소 3년 보관함 (개인정보의 안전성 확보조치 기준 제5조 3항, 2026-07-01 시행본). 자동으로 지우는 기능은 없음
 - 회수하면 그 사람이 이미 로그인해 있어도 다음 요청부터 막힘. 회원 계정은 그대로 둠
 
+### 2-1. 운영 DB에서 바꾸기 (총괄 지정, 이전, 복구)
+
+총괄이 0명이면 화면에서 되살릴 수 없으므로 DB에 접속할 수 있는 팀장(김지연)이 아래로 복구함. 화면이 총괄 인원이나 막힌 계정의 역할을 확인하라고 알릴 때도 같음.
+
+- `admin_role`만 바꾸지 말고 버전과 이력까지 **한 트랜잭션으로** 바꿈. 버전을 안 올리면 화면에서 동시에 바꾼 것을 막지 못하고, 이력을 안 넣으면 지정일이 "기록 없음"으로 보임
+- `@actor`는 이 작업을 한 사람의 `user_id`
+
 ```sql
--- 지정 (이메일로 사람을 확인한 뒤 id로)
-SELECT id, nickname, admin_role FROM users WHERE email = '<팀원 이메일>';
-UPDATE users SET admin_role = 'ADMIN' WHERE id = <user_id>;
-
--- 회수
-UPDATE users SET admin_role = NULL WHERE id = <user_id>;
-
 -- 지금 역할 확인
-SELECT id, nickname, admin_role FROM users WHERE admin_role IS NOT NULL;
+SELECT id, nickname, admin_role, role_version, is_active FROM users WHERE admin_role IS NOT NULL;
+
+-- 한 사람의 역할 바꾸기 (회수는 @role을 NULL로). 총괄 이전은 이전 총괄과 새 총괄을 같은 트랜잭션에서 한 번씩
+START TRANSACTION;
+SET @target = <user_id>, @actor = <작업한 사람 user_id>, @role = 'SUPER_ADMIN', @reason = 'ASSIGN';  -- 변경은 DUTY_CHANGE, 회수는 REVOKE
+SELECT admin_role, role_version INTO @old_role, @version FROM users WHERE id = @target FOR UPDATE;
+UPDATE users SET admin_role = @role, role_version = @version + 1 WHERE id = @target;
+INSERT INTO admin_role_events (actor_id, target_id, old_role, new_role, reason_code, resulting_version, changed_at)
+VALUES (@actor, @target, @old_role, @role, @reason, @version + 1, CONVERT_TZ(UTC_TIMESTAMP(6), '+00:00', '+09:00'));
+SELECT id, admin_role, role_version FROM users WHERE id = @target;  -- 맞는지 보고
+COMMIT;  -- 다르면 ROLLBACK;
 ```
+
+### 2-2. 마이그레이션 24번 (역할 버전과 이력)
+
+- 적용 : `users.role_version`(기본 0)과 `admin_role_events` 표를 더함. 기존 역할은 그대로고, 예전 지정일은 지어내지 않아서 "기록 없음"으로 보임
+- 앱만 되돌릴 때 : DB는 24번 그대로 둠. 옛 앱은 새 칸과 표를 쓰지 않아서 그대로 돎
+- DB까지 되돌릴 때 : `admin_role_events`가 지워져 이력을 되살릴 수 없음. 하지 않는 것이 기본이고, 꼭 해야 하면 팀장 승인을 받고 표를 먼저 따로 저장함
+
+### 2-3. 운영진 접속기록 (마이그레이션 25번)
+
+백오피스 > 권한 관리 > 접속기록에서 총괄이 봄 (api.md 14-13).
+
+- **보관 : 2년 이상.** 개인정보의 안전성 확보조치 기준 제8조 1항(2026-07-01 시행본)은 접속기록을 1년 이상, 민감정보를 처리하는 시스템은 2년 이상 보관하게 함. 우리는 건강정보(개인정보 보호법 제23조의 민감정보)를 처리해서 2년 이상으로 봄
+- 자동으로 지우는 기능은 없음. 2년이 지난 행을 지울지는 그때 정함. 지우기 전까지 계정을 삭제한 사람의 회원 번호와 접속 IP도 남음
+- 점검 : 총괄이 월 1회, 모르는 IP와 거절(403), 결과 모름이 있는지 봄 (제안, 확정 전)
+- 여기에 안 남는 것 : 목록과 검색에서 어떤 회원이 보였는지, 운영 DB에 직접 접속해서 한 일(2-1, 1-2)
+- "결과 모름"은 처리 중 서버가 꺼졌거나 결과 저장만 실패한 것. 삭제나 권한 변경이면 삭제 요청과 변경 이력 화면에서 실제로 됐는지 확인함
+- 변경과 삭제가 "접속기록을 남기지 못해서 처리하지 않았어요"로 막히면 DB에 문제가 있는 것. fastapi 로그의 `접속기록 저장 실패`를 봄
+- 앱만 되돌릴 때 : DB는 25번 그대로 둠. 옛 앱은 이 표를 쓰지 않음 (그동안의 기록은 안 남음)
+- DB까지 되돌릴 때 : 표가 지워져 기록을 되살릴 수 없음. 2-2와 같이 팀장 승인을 받고 먼저 따로 저장함
 
 ## 3. 이메일 짝꿍 초대 되돌리기 (마이그레이션 20번) (담당 : 이지희)
 

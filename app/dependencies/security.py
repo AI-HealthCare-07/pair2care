@@ -1,11 +1,12 @@
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.models.users import AdminRole, User
 from app.repositories.user_repository import UserRepository
+from app.services.admin_access import start_access
 from app.services.jwt import JwtService
 
 security = HTTPBearer()
@@ -26,14 +27,17 @@ async def get_request_user(credential: Annotated[HTTPAuthorizationCredentials, D
 ADMIN_FORBIDDEN_DETAIL = "이 기능을 쓸 권한이 없어요."
 
 
-def require_admin_role(*roles: AdminRole) -> Callable[[User], Awaitable[User]]:
+def require_admin_role(*roles: AdminRole) -> Callable[[Request, User], Awaitable[User]]:
     """백오피스(api.md 14장) 역할 확인. roles에 없는 역할이거나 일반 회원(null)이면 403.
 
     역할은 요청마다 DB에서 다시 읽으므로(get_request_user) 회수하면 기존 로그인도 다음 요청부터 막힘.
+    관리자 API는 모두 여기를 거쳐서 접속기록(14-13)도 여기서 남김. 403이 될 요청도 남김.
     """
 
-    async def check(user: Annotated[User, Depends(get_request_user)]) -> User:
-        if user.admin_role not in roles:
+    async def check(request: Request, user: Annotated[User, Depends(get_request_user)]) -> User:
+        is_allowed = user.admin_role in roles
+        await start_access(request, user.id, is_allowed=is_allowed)
+        if not is_allowed:
             raise HTTPException(detail=ADMIN_FORBIDDEN_DETAIL, status_code=status.HTTP_403_FORBIDDEN)
         return user
 

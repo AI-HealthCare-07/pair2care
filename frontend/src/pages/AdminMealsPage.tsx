@@ -1,17 +1,18 @@
 // frontend/src/pages/AdminMealsPage.tsx
 // 백오피스 식단 사진 라벨링 (api.md 14장, REQ-ADMIN-001, 12/16 멘토링 "휴먼 인 더 루프")
-// 총괄, 운영 관리자만 (서버가 403이면 홈으로, 조회 관리자도 403). 하단 탭 없음, 어드민 메인(/admin)과 마이 링크에서 들어옴.
+// 총괄, 운영 관리자만 (서버가 403이면 대시보드로, 조회 관리자도 403). 하단 탭 없음, 어드민 메인(/admin)과 마이 링크에서 들어옴.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { AdminMealItem, AdminMealLabel, LabeledFilter } from '../api/admin'
 import { adminApi } from '../api/adminApi'
 import { mealsApi } from '../api/mealsApi'
-import { MealApiError, type Food } from '../api/meals'
+import type { Food } from '../api/meals'
 import Button from '../components/common/Button'
 import Chip from '../components/common/Chip'
 import TopBar from '../components/common/TopBar'
 import AdminMealCard from '../components/admin/AdminMealCard'
 import AdminTabs from '../components/admin/AdminTabs'
+import { useAdminError } from '../components/admin/useAdminError'
 import '../components/meal/meal.css'
 import '../components/admin/admin.css'
 
@@ -23,6 +24,7 @@ const FILTERS: { value: LabeledFilter; text: string }[] = [
 
 export default function AdminMealsPage() {
   const navigate = useNavigate()
+  const toMessage = useAdminError()
   const [filter, setFilter] = useState<LabeledFilter>('unlabeled')
   const [items, setItems] = useState<AdminMealItem[]>([])
   const [nextBeforeId, setNextBeforeId] = useState<number | null>(null)
@@ -46,8 +48,7 @@ export default function AdminMealsPage() {
       })
       .catch((err: unknown) => {
         if (ignore) return
-        if (err instanceof MealApiError && err.status === 403) navigate('/home', { replace: true }) // 관리자 화면이 있다는 것도 안 알림
-        else setError(err instanceof MealApiError ? err.message : '사진을 불러오지 못했어요.')
+        setError(toMessage(err, '사진을 불러오지 못했어요.'))
       })
       .finally(() => {
         if (!ignore) setLoading(false)
@@ -55,7 +56,7 @@ export default function AdminMealsPage() {
     return () => {
       ignore = true
     }
-  }, [filter, reloadKey, navigate])
+  }, [filter, reloadKey, toMessage])
 
   // 18종 이름은 자동 완성에만 씀. 못 받아도 저장할 수 있음 (음식은 서버가 이름으로 정함)
   useEffect(() => {
@@ -74,7 +75,7 @@ export default function AdminMealsPage() {
       setError(null)
     } catch (err) {
       if (requested !== generation.current) return
-      setError(err instanceof MealApiError ? err.message : '사진을 더 불러오지 못했어요.')
+      setError(toMessage(err, '사진을 더 불러오지 못했어요.'))
     } finally {
       if (requested === generation.current) setLoading(false)
     }
@@ -101,7 +102,7 @@ export default function AdminMealsPage() {
 
   return (
     <div className="meal-screen admin-screen">
-      <TopBar title="사진 라벨링" onBack={() => navigate('/my')} />
+      <TopBar title="백오피스" onBack={() => navigate('/my')} />
       <main className="meal-page admin-page">
         <AdminTabs />
         <p className="admin-page__intro">

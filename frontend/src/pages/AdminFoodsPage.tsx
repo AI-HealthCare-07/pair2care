@@ -1,19 +1,20 @@
 // frontend/src/pages/AdminFoodsPage.tsx
 // 백오피스 새 음식 후보 (api.md 14-3, 14-4, 12/17 결정 "영양 정보는 음식마다 한 번, 식약처 코드로")
-// 사진 라벨 중 분류 음식 밖 이름마다 식약처 식품코드와 1인분 영양값을 넣음. 총괄, 운영 관리자만 (서버가 403이면 홈으로)
+// 사진 라벨 중 분류 음식 밖 이름마다 식약처 식품코드와 1인분 영양값을 넣음. 총괄, 운영 관리자만 (서버가 403이면 대시보드로)
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { FoodCandidateItem } from '../api/admin'
 import { adminApi } from '../api/adminApi'
-import { MealApiError } from '../api/meals'
 import TopBar from '../components/common/TopBar'
 import AdminTabs from '../components/admin/AdminTabs'
 import FoodCandidateCard from '../components/admin/FoodCandidateCard'
+import { useAdminError } from '../components/admin/useAdminError'
 import '../components/meal/meal.css'
 import '../components/admin/admin.css'
 
 export default function AdminFoodsPage() {
   const navigate = useNavigate()
+  const toMessage = useAdminError()
   const [items, setItems] = useState<FoodCandidateItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -25,14 +26,13 @@ export default function AdminFoodsPage() {
       },
       (err: unknown) => {
         if (ignore) return
-        if (err instanceof MealApiError && err.status === 403) navigate('/home', { replace: true }) // 관리자 화면이 있다는 것도 안 알림
-        else setError(err instanceof MealApiError ? err.message : '후보를 불러오지 못했어요.')
+        setError(toMessage(err, '후보를 불러오지 못했어요.'))
       },
     )
     return () => {
       ignore = true
     }
-  }, [navigate])
+  }, [toMessage])
 
   const handleSaved = useCallback((name: string, nutrition: FoodCandidateItem['nutrition']) => {
     setItems((prev) => prev?.map((item) => (item.name === name ? { ...item, nutrition } : item)) ?? prev)
@@ -40,7 +40,7 @@ export default function AdminFoodsPage() {
 
   return (
     <div className="meal-screen admin-screen">
-      <TopBar title="새 음식 후보" onBack={() => navigate('/my')} />
+      <TopBar title="백오피스" onBack={() => navigate('/my')} />
       <main className="meal-page admin-page">
         <AdminTabs />
         <p className="admin-page__intro">
