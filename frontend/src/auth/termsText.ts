@@ -36,6 +36,15 @@ const CLOSING_GUIDE =
 /** 백업 보관 기간 (12/22 팀장 결정 30일, operations.md 1-4) */
 const BACKUP_GUIDE = '계정을 삭제해도 데이터베이스 백업에는 최대 30일 동안 남았다가 지워져요.'
 
+/** 재동의 화면의 "달라진 점" (v1.1 → v1.2). 약관 버전을 올릴 때 같이 고침 */
+export const TERMS_CHANGES: readonly string[] = [
+  '식단 사진을 분류 개선에 쓰는 것은 선택 동의로 바꿨어요.',
+  '마이 화면에서 계정 삭제를 요청할 수 있어요.',
+  '계정을 삭제해도 백업에는 최대 30일 동안 남았다가 지워져요.',
+  '메일을 보낼 때 쓰는 해외 서비스(Gmail)와 접속 기록을 안내에 넣었어요.',
+  '서비스를 종료할 때 정보를 언제, 어떻게 지우는지 적었어요.',
+]
+
 export const TERMS_TEXT: Record<Agreement, TermDocument> = {
   TERMS: {
     title: '이용약관',
