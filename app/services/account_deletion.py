@@ -20,6 +20,7 @@ from app.models.challenges import Challenge, ChallengeStatus
 from app.models.chat_messages import ChatMessage
 from app.models.checkup_records import CheckupRecord
 from app.models.cheers import Cheer
+from app.models.gardens import Garden
 from app.models.health_logs import HealthLog
 from app.models.health_profiles import HealthProfile
 from app.models.llm_usage_logs import LlmUsageLog
@@ -70,6 +71,7 @@ ERASED_MODELS: Final = (
     UserConsent,
     PushSubscription,
     NotificationSetting,
+    Garden,
 )
 
 DONE_MAIL_SUBJECT: Final = "[Pair n Care] 계정 삭제를 마쳤어요"

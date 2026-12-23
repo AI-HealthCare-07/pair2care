@@ -7,6 +7,8 @@ import TopBar from '../components/common/TopBar'
 import { DropIcon } from '../components/common/UiIcons'
 import GardenTree from '../components/garden/GardenTree'
 import { useGardenWalk } from '../components/garden/useGardenWalk'
+import { usePartnerGardens } from '../components/garden/usePartnerGardens'
+import { useShareGarden } from '../components/garden/useShareGarden'
 import { gardenPets, gardenSecrets, gardenStages, gardenStageIndex, type GardenAction, type GardenSecret } from '../components/games/gardenRewards'
 import { usePreviewRewards } from '../components/games/previewRewards'
 import './garden.css'
@@ -15,6 +17,8 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
   const { balance, garden, updateGarden } = usePreviewRewards(userId)
   const [refresh, setRefresh] = useState(0)
   const loadedWalk = useGardenWalk(updateGarden, refresh, true)
+  const partnerGardens = usePartnerGardens()
+  useShareGarden(userId, garden)
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState('')
   const [region, setRegion] = useState<GardenRegion | ''>(() => gardenRegions.find((item) => item === defaultRegion) ?? '')
@@ -120,6 +124,17 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
             <small>{gardenStages.map(({ name }) => name).join(' → ')}</small>
           </div>
         </section>
+        {partnerGardens.map(({ user_id, nickname, stage: partnerStage, pet }) => (
+          <section className="garden-card" aria-labelledby={`garden-partner-${user_id}`} key={user_id}>
+            <h2 id={`garden-partner-${user_id}`}>{nickname}님의 정원</h2>
+            {partnerStage === null ? <div className="garden-card-body"><p>아직 나무를 키우기 전이에요.</p></div> : <>
+              <GardenTree stage={partnerStage} pet={pet ?? undefined} scene={null} />
+              <div className="garden-card-body">
+                <p>{gardenStages[partnerStage].name}{pet !== null && gardenPets[pet] && `, 함께 있는 펫 ${gardenPets[pet].name}`}</p>
+              </div>
+            </>}
+          </section>
+        ))}
         <section className="garden-card" aria-labelledby="garden-buddy">
           <h2 id="garden-buddy">짝꿍 열매</h2>
           <div className="garden-card-body">

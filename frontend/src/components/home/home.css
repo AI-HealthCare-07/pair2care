@@ -239,3 +239,6 @@
   text-decoration: none;
 }
 .home-garden__link:focus-visible { outline: 2px solid #255f91; outline-offset: 2px; }
+.home-garden__trees { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+.home-garden__trees figure { display: flex; flex-direction: column; min-width: 0; margin: 0; }
+.home-garden__trees figcaption { flex: 1; padding: 6px 12px; overflow-wrap: anywhere; font-size: 14px; font-weight: 700; }
