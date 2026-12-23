@@ -104,8 +104,13 @@ def _system(path: Path) -> list[dict[str, Any]]:
     return [{"type": "text", "text": path.read_text(encoding="utf-8"), "cache_control": {"type": "ephemeral"}}]
 
 
+def preload_sdk() -> None:
+    """워커가 켜질 때 SDK를 미리 불러옴. 첫 질문 때 불러오면 의도 분류 제한 2초를 넘겨 규칙으로 갈림 (12/23 반복 시험)."""
+    import anthropic.resources.messages  # noqa: F401  client.messages가 처음 쓸 때 불러오는 모듈까지
+
+
 class AnthropicChat:
-    """SDK는 호출할 때만 가져옴 (추천 AnthropicSelector와 같은 방식)."""
+    """SDK는 호출할 때 가져옴 (추천 AnthropicSelector와 같은 방식). 워커는 시작할 때 preload_sdk로 미리 불러 둠."""
 
     async def _create(self, **kwargs: Any) -> Any:
         if not os.getenv("ANTHROPIC_API_KEY"):

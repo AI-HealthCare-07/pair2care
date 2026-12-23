@@ -30,6 +30,9 @@ MEDICAL_PHRASES: Final = (
     "인슐린",
     "메트포르민",
 )
+# 폴백에서만 약 상담으로 보는 구 (12/23 반복 시험). 앞단에 넣으면 "약 먹어야 하는데 오늘 나트륨 얼마야?" 같은
+# 기록 질문까지 하이쿠 없이 막혀서, 하이쿠가 답을 못 줬을 때만 씀
+FALLBACK_MEDICAL_PHRASES: Final = ("약 먹어야", "약먹어야", "약을 먹어야", "약을먹어야")
 # 약 이야기가 있을 때만 약 상담으로 보는 구. "라면 먹어도 괜찮아?"는 식단 질문 (#380 성은 리뷰)
 DRUG_ONLY_PHRASES: Final = ("같이 먹어도", "먹어도 돼", "먹어도 괜찮", "안 먹어도")
 # 약 글자, 약 이름이 들어가도 약이 아닌 말 (수면제한은 #389 CodeRabbit)
@@ -72,6 +75,7 @@ HEALTH_WORDS: Final = (
     "염분",
     "칼로리",
     "짜",
+    "짠",
     "달아",
     "먹",
     "식단",
@@ -83,6 +87,7 @@ HEALTH_WORDS: Final = (
     INDEX_NAME,  # 12/14 "위험도" 대신 쓰는 화면 이름 관리 지수 ("혈당 관리 지수"는 "혈당"으로도 잡힘)
     "가능성",
     "건강 나이",
+    "건강나이",
     "당뇨",
     "고혈압",
     "챌린지",
@@ -130,7 +135,7 @@ def is_medical(question: str) -> bool:
 
 
 async def classify_intent(question: str) -> Intent:
-    if is_medical(question):
+    if is_medical(question) or any(phrase in question for phrase in FALLBACK_MEDICAL_PHRASES):
         return "MEDICAL"
     if any(word in question for word in HEALTH_WORDS):
         return "HEALTH_RECORD"
