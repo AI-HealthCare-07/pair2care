@@ -8,7 +8,7 @@ import TopBar from '../components/common/TopBar'
 import { useConfirm } from '../components/common/useConfirm'
 import { checkChallenge, continueSolo, dateInSeoul, declineChallenge, deleteChallenge, endChallenge, joinChallenge, readChallenge, readChallengeProgress, undoChallengeCheck, type ChallengeProgress } from '../api/challenges'
 import { isPairChallengeEnabled } from '../api/pairs'
-import { WEEKDAYS, WEEKDAY_LABEL, memberSummary, slots, weekStartOf, withToday } from '../challenges/progress'
+import { WEEKDAYS, WEEKDAY_LABEL, memberSummary, sharedDays, slots, weekStartOf, withToday } from '../challenges/progress'
 import { useSeoulToday } from '../challenges/seoulToday'
 import { retryChallengePath } from '../challenges/challengeForm'
 import { monthDay, periodText, recordWeeks } from '../challenges/record'
@@ -49,6 +49,7 @@ export default function ChallengeDetailPage() {
   // 주도 같이 저장해서, 날짜가 바뀌어 새 주가 되면 새 응답이 오기 전까지 지난주 칸을 숨김
   const [progressState, setProgress] = useState<{ forId: number; forWeek: string; value: ChallengeProgress } | null>(null)
   const progress = progressState?.forId === challengeId && progressState.forWeek === thisWeek ? progressState.value : null
+  const together = progress ? sharedDays(progress.members) : [] // 둘 다 체크한 요일
   const [progressKey, setProgressKey] = useState(0) // 체크를 바꾸면 늘려서 다시 부름
   const [managing, setManaging] = useState<'end' | 'delete' | 'join' | 'decline' | 'solo' | null>(null)
   const [manageError, setManageError] = useState('')
@@ -278,12 +279,30 @@ export default function ChallengeDetailPage() {
                     <span key={index} className={filled ? 'pair-slot is-filled' : 'pair-slot'} />
                   ))}
                 </span>
-                <span className="pair-progress__days" aria-hidden="true">
-                  {member.checked_days.length > 0 ? member.checked_days.map((day) => WEEKDAY_LABEL[day]).join(', ') + ' 완료' : '이번 주 아직 없음'}
-                </span>
+                {progress.members.length > 1 ? (
+                  // 둘의 요일 칸을 위아래로 맞춰 둠. 둘 다 체크한 날만 진하게 (12/23 현영 의견)
+                  <span className="pair-week" aria-hidden="true">
+                    {WEEKDAYS.map((day) => (
+                      <span key={day} className={`pair-week__day${together.includes(day) ? ' is-together' : member.checked_days.includes(day) ? ' is-checked' : ''}`}>
+                        {WEEKDAY_LABEL[day]}
+                      </span>
+                    ))}
+                  </span>
+                ) : (
+                  <span className="pair-progress__days" aria-hidden="true">
+                    {member.checked_days.length > 0 ? member.checked_days.map((day) => WEEKDAY_LABEL[day]).join(', ') + ' 완료' : '이번 주 아직 없음'}
+                  </span>
+                )}
               </div>
             ))}
-            {progress.members.length > 1 && <p className="challenge-muted">짝꿍에게는 날짜별 완료 여부만 보여요.</p>}
+            {progress.members.length > 1 && (
+              <>
+                <p className={together.length > 0 ? 'pair-week__together' : 'challenge-muted'}>
+                  {together.length > 0 ? `이번 주 ${together.length}일을 함께 해냈어요 (${together.map((day) => WEEKDAY_LABEL[day]).join(', ')})` : '둘 다 체크한 날은 진하게 칠해져요.'}
+                </p>
+                <p className="challenge-muted">짝꿍에게는 날짜별 완료 여부만 보여요.</p>
+              </>
+            )}
           </section>
         )}
         {/* 응원 푸시를 누르면 여기로 옴 (8-12). 짝꿍이 나간 뒤에도 오늘 받은 응원은 보임 */}

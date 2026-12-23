@@ -24,6 +24,11 @@ export function slots(filled: number, target: number): boolean[] {
   return Array.from({ length: size }, (_, index) => index < Math.min(filled, size))
 }
 
+/** 이번 주에 모두 체크한 요일 (월요일부터). 혼자면 함께한 날이 아니라서 빈 배열 */
+export function sharedDays(members: { checked_days: Weekday[] }[]): Weekday[] {
+  return members.length < 2 ? [] : WEEKDAYS.filter((day) => members.every((member) => member.checked_days.includes(day)))
+}
+
 /** 화면에 읽어 줄 한 줄 : "현영님 3칸 중 1칸, 화요일" */
 export function memberSummary(member: { nickname: string; is_me: boolean; filled: number; target: number; checked_days: Weekday[] }): string {
   const who = member.is_me ? '나' : `${member.nickname}님`
