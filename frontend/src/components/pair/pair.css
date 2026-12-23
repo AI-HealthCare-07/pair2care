@@ -16,7 +16,7 @@
 .pair-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .pair-actions .ui-btn { flex: 1 1 0; min-width: 0; }
 
-.pair-screen { max-width: 375px; min-height: 100dvh; margin: 0 auto; background: var(--color-bg); }
+.pair-screen { max-width: var(--app-width); min-height: 100dvh; margin: 0 auto; background: var(--color-bg); }
 .pair-screen__body { display: grid; gap: 16px; padding: 24px 16px 32px; }
 .pair-screen p { margin: 0; }
 .pair-invite__headline { margin: 0; font-size: 22px; line-height: 1.4; word-break: keep-all; }
