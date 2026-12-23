@@ -15,6 +15,7 @@ import MealPhoto from '../components/meal/MealPhoto'
 import { retryMessage, retryState } from '../components/meal/mealRetry'
 import MedicalNotice from '../components/common/MedicalNotice'
 import PortionChips from '../components/meal/PortionChips'
+import ReplaceMealPhoto from '../components/meal/ReplaceMealPhoto'
 import { servingText } from '../components/meal/mealFormat'
 import { fromCandidate, fromFood, isFoodNotFound, saveState, searchMissingText, selectedChoice, showSaveArea, type Choice } from '../components/meal/mealPick'
 import { dayFromState, mealListPath, mealToday } from '../components/meal/mealDays'
@@ -23,8 +24,13 @@ import '../components/meal/meal.css'
 
 const SLOW_WAIT_MS = 15_000
 
+// 사진을 바꾸면 주소의 식단 번호만 바뀜 → key로 새로 그려서 앞 식단에서 고르던 음식과 인분이 남지 않게
 export default function MealPickPage() {
   const { id } = useParams()
+  return <MealPick key={id} id={id} />
+}
+
+function MealPick({ id }: { id: string | undefined }) {
   const mealId = Number(id)
   const navigate = useNavigate()
   const location = useLocation()
@@ -41,6 +47,7 @@ export default function MealPickPage() {
   const [searchMissing, setSearchMissing] = useState(false)
   const searchMissingRef = useRef<HTMLParagraphElement>(null)
   const [busy, setBusy] = useState(false)
+  const [replacing, setReplacing] = useState(false) // 사진을 바꾸는 중
   const [actionError, setActionError] = useState<string | null>(null)
   // 저장을 기다리는 동안 화면을 떠났으면 결과 화면으로 끌고 가지 않음 (#552 CodeRabbit)
   const mounted = useRef(true)
@@ -191,6 +198,13 @@ export default function MealPickPage() {
 
       <div className="meal-screen__body">
         <MealPhoto key={meal.id} src={meal.image_url} onExpired={() => void load()} scanning={waiting} />
+        {/* 음식을 저장한 뒤에는 저장한 기록이 지워지지 않게 숨김 */}
+        {!meal.food && <ReplaceMealPhoto meal={meal} disabled={busy} onBusyChange={setReplacing} />}
+        {(location.state as { oldMealLeft?: boolean } | null)?.oldMealLeft && (
+          <p className="meal-status" role="status">
+            바꾸기 전 기록을 지우지 못했어요. 식단 목록에서 지워 주세요.
+          </p>
+        )}
 
         {/* 분석 중 (PENDING·PROCESSING): 진행률이 없어서 퍼센트·단계 없이 문구와 빈 후보 자리만 */}
         {waiting && (
@@ -220,7 +234,7 @@ export default function MealPickPage() {
             <p className="meal-wait__title">사진을 분석하지 못했어요</p>
             <p className="meal-wait__desc">{retryMessage(retry, searchMissing)}</p>
             {retry === 'RETRY' && (
-              <Button variant="secondary" fullWidth className="meal-mt-16" onClick={handleRetry} loading={busy}>
+              <Button variant="secondary" fullWidth className="meal-mt-16" onClick={handleRetry} loading={busy} disabled={replacing}>
                 {busy ? '다시 분석하는 중이에요' : '다시 분석하기'}
               </Button>
             )}
@@ -233,7 +247,7 @@ export default function MealPickPage() {
             <p className="meal-wait__title">사진에서 음식을 찾지 못했어요</p>
             <p className="meal-wait__desc">
               {!searchMissing && '음식 사진이 맞다면 직접 검색해 주세요. '}
-              잘못 올린 사진이면 맨 아래에서 지울 수 있어요.
+              잘못 올린 사진이면 다른 사진으로 바꿀 수 있어요.
             </p>
           </div>
         )}
@@ -316,7 +330,7 @@ export default function MealPickPage() {
               className="meal-mt-24"
               onClick={() => selected && handleSave(selected, portion)}
               loading={busy}
-              disabled={save.disabled}
+              disabled={save.disabled || replacing}
               aria-describedby={save.hint ? 'meal-save-hint' : undefined}
             >
               {busy ? '저장하고 있어요' : '영양 분석 보기'}
@@ -336,7 +350,7 @@ export default function MealPickPage() {
         )}
 
         <MedicalNotice />
-        <DeleteMealButton mealId={mealId} listPath={listPath} disabled={busy} />
+        <DeleteMealButton mealId={mealId} listPath={listPath} disabled={busy || replacing} />
       </div>
     </div>
   )
