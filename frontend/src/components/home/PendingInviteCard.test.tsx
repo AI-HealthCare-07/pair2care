@@ -1,13 +1,17 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
+import { useReceivedInvites } from '../../pair/useReceivedInvites'
 import PendingInviteCard from './PendingInviteCard'
+
+// 홈처럼 받은 초대를 불러와 넘김
+const Home = () => <PendingInviteCard links={useReceivedInvites()} />
 
 const render = (saved: string | null) => {
   vi.stubGlobal('window', { sessionStorage: { getItem: () => saved } })
   return renderToStaticMarkup(
     <MemoryRouter>
-      <PendingInviteCard />
+      <Home />
     </MemoryRouter>,
   )
 }
