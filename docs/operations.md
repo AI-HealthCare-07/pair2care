@@ -243,3 +243,11 @@ downgrade 뒤 20번이 있는 버전을 다시 배포하면 배포가 `aerich up
 
 - 회원 정보와 다른 곳에 두고, 볼 수 있는 사람을 정하고, 기간이 지나면 지움
 - 서비스를 종료한 뒤에도 운영진 접속기록을 2년 채워 남겨야 하는지는 확인 필요
+
+## 5. 서버 상태 확인 (헬스 체크) (담당 : 최현영)
+
+- `GET /api/v1/health` (api.md 15-1)가 DB와 Redis를 2초 안에 확인해서, 하나라도 안 되면 503을 줌
+- fastapi 컨테이너는 이 주소를 30초마다 부르는 Docker healthcheck가 있음 (`docker-compose.yml`, `infra/docker/docker-compose.prod.yml`). 3번 연달아 실패하면 `unhealthy`
+- 서버에서 확인 : `docker compose ps fastapi` (STATUS에 `healthy` / `unhealthy`), 자세한 결과는 `docker inspect --format '{{json .State.Health}}' fastapi`
+- `unhealthy`여도 Docker가 컨테이너를 다시 띄우지는 않음 (restart는 꺼졌을 때만). 원인은 대개 DB나 Redis라 fastapi를 재시작하기 전에 `docker compose ps mysql redis`부터 봄
+- nginx는 fastapi가 healthy가 될 때까지 기다리지 않음 : DB가 잠깐 안 될 때도 프론트 화면은 떠야 해서. 장애 알림 연결은 정해지면 여기에 적음

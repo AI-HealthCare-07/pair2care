@@ -54,6 +54,13 @@ services:
     volumes:
       - static_volume:/app/templates
       - media_volume:/app/media
+    healthcheck:
+      # 15-1 헬스 체크 (DB, Redis를 2초 안에 확인). 503이나 응답 없음이면 unhealthy. 이미지에 curl이 없어 파이썬 표준 라이브러리로 부름
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=5)"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 30s  # 켜지는 동안(마이그레이션, 모델 파일 읽기) 실패는 세지 않음
     restart: always
     # 8000 포트는 열지 않음: 바깥 요청은 nginx(80·443)만 거쳐서 들어옴
     networks:
