@@ -98,6 +98,7 @@ class TestTreatsAsDiagnosed(TestCase):
             "고혈압이 있으신 만큼 줄이세요.",
             "고혈압 환자이신데 짬뽕은 짜요.",
             "고혈압을 앓고 계신데 짬뽕은 짜요.",
+            "고혈압을 앓고 계셔서 줄이세요.",
         ):
             with self.subTest(answer=answer):
                 assert treats_as_diagnosed(answer)
