@@ -5,7 +5,7 @@ import CheerBox, { CheerProblem } from './CheerBox'
 
 const render = (cheers: Partial<Cheers>, nickname: string | null = '민수') =>
   renderToStaticMarkup(
-    <CheerBox challengeId={30} nickname={nickname} cheers={{ cheer_options: [], sent_cheer: null, received_cheer: null, ...cheers }} onSent={() => undefined} />,
+    <CheerBox challengeId={30} nickname={nickname} cheers={{ cheer_options: [], sent_cheer: null, received_cheer: null, is_received_yesterday: false, ...cheers }} onSent={() => undefined} />,
   )
 
 it('보내기 전 : 고를 말 3개와 직접 쓰기', () => {
@@ -37,4 +37,10 @@ it('위기 표현이면 보내지 않았다는 문구와 전화 버튼을 보임
   const html = renderToStaticMarkup(<CheerProblem result={{ kind: 'crisis', message: '이 글은 짝꿍에게 보내지 않았어요.', notice }} />)
   expect(html).toContain('이 글은 짝꿍에게 보내지 않았어요.')
   expect(html).toContain('href="tel:109"')
+})
+
+it('어제 받은 응원은 오늘 온 것처럼 보이지 않게 구분 (#595 현지 리뷰)', () => {
+  expect(render({ received_cheer: '고마워요', is_received_yesterday: true })).toContain('민수님이 어제 보낸 응원')
+  expect(render({ received_cheer: '고마워요', is_received_yesterday: true }, null)).toContain('짝꿍이 어제 보낸 응원')
+  expect(render({ received_cheer: '고마워요' })).not.toContain('어제')
 })

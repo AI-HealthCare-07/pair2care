@@ -48,7 +48,7 @@ export default function CheerBox({ challengeId, nickname, cheers, onSent }: Prop
     <div className="pair-cheer" aria-live="polite">
       {cheers.received_cheer !== null && (
         <div className="pair-cheer__said">
-          <p className="pair-cheer__who">{who}의 응원</p>
+          <p className="pair-cheer__who">{cheers.is_received_yesterday ? `${who}이 어제 보낸 응원` : `${who}의 응원`}</p>
           <p className="pair-cheer__words">{cheers.received_cheer}</p>
         </div>
       )}
@@ -104,14 +104,28 @@ export function CheerProblem({ result }: { result: CheerProblemResult }) {
 export function ChallengeCheers({ challengeId, nickname, refreshKey }: { challengeId: number; nickname: string | null; refreshKey: number }) {
   const [cheers, setCheers] = useState<Cheers | null>(null)
   useEffect(() => {
-    const controller = new AbortController()
-    readCheers(challengeId, controller.signal).then(
-      (value) => {
-        if (!controller.signal.aborted) setCheers(value)
-      },
-      () => undefined, // 보조 카드라 오류를 띄우지 않음. 체크 뒤 다시 부르다 실패하면 보던 그대로
-    )
-    return () => controller.abort()
+    let controller = new AbortController()
+    const load = () => {
+      controller.abort()
+      controller = new AbortController()
+      const { signal } = controller
+      readCheers(challengeId, signal).then(
+        (value) => {
+          if (!signal.aborted) setCheers(value)
+        },
+        () => undefined, // 보조 카드라 오류를 띄우지 않음. 다시 부르다 실패하면 보던 그대로
+      )
+    }
+    // 폰에서 앱으로 돌아오면 그사이 온 응원이 보이게 (홈 짝꿍 카드와 같게, #595 현지 리뷰)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') load()
+    }
+    load()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      controller.abort()
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [challengeId, refreshKey])
 
   if (!cheers || (cheers.cheer_options.length === 0 && cheers.sent_cheer === null && cheers.received_cheer === null)) return null

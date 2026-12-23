@@ -47,6 +47,10 @@ class Together:
     received_today: bool
 
     @property
+    def is_received_yesterday(self) -> bool:
+        return self.received is not None and not self.received_today
+
+    @property
     def options(self) -> list[str]:
         return cheer_options(self.i_checked, self.partner_checked, self.filled, self.total)
 
@@ -95,6 +99,7 @@ class PairTodayService:
                 cheer_options=best.options,
                 sent_cheer=best.sent,
                 received_cheer=best.received,
+                is_received_yesterday=best.is_received_yesterday,
             )
         only = invited or waiting
         if only:
@@ -121,6 +126,7 @@ class PairTodayService:
             "cheer_options": view.options if can_cheer else [],
             "sent_cheer": view.sent,
             "received_cheer": view.received,
+            "is_received_yesterday": view.is_received_yesterday,
         }
 
     async def cheer(self, user: User, challenge_id: int, message: str) -> int:
@@ -233,5 +239,6 @@ def card(state: str, **values: Any) -> dict[str, Any]:
         "cheer_options": [],
         "sent_cheer": None,
         "received_cheer": None,
+        "is_received_yesterday": False,
         **values,
     }

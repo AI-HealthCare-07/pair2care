@@ -13,6 +13,7 @@ const base: PairToday = {
   cheer_options: [],
   sent_cheer: null,
   received_cheer: null,
+  is_received_yesterday: false,
 }
 const partner = { user_id: 7, nickname: '민수' }
 const waiting = { id: 30, title: '10분 걷기', filled: null, total: null }
