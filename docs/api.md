@@ -38,7 +38,7 @@
 | 숫자 | decimal 컬럼(체중·허리둘레·기록 값)은 JSON number로 주고받음 (소수 둘째 자리까지) |
 | 목록 | `?limit=20&cursor=<마지막 id>` 커서 방식, 최신순. 응답 `{ "items": [...], "next_cursor": 123 \| null }` |
 | 에러 | 기존 코드처럼 FastAPI 기본 형식 `{ "detail": "한국어 메시지" }`. 입력 검사 실패는 FastAPI 기본 422 (`detail`이 배열)<br>**프론트가 종류로 갈라 처리해야 하는 에러에만** `code`를 붙임: `{ "detail": "한국어 메시지", "code": "SURVEY_VERSION_MISMATCH" }` → 프론트는 문구 글자가 아니라 `code`로 분기 (문구는 바뀔 수 있음)<br>구현: `app/core/exceptions.py`의 `AppError` + 전용 핸들러 (`HTTPException(detail={...})`는 `detail`이 한 번 더 감싸져서 쓰지 않음). `code` 목록은 아래 표와 `ErrorCode`를 같이 고침 |
-| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 422 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 422 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 422 (2-1, `field: consents`) · `TERMS_VERSION_MISMATCH` 409 (2-1, 2-6 공통, 약관 버전이 서버와 다름 → 새로고침) · `CRISIS_TITLE_SHARED` 422 (8-7, 함께하는 챌린지 제목에 위기 표현 → 같은 높이의 `crisis_notice`로 109 카드, REQ-NFR-015) · `CRISIS_CHEER` 422 (8-12, 응원에 위기 표현, `crisis_notice` 같이 → 보내지 않고 상담 안내) · `PAIR_STATUS_CHANGED` 409 (8-6, 화면에서 본 상태와 지금 상태가 다름 → 목록 다시 불러오기, #306), `CHAT_DAILY_LIMIT` 429 (13-1, 챗봇 하루 질문 수 [제안]), `CHECKUP_OCR_DAILY_LIMIT` 429 (4-6-1, 결과지 인식 하루 10번), `PAIR_INVITE_DAILY_LIMIT` 429 (8-2, 이메일 초대 하루 10번) · `MEAL_QUEUE_FAILED` 503 (10-1, 큐 등록 실패, 같은 높이에 `meal_id` → 10-4로 `FAILED`인지 본 뒤 10-6. 10-6도 같은 응답 예정. **[팀 리뷰 후 확정]** 이름) |
+| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 422 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 422 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 422 (2-1, `field: consents`) · `TERMS_VERSION_MISMATCH` 409 (2-1, 2-6 공통, 약관 버전이 서버와 다름 → 새로고침) · `CRISIS_TITLE_SHARED` 422 (8-7, 함께하는 챌린지 제목에 위기 표현 → 같은 높이의 `crisis_notice`로 109 카드, REQ-NFR-015) · `CRISIS_CHEER` 422 (8-12, 응원에 위기 표현, `crisis_notice` 같이 → 보내지 않고 상담 안내) · `PAIR_STATUS_CHANGED` 409 (8-6, 화면에서 본 상태와 지금 상태가 다름 → 목록 다시 불러오기, #306), `CHAT_DAILY_LIMIT` 429 (13-1, 챗봇 하루 질문 수 [제안]), `CHECKUP_OCR_DAILY_LIMIT` 429 (4-6-1, 결과지 인식 하루 10번), `PAIR_INVITE_DAILY_LIMIT` 429 (8-2, 이메일 초대 하루 10번), `REAUTH_FAILED` 403, `REAUTH_LOCKED` 429 (같은 높이에 `retry_after` 초), `PROTECTED_ROLE`, `DELETION_PENDING`, `ROLE_CONFLICT` 409 (모두 14-11) · `MEAL_QUEUE_FAILED` 503 (10-1, 큐 등록 실패, 같은 높이에 `meal_id` → 10-4로 `FAILED`인지 본 뒤 10-6. 10-6도 같은 응답 예정. **[팀 리뷰 후 확정]** 이름) |
 | 상태 코드 | 200 조회·수정 / 201 생성 / 204 삭제 / 401 인증 / 403 권한 없음(예: 호스트만 가능), 본인 확인 실패(현재 비밀번호, 인증번호) / 404 없음 / 409 지금 저장된 상태와 맞지 않음(중복, 순서, 내 초대, 음식 먼저 고르기) / 410 만료(예: 초대 링크 7일) / 422 보낸 값이 잘못됨(형식, 범위 밖, 미래 날짜, 문항 규칙 위반) / 429 횟수 제한(예: 응원 하루 1번) |
 | 400 대신 422 | **12/10 기준 바꿈 (4주차 멘토링 7번)** : 상태 코드만 보고 뜻이 보이게 400은 안 씀. **보낸 값만 봐도 틀린 걸 알면 422**, **저장된 내 데이터나 서버의 지금 상태(약관 버전, 설문 버전)와 비교해야 알면 409**, 본인 확인 실패는 403. FastAPI 기본 입력 검사도 422라 같은 뜻이 됨. 조회 결과가 너무 많아 기간을 줄이라는 것도 요청 값 문제라 422. 코드는 담당별로 따라 바꾸는 중이라 그동안은 400이 나올 수 있음 (프론트는 400, 422를 같이 받기) |
 | 로그 | 요청·응답 본문의 건강 수치는 서버 로그에 남기지 않음 (REQ-NFR-006) |
@@ -2222,13 +2222,14 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 ## 14. 백오피스 — 식단 사진 라벨링 `meal_labels` (김지연, 12/17)
 
 - 왜 : 모델이 틀린 사진(멘토님 쫀득이 사진 → 육개장)에 운영자가 정답을 달아 두면 그대로 평가, 재학습 데이터가 됨 (12/16 멘토링 "휴먼 인 더 루프", meal-model-evaluation.md "직접 찍은 사진에 사람이 라벨")
-- 누가 : `users.admin_role`로 나눔 (12/17 권한 개편안). 역할은 운영 DB에서만 지정 (operations.md 2장, 초대 화면은 다음 단계)
-  - `SUPER_ADMIN` 총괄 1명 : 운영 전반, 역할 지정과 회수, 계정 삭제 요청 처리(14-5, 14-6, 되돌릴 수 없어서 총괄만)
+- 누가 : `users.admin_role`로 나눔 (12/17 권한 개편안). 운영과 조회 역할은 총괄이 14-11로 지정, 변경, 회수하고(12/22), 총괄 역할은 운영 DB에서만 바꿈 (operations.md 2장)
+  - `SUPER_ADMIN` 총괄 1명 : 운영 전반, 역할 지정과 회수, 계정 삭제 요청 처리(14-5, 14-6, 14-14, 되돌릴 수 없어서 총괄만), 회원과 관리자 현황(14-7 ~ 14-13, 이메일이 보여서 총괄만)
   - `ADMIN` 운영 관리자 : 사진 라벨링(14-1, 14-2) 등 운영에 필요한 조회와 허용된 수정
   - `VIEWER` 조회 관리자 : 개인을 알 수 없는 집계만. 사진, 회원 상세는 403
   - 일반 회원(null)과 위 범위 밖 역할은 403 `{"detail": "이 기능을 쓸 권한이 없어요."}`
   - 역할은 요청마다 DB에서 다시 읽어서, 회수하면 이미 로그인한 기기도 다음 요청부터 403
   - 세 역할 모두 건강정보 원본(설문, 검진, 예측)은 보지 않음
+- 14장 API를 부르면 403까지 모두 접속기록에 남음 (14-13). 변경과 삭제는 기록을 못 남기면 실행하지 않고 503
 - 어떤 사진 : **팀 테스트 계정**(이메일이 `@example.com`으로 끝남, 대소문자 무관, `scripts/export_feedback.py`와 같은 기준)의 식단 중 분석이 끝난 것(`COMPLETED`, `FAILED`)만. 12/17 결정 : 가입 동의 문구가 설문과 검진까지라 실제 회원 식단 사진은 동의 범위 밖. 가입 동의 개편 뒤 실제 회원 사진을 넣을지 다시 정함
 - 응답에 회원 id, 닉네임, 이메일은 없음 (사진과 식단 id만). 사진 주소는 10-3과 같은 10분 서명 URL
 - 분류 음식이 아닌 것도 쌓이게 정답은 이름 글자로 받음. 이름이 분류 음식 `model_label`과 같으면 서버가 그 `food_id`도 같이 저장 (화면이 따로 보내지 않음, 이름과 음식이 어긋나지 않게). 검색용 음식(`model_label` null)은 이름이 같아도 연결하지 않음
@@ -2239,12 +2240,17 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 어드민 메인(`/admin`) 숫자 카드. 개수만이라 세 역할(`SUPER_ADMIN`, `ADMIN`, `VIEWER`) 모두 볼 수 있음 (조회 관리자 = 개인을 알 수 없는 집계). 일반 회원은 403
 
 ```json
-{ "unlabeled_meals": 12, "mismatch_meals": 3, "labeled_meals": 40, "food_candidates": 5, "candidates_without_nutrition": 2, "deletion_requests": 1 }
+{ "unlabeled_meals": 12, "mismatch_meals": 3, "labeled_meals": 40, "food_candidates": 5, "candidates_without_nutrition": 2, "deletion_requests": 1,
+  "member_count": 120, "joined_today_count": 3,
+  "mail_check_count": 0, "manager_counts": { "SUPER_ADMIN": 1, "ADMIN": 2, "VIEWER": 1 } }
 ```
 - `unlabeled_meals`, `labeled_meals` : 14-1과 같은 대상(팀 테스트 계정의 분석 끝난 식단)에서 라벨 없는 것, 있는 것
 - `mismatch_meals` : 라벨 없는 것 중 사용자가 고른 음식이 모델 1위와 다른 것 (14-1 `mismatch`와 같은 기준, 먼저 볼 사진)
 - `food_candidates`, `candidates_without_nutrition` : 14-3 목록의 개수와 그중 영양 정보가 없는 것
 - `deletion_requests` : 14-5에서 아직 안 끝난 요청 수 (12/22)
+- `member_count` : 활성 일반 회원 수. 관리자와 팀 테스트 계정(`@example.com`)은 뺌. 삭제를 접수만 한 회원은 셈 (14-7 기본 목록과 같은 대상)
+- `joined_today_count` : 그중 한국 시간 오늘 가입한 회원. 가입한 날 탈퇴하거나 관리자가 되면 줄어듦
+- `mail_check_count`, `manager_counts` : **총괄에게만 줌** (다른 역할은 칸 자체가 없음). `mail_check_count`는 14-5의 `MAIL_CHECK` 수이고 `deletion_requests`에 이미 들어 있어서 더하지 않음. `manager_counts`는 활성 관리자의 역할별 인원
 
 ### 14-1. 라벨링할 사진 목록 `GET /api/v1/admin/meals?labeled=unlabeled&before_id=` → 200 / 403
 
@@ -2320,8 +2326,8 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
   {"id": 3, "user_id": 41, "masked_email": "ab***@gmail.com", "status": "REQUESTED", "requested_at": "2026-12-22T10:00:00+09:00", "erased_at": null}
 ]}
 ```
-- `status` : `REQUESTED`(아직 처리 안 함) / `INCOMPLETE`(DB는 지웠는데 사진 삭제나 완료 메일이 남음, 14-6을 다시 부르면 이어서 함) / `MAIL_CHECK`(메일을 보내기 시작했는데 끝났다는 기록이 없음, 다시 보내지 않고 사람이 확인, operations.md 1-4) / `DONE`(완료 메일까지 보냄)
-- `masked_email` : 요청한 사람과 맞춰 볼 때 쓰는 앞 두 글자와 도메인. 지운 뒤에는 null
+- `status` : `REQUESTED`(아직 처리 안 함) / `INCOMPLETE`(DB는 지웠는데 사진 삭제나 완료 메일이 남음, 14-6을 다시 부르면 이어서 함) / `MAIL_CHECK`(메일을 보내기 시작했는데 끝났다는 기록이 없음, 다시 보내지 않고 사람이 확인해 14-14로 끝냄, operations.md 1-4) / `DONE`(완료 메일까지 보냄)
+- `masked_email` : 요청한 사람과 맞춰 볼 때 쓰는 앞 두 글자와 도메인. 지운 뒤에는 null, `MAIL_CHECK`만 보낸편지함을 찾을 수 있게 완료 메일을 받을 주소를 같은 모양으로 줌
 
 ### 14-6. 계정 삭제 처리 `POST /api/v1/admin/deletion-requests/{id}/process` → 200 / 403 / 404 / 409 / 503
 
@@ -2333,16 +2339,154 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 3. 1번의 지우기를 한 번 더 한 뒤(저장하는 API가 탈퇴 확인을 빠뜨렸을 때를 대비) 가입했던 이메일로 완료 메일 (지운 날짜, 지운 것, 남는 것). 주소는 1번에서 `notify_email`에 옮겨 두고 메일을 보내면 비움
 - 2번이나 3번이 실패하면 503이고 `INCOMPLETE`로 남음. 다시 부르면 남은 것부터 함 (사진이 남아 있으면 메일은 안 보냄, 사진을 다 지웠으면 다시 지우지 않음). 운영에서 `SMTP_USER`가 비어 있어도 완료로 적지 않고 같은 503
 - 동시에 눌러도 한 요청만 처리함(`processing_started_at` 조건부 갱신, 10분 지나면 다시 누를 수 있음). 처리 중이면 409 `"지금 처리하고 있어요. 잠시 뒤 목록을 다시 확인해 주세요."`
-- `MAIL_CHECK`면 409 `"완료 메일이 갔는지 알 수 없어요. 운영 문서대로 보낸편지함을 확인해 주세요."`. 메일 서버가 받은 뒤 답만 잃은 경우까지는 구분하지 못해, 드물게 같은 완료 메일이 두 번 갈 수 있음
+- `MAIL_CHECK`면 409 `"완료 메일이 갔는지 알 수 없어요. 보낸편지함을 확인한 뒤 결과를 골라 주세요."` (14-14로 끝냄). 메일 서버가 받은 뒤 답만 잃은 경우까지는 구분하지 못해, 드물게 같은 완료 메일이 두 번 갈 수 있음
 - 저장하는 API(프로필 2-5, 동의 2-6, 설문 3-1, 검진 4-1과 4-4, 다시 계산 5-5, 기록 6장, 초대와 수락 8-2, 8-4, 혼자 하는 챌린지 8-7, 식단 사진 10-1, 추천 11장과 피드백 11-9, 알림 설정 12-2, 푸시 구독 12-5)와 챗봇 답 저장은 `users` 행을 먼저 잠그고 탈퇴 여부를 다시 확인함 (탈퇴했으면 401, 추천 만들기는 404, 챗봇은 저장 안 함). 함께하는 챌린지 만들기는 짝꿍이 끝나서 409, 참여와 체크는 나간 뒤라 404. 혼자 하던 챌린지의 체크는 위 1번처럼 남는 기록이라 따로 확인하지 않음
 - 이미 끝난 요청 409 `"이미 처리한 요청이에요."`, 관리자 역할이 있는 계정 409 `"관리자 계정이에요. 역할을 회수한 뒤에 지울 수 있어요."`, 없는 요청 404 `"삭제 요청을 찾을 수 없어요."`
 
-### 14-7. 나중에 (이번 범위 밖)
+### 14-7. 회원 목록 `GET /api/v1/admin/members?kind=MEMBER&joined_from=&joined_to=&cursor=` → 200 / 403 / 422
 
-- 이메일 초대와 수락(24시간 일회용 링크), 관리자 관리 화면, 총괄 이전, 역할 변경 이력 (12/17 권한 개편안). 지금은 메일 발송과 가입 이메일 인증이 없어서 역할을 DB에서 직접 지정
+총괄만, 조회만 (12/22). 활성 일반 회원을 최근 가입순으로 20개. 탈퇴한 계정과 관리자는 나오지 않음. 14-7 ~ 14-13 응답은 `Cache-Control: no-store`
+
+- `kind` : `MEMBER`(기본, 일반 회원) / `TEST`(팀 테스트 계정, 14장 사진과 같은 기준)
+- `joined_from`, `joined_to` : 가입한 한국 날짜 `YYYY-MM-DD`, 양 끝 포함. 시작이 끝보다 늦으면 422
+- `cursor` : 앞 응답의 `next_cursor` (마지막 회원 번호). 없는 번호면 422
+
+```json
+{
+  "items": [
+    {"id": 41, "nickname": "걷는 하루", "email": "member41@example.org", "kind": "MEMBER",
+     "created_at": "2026-12-20T09:10:00+09:00", "last_login": null, "status": "ACTIVE"}
+  ],
+  "next_cursor": 41
+}
+```
+- `email` : 문의한 사람을 찾아야 해서 가리지 않음 (12/22 결정)
+- `last_login` : 마지막 로그인. 로그인이 유지되면 바뀌지 않아서 최근 이용 시각이 아님. 없으면 null
+- `status` : `ACTIVE` / `DELETION_REQUESTED`(삭제를 접수했고 아직 지우기 전)
+
+### 14-8. 회원 검색 `POST /api/v1/admin/members/search` → 200 / 403 / 422
+
+총괄만. 읽기만 하지만 검색어가 주소와 접근 로그에 남지 않게 본문으로 받음. 응답은 14-7과 같음
+
+```json
+{"nickname": "걷는", "kind": "MEMBER", "joined_from": null, "joined_to": null, "cursor": null}
+```
+- `member_id`(정확히 일치)와 `nickname`(부분 일치, 앞뒤 공백을 빼고 1~50자) 중 **하나만**. 둘 다 있거나 없으면 422. `%`, `_`도 글자 그대로 찾음
+- 나머지 조건은 14-7과 같음
+
+### 14-9. 회원 상세 `GET /api/v1/admin/members/{member_id}` → 200 / 403 / 404
+
+총괄만. 14-7 한 줄에 아래 칸을 더한 것
+
+```json
+{"notifications_enabled": true, "has_push_subscription": false, "deletion_request_id": null, "role_version": 0}
+```
+- `notifications_enabled` : 알림 종류(12-0) 중 하나라도 켜짐. 저장한 설정이 없는 종류는 기본값(켜짐)으로 봄
+- `has_push_subscription` : 푸시를 받을 기기가 등록돼 있음 (실제로 받았다는 뜻은 아님)
+- `deletion_request_id` : 14-5의 `id`. 요청이 없으면 null
+- `role_version` : 역할이 바뀔 때마다 1씩 오르는 수. 14-11에 그대로 보냄
+- 탈퇴, 비활성, 관리자, 없는 번호는 모두 같은 404 `"계정을 찾을 수 없어요."`
+- 생년월일, 성별, 지역, 건강정보, 동의, 대화, 짝꿍, 푸시 주소는 주지 않음
+
+### 14-10. 관리자 목록 `GET /api/v1/admin/managers?role=&cursor=` → 200 / 403 / 422
+
+총괄만, 조회만. 활성 관리자를 회원 번호 큰 순으로 20개. `role`을 주면 그 역할만
+
+```json
+{
+  "items": [
+    {"id": 4, "nickname": "사진 담당", "email": "manager4@example.org", "admin_role": "ADMIN",
+     "last_login": "2026-12-21T18:20:00+09:00", "role_assigned_at": null, "role_version": 0, "deletion_request_id": null}
+  ],
+  "next_cursor": null,
+  "manager_counts": {"SUPER_ADMIN": 1, "ADMIN": 2, "VIEWER": 1},
+  "inactive_manager_count": 0
+}
+```
+- `role_assigned_at` : 지금 역할을 준 이력(14-12)의 시각. 이력이 없으면(12/22 전에 운영 DB에서 지정) null (가입일이나 수정일로 대신하지 않음)
+- `deletion_request_id` : 삭제를 접수한 관리자면 14-5의 `id`. 이때는 회수만 할 수 있음
+- `manager_counts` : `role`과 상관없이 전체 활성 관리자 기준
+- `inactive_manager_count` : 막힌 계정에 역할이 남은 수. 0이 아니거나 총괄이 1명이 아니면 화면이 확인하라고 알림 (operations.md 2장)
+
+### 14-11. 관리자 지정, 변경, 회수 `PATCH /api/v1/admin/members/{member_id}/admin-role` → 200 / 403 / 404 / 409 / 422 / 429
+
+총괄만 (12/22). 가입을 마친 회원의 역할만 바꿈. 회수해도 회원 계정과 기록은 그대로
+
+```json
+{"new_role": "ADMIN", "expected_role": null, "expected_version": 0, "reason_code": "ASSIGN", "current_password": "..."}
+```
+- `new_role` : `ADMIN` / `VIEWER` / null(회수). `SUPER_ADMIN`은 422
+- `expected_role`, `expected_version` : 화면에서 본 역할과 `role_version`. 지금 값과 다르거나 이미 `new_role`이면 409 `ROLE_CONFLICT`
+- `reason_code` : 지정 `ASSIGN`, 운영과 조회 사이 변경 `DUTY_CHANGE`, 회수 `REVOKE` 또는 `DELETION_REQUEST`(계정 삭제 준비). 바꾸는 내용과 안 맞으면 422
+- `current_password` : 로그인한 **총괄 본인**의 비밀번호. 이 요청에만 쓰고 로그, 이력, 응답에 남기지 않음. 14장의 422 응답은 보낸 값(`input`)을 돌려주지 않음
+
+응답 : `{"target_id": 41, "admin_role": "ADMIN", "role_version": 1, "changed_at": "2026-12-22T15:00:00+09:00", "event_id": 7}`
+
+- 역할과 이력은 한 트랜잭션에서 같이 저장하고, 하나라도 실패하면 둘 다 되돌림. 바뀐 역할은 이미 로그인한 기기도 다음 요청부터 적용
+- 비밀번호가 틀리면 403 `REAUTH_FAILED` (권한이 없는 403에는 `code`가 없음). 5번 틀리면 10분 동안 429 `REAUTH_LOCKED`, `retry_after`는 남은 초. 잠긴 동안에는 세지 않고, 횟수는 로그인(2-2)과 따로
+- 대상이 총괄(본인 포함)이면 409 `PROTECTED_ROLE`, 탈퇴했거나 없는 번호면 404
+- 삭제를 접수한 회원은 지정과 변경이 409 `DELETION_PENDING`, 회수만 됨. 삭제 접수(2-9)도 같은 `users` 행을 잠가서 순서가 정해짐 : 접수가 먼저면 지정이 막히고, 지정이 먼저면 회수할 때까지 14-6이 409
+- 화면은 응답을 못 받으면(시간 초과, 5xx) 다시 보내지 않고 목록과 이력을 먼저 확인하게 함
+
+### 14-12. 관리자 역할 변경 이력 `GET /api/v1/admin/manager-role-events?target_id=&actor_id=&changed_from=&changed_to=&cursor=` → 200 / 403 / 422
+
+총괄만. 최근 변경순으로 20개. 날짜는 한국 날짜로 양 끝 포함, `cursor`는 앞 응답의 `next_cursor`
+
+```json
+{
+  "items": [
+    {"id": 7, "actor_id": 1, "target_id": 41, "old_role": null, "new_role": "ADMIN",
+     "reason_code": "ASSIGN", "changed_at": "2026-12-22T15:00:00+09:00"}
+  ],
+  "next_cursor": null
+}
+```
+- 번호만 주고 이름과 이메일은 없음. 고치거나 지우는 API도 없음
+- 지금 화면은 거르기 없이 최근 순으로만 보여 줌
+
+### 14-13. 운영진 접속기록 `GET /api/v1/admin/access-logs?user_id=&date_from=&date_to=&cursor=` → 200 / 403 / 422
+
+총괄만 (12/23). 최신부터 20개. 날짜는 한국 날짜로 양 끝 포함, `cursor`는 앞 응답의 `next_cursor`
+
+```json
+{
+  "items": [
+    {"id": 120, "user_id": 1, "target_id": 41, "action": "GET_MEMBER", "ip": "203.0.113.7",
+     "status_code": 200, "created_at": "2026-12-23T13:00:00+09:00"}
+  ],
+  "next_cursor": null
+}
+```
+- 언제 남나 : 14장 API를 부를 때마다 한 줄. 권한이 없어 403이 된 시도도 남음. 누구인지 모르는 401과, 본문이 JSON이 아니어서 권한 확인 전에 끝난 422는 안 남음
+- `user_id` : 요청한 사람. 일반 회원이 주소를 직접 불러 403이 되면 그 회원의 번호와 IP도 남음
+- `target_id` : 대상 회원 한 명이 정해진 요청만 (14-6, 14-9, 14-11, 14-14). 목록과 검색은 null이라 어떤 회원이 보였는지는 남지 않음
+- `action` : 정해진 이름 15개 (`AdminAction`, `app/models/admin_access_logs.py`)
+- `ip` : nginx가 넣는 `X-Real-IP`. `X-Forwarded-For`는 사용자가 값을 붙일 수 있어 쓰지 않음
+- `status_code` : 응답 상태 코드. null이면 결과를 모름 (처리 중 서버가 꺼졌거나 결과 저장만 실패)
+- 남기지 않는 것 : 이메일, 닉네임, 검색어(회원 번호로 찾은 것도), 건강 수치, 요청과 응답 본문
+- **저장 실패** : 실행하기 전에 기록을 먼저 넣음. 못 넣으면 조회(14-8 포함)는 그대로 보여 주고 서버 오류 로그만 남김. 변경과 삭제(14-2, 14-4, 14-6, 14-11, 14-14)는 아무것도 바꾸지 않고 503
+  - 이유 : 조회까지 막으면 기록 표가 고장 났을 때 문의 대응을 못 함. 변경과 삭제는 누가 했는지 모르게 바뀌면 안 됨. 같은 트랜잭션으로 묶지 않은 것은 14-6이 DB, 사진, 메일 순서라 DB를 지울 때 최종 결과를 알 수 없고, 되돌려지면 시도한 기록도 같이 사라져서임
+- 이 목록을 본 것도 남음. 지금 보고 있는 요청은 아직 결과가 없어서 목록에서 빼고, 다음에 열면 보임
+- 고치거나 지우는 API는 없음. 계정을 지워도 남음 (보관은 operations.md 2-3)
+
+### 14-14. 완료 메일 확인 `POST /api/v1/admin/deletion-requests/{id}/mail-check` → 200 / 403 / 404 / 409 / 422 / 503
+
+총괄만 (12/23). 14-5의 `MAIL_CHECK`를 사람이 팀 Gmail 보낸편지함에서 확인한 결과로 끝냄. 운영 DB를 직접 고치지 않게 하려고 만듦
+
+```json
+{"was_sent": true}
+```
+- `true` : 처리 완료(`DONE`)로 바꾸고 `notify_email`을 비움. 메일은 보내지 않음
+- `false` : 14-6을 이어서 불러 완료 메일을 다시 보냄. 응답과 오류도 14-6과 같음 (또 실패하면 503이고 `INCOMPLETE`로 남음)
+- 응답은 14-5의 한 줄과 같은 모양
+- 두 사람이 다르게 골라도 먼저 누른 것만 됨. `MAIL_CHECK`가 아니면 409 `"메일을 확인할 요청이 아니에요. 목록을 다시 확인해 주세요."`, 이미 끝났으면 409 `"이미 처리한 요청이에요."`
+
+### 14-15. 나중에 (이번 범위 밖)
+
+- 이메일 초대와 수락(24시간 일회용 링크), 총괄 이전 화면 (12/17 권한 개편안)
 
 - 라벨 모아 내보내기와 재학습 (여현지, meal-model-evaluation.md 확장 계획). 내보낼 때 동의를 다시 확인
-- 가입자 집계, 목록과 성별, 생년월일 수정 (12/10 가입자 어드민 제안)
+- 회원의 성별, 생년월일 수정 (12/10 가입자 어드민 제안). 집계와 목록은 14-0, 14-7에서 함
 
 ---
 

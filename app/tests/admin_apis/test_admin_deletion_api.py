@@ -23,6 +23,7 @@ from app.dtos.recommendations import FeedbackRequest
 from app.dtos.users import UserUpdateRequest
 from app.main import app
 from app.models.account_deletion_requests import AccountDeletionRequest
+from app.models.admin_access_logs import AdminAccessLog, AdminAction
 from app.models.challenge_checks import ChallengeCheck
 from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
 from app.models.challenges import Challenge, ChallengeStatus
@@ -46,6 +47,7 @@ from app.services.account_deletion import (
     IN_PROGRESS_DETAIL,
     MAIL_CHECK_DETAIL,
     MAIL_FAILED_DETAIL,
+    NOT_MAIL_CHECK_DETAIL,
     PHOTO_FAILED_DETAIL,
     UPLOADING_DETAIL,
 )
@@ -273,6 +275,76 @@ class TestAdminDeletionAPI(TestCase):
         again = await self.client.post(url, headers=admin)
         assert (again.status_code, again.json()["detail"]) == (409, MAIL_CHECK_DETAIL)
         self.mail.assert_awaited_once()
+
+    async def make_mail_check(self, name: str) -> AccountDeletionRequest:
+        target, _ = await self.signup(name)
+        return await AccountDeletionRequest.create(
+            user=target,
+            erased_at=self.now,
+            photos_erased_at=self.now,
+            mail_started_at=self.now,
+            notify_email=f"{name}@mail.test",
+        )
+
+    async def test_person_resolves_mail_check(self) -> None:
+        """갔으면 메일 없이 끝내고, 안 갔으면 원래 주소로 한 번 더 보냄. 두 번 누르면 409."""
+        _, admin = await self.signup("boss", AdminRole.SUPER_ADMIN)
+        sent, unsent = await self.make_mail_check("sent"), await self.make_mail_check("unsent")
+        listed = (await self.client.get(URL, headers=admin)).json()["items"]
+        assert [(row["status"], row["masked_email"]) for row in listed] == [
+            ("MAIL_CHECK", "se***@mail.test"),
+            ("MAIL_CHECK", "un***@mail.test"),
+        ]
+
+        done = await self.client.post(f"{URL}/{sent.id}/mail-check", json={"was_sent": True}, headers=admin)
+        assert (done.status_code, done.json()["status"], done.json()["masked_email"]) == (200, "DONE", None)
+        self.mail.assert_not_awaited()
+
+        again = await self.client.post(f"{URL}/{unsent.id}/mail-check", json={"was_sent": False}, headers=admin)
+        assert (again.status_code, again.json()["status"]) == (200, "DONE")
+        self.mail.assert_awaited_once()
+        assert self.mail.await_args.args[0] == "unsent@mail.test"
+
+        for request in (sent, unsent):
+            await request.refresh_from_db()
+            assert request.notify_email is None and request.notified_at is not None
+            repeated = await self.client.post(f"{URL}/{request.id}/mail-check", json={"was_sent": False}, headers=admin)
+            assert (repeated.status_code, repeated.json()["detail"]) == (409, ALREADY_DONE_DETAIL)
+        self.mail.assert_awaited_once()
+
+    async def test_resend_failure_can_be_finished_by_pressing_again(self) -> None:
+        _, admin = await self.signup("boss", AdminRole.SUPER_ADMIN)
+        request = await self.make_mail_check("target")
+        self.mail.side_effect = MailSendError
+        failed = await self.client.post(f"{URL}/{request.id}/mail-check", json={"was_sent": False}, headers=admin)
+        assert (failed.status_code, failed.json()["detail"]) == (503, MAIL_FAILED_DETAIL)
+        assert (await self.client.get(URL, headers=admin)).json()["items"][0]["status"] == "INCOMPLETE"
+        self.mail.side_effect = None
+        finished = await self.client.post(f"{URL}/{request.id}/process", headers=admin)
+        assert finished.json()["status"] == "DONE"
+
+    async def test_mail_check_is_refused_when_not_needed_or_not_super(self) -> None:
+        _, admin = await self.signup("boss", AdminRole.SUPER_ADMIN)
+        _, operator = await self.signup("operator", AdminRole.ADMIN)
+        target, _ = await self.signup("target")
+        waiting = await AccountDeletionRequest.create(user=target)
+        sending = await self.make_mail_check("sending")
+        await AccountDeletionRequest.filter(id=sending.id).update(processing_started_at=self.now)
+        body = {"was_sent": True}
+        for request in (waiting, sending):  # 아직 안 지운 요청, 지금 보내고 있는 요청
+            refused = await self.client.post(f"{URL}/{request.id}/mail-check", json=body, headers=admin)
+            assert (refused.status_code, refused.json()["detail"]) == (409, NOT_MAIL_CHECK_DETAIL)
+        check = await self.make_mail_check("check")
+        url = f"{URL}/{check.id}/mail-check"
+        assert (await self.client.post(url, json=body, headers=operator)).status_code == 403
+        assert (await self.client.post(url, json={"was_sent": "no"}, headers=admin)).status_code == 422
+        assert (
+            await self.client.post(f"{URL}/{check.id + 1000}/mail-check", json=body, headers=admin)
+        ).status_code == 404
+        await check.refresh_from_db()
+        assert check.notified_at is None and check.notify_email is not None
+        log = await AdminAccessLog.filter(action=AdminAction.RESOLVE_MAIL_CHECK, status_code=403).get()
+        assert log.target_id == check.user_id
 
     async def test_waits_for_photo_being_uploaded(self) -> None:
         target, _ = await self.signup("target")

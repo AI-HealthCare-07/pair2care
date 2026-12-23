@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from ai_worker.chatbot.answer_check import allowed_numbers, forbidden_hits, unknown_numbers
 from ai_worker.chatbot.intent import classify_intent, is_medical
 from ai_worker.chatbot.llm import INTENT_PROMPT
+from ai_worker.chatbot.pipeline import facts_by_tool
 from ai_worker.chatbot.tool_base import ToolContext
 from ai_worker.chatbot.tools.health_criteria import CRITERIA, HealthCriteriaArgs, HealthCriteriaTool
 from app.services.health_log_rules import KST
@@ -35,7 +36,23 @@ async def test_returns_criteria_table(measure: str, name: str, unit: str, count:
 
     assert result.status == "ok"
     assert (result.facts["measure"], result.facts["unit"], len(result.facts["bands"])) == (name, unit, count)
-    assert result.facts["basis"].startswith("질병관리청")
+
+
+@pytest.mark.parametrize(
+    ("measure", "expected"),
+    [
+        ("blood_pressure", "질병관리청 국가건강정보포털, 고혈압 진료지침 분류"),
+        ("fasting_glucose", "질병관리청 국가건강정보포털 당뇨병"),
+        ("hba1c", "질병관리청 국가건강정보포털 당뇨병, 낮은 편은 서울아산병원 정상 범위"),
+    ],
+)
+async def test_source_follows_measure_and_stays_out_of_llm(measure: str, expected: str) -> None:
+    # 혈당 답에도 "고혈압 진료지침 분류"가 붙던 것 (12/23 반복 시험). 항목별 출처는 api.md 5-1과 같게
+    result = await HealthCriteriaTool().run(CTX, HealthCriteriaArgs(measure=measure))  # type: ignore[arg-type]
+
+    assert result.facts["not_counted"] == [f"출처 : {expected}"]  # 서버가 답 끝에 붙임
+    # LLM이 출처를 받으면 "출처는 ...예요"라고도 써서 두 번 나옴 → LLM이 보는 facts에는 없어야 함
+    assert "질병관리청" not in str(facts_by_tool([result]))
 
 
 @pytest.mark.parametrize(
@@ -146,7 +163,6 @@ async def test_visit_advice_matches_result_screen(measure: str) -> None:
     # 빨리 진료를 권하는 말은 "매우 높음" 구간이 있는 혈압에만
     assert ("가능한 빨리 진료를" in facts["visit_advice"]) == (measure == "blood_pressure")
     assert forbidden_hits(facts["visit_advice"], ["health_criteria"], []) == []
-    assert facts["not_counted"] == [f"출처 : {facts['basis']}"]  # 출처는 서버가 붙임
 
 
 def test_tools_package_import_registers_health_criteria() -> None:

@@ -38,6 +38,11 @@ class ErrorCode(StrEnum):
     PAIR_INVITE_DAILY_LIMIT = "PAIR_INVITE_DAILY_LIMIT"  # 8-2 이메일 초대 하루 10번을 다 씀
     # 10-1·10-6 큐 등록 실패 503, meal_id 같이 → 10-4로 FAILED인지 보고 10-6 (이름은 팀 리뷰 후 확정)
     MEAL_QUEUE_FAILED = "MEAL_QUEUE_FAILED"
+    REAUTH_FAILED = "REAUTH_FAILED"  # 14-11 총괄 비밀번호 틀림 403 (권한이 없는 403과 구분)
+    REAUTH_LOCKED = "REAUTH_LOCKED"  # 14-11 5번 틀려 잠김 429, retry_after(초) 같이
+    PROTECTED_ROLE = "PROTECTED_ROLE"  # 14-11 대상이 총괄
+    DELETION_PENDING = "DELETION_PENDING"  # 14-11 삭제를 접수한 회원에게 지정, 변경 (회수는 됨)
+    ROLE_CONFLICT = "ROLE_CONFLICT"  # 14-11 화면에서 본 역할과 지금 역할이 다름 → 다시 불러오기
 
 
 class AppError(Exception):

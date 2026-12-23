@@ -13,7 +13,12 @@ from app.services.prediction.display_text import CHECKUP_ADVICE
 
 Measure = Literal["blood_pressure", "fasting_glucose", "hba1c"]
 
-BASIS: Final = "질병관리청 국가건강정보포털, 고혈압 진료지침 분류"
+# 항목마다 근거가 달라 따로 둠 (api.md 5-1 출처와 같게). 당화혈색소 낮은 편(4.0)은 공식 기준이 없어 병원 정상 범위 하한
+BASIS: Final[dict[str, str]] = {
+    "blood_pressure": "질병관리청 국가건강정보포털, 고혈압 진료지침 분류",
+    "fasting_glucose": "질병관리청 국가건강정보포털 당뇨병",
+    "hba1c": "질병관리청 국가건강정보포털 당뇨병, 낮은 편은 서울아산병원 정상 범위",
+}
 
 # (이름, 단위, [(구간, 범위)]). 범위 글은 검진 화면 문구(frontend/src/prediction/labels.ts)의 구간 이름과 같게
 CRITERIA: Final[dict[str, tuple[str, str, list[tuple[str, str]]]]] = {
@@ -68,7 +73,7 @@ class HealthCriteriaTool:
         "'혈압 높으면 병원 가야 해?', '혈당 높으면 병원 가야 하는 거야?' "
         "내 기록이나 검진 값이 어느 구간인지는 record_review나 risk_explain으로 가요. "
         "measure : blood_pressure 혈압, fasting_glucose 공복혈당, hba1c 당화혈색소. "
-        "돌려주는 값 : bands 구간 이름(band)과 범위(range), unit 단위, basis 출처, note 주의 문장, visit_advice 병원 확인 안내. "
+        "돌려주는 값 : bands 구간 이름(band)과 범위(range), unit 단위, note 주의 문장, visit_advice 병원 확인 안내. "
         "bands에 없는 숫자, 병 이름, 약 얘기는 말하지 않고, 구간은 '~ 범위예요'처럼 말해요. note를 꼭 같이 말해요"
     )
     args_model: ClassVar[type[ToolArgs]] = HealthCriteriaArgs
@@ -81,10 +86,11 @@ class HealthCriteriaTool:
             "measure": name,
             "unit": unit,
             "bands": [{"band": band, "range": range_text} for band, range_text in bands],
-            "basis": BASIS,
             "note": NOTE,
             "visit_advice": f"{VISIT_ADVICE}. {SEVERE_BP_ADVICE}" if args.measure == "blood_pressure" else VISIT_ADVICE,
-            "not_counted": [f"출처 : {BASIS}"],  # LLM이 빼먹지 않게 서버가 답 끝에 붙임
+            "not_counted": [
+                f"출처 : {BASIS[args.measure]}"
+            ],  # 서버가 답 끝에 붙임. LLM에 넘기면 답에도 써서 두 번 나옴
         }
         return ToolResult(self.name, "ok", facts)
 
@@ -94,7 +100,7 @@ class HealthCriteriaTool:
         bands = ", ".join(f"{b['band']} {b['range']}" for b in facts["bands"])
         return (
             f"{facts['measure']} 기준({facts['unit']})은 {bands}예요. "
-            f"{facts['note']}. {facts['visit_advice']}. 출처 : {facts['basis']}"
+            f"{facts['note']}. {facts['visit_advice']}. {facts['not_counted'][0]}"
         )
 
 
