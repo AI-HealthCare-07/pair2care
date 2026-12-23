@@ -1,5 +1,5 @@
 // frontend/src/components/common/AccountDeletionRequest.tsx
-// 마이 계정 카드의 "계정 삭제 요청" (12/22, api.md 2-9). 바로 지우지 않고 팀에 알림만 감. 지우는 건 운영진 (operations.md 1절)
+// 마이 계정 카드와 재동의 화면의 "계정 삭제 요청" (12/22, api.md 2-9). 바로 지우지 않고 팀에 알림만 감. 지우는 건 운영진 (operations.md 1절)
 
 import { useState } from 'react'
 import { ApiError } from '../../api/client'

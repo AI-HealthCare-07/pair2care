@@ -7,13 +7,15 @@ import { useState, type FormEvent } from 'react'
 import { saveReconsent } from '../api/consents'
 import { hasServerDetail } from '../api/client'
 import { agreeAll, hasRequired } from '../auth/terms'
-import { DELETION_CONTACT, TERMS_CHANGES } from '../auth/termsText'
+import { TERMS_CHANGES } from '../auth/termsText'
 import { useAuth } from '../auth/useAuth'
 import { useLogout } from '../auth/useLogout'
 import AuthLayout from '../components/auth/AuthLayout'
 import TermsAgree from '../components/auth/TermsAgree'
+import AccountDeletionRequest from '../components/common/AccountDeletionRequest'
 import Button from '../components/common/Button'
 import { AlertIcon } from '../components/common/UiIcons'
+import '../components/home/home.css' // 계정 삭제 요청 버튼 모양 (마이와 같이 씀)
 
 const TERMS_ID = 'reconsent-terms'
 
@@ -88,9 +90,10 @@ export default function ReconsentPage() {
         }}
       />
       <p className="auth__hint">선택 항목은 전에 켜 두셨어도 다시 골라 주세요. 체크하지 않으면 꺼지고, 마이에서 언제든 바꿀 수 있어요.</p>
-      <p className="auth__hint">
-        동의하지 않고 계정을 지우고 싶으면 <a href={`mailto:${DELETION_CONTACT}`}>{DELETION_CONTACT}</a>으로 가입한 이메일을 알려 주세요.
-      </p>
+      <div>
+        <p className="auth__hint">동의하지 않으면 로그아웃하거나 계정 삭제를 요청할 수 있어요.</p>
+        <AccountDeletionRequest />
+      </div>
     </AuthLayout>
   )
 }

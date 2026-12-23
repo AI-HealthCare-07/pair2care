@@ -39,7 +39,6 @@
 
 /* 재동의 화면의 "달라진 점" */
 .auth__changes { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 20px; font-size: 16px; line-height: 24px; color: var(--color-text); word-break: keep-all; }
-.auth__hint a { color: var(--color-primary); }
 
 /* 서버 오류 안내: color/warn, 가운데 정렬 15px */
 .auth__alert { margin: 0; font-size: 15px; line-height: 22px; color: var(--color-warn); text-align: center; }

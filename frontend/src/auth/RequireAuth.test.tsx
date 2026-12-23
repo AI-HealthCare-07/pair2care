@@ -28,6 +28,7 @@ it('약관이 바뀌었으면 가려던 화면 대신 재동의 화면, 선택 �
   expect(html).toContain('약관이 바뀌었어요')
   expect(html).not.toContain('홈 화면')
   expect(html).not.toContain('checked=""')
+  expect(html).toContain('계정 삭제 요청') // 동의하지 않는 사람은 마이에 못 가서 여기서 (#600 현영 의견)
 })
 
 it('설문 전인 사람도 재동의가 먼저', () => {
