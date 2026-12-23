@@ -458,9 +458,14 @@ Table cheers {
   id bigint [pk, increment]
   from_user_id bigint [not null, ref: > users.id]
   to_user_id bigint [not null, ref: > users.id]
-  challenge_id bigint [null, ref: > challenges.id]
-  message varchar(255) [not null]
+  challenge_id bigint [not null, ref: > challenges.id]
+  message varchar(255) [not null] // API는 50자까지 받음
+  sent_on date [not null] // 보낸 날짜(KST)
   created_at datetime [not null]
+
+  indexes {
+    (challenge_id, from_user_id, sent_on) [unique] // 챌린지마다 하루 1번
+  }
   Note: 'REQ-PAIR-004'
 }
 

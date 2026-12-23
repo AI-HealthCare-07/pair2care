@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 from app.dependencies.security import get_request_user
 from app.dtos.pairs import PairEndRequest, PairInviteRequest, PairInviteTokenRequest
 from app.models.users import User
+from app.services.pair_today import PairTodayService
 from app.services.pairs import PairListStatus, PairService
 
 pair_router = APIRouter(prefix="/pairs", tags=["pairs"])
@@ -102,6 +103,15 @@ async def list_pairs(
 ) -> dict[str, Any]:
     """8-5 내 짝꿍(ACCEPTED, 기본) 또는 내가 보낸 초대(PENDING). 그 밖의 status는 422."""
     return await service.list_pairs(user, pair_status)
+
+
+@pair_router.get("/today")
+async def get_pair_today(
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[PairTodayService, Depends(PairTodayService)],
+) -> dict[str, Any]:
+    """8-5c 홈 짝꿍 카드 (짝꿍, 함께하는 챌린지 하나, 오늘 했는지, 응원)."""
+    return await service.today(user)
 
 
 @pair_router.post("/{pair_id}/end")

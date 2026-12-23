@@ -439,3 +439,23 @@ class ChallengeRepository:
         for user_id, checked_on in rows:
             dates[user_id].append(checked_on)
         return dates
+
+    async def list_running_by_pairs(self, pair_ids: list[int], today: date) -> list[Challenge]:
+        """8-5c 이 짝꿍 관계들의 진행 중(ACTIVE, 종료일 안 지남) 1:1 챌린지. 최근에 만든 것 먼저."""
+        return await (
+            Challenge.filter(pair_id__in=pair_ids, status=ChallengeStatus.ACTIVE)
+            .filter(Q(ends_on__isnull=True) | Q(ends_on__gte=today))
+            .order_by("-created_at", "-id")
+        )
+
+    async def checked_dates_by_member(
+        self, challenge_ids: list[int], week_start: date, week_end: date
+    ) -> dict[tuple[int, int], list[date]]:
+        """8-5c 그 주 [week_start, week_end) 체크를 {(challenge_id, user_id): 날짜들}로 (한 번에 조회)."""
+        rows = await ChallengeCheck.filter(
+            challenge_id__in=challenge_ids, checked_on__gte=week_start, checked_on__lt=week_end
+        ).values_list("challenge_id", "user_id", "checked_on")
+        dates: dict[tuple[int, int], list[date]] = defaultdict(list)
+        for challenge_id, user_id, checked_on in rows:
+            dates[(challenge_id, user_id)].append(checked_on)
+        return dates
