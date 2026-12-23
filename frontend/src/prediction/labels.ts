@@ -240,6 +240,9 @@ export const CHECKUP_PROMPT_TEXT = {
 /** 검진을 저장하고 S-09로 오면 맨 위에 한 줄. 검진 때문에 지수가 새로 계산된 줄 알게 돼서 (6주차 멘토링) */
 export const CHECKUP_SAVED_NOTICE = `검진을 저장했어요. ${INDEX_NAME}는 설문 답으로 계산해서 검진 수치로는 바뀌지 않아요`
 
+/** 검진을 저장하고 왔을 때 안내 줄 아래 카드 (checkup/compareCheckups.ts) */
+export const CHECKUP_COMPARE_TITLE = '지난 검진과 비교'
+
 /** 설문만으로는 알 수 없는 것 (REQ-PRED-002, wireframe.md S-09). 요인 카드 아래 ℹ️ */
 export const SURVEY_LIMIT_NOTICE = `${INDEX_NAME}는 설문 답으로 계산해요. 실제 혈압, 혈당 수치는 설문만으로는 알 수 없어요`
 
