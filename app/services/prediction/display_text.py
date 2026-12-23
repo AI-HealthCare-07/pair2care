@@ -71,6 +71,10 @@ _COMPARE_TEXT: Final = {
     "HIGHER": "실제 나이보다 높게 나왔어요",
     "LOWER": "실제 나이보다 낮게 나왔어요",
 }
+# 지수는 낮음인데 건강 나이는 실제보다 높을 때, 둘이 왜 다른지 (labels.ts LOW_BUT_OLDER_NOTE, #590)
+LOW_BUT_OLDER_NOTE: Final = (
+    f"{INDEX_NAME}는 낮은 편이지만, 같은 나이와 성별의 평균보다는 높아서 건강 나이가 높게 나왔어요"
+)
 
 # 지난번과 비교 첫 줄 (riskTrend.ts CHANGE_TITLE, UP은 12/9 성은 확정: 낮아졌을 때와 같은 모양)
 _CHANGE_TITLE: Final = {
@@ -203,6 +207,14 @@ def health_age_text(health_age: Mapping[str, Any] | None) -> tuple[str, str] | N
     actual_decade = int(health_age["actual_age"]) // 10 * 10
     compare = "SIMILAR" if decade == actual_decade else "HIGHER" if decade > actual_decade else "LOWER"
     return f"{decade}대 수준", _COMPARE_TEXT[compare]
+
+
+def low_but_older_note(level: str, health_age: Mapping[str, Any] | None) -> str | None:
+    """지수가 낮음이고 건강 나이가 실제보다 높을 때만 이유 한 줄 (healthAge.ts isLowButOlder). 아니면 None."""
+    age = health_age_text(health_age)
+    if level != "LOW" or age is None or age[1] != _COMPARE_TEXT["HIGHER"]:
+        return None
+    return LOW_BUT_OLDER_NOTE
 
 
 def change_title(change: str | None) -> str | None:

@@ -1,6 +1,6 @@
 // frontend/src/pages/AdminHomePage.tsx
-// 백오피스 메인 (/admin, api.md 14-0). 할 일 개수 카드와 두 화면 바로가기.
-// 개수만이라 조회 관리자도 봄. 바로가기는 사진을 보는 화면이라 총괄, 운영 관리자에게만 보임 (서버도 403).
+// 백오피스 메인 (/admin, api.md 14-0). 할 일 개수 카드와 화면 바로가기.
+// 개수만이라 조회 관리자도 봄. 바로가기는 사진을 보는 화면이라 총괄, 운영 관리자에게만 보임 (서버도 403). 삭제 요청은 총괄만.
 // 일반 회원은 서버가 403 → 홈으로 (관리자 화면이 있다는 것도 안 알림)
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -47,6 +47,7 @@ export default function AdminHomePage() {
       label: '정답을 안 단 사진',
       note: `그중 모델과 사용자 선택이 다른 사진 ${summary.mismatch_meals}장, 정답 단 사진 ${summary.labeled_meals}장`,
       to: '/admin/meals',
+      canOpen: canLabel,
       action: '라벨 달러 가기',
     },
     {
@@ -57,7 +58,19 @@ export default function AdminHomePage() {
       label: '영양 정보가 없는 음식',
       note: `모델이 모르는 음식 ${summary.food_candidates}개 중`,
       to: '/admin/foods',
+      canOpen: canLabel,
       action: '영양 정보 넣으러 가기',
+    },
+    {
+      id: 'admin-deletions',
+      title: '삭제 요청',
+      value: summary.deletion_requests,
+      unit: '건',
+      label: '처리할 계정 삭제 요청',
+      note: '계정과 건강 기록을 지우고 요청한 사람에게 메일로 알려요',
+      to: '/admin/deletions',
+      canOpen: role === 'SUPER_ADMIN',
+      action: '처리하러 가기',
     },
   ]
 
@@ -87,7 +100,7 @@ export default function AdminHomePage() {
               </p>
               <p className="admin-stat__label">{card.label}</p>
               <p className="admin-stat__note">{card.note}</p>
-              {canLabel && (
+              {card.canOpen && (
                 <Link className="ui-btn ui-btn--primary ui-btn--full" to={card.to}>
                   {card.action}
                 </Link>

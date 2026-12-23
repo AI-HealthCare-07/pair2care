@@ -15,6 +15,7 @@ from app.dtos.notification_settings import (
 from app.models.notification_settings import NotificationSetting, NotificationType
 from app.models.users import User
 from app.repositories.notification_setting_repository import NotificationSettingRepository
+from app.services.active_user import lock_active_user
 from app.services.push import as_time, is_quiet
 
 # 행이 없을 때 (정할 것 27번 + 12/18 결정). 챌린지 리마인더는 매일 19:00
@@ -57,7 +58,8 @@ class NotificationSettingService:
         )
 
     async def update(self, user: User, data: NotificationSettingsUpdateRequest) -> NotificationSettingsUpdateResponse:
-        async with in_transaction():  # 여러 줄과 방해 금지 시간은 다 되거나 다 안 되게 (#531 코드래빗)
+        async with in_transaction() as conn:  # 여러 줄과 방해 금지 시간은 다 되거나 다 안 되게 (#531 코드래빗)
+            await lock_active_user(user.id, conn)
             for item in data.settings:
                 values = item.model_dump(include=item.model_fields_set - {"noti_type"})
                 await self.repository.upsert(user.id, item.noti_type, values)

@@ -26,8 +26,9 @@
 ### 회원·건강 프로필 — 김지연
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
 |---|---|---|---|
-| `users` | 회원 (템플릿 있음, `phone_number` 제거, 실명 대신 닉네임) | email, hashed_password, nickname, gender, birthday, quiet_start·quiet_end(방해 금지 시간, null이면 안 씀), region(날씨·미세먼지용 시·도 17개 중 하나, null이면 안 씀 — api.md 11-7 초안), is_active, admin_role(백오피스 역할 `SUPER_ADMIN`/`ADMIN`/`VIEWER`, 일반 회원은 null, 12/17 `is_admin` 대신. `is_admin`은 안 쓰지만 다음 배포까지 남김), last_login | USER-001~004, NOTI-001 |
+| `users` | 회원 (템플릿 있음, `phone_number` 제거, 실명 대신 닉네임) | email, hashed_password, nickname, gender(가입 때 필수, 계정 삭제 때만 비움), birthday, quiet_start·quiet_end(방해 금지 시간, null이면 안 씀), region(날씨·미세먼지용 시·도 17개 중 하나, null이면 안 씀 — api.md 11-7 초안), is_active, admin_role(백오피스 역할 `SUPER_ADMIN`/`ADMIN`/`VIEWER`, 일반 회원은 null, 12/17 `is_admin` 대신. `is_admin`은 안 쓰지만 다음 배포까지 남김), last_login | USER-001~004, NOTI-001 |
 | `user_consents` | 약관·개인정보·민감정보(필수)·모델 개선 활용(선택) 동의 기록. 동의·철회할 때마다 행을 쌓고, 현재 상태는 종류별 최신 행 | user_id, agreement(TERMS/PRIVACY/SENSITIVE_HEALTH 필수, MODEL_IMPROVEMENT 선택), version, is_agreed, created_at | USER-005 |
+| `account_deletion_requests` | 계정 삭제 요청 (12/22, api.md 2-9, 14-5, 14-6). 한 사람에 한 행, 처리한 뒤에도 기록으로 남음 | user_id(FK, 유니크), erased_at, processed_by_id(FK), processing_started_at, photos_erased_at, mail_started_at, notify_email(완료 메일을 보내면 비움), notified_at, created_at | ADMIN-003 |
 | `health_profiles` | 생활습관 설문 응답. 재설문마다 새 행으로 쌓음 | user_id, kind(ONBOARDING/WEEKLY/EDIT), 신체·가족력·음주·흡연·진단 여부 20문항 (코드는 `survey-mapping.md`), is_pregnant(여성만, 예면 예측 안 함), created_at. 재설문에서 안 묻는 항목은 직전 값 복사(허리둘레는 빈칸), 상위 답이 바뀌면 하위 문항만 다시 물음 | PROF-001, PRED-004 |
 | `checkup_records` | 검진 수치. 집에서 잰 기록과 따로 둠 | user_id, systolic_bp, diastolic_bp, fasting_glucose, waist_cm, triglyceride, hdl_cholesterol, hba1c(선택), checked_on, source(MANUAL/OCR) | PROF-002, PROF-003 |
 
@@ -112,7 +113,7 @@
 | `custom_reminders` | 사용자가 직접 만든 리마인더 (영양제·혈압 재기 등). 약 정보는 저장 안 함, `title`은 짝꿍에게 비공개 | user_id, title, days(쉼표 구분 문자열, API는 배열), remind_at, is_enabled | NOTI-009 |
 | `notifications` | 보낸 알림 기록 (앱 안 알림 목록·읽음 표시) | user_id, noti_type, title, body, link(바로 이동할 화면), is_read, read_at, is_push_sent, created_at(보낸 시각) | NOTI-002, NOTI-004~007 |
 
-> 총 24개 (김지연 15 · 이지희 9, 11/27 `recommendation_feedbacks` 추가, 12/16 `chat_messages` 추가, 12/17 `meal_labels`, `food_candidates` 추가, 김지연은 공통 규칙·합치기 추가). 비동기 작업 상태는 별도 테이블 없이 `meals.status`, `recommendations.status`로 관리하는 안
+> 총 25개 (김지연 16 · 이지희 9, 11/27 `recommendation_feedbacks` 추가, 12/16 `chat_messages` 추가, 12/17 `meal_labels`, `food_candidates` 추가, 12/22 `account_deletion_requests` 추가, 김지연은 공통 규칙·합치기 추가). 비동기 작업 상태는 별도 테이블 없이 `meals.status`, `recommendations.status`로 관리하는 안
 
 ## 3. 관계 한눈에 보기
 

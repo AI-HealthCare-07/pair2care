@@ -6,11 +6,13 @@ from typing import Any, Final
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
+from tortoise.transactions import in_transaction
 
 from app.dtos.checkup_records import CheckupRecordCreateRequest, CheckupRecordUpdateRequest
 from app.models.checkup_records import CheckupRecord
 from app.models.users import User
 from app.repositories.checkup_record_repository import CheckupRecordRepository
+from app.services.active_user import lock_active_user
 from app.services.checkup_rules import CHECKUP_VALUE_FIELDS, check_checkup_values
 from app.services.prediction.service import PredictionService
 
@@ -29,7 +31,9 @@ class CheckupRecordService:
         """4-1. 저장 → 최근 설문으로 다시 예측 (기준표 판정 행이 이 검진으로 생김)."""
         values = data.model_dump()  # source : MANUAL(기본) 또는 화면이 보낸 OCR (4-6)
         check_checkup_values(values, today_kst())
-        record = await self.checkup_repo.create(user.id, values)
+        async with in_transaction() as conn:
+            await lock_active_user(user.id, conn)
+            record = await self.checkup_repo.create(user.id, values)
         return {"checkup_record": serialize(record), **await self.prediction_service.repredict_latest(user)}
 
     async def list_records(self, user: User, limit: int, cursor_id: int | None) -> dict[str, Any]:
@@ -60,7 +64,9 @@ class CheckupRecordService:
         merged = {field: getattr(record, field) for field in ("checked_on", *CHECKUP_VALUE_FIELDS)} | changes
         check_checkup_values(merged, today_kst())
         was_latest = await self.is_latest(user, record.id)
-        record = await self.checkup_repo.update(record, changes)
+        async with in_transaction() as conn:
+            await lock_active_user(user.id, conn)
+            record = await self.checkup_repo.update(record, changes)
 
         if was_latest or await self.is_latest(user, record.id):
             prediction = await self.prediction_service.repredict_latest(user)

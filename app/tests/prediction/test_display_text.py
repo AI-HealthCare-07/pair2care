@@ -19,6 +19,7 @@ from app.services.prediction.display_text import (
     factor_text,
     health_age_text,
     level_message,
+    low_but_older_note,
     not_shown_text,
     shows_checkup_advice,
     years_text,
@@ -117,6 +118,25 @@ def test_years_text(years: float | None, expected: str | None) -> None:
 )
 def test_health_age_text(health_age: dict[str, object] | None, expected: tuple[str, str] | None) -> None:
     assert health_age_text(health_age) == expected
+
+
+def test_low_but_older_note_only_when_low_and_older() -> None:
+    # 화면 카드와 같은 조건, 같은 글 (healthAge.ts isLowButOlder, labels.ts LOW_BUT_OLDER_NOTE, #590)
+    older = {"decade": 50, "actual_age": 45, "out_of_range": None}
+    above = {"decade": None, "actual_age": 62, "out_of_range": "ABOVE"}
+    similar = {"decade": 40, "actual_age": 45, "out_of_range": None}
+    younger = {"decade": 30, "actual_age": 45, "out_of_range": None}
+    note = "관리 지수는 낮은 편이지만, 같은 나이와 성별의 평균보다는 높아서 건강 나이가 높게 나왔어요"
+    assert low_but_older_note("LOW", older) == note
+    assert low_but_older_note("LOW", above) == note
+    for level, health_age in (
+        ("CAUTION", older),
+        ("HIGH", older),
+        ("LOW", similar),
+        ("LOW", younger),
+        ("LOW", None),
+    ):
+        assert low_but_older_note(level, health_age) is None
 
 
 def test_change_title() -> None:

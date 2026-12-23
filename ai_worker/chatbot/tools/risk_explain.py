@@ -34,6 +34,7 @@ from app.services.prediction.display_text import (
     factor_text,
     health_age_text,
     level_message,
+    low_but_older_note,
     not_shown_text,
     shows_checkup_advice,
     years_text,
@@ -171,6 +172,9 @@ def disease_facts(
     age = health_age_text(detail.get("health_age"))
     if age is not None:
         facts["health_age"], facts["health_age_compare"] = age
+    note = low_but_older_note(level, detail.get("health_age"))
+    if note is not None:  # "낮음인데 왜 50대야?"에 답할 이유 (화면 카드와 같은 글, 12/22)
+        facts["health_age_note"] = note
 
     factors = [line for line, _ in _factor_rows(disease, detail)]
     if factors:
@@ -199,6 +203,16 @@ def disease_facts(
     if shows_checkup_advice(disease, checkup_level, level, bands):
         facts["checkup_advice"] = CHECKUP_ADVICE
     return facts
+
+
+def _health_age_lines(item: dict[str, Any]) -> list[str]:
+    """대체 답변의 건강 나이 줄. 지수는 낮음인데 건강 나이가 높으면 이유 한 줄도 (health_age_note)."""
+    if not item.get("health_age"):
+        return []
+    lines = [f"건강 나이는 {item['health_age']}이고, {item['health_age_compare']}."]
+    if item.get("health_age_note"):
+        lines.append(f"{item['health_age_note']}.")
+    return lines
 
 
 def _managed_checkup(latest: dict[str, Any], disease: str) -> list[str]:
@@ -329,8 +343,7 @@ class RiskExplainTool:
             if change_text:  # "지난번보다 올랐어?"에 대체 답변이 나가도 오르내림은 답하게 (12/14 운영 확인)
                 lines.append(change_text if change_text.endswith(".") else f"{change_text}.")
             # 건강 나이, 요인도 description이 약속한 질문이라 대체 답변에 같이 (12/14, 화면 카드와 같은 글)
-            if item.get("health_age"):
-                lines.append(f"건강 나이는 {item['health_age']}이고, {item['health_age_compare']}.")
+            lines += _health_age_lines(item)
             for position, factor in enumerate(item.get("factors", [])):
                 years = factor.get("years")
                 lines.append(f"{factor['text']} (건강 나이 {years})." if years else f"{factor['text']}.")

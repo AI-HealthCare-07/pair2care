@@ -259,5 +259,6 @@ class TestAdminMealAPI(TestCase):
             "labeled_meals": 1,
             "food_candidates": 1,
             "candidates_without_nutrition": 1,
+            "deletion_requests": 0,
         }
         assert normal.status_code == status.HTTP_403_FORBIDDEN
