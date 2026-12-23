@@ -5,13 +5,21 @@
 
 ## 1. 삭제 요청 처리
 
-탈퇴 기능은 구현하지 않고, 사용자가 삭제를 요청하면 운영 DB에서 직접 지움 (12/15 멘토링). 지우는 범위는 api.md 2-8 "탈퇴"의 처리 순서를 그대로 따름.
+사용자가 바로 탈퇴하는 기능은 구현하지 않고(12/15 멘토링), 마이 화면에서 요청을 받아 **총괄 관리자가 백오피스 > 삭제 요청에서 처리함** (12/22, api.md 14-6). 버튼을 누르면 1-2의 DB, 1-3의 사진, 1-4의 완료 메일까지 순서대로 됨. 지우는 범위는 api.md 2-8 "탈퇴"와 약관을 그대로 따름.
+
+- 화면에 "덜 끝남"이 뜨면 사진 삭제나 메일이 실패한 것. 다시 누르면 남은 것부터 이어서 함
+- 관리자 계정은 2절대로 역할을 회수한 뒤에 처리함
+- 사용자가 마음을 바꾸면 처리하기 **전에** 요청만 지움 (취소 버튼은 아직 없음) : `DELETE FROM account_deletion_requests WHERE user_id = {user_id} AND erased_at IS NULL;`
+- 메일로 직접 요청이 오면 본인에게 마이 화면의 "계정 삭제 요청"을 눌러 달라고 안내함. 로그인할 수 없는 사람이면 아래 순서대로 직접 지움
+- 아래 1-2와 1-3은 화면이 하는 일의 기준이자, 화면을 쓸 수 없을 때 직접 하는 순서임
 
 ### 1-1. 받기 (담당 : 김지연)
 
 - 삭제 요청은 메일 발송에 쓰는 팀 Gmail(`pairncare@gmail.com`)로 받음. 약관과 처리방침의 안내 문구도 이 주소 (`frontend/src/auth/termsText.ts`의 `DELETION_CONTACT`, 바꾸면 두 곳 같이)
+- 마이 화면의 "계정 삭제 요청"을 누르면 백오피스 목록에 쌓이고, 같은 Gmail로 `user_id`가 적힌 메일이 옴 (api.md 2-9). 로그인한 사람만 보낼 수 있음
+- 끝난 뒤 알릴 이메일은 1-2의 4번(계정 가리기) **전에** 확인해 둠. 가린 뒤에는 `users`에서 찾을 수 없음
 - 요청한 사람이 가입한 이메일로 `users.id`를 찾음. 이메일, 이름 같은 개인정보는 이 문서와 로그, 디스코드에 남기지 않고 `user_id`로만 부름
-- 짝꿍(`pairs`)과 같이 하는 챌린지(`challenges`, `challenge_participants`)가 있는지 먼저 봄. 있으면 2-8의 1번처럼 짝꿍은 `ENDED`, 챌린지는 상대가 계속할 수 있게 정리한 뒤 2번으로 넘어감
+- 짝꿍(`pairs`)과 같이 하는 챌린지(`challenges`, `challenge_participants`)가 있는지 먼저 봄. 있으면 2-8의 1번처럼 짝꿍과 수락 전 초대(보낸 것, `invitee_user_id`가 이 사람인 받은 것)는 `ENDED`, 챌린지는 상대가 계속할 수 있게 정리한 뒤 2번으로 넘어감
 
 ### 1-2. DB (담당 : 김지연)
 
@@ -20,15 +28,21 @@
 | 순서 | 할 일 | 표 |
 |---|---|---|
 | 0 | `users` 행 잠그기 | `SELECT ... FROM users WHERE id = {user_id} FOR UPDATE` (api.md 2-8과 같음, 지우는 사이에 올라온 식단 기록이 남지 않게) |
-| 1 | 건강 정보 지우기 | `health_profiles`, `checkup_records`, `risk_predictions`, `health_logs`, `meals`, `recommendations`, `recommendation_feedbacks`, `chat_messages`(#447 머지 뒤) |
-| 2 | 동의 기록과 알림 정보 지우기 | `user_consents`, `push_subscriptions`(알림 받을 브라우저, 약관 문구와 같게), `notification_settings` (#526 리뷰) |
-| 3 | 계정 가리기 | `users` : `is_active = false`, 이메일을 `deleted_{user_id}@invalid`, 닉네임을 "탈퇴한 사용자"로, 비밀번호 해시를 어떤 비밀번호로도 맞지 않는 값(`!`)으로, 생일을 `1900-01-01`로, 지역과 방해 금지 시간 비우기. 성별은 그대로 둠 |
-| 4 | 그대로 둠 | `llm_usage_logs`(비용 집계용, 질문 내용 없음), 상대에게 남는 `challenge_checks` |
+| 1 | 연결만 끊기 (`meals`를 지우기 전에) | `llm_usage_logs` : `user_id`가 이 사람이거나 `meal_id`가 이 사람 식단인 행의 `user_id`, `recommendation_id`, `meal_id`를 비움 (사용량과 비용은 집계용으로 남김) |
+| 2 | 건강 정보 지우기 | `health_profiles`, `checkup_records`, `risk_predictions`, `health_logs`, `meals`, `recommendations`, `recommendation_feedbacks`, `chat_messages`(#447 머지 뒤) |
+| 3 | 동의 기록과 알림 정보 지우기 | `user_consents`, `push_subscriptions`(알림 받을 브라우저, 약관 문구와 같게), `notification_settings` (#526 리뷰) |
+| 4 | 삭제 요청에 적고 계정 가리기 | 먼저 아래 "삭제 요청 행"의 첫 문장을 실행한 뒤 `users` : `is_active = false`, 이메일을 `deleted_{user_id}@invalid`, 닉네임을 "탈퇴한 사용자"로, 비밀번호 해시를 어떤 비밀번호로도 맞지 않는 값(`!`)으로, 생일을 `1900-01-01`로, 성별, 지역, 방해 금지 시간 비우기 |
+| 5 | 그대로 둠 | 상대에게 남는 `challenge_checks` |
 
-- 0번부터 3번은 한 트랜잭션으로 함. 1-3은 `user_id`만으로 사진을 찾으니 `user_id`만 적어 둠
+- 0번부터 4번은 한 트랜잭션으로 함. 1-3은 `user_id`만으로 사진을 찾으니 `user_id`만 적어 둠
+- **삭제 요청 행** : `account_deletion_requests`에 이 사람의 요청이 있으면 끝낸 단계마다 적음. 안 적으면 백오피스에 "처리 전"으로 남고, 나중에 버튼을 누르면 가려진 주소로 메일을 보내려 함. 요청이 없으면 아래 문장은 0행이라 그대로 넘어가도 됨
+  - 4번에서 계정을 가리기 **전에**, 같은 트랜잭션으로 (가입한 이메일을 옮겨 둠) : `UPDATE account_deletion_requests r JOIN users u ON u.id = r.user_id SET r.notify_email = u.email, r.erased_at = NOW(6) WHERE r.user_id = {user_id} AND r.erased_at IS NULL;`
+  - 1-3에서 사진이 0장인 것을 본 뒤 : `UPDATE account_deletion_requests SET photos_erased_at = NOW(6) WHERE user_id = {user_id};`
+  - 완료를 알린 뒤 : `UPDATE account_deletion_requests SET notified_at = NOW(6), notify_email = NULL WHERE user_id = {user_id};`
+  - 첫 문장까지 했으면 남은 사진과 메일은 화면의 "남은 처리 마치기"로 이어서 해도 됨
 - 계정을 가리면(`is_active = false`) 이미 로그인한 기기도 다음 요청부터 401 (토큰 갱신도 401)
-- `birthday`, `gender`는 NOT NULL이라 비우면 오류가 나고 트랜잭션 전체가 되돌아감. 생일은 정해진 값으로 바꾸고, 성별은 그것만으로 사람을 알아볼 수 없어 그대로 둠
-- [제안] 손으로 SQL을 치는 대신 `scripts/`에 `user_id`를 받는 삭제 스크립트를 두는 쪽이 실수가 적음 (후속)
+- `birthday`는 NOT NULL이라 비우면 오류가 나고 트랜잭션 전체가 되돌아감. 그래서 정해진 값으로 바꿈. 성별은 22번 마이그레이션부터 비울 수 있음 (12/22, 약관 v1.2와 맞춤)
+- 재학습 데이터 : 지운 뒤에 뽑는 파일(`scripts/export_feedback.py`)에는 들어가지 않음. 지우기 전에 뽑아 둔 파일은 `user_id`가 없어 그 사람 것만 골라 뺄 수 없으니, 원래 규칙대로 학습이 끝나면 파일째 바로 지움. 이미 학습한 모델에서는 뺄 수 없음 (동의 철회의 "다음 학습부터 쓰지 않아요"와 같은 원칙, #572 현영 리뷰)
 
 ### 1-3. 식단 사진 (R2) (담당 : 여현지)
 
@@ -46,7 +60,7 @@
    ```
    docker compose exec -T fastapi uv run --no-sync python -c 'from app.services.meal_storage import delete_user; delete_user(사용자번호)'
    ```
-3. 1번을 다시 실행해서 0인지 확인. 0이 아니거나 오류가 나면 2번부터 다시 함 (여러 번 실행해도 괜찮음)
+3. 1번을 다시 실행해서 0인지 확인. 0이 아니거나 오류가 나면 2번부터 다시 함 (여러 번 실행해도 괜찮음). 0이면 1-2 "삭제 요청 행"의 사진 문장을 실행
 4. 라벨용 사본이 있으면 그 사람 것을 모두 지움 (아래)
 
 #### 동의만 철회했을 때
@@ -63,7 +77,10 @@ R2의 원본은 **지우지 않음**. 사용자가 자기 식단 기록에서 �
 
 ### 1-4. 끝난 뒤
 
-- 요청한 사람에게 지운 날짜와 범위를 알림
+- 요청한 사람에게 지운 날짜와 범위를 알림 (화면으로 처리하면 완료 메일이 자동으로 감, 직접 알렸으면 1-2 "삭제 요청 행"의 마지막 문장을 실행)
+- 화면에 "메일 확인 필요"가 뜨면 메일을 보내는 도중 서버나 DB에 문제가 생긴 것. 팀 Gmail 보낸편지함에서 "계정 삭제를 마쳤어요" 메일을 그 시각으로 찾아봄. 받는 주소는 `account_deletion_requests.notify_email`에 있음
+  - 갔으면 : `UPDATE account_deletion_requests SET notified_at = NOW(6), notify_email = NULL WHERE id = {요청 id};`
+  - 안 갔으면 : `UPDATE account_deletion_requests SET mail_started_at = NULL WHERE id = {요청 id};` 뒤에 화면에서 다시 누름
 - 처리한 날짜와 `user_id`만 팀 노션에 남김 (개인정보는 남기지 않음)
 - 백업에 남은 데이터의 보관 기간은 개인정보 처리방침과 같이 정함 → 정할 것 26번
 

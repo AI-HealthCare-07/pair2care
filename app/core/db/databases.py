@@ -7,6 +7,7 @@ from app.core import config
 TORTOISE_APP_MODELS = [
     "aerich.models",
     "app.models.users",
+    "app.models.account_deletion_requests",
     "app.models.user_consents",
     "app.models.health_profiles",
     "app.models.checkup_records",

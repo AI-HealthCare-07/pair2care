@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta
 
 from redis.asyncio import Redis
 from tortoise import Tortoise
+from tortoise.transactions import in_transaction
 
 from ai_worker.chatbot.llm import MODEL, AnthropicChat, ChatLLM, Usage
 from ai_worker.chatbot.pipeline import ChatAnswer, answer_question, usages_of
@@ -19,7 +20,9 @@ from ai_worker.tasks.guardrails import format_guardrail_log
 from app.core.db.databases import TORTOISE_ORM
 from app.models.chat_messages import ChatMessage
 from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
+from app.services.active_user import is_active_locked
 from app.services.chat import CHAT_TTL_SEC, KEEP_DAYS, answer_key, cleared_key, daily_count_key, question_key
+from app.services.llm_usage import save_usage_log
 from shared.tasks import KST, TaskMessage
 
 
@@ -114,16 +117,20 @@ async def _save_message(task: TaskMessage, question: str, result: ChatAnswer) ->
     if result.hold_reason in NOT_SAVED_HOLDS:
         await ChatMessage.filter(task_id=task.task_id).delete()
         return
-    await ChatMessage.update_or_create(
-        task_id=task.task_id,
-        defaults={
-            "user_id": task.user_id,
-            # 짝 없는 서로게이트(\ud800)는 DB 드라이버가 인코딩 못 해 저장에서 터짐 → ?로 바꿔 저장 (CodeRabbit #447)
-            "question": question.encode("utf-8", "replace").decode("utf-8"),
-            "answer": result.answer.encode("utf-8", "replace").decode("utf-8"),
-            "hold_reason": result.hold_reason,
-        },
-    )
+    async with in_transaction(ChatMessage._meta.default_connection) as conn:
+        if not await is_active_locked(task.user_id, conn):
+            return  # 답을 만드는 사이 계정이 지워짐 (api.md 14-6)
+        await ChatMessage.update_or_create(
+            using_db=conn,
+            task_id=task.task_id,
+            defaults={
+                "user_id": task.user_id,
+                # 짝 없는 서로게이트(\ud800)는 DB 드라이버가 인코딩 못 해 저장에서 터짐 → ?로 바꿔 저장 (CodeRabbit #447)
+                "question": question.encode("utf-8", "replace").decode("utf-8"),
+                "answer": result.answer.encode("utf-8", "replace").decode("utf-8"),
+                "hold_reason": result.hold_reason,
+            },
+        )
 
 
 def _log(task: TaskMessage, result: ChatAnswer) -> None:
@@ -141,8 +148,8 @@ async def _save_usage(task: TaskMessage, usages: list[Usage], *, is_success: boo
     if skip_usage_logs():  # 모킹 중엔 비용 집계에 안 섞이게 (llm_mock)
         return
     for usage in usages:
-        await LlmUsageLog.create(
-            user_id=task.user_id,
+        await save_usage_log(
+            task.user_id,
             feature=LlmFeature.CHATBOT_ANSWER,
             model=MODEL,
             input_tokens=usage.input_tokens,

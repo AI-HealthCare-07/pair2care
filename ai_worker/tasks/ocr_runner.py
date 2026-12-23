@@ -20,6 +20,7 @@ from ai_worker.ocr.pipeline import OcrResult, read_checkup
 from app.core.db.databases import TORTOISE_ORM
 from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
 from app.services.checkup_ocr import OCR_TTL_SEC, daily_count_key, image_key, result_key
+from app.services.llm_usage import save_usage_log
 from shared.tasks import KST, TaskMessage
 
 
@@ -85,8 +86,8 @@ async def _save_usage(task: TaskMessage, result: OcrResult) -> None:
     if LlmUsageLog._meta.default_connection is None:
         await Tortoise.init(config=TORTOISE_ORM)
     for usage in result.usages:
-        await LlmUsageLog.create(
-            user_id=task.user_id,
+        await save_usage_log(
+            task.user_id,
             feature=LlmFeature.CHECKUP_OCR,
             model=MODEL,
             input_tokens=usage.get("input_tokens", 0),
