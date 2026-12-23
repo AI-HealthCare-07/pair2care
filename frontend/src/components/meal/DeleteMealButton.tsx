@@ -7,7 +7,14 @@ import { MealApiError } from '../../api/meals'
 import { mealsApi } from '../../api/mealsApi'
 import { useConfirm } from '../common/useConfirm'
 
-export default function DeleteMealButton({ mealId, disabled = false }: { mealId: number; disabled?: boolean }) {
+type Props = {
+  mealId: number
+  /** 지운 뒤 갈 목록. 그 식단의 날짜 목록 (mealListPath) */
+  listPath: string
+  disabled?: boolean
+}
+
+export default function DeleteMealButton({ mealId, listPath, disabled = false }: Props) {
   const navigate = useNavigate()
   const [ask, confirmDialog] = useConfirm()
   const [busy, setBusy] = useState(false)
@@ -27,7 +34,7 @@ export default function DeleteMealButton({ mealId, disabled = false }: { mealId:
         return
       }
     }
-    navigate('/records/meals', { replace: true })
+    navigate(listPath, { replace: true })
   }
 
   return (

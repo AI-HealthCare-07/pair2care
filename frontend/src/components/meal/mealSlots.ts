@@ -61,12 +61,6 @@ export function todayKst(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date())
 }
 
-/** '2026-11-19' → '11월 19일' */
-export function formatMonthDay(date: string): string {
-  const [, m, d] = date.split('-')
-  return `${Number(m)}월 ${Number(d)}일`
-}
-
 /**
  * S-23(영양 결과, /records/meals/:id/result)이 아직 없음 → false인 동안은 결과 화면 대신
  * 목록·고르기 화면으로 보냄 (404 방지). S-23 PR에서 true로 바꾸면 결과 화면으로 이동.
