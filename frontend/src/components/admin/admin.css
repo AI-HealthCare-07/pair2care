@@ -151,9 +151,11 @@
   font-size: 14px;
 }
 
-/* 사진 라벨링의 빠르게 고르기 */
-.admin-card__body .admin-chip.ui-chip {
-  height: 32px;
+/* 사진 라벨링의 빠르게 고르기 : 폰에서는 붙어 있는 이름을 잘못 누르지 않게 36px 그대로 (#609 현지) */
+@media (min-width: 900px) {
+  .admin-card__body .admin-chip.ui-chip {
+    height: 32px;
+  }
 }
 
 .admin-page__more {
