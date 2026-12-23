@@ -10,6 +10,7 @@
 //    ② ?template=<id> : 고른 습관 한 줄 + 이름, 횟수, 날짜, 누구와. S-13 목록에서 습관을 누르면 바로 ②
 //    ?partner는 ①에서 ②로 넘어갈 때도 그대로 넘김. 없는 습관 id면 ①로 돌려보냄. 목록을 못 불러오면 다시 시도
 //  - 화면 개선안 M06 (12/15) : 시작 버튼 바로 위에 무엇을, 기간, 주 몇 회 + 누구와 한 줄 요약
+//  - 물 마시기 (12/23) : 설문 몸무게로 하루 잔 수를 채워 두고 -/+로 바꿈. 짝꿍과 함께면 잔 수를 숨기고 이름은 "물 마시기"
 //  - 보내기 전엔 습관 선택, 제목 길이, 날짜 순서만 막고 나머지는 서버 400 문구를 그대로 보여 줌
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -27,12 +28,16 @@ import {
   MAX_TIMES_PER_WEEK,
   MIN_TIMES_PER_WEEK,
   clampTimesPerWeek,
+  defaultTitle,
   formErrors,
   formSummary,
   toCreateRequest,
   type ChallengeForm,
   type ChallengeFormErrors,
 } from '../challenges/challengeForm'
+import { useRecommendedCups } from '../challenges/useRecommendedCups'
+import { CUP_ML, DEFAULT_CUPS, MAX_CUPS, MIN_CUPS, clampCups } from '../challenges/waterGoal'
+import { WaterCaution } from '../components/challenge/WaterGoalNote'
 
 export default function ChallengeCreatePage() {
   const navigate = useNavigate()
@@ -87,6 +92,12 @@ export default function ChallengeCreatePage() {
   if (isCustom && !form.isCustom)
     setForm((prev) => ({ ...prev, isCustom: true, templateId: null, templateTitle: '', timesPerWeek: presetTimes ? clampTimesPerWeek(presetTimes) : 3 }))
   const isDetails = presetId !== null || isCustom
+  // 물 마시기 : 직접 고른 잔 수 > 몸무게로 권하는 잔 수 > 6잔
+  const isWater = preset?.category === 'WATER'
+  const recommended = useRecommendedCups(isWater)
+  const [chosenCups, setChosenCups] = useState<number | null>(null)
+  const cups = chosenCups ?? recommended ?? DEFAULT_CUPS
+  const draft: ChallengeForm = { ...form, waterCups: isWater ? cups : null }
   // ②에서 뒤로 : 들어온 곳(① 또는 S-13)으로. 주소를 바로 열었으면(앞 기록 없음) ①로, partner는 그대로 (#340 CodeRabbit)
   // ①에서 뒤로 : 목록
   function back() {
@@ -169,7 +180,7 @@ export default function ChallengeCreatePage() {
     // 저장하는 동안은 다른 습관, 뒤로 버튼을 막음. 그래도 브라우저 뒤로 가기로 ①에 갔으면 결과를 버리지 않고 만든 챌린지 상세로 보냄
     // (버리면 서버엔 이미 생겼는데 모르고 다시 저장해서 두 개가 됨, #340 현지 리뷰)
     try {
-      const { id, crisisNotice } = await createChallenge(toCreateRequest(form))
+      const { id, crisisNotice } = await createChallenge(toCreateRequest(draft))
       // 109 안내는 상세 화면 위에 띄움 (만들자마자 넘어가서 여기선 보일 틈이 없음, REQ-NFR-015)
       if (!mounted.current) return
       // 짝꿍도 보낸 초대도 없으면 상세에서 짝꿍 초대를 한 번 안내 (만드는 도중엔 화면을 떠나지 않게, 지희 의견)
@@ -242,7 +253,7 @@ export default function ChallengeCreatePage() {
           <>
             <div className="habit-picked">
               <HabitIcon category={preset ? preset.category : null} selected />
-              <strong>{preset ? preset.title : '직접 만들기'}</strong>
+              <strong>{isWater ? defaultTitle(draft) : preset ? preset.title : '직접 만들기'}</strong>
               <Link
                 className="habit-picked__change"
                 to={createPath(null)}
@@ -256,12 +267,40 @@ export default function ChallengeCreatePage() {
             <Input
               label="챌린지 이름"
               hint={isCustom ? '굶기, 약 끊기처럼 몸에 해로울 수 있는 목표는 만들 수 없어요' : '비워 두면 고른 습관 이름으로 만들어요'}
-              placeholder={isCustom ? '예) 단 음료 대신 보리차' : form.templateTitle || '예) 점심 먹고 10분 걷기'}
+              placeholder={isCustom ? '예) 단 음료 대신 보리차' : defaultTitle(draft) || '예) 점심 먹고 10분 걷기'}
               value={form.title}
               maxLength={100}
               onChange={(event) => setForm((prev) => ({ ...prev, title: event.target.value }))}
               error={errors.title}
             />
+
+            {isWater && (
+              <fieldset>
+                <legend>{form.mode === 'PAIR' ? '하루에 마실 물의 양' : '하루에 몇 잔 마실까요?'}</legend>
+                {form.mode === 'PAIR' ? (
+                  <p className="challenge-muted">짝꿍에게는 잔 수가 보이지 않아요. 나에게 맞는 잔 수는 챌린지를 시작한 뒤 내 화면에서 볼 수 있어요.</p>
+                ) : (
+                  <>
+                    <div className="times-stepper">
+                      <button type="button" aria-label="한 잔 줄이기" disabled={cups <= MIN_CUPS} onClick={() => setChosenCups(clampCups(cups - 1))}>
+                        −
+                      </button>
+                      <output aria-live="polite">하루 {cups}잔</output>
+                      <button type="button" aria-label="한 잔 늘리기" disabled={cups >= MAX_CUPS} onClick={() => setChosenCups(clampCups(cups + 1))}>
+                        +
+                      </button>
+                    </div>
+                    <p className="challenge-muted">
+                      {recommended === null
+                        ? `한 잔은 ${CUP_ML}mL예요.`
+                        : `설문에 답한 몸무게로 계산하면 하루 ${recommended}잔쯤이에요 (한 잔 ${CUP_ML}mL).`}
+                      {form.title.trim() && ' 이름을 직접 쓰면 잔 수는 이름에 들어가지 않아요.'}
+                    </p>
+                  </>
+                )}
+                <WaterCaution />
+              </fieldset>
+            )}
 
             <fieldset>
               <legend>일주일에 몇 번 할까요?</legend>
@@ -332,7 +371,7 @@ export default function ChallengeCreatePage() {
                 <p className="challenge-muted">
                   고르지 않아도 바로 시작할 수 있어요.
                   <br />
-                  짝꿍에게는 닉네임과 날짜별 완료 여부만 보여요.
+                  짝꿍에게는 닉네임, 챌린지 이름, 주간 목표 횟수, 날짜별 완료 여부가 보여요. 건강 수치는 보이지 않아요.
                 </p>
                 {errors.partner && (
                   <p className="challenge-alert" role="alert">
@@ -361,7 +400,7 @@ export default function ChallengeCreatePage() {
 
             {(() => {
               const partnerName = partners?.find((pair) => pair.partner?.user_id === form.partnerUserId)?.partner?.nickname ?? null
-              const summary = formSummary(form, partnerName)
+              const summary = formSummary(draft, partnerName)
               return (
                 <div className="create-summary" aria-live="polite">
                   <CalendarIcon size={20} />

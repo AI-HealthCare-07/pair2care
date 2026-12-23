@@ -175,7 +175,7 @@ function Invite({ code, token, pairId }: { code?: string; token?: string; pairId
           <div className="pair-card">
             <h1 className="pair-invite__headline">{view.invite.requester_nickname}님이 짝꿍 초대를 보냈어요</h1>
             <p className="pair-muted">
-              짝꿍이 되면 서로의 챌린지 완료 여부만 볼 수 있어요. 건강 수치나 {INDEX_NAME}는 보이지 않아요.
+              짝꿍이 되면 서로의 닉네임과 정원, 함께하는 챌린지의 이름, 주간 목표 횟수, 완료 여부를 볼 수 있어요. 건강 수치나 {INDEX_NAME}는 보이지 않아요.
             </p>
             <p className="pair-muted">{monthDay(view.invite.expires_at)}까지 수락할 수 있어요.</p>
             {acceptError && (

@@ -21,6 +21,8 @@ export interface ChallengeForm {
   mode?: 'SOLO' | 'PAIR'
   /** PAIR일 때 함께할 짝꿍 (8-5 partner.user_id) */
   partnerUserId?: number | null
+  /** 물 마시기 습관일 때만 : 하루 잔 수. 혼자 할 때 이름에만 넣고, 짝꿍과 하면 보내지 않음 (잔 수로 몸무게를 짐작할 수 있음) */
+  waterCups?: number | null
 }
 
 export type ChallengeFormErrors = Partial<Record<'template' | 'title' | 'startsOn' | 'endsOn' | 'partner', string>>
@@ -41,9 +43,15 @@ export function formErrors(form: ChallengeForm, today: string): ChallengeFormErr
   return errors
 }
 
+/** 이름을 비웠을 때 쓰는 이름. 물 마시기는 혼자면 "물 9잔 마시기", 짝꿍과 함께면 잔 수 없이 "물 마시기" */
+export function defaultTitle(form: ChallengeForm): string {
+  if (form.waterCups == null) return form.templateTitle
+  return form.mode === 'PAIR' ? '물 마시기' : `물 ${form.waterCups}잔 마시기`
+}
+
 /** 8-7 요청. 짝꿍과 하면 PAIR + 그 짝꿍 한 명, 아니면 혼자(SOLO, 초대 없음) */
 export function toCreateRequest(form: ChallengeForm): ChallengeCreateBody {
-  const title = form.title.trim()
+  const title = form.title.trim() || (form.waterCups == null ? '' : defaultTitle(form))
   return {
     challenge_template_id: form.templateId,
     ...(title ? { title } : {}),
@@ -120,7 +128,7 @@ export function applyTodayCheck(items: Challenge[], id: number, checked: boolean
  * 날짜가 비었으면(아직 안 고름) 기간은 빼고, 종료일이 없으면 "끝나는 날 없음"
  */
 export function formSummary(form: ChallengeForm, partnerName: string | null): { what: string; who: string } {
-  const name = form.title.trim() || form.templateTitle
+  const name = form.title.trim() || defaultTitle(form)
   const period = form.startsOn ? `${monthDay(form.startsOn)} ~ ${form.endsOn ? monthDay(form.endsOn) : '끝나는 날 없음'}` : null
   return {
     what: [name, period, `주 ${form.timesPerWeek}회`].filter(Boolean).join(', '),
