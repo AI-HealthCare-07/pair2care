@@ -117,6 +117,30 @@ def test_failed_criteria(override: dict[str, gate.BlockCount], failed: list[str]
     assert gate.failed_criteria(_counts(**override)) == failed
 
 
+def test_stops_before_recording_when_model_file_changes_during_training(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 계수는 옛 모델의 mu, sd로 만들었는데 해시만 새 모델 것이면 워커가 잘못 켬 (#612 리뷰)
+    model_path = tmp_path / "linear_head.pt"
+    model_path.write_bytes(b"old")
+    out_path = tmp_path / "food_gate.json"
+    monkeypatch.setenv(gate.ENV_IMAGE_DIR, str(tmp_path))
+    monkeypatch.setenv(gate.ENV_DEPLOYED_MODEL_PATH, str(model_path))
+    monkeypatch.setenv(gate.ENV_OUT_PATH, str(out_path))
+    monkeypatch.setattr(gate, "list_photos", lambda image_dir: [])
+    monkeypatch.setattr(gate, "load_classifier", lambda path, revision: None)
+
+    def replaced_while_training(classifier: object, photos: object) -> tuple[gate.Dataset, int]:
+        model_path.write_bytes(b"new")
+        return _dataset(), 0
+
+    monkeypatch.setattr(gate, "build_dataset", replaced_while_training)
+    monkeypatch.setattr(gate, "setup_mlflow", lambda experiment: pytest.fail("기록하면 안 됨"))
+    with pytest.raises(RuntimeError, match="모델 파일이 바뀌었어요"):
+        gate.main()
+    assert not out_path.exists()
+
+
 def test_saved_json_gives_same_probability_in_worker(tmp_path: Path) -> None:
     data = _dataset()
     model = gate.fit_gate(data)

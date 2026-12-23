@@ -104,6 +104,16 @@ def test_mismatched_file_turns_gate_off_with_warning(
     assert len(warnings) == 1
 
 
+def test_unreadable_folder_turns_gate_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 권한이 없으면 파일이 있는지 보는 것부터 PermissionError가 남 → 분류까지 멈추면 안 됨 (#612 리뷰)
+    def denied(self: Path) -> bool:
+        raise PermissionError("권한 없음")
+
+    path = _write(tmp_path)
+    monkeypatch.setattr(Path, "is_file", denied)
+    assert _load(path) is None
+
+
 def test_broken_json_turns_gate_off(tmp_path: Path) -> None:
     path = tmp_path / "food_gate.json"
     path.write_text("{", encoding="utf-8")

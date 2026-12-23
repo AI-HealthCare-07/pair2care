@@ -39,10 +39,10 @@ class FoodGate:
 
 def load_food_gate(path: Path, *, backbone_revision: str, checkpoint_sha256: str, n_features: int) -> FoodGate | None:
     """지금 서빙하는 모델에 맞는 파일이면 FoodGate, 없거나 틀리면 None (식단 분류는 계속됨)"""
-    if not path.is_file():
-        logger.info("음식 판별 파일이 없어 판별 없이 분류함")
-        return None
     try:
+        if not path.is_file():  # 폴더 권한이 없으면 여기서도 PermissionError가 남
+            logger.info("음식 판별 파일이 없어 판별 없이 분류함")
+            return None
         data = json.loads(path.read_text(encoding="utf-8"))
         gate = _parse(data, n_features)
         if data["backbone_revision"] != backbone_revision or data["checkpoint_sha256"] != checkpoint_sha256:

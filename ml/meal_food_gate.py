@@ -34,6 +34,7 @@ from ai_worker.core import default_logger as logger
 from ai_worker.tasks.meal_classify import MealClassifier, load_classifier
 from ai_worker.tasks.meal_food_gate import FOOD_GATE_PATH
 from ml.meal_data import data_fingerprint, is_image_file
+from ml.meal_evaluate import check_model_unchanged, model_sha256_of
 from ml.meal_train import ENV_DEPLOYED_MODEL_PATH, EXPERIMENT, MissingSettingError, extract_split_features
 from ml.train import file_sha256, setup_mlflow
 from shared.atomic_file import write_text_atomically
@@ -228,6 +229,7 @@ def main() -> None:
     model_path = Path(_required(os.environ, ENV_DEPLOYED_MODEL_PATH))  # 지금 서버에 있는 linear_head.pt
     revision = worker_config.MEAL_BACKBONE_REVISION
 
+    checkpoint_sha256 = model_sha256_of(model_path)  # 불러오기 전 해시
     photos = list_photos(image_dir)
     data, n_unreadable = build_dataset(load_classifier(model_path, revision), photos)
     trainable = data.pick(data.sources != TEST_SOURCE)
@@ -239,7 +241,7 @@ def main() -> None:
     all_counts = {value: count_by_source(data.sources, probabilities, value) for value in REPORT_THRESHOLDS}
     unseen = unseen_source_catch(data, THRESHOLD)
     failed = failed_criteria(all_counts[THRESHOLD])
-    checkpoint_sha256 = file_sha256(model_path)
+    check_model_unchanged(model_path, checkpoint_sha256)  # 학습하는 동안 바뀌었으면 기록하지 않고 멈춤
 
     setup_mlflow(EXPERIMENT)
     with mlflow.start_run(run_name=GATE_VERSION) as run:
