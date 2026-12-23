@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react'
 import { healthProfilesApi } from '../api/healthProfilesApi'
 import { recommendedCups } from './waterGoal'
 
-/** 물 챌린지일 때만(enabled) 부름. 불러오는 중, 실패, 몸무게 없음은 모두 null */
-export function useRecommendedCups(enabled: boolean): number | null {
-  const [cups, setCups] = useState<number | null>(null)
+/** 물 챌린지일 때만(enabled) 부름. 불러오는 중이면 undefined, 못 불러왔거나 몸무게가 없으면 null */
+export function useRecommendedCups(enabled: boolean): number | null | undefined {
+  const [cups, setCups] = useState<number | null>()
 
   useEffect(() => {
     if (!enabled) return
@@ -15,7 +15,9 @@ export function useRecommendedCups(enabled: boolean): number | null {
       (profile) => {
         if (isActive) setCups(recommendedCups(profile.weight_kg))
       },
-      () => undefined, // 설문이 없거나 못 불러와도 챌린지는 그대로 쓸 수 있음
+      () => {
+        if (isActive) setCups(null) // 설문이 없거나 못 불러와도 챌린지는 그대로 쓸 수 있음
+      },
     )
     return () => {
       isActive = false

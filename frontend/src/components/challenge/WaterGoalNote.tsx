@@ -18,10 +18,11 @@ export function WaterCaution() {
   )
 }
 
-export function WaterGoalNoteView({ title, cups }: { title: string; cups: number | null }) {
+/** cups가 undefined면 불러오는 중 : 6잔이 잠깐 보였다 바뀌지 않게 잔 수를 비워 둠 */
+export function WaterGoalNoteView({ title, cups }: { title: string; cups: number | null | undefined }) {
   return (
     <>
-      {!hasCupsInTitle(title) && (
+      {!hasCupsInTitle(title) && cups !== undefined && (
         <p className="challenge-index-link">
           <strong>나에게 맞는 물의 양</strong>
           {cups === null

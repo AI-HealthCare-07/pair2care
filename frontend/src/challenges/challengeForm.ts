@@ -49,6 +49,11 @@ export function defaultTitle(form: ChallengeForm): string {
   return form.mode === 'PAIR' ? '물 마시기' : `물 ${form.waterCups}잔 마시기`
 }
 
+/** 이름에 넣을 잔 수를 아직 모름 : 권하는 잔 수를 불러오는 중(undefined)이고, 직접 고르지도 이름을 쓰지도 않았고, 혼자일 때 */
+export function isWaitingForCups(form: ChallengeForm, chosen: number | null, recommended: number | null | undefined): boolean {
+  return recommended === undefined && chosen === null && form.mode !== 'PAIR' && !form.title.trim()
+}
+
 /** 8-7 요청. 짝꿍과 하면 PAIR + 그 짝꿍 한 명, 아니면 혼자(SOLO, 초대 없음) */
 export function toCreateRequest(form: ChallengeForm): ChallengeCreateBody {
   const title = form.title.trim() || (form.waterCups == null ? '' : defaultTitle(form))

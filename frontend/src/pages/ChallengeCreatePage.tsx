@@ -31,13 +31,14 @@ import {
   defaultTitle,
   formErrors,
   formSummary,
+  isWaitingForCups,
   toCreateRequest,
   type ChallengeForm,
   type ChallengeFormErrors,
 } from '../challenges/challengeForm'
 import { useRecommendedCups } from '../challenges/useRecommendedCups'
-import { CUP_ML, DEFAULT_CUPS, MAX_CUPS, MIN_CUPS, clampCups } from '../challenges/waterGoal'
-import { WaterCaution } from '../components/challenge/WaterGoalNote'
+import { DEFAULT_CUPS } from '../challenges/waterGoal'
+import WaterCupsField from '../components/challenge/WaterCupsField'
 
 export default function ChallengeCreatePage() {
   const navigate = useNavigate()
@@ -98,6 +99,8 @@ export default function ChallengeCreatePage() {
   const [chosenCups, setChosenCups] = useState<number | null>(null)
   const cups = chosenCups ?? recommended ?? DEFAULT_CUPS
   const draft: ChallengeForm = { ...form, waterCups: isWater ? cups : null }
+  // 몸무게를 불러오기 전에 저장하면 6잔으로 굳으므로 잠깐 막음 (직접 골랐거나 잔 수가 이름에 안 들어가면 안 막음, #626 CodeRabbit)
+  const waitingCups = isWaitingForCups(form, chosenCups, recommended)
   // ②에서 뒤로 : 들어온 곳(① 또는 S-13)으로. 주소를 바로 열었으면(앞 기록 없음) ①로, partner는 그대로 (#340 CodeRabbit)
   // ①에서 뒤로 : 목록
   function back() {
@@ -169,7 +172,7 @@ export default function ChallengeCreatePage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (saving) return
+    if (saving || waitingCups) return
     const found = formErrors(form, today)
     if (form.mode === 'PAIR' && !partners?.some((pair) => pair.partner?.user_id === form.partnerUserId))
       found.partner = '함께할 짝꿍을 골라 주세요.'
@@ -275,31 +278,13 @@ export default function ChallengeCreatePage() {
             />
 
             {isWater && (
-              <fieldset>
-                <legend>{form.mode === 'PAIR' ? '하루에 마실 물의 양' : '하루에 몇 잔 마실까요?'}</legend>
-                {form.mode === 'PAIR' ? (
-                  <p className="challenge-muted">짝꿍에게는 잔 수가 보이지 않아요. 나에게 맞는 잔 수는 챌린지를 시작한 뒤 내 화면에서 볼 수 있어요.</p>
-                ) : (
-                  <>
-                    <div className="times-stepper">
-                      <button type="button" aria-label="한 잔 줄이기" disabled={cups <= MIN_CUPS} onClick={() => setChosenCups(clampCups(cups - 1))}>
-                        −
-                      </button>
-                      <output aria-live="polite">하루 {cups}잔</output>
-                      <button type="button" aria-label="한 잔 늘리기" disabled={cups >= MAX_CUPS} onClick={() => setChosenCups(clampCups(cups + 1))}>
-                        +
-                      </button>
-                    </div>
-                    <p className="challenge-muted">
-                      {recommended === null
-                        ? `한 잔은 ${CUP_ML}mL예요.`
-                        : `설문에 답한 몸무게로 계산하면 하루 ${recommended}잔쯤이에요 (한 잔 ${CUP_ML}mL).`}
-                      {form.title.trim() && ' 이름을 직접 쓰면 잔 수는 이름에 들어가지 않아요.'}
-                    </p>
-                  </>
-                )}
-                <WaterCaution />
-              </fieldset>
+              <WaterCupsField
+                isPair={form.mode === 'PAIR'}
+                title={form.title}
+                cups={cups}
+                recommended={recommended}
+                onChange={setChosenCups}
+              />
             )}
 
             <fieldset>
@@ -417,8 +402,14 @@ export default function ChallengeCreatePage() {
               </p>
             )}
             {/* 짝꿍을 정해 들어왔는데(?partner) 목록이 아직이면 잠깐 막음. 오류가 짝꿍 칸 안에 있어 안 보이는 걸 막음 (#369 현지, CodeRabbit) */}
-            <Button type="submit" fullWidth loading={saving || waitingPartners}>
-              {saving ? '챌린지를 만들고 있어요' : waitingPartners ? '짝꿍 목록을 불러오고 있어요' : '챌린지 시작하기'}
+            <Button type="submit" fullWidth loading={saving || waitingPartners || waitingCups}>
+              {saving
+                ? '챌린지를 만들고 있어요'
+                : waitingPartners
+                  ? '짝꿍 목록을 불러오고 있어요'
+                  : waitingCups
+                    ? '맞는 잔 수를 계산하고 있어요'
+                    : '챌린지 시작하기'}
             </Button>
           </>
         )}
