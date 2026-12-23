@@ -1,6 +1,16 @@
 """챌린지 완료 체크 기록 모델 (docs/erd.dbml)."""
 
+from enum import StrEnum
+
 from tortoise import fields, models
+
+
+class RewardMode(StrEnum):
+    """체크할 때 정하는 물방울 보상 유형 (api.md 8-14). 화면용 mode(8-9)와 판정 규칙이 다름."""
+
+    SOLO = "SOLO"
+    PAIR = "PAIR"
+    GROUP = "GROUP"
 
 
 class ChallengeCheck(models.Model):
@@ -19,6 +29,8 @@ class ChallengeCheck(models.Model):
     )
 
     checked_on = fields.DateField()
+    # 체크를 새로 만들 때의 보상 유형 (api.md 8-10·8-14, 12/23 초안). 배포 전 행은 null → 물방울 지급 안 함
+    reward_mode = fields.CharEnumField(enum_type=RewardMode, max_length=5, null=True)
     created_at = fields.DatetimeField(auto_now_add=True)
 
     class Meta:
