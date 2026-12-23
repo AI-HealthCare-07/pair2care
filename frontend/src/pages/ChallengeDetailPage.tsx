@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { readCrisisNotice } from '../api/crisisNotice'
 import { hasPreviousEntry, withoutRouteState } from '../navigation/historyState'
+import { useStayOnCard } from '../navigation/useStayOnCard'
 import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
@@ -24,6 +25,8 @@ export default function ChallengeDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
+  const bodyRef = useRef<HTMLDivElement>(null)
+  useStayOnCard(bodyRef, 'cheer') // 응원 푸시(#cheer)로 열면 짝꿍 응원 카드로 (12/23 QA : 맨 위가 열려서 응원이 안 보임)
   // 만들기(S-14)에서 넘겨준 109 안내 (REQ-NFR-015). 처음 열 때 한 번 담아 두고, 브라우저 기록에선 바로 지움
   // → 새로고침하거나 목록에서 다시 들어오면 안 나옴 (#275 CodeRabbit)
   // 받은 챌린지 id에 묶어서, 화면을 다시 그리지 않고 다른 챌린지 상세로 넘어가도 따라가지 않게 함
@@ -189,7 +192,7 @@ export default function ChallengeDetailPage() {
   return (
     <div className="challenge-detail">
       <TopBar title="챌린지" onBack={back} />
-      <div className="challenge-detail__body">
+      <div ref={bodyRef} className="challenge-detail__body">
         {crisisNotice && <CrisisNoticeCard notice={crisisNotice} />}
         <section className="challenge-detail__card" aria-live="polite">
           {!validId || error ? (

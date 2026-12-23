@@ -347,7 +347,7 @@ class TestCheerPush(TestCase):
                 await cheer(d.host, challenge_id)  # 429면 안 보냄
                 await cheer(d.guest, challenge_id, "비밀 이야기")
 
-        url = f"/challenges/{challenge_id}"
+        url = f"/challenges/{challenge_id}#cheer"
         assert [call.args for call in send.await_args_list] == [
             (d.partner.id, "지연님이 응원을 보냈어요", PRESET, url),
             (d.me.id, "민수님이 응원을 보냈어요", "눌러서 확인해 보세요.", url),
