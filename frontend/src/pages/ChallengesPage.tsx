@@ -17,6 +17,7 @@ import { ApiError } from '../api/client'
 import ChallengeRow from '../components/common/ChallengeRow'
 import ChallengeInvites from '../components/challenge/ChallengeInvites'
 import { ChallengeIcon } from '../components/common/NavIcons'
+import GoalSurveyNote from '../components/challenge/GoalSurveyNote'
 import HabitIcon from '../components/challenge/HabitIcon'
 import PastChallengeRow from '../components/challenge/PastChallengeRow'
 import WeekMeter from '../components/challenge/WeekMeter'
@@ -205,6 +206,7 @@ export default function ChallengesPage() {
               </li>
             ))}
           </ul>
+          {view.items.some((item) => item.this_week.checked >= item.this_week.target) && <GoalSurveyNote title="이번 주 목표를 채운 챌린지가 있어요" />}
         </div>
       )}
 

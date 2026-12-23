@@ -350,6 +350,13 @@
 
 /* 화면 개선안 M04 (12/15) : 처음 결과 안내, 접는 계산 방법 */
 .pred-compare__first { margin: 8px 0 0; color: var(--color-muted); font-size: 15px; line-height: 1.5; word-break: keep-all; }
+/* 그동안 한 챌린지 (12/23) : 왼쪽 이름과 횟수, 오른쪽 이번 주 칸 */
+.pred-done--below { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--color-line); }
+.pred-done__title { margin: 0; font-size: 16px; font-weight: 700; }
+.pred-done__list { display: grid; gap: 12px; margin: 12px 0; padding: 0; list-style: none; }
+.pred-done__list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pred-done__text { display: grid; gap: 2px; min-width: 0; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+.pred-done__list .pair-slots { flex-shrink: 0; }
 .pred-next { margin: 16px 0 8px; }
 .pred-method { margin: 8px 4px 16px; }
 .pred-method > summary { cursor: pointer; color: var(--color-muted); font-size: 15px; font-weight: 700; padding: 8px 0; }
