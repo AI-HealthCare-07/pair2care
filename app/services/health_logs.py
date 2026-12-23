@@ -12,6 +12,7 @@ from app.dtos.health_logs import HealthLogCreateRequest, HealthLogUpdateRequest,
 from app.models.health_logs import HealthLog, HealthLogType
 from app.models.users import User
 from app.repositories.health_log_repository import HealthLogRepository
+from app.services.active_user import lock_active_user
 from app.services.crisis_notice import crisis_notice_for
 from app.services.health_log_rules import (
     KST,
@@ -70,7 +71,7 @@ class HealthLogService:
 
         async with in_transaction() as conn:
             # 같은 사용자의 하루 1행 기록을 한 줄로 세움 (동시에 두 번 눌러도 한 행)
-            await User.filter(id=user.id).using_db(conn).select_for_update().first()
+            await lock_active_user(user.id, conn)
             if RULES[data.log_type].is_once_a_day:
                 start, end = kst_day_range(measured_at.astimezone(KST).date())
                 existing = await self.log_repo.find_in_range(user.id, data.log_type, start, end, using_db=conn)
@@ -118,7 +119,7 @@ class HealthLogService:
             changes["measured_at"] = resolve_measured_at(changes["measured_at"], now_kst())
 
         async with in_transaction() as conn:
-            await User.filter(id=user.id).using_db(conn).select_for_update().first()
+            await lock_active_user(user.id, conn)
             if RULES[record.log_type].is_once_a_day and "measured_at" in changes:
                 start, end = kst_day_range(changes["measured_at"].astimezone(KST).date())
                 other = await self.log_repo.find_in_range(user.id, record.log_type, start, end, using_db=conn)
@@ -152,7 +153,7 @@ class HealthLogService:
             targets[HealthLogType.SLEEP] = None if weekday is None else (Decimal(weekday), Decimal(weekend))
 
         async with in_transaction() as conn:
-            await User.filter(id=user.id).using_db(conn).select_for_update().first()
+            await lock_active_user(user.id, conn)
             for log_type, pair in targets.items():
                 existing = await self.log_repo.find_in_range(
                     user.id, log_type, measured_at, measured_at + timedelta(seconds=1), using_db=conn

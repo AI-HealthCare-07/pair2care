@@ -6,7 +6,7 @@
   --survey-weak: var(--color-primary-weak, #eef0ff);
   --survey-error: #b3261e;
 
-  max-width: 375px;
+  max-width: var(--app-width);
   min-height: 100vh;
   margin: 0 auto;
   color: var(--color-text);

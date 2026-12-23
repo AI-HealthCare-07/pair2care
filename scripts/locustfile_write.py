@@ -49,7 +49,7 @@ STEP_SECONDS = int(os.environ.get("LOCUST_STEP_SECONDS", "60"))
 if STEP_SECONDS <= 0 or not STEPS or min(STEPS) <= 0 or ACCOUNTS <= 0:
     raise SystemExit("LOCUST_STEP_SECONDS, LOCUST_STEPS, LOCUST_ACCOUNTS는 0보다 큰 수여야 해요.")
 
-TERMS_VERSION: Final = "v1.1"  # app/core/config.py TERMS_VERSION과 같아야 함 (다르면 가입 409)
+TERMS_VERSION: Final = "v1.2"  # app/core/config.py TERMS_VERSION과 같아야 함 (다르면 가입 409)
 CHAT_QUESTIONS: Final = ("이번 주 혈압 어땠어?", "지난주 걸음 수 어땠어?", "이번 주에 기록 안 한 날 있어?")
 # 실제 화면은 SSE 신호를 기다리고 3초마다 다시 봄. 여기선 왕복 시간을 0.5초 단위로 재려고 더 자주 봄
 # → 13-2 요청이 실제보다 약 6배 많음 (읽기 부하를 넉넉히 잡는 쪽, docs/load-test.md)

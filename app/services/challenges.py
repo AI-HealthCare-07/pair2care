@@ -18,6 +18,7 @@ from app.models.pairs import PairStatus
 from app.models.users import User
 from app.repositories.challenge_repository import ChallengeRepository
 from app.repositories.challenge_template_repository import ChallengeTemplateRepository
+from app.services.active_user import lock_active_user
 from app.services.challenge_progress import MemberWeek, is_week_start, team_progress, week_progress
 from app.services.challenge_rules import (
     ALREADY_JOINED_DETAIL,
@@ -191,15 +192,17 @@ class ChallengeService:
             return {**await self.get_detail(user, challenge_id), "crisis_notice": None}
 
         # 챌린지와 참여자를 Repository에서 함께 생성
-        challenge = await ChallengeRepository().create_solo(
-            user_id=user.id,
-            template_id=template.id if template else None,
-            title=title,
-            times_per_week=data.times_per_week,
-            starts_on=starts_on,
-            ends_on=data.ends_on,
-            joined_at=now,
-        )
+        async with in_transaction() as conn:
+            await lock_active_user(user.id, conn)
+            challenge = await ChallengeRepository().create_solo(
+                user_id=user.id,
+                template_id=template.id if template else None,
+                title=title,
+                times_per_week=data.times_per_week,
+                starts_on=starts_on,
+                ends_on=data.ends_on,
+                joined_at=now,
+            )
 
         return {
             "id": challenge.id,

@@ -22,6 +22,7 @@ from app.dtos.recommendations import (
 )
 from app.models.recommendations import GenerationStatus, Recommendation, RecommendationType
 from app.repositories.recommendation_repository import RecommendationFeedbackRepository, RecommendationRepository
+from app.services.active_user import lock_active_user
 from shared.tasks import STREAM_KEY, TaskMessage, TaskType
 
 KST = ZoneInfo("Asia/Seoul")
@@ -53,7 +54,9 @@ class RecommendationService:
             raise HTTPException(409, "추천이 준비된 뒤에 남길 수 있어요.")
         if not rec.sources:
             raise HTTPException(409, "남길 추천이 없어요.")
-        row = await self.feedback_repo.upsert(rec.id, user_id, data.is_helpful, data.reason)
+        async with in_transaction() as conn:
+            await lock_active_user(user_id, conn)
+            row = await self.feedback_repo.upsert(rec.id, user_id, data.is_helpful, data.reason)
         return FeedbackResponse(
             recommendation_id=rec.id, is_helpful=row.is_helpful, reason=row.reason, updated_at=row.updated_at
         ).model_dump(mode="json")
