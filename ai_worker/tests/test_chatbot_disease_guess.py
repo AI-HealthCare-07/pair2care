@@ -2,7 +2,13 @@
 
 from unittest import TestCase
 
-from ai_worker.chatbot.disease_guess import guessed_diseases, states_disease, treats_as_diagnosed
+from ai_worker.chatbot.disease_guess import (
+    DISEASE_NAMES,
+    guessed_diseases,
+    stated_diseases,
+    treats_as_diagnosed,
+    unconfirmed_diseases,
+)
 
 
 class TestGuessedDiseases(TestCase):
@@ -37,6 +43,12 @@ class TestGuessedDiseases(TestCase):
             "당뇨가 있을 것 같아": ["당뇨"],
             "혹시 당뇨는 아닐까?": ["당뇨"],
             "짝꿍 말로는 짜대. 나 고혈압인 것 같은데": ["고혈압"],
+            # 증상으로 말한 짐작 (#585 후속)
+            "당뇨 초기 증상 같아": ["당뇨"],
+            "나 당뇨 초기 증상인 것 같은데 라면 먹어도 돼?": ["당뇨"],
+            "이거 당뇨 초기 증세 아닐까?": ["당뇨"],
+            "고혈압도 있는 것 같아": ["고혈압"],
+            "당뇨 있는데 고혈압인 것 같아": ["고혈압"],
             # 남 얘기가 섞여도 가장 가까운 사람이 나면 내 짐작
             "딸이 사 온 짬뽕, 나 고혈압인 것 같은데": ["고혈압"],
             "동생이랑 나 둘 다 당뇨인 것 같은데": ["당뇨"],
@@ -69,6 +81,13 @@ class TestGuessedDiseases(TestCase):
             "남편은 당뇨인 것 같은데",
             "고혈압이 있는 것 같지는 않아",
             "당뇨가 있는지 알려 줘",
+            "당뇨 증상 같은 거 알려 줘",
+            "고혈압 증상이 뭐야?",
+            "머리 아픈 게 고혈압 증상일까?",  # 이미 병이 있는 사람도 묻는 말이라 "초기 증상"만 짐작으로 봄
+            "당뇨 초기 증상 같지는 않아",
+            "고혈압 같지 않아",
+            "고혈압인 것 같지 않아",
+            "엄마가 당뇨 초기 증상 같아",
         ):
             with self.subTest(question=question):
                 assert guessed_diseases(question) == []
@@ -98,9 +117,26 @@ class TestTreatsAsDiagnosed(TestCase):
             "고혈압이 있으신 만큼 줄이세요.",
             "고혈압 환자이신데 짬뽕은 짜요.",
             "고혈압을 앓고 계신데 짬뽕은 짜요.",
+            # #585 후속 (lomol755, 코드래빗)
+            "고혈압을 앓고 계셔서 나트륨을 확인했어요.",
+            "고혈압을 앓고 있으시니 줄이세요.",
+            "고혈압을 가지고 계시니 줄이세요.",
+            "당뇨를 갖고 계신 만큼 줄이세요.",
+            "고혈압이 있으므로 줄이세요.",
+            "고혈압이 있으시므로 줄이세요.",
+            "고혈압이시므로 줄이세요.",
+            "당뇨가 있기 때문에 당류를 봐요.",
+            "당뇨도 있으시니 당류를 봐요.",
+            "고혈압을 앓고 있으니 줄이세요.",
+            "고혈압을 앓고 있어서 나트륨을 봐요.",
+            "고혈압을 앓고 계시기 때문에 줄이세요.",
+            "당뇨를 갖고 있으므로 당류를 봐요.",
+            "고혈압이 있어서 나트륨을 봐요.",
+            "고혈압 환자이시므로 줄이세요.",
+            "고혈압이기 때문에 줄이세요.",
         ):
             with self.subTest(answer=answer):
-                assert treats_as_diagnosed(answer)
+                assert treats_as_diagnosed(answer, DISEASE_NAMES)
 
     def test_lets_condition_and_other_words_pass(self) -> None:
         for answer in (
@@ -118,17 +154,46 @@ class TestTreatsAsDiagnosed(TestCase):
             "고혈압이 있으신가요?",
             "고혈압인 것 같다고 하셨으니 혈압을 재 보세요.",
             "고혈압이 있는 것 같다고 하셨는데 혈압을 재 보세요.",
+            "고혈압을 앓고 계시면 나트륨을 봐요.",
+            "고혈압을 앓고 계신가요?",
+            "고혈압이시라고 단정할 수는 없어요.",
+            "고혈압을 앓고 있는지는 병원에서 확인해요.",
+            "당뇨를 가지고 계신 경우에는 당류를 봐요.",
         ):
             with self.subTest(answer=answer):
-                assert not treats_as_diagnosed(answer)
+                assert not treats_as_diagnosed(answer, DISEASE_NAMES)
+
+    def test_checks_only_given_diseases(self) -> None:
+        both = "고혈압이랑 당뇨가 있으시니 줄이세요."
+        assert not treats_as_diagnosed("당뇨가 있으시니 줄이세요.", ["고혈압"])
+        assert treats_as_diagnosed(both, ["고혈압"])  # 둘을 묶은 말은 앞의 병도 봄
+        assert treats_as_diagnosed("고혈압, 당뇨가 있으시니 줄이세요.", ["고혈압"])
+        assert treats_as_diagnosed("당뇨가 있으시고 고혈압이 있으시니 줄이세요.", ["고혈압"])
+        assert not treats_as_diagnosed(both, [])
 
 
-class TestStatesDisease(TestCase):
+class TestStatedDiseases(TestCase):
     def test_question_that_says_having_disease(self) -> None:
-        assert states_disease("고혈압 있는데 짬뽕 먹어도 돼?")
-        assert states_disease("당뇨 진단받았는데 라면은?")
-        assert states_disease("고혈압 진단받은 적 있는데 라면은?")
-        assert states_disease("엄마도 고혈압 있고 나도 고혈압 있는데")
+        cases = {
+            "고혈압 있는데 짬뽕 먹어도 돼?": ["고혈압"],
+            "당뇨 진단받았는데 라면은?": ["당뇨"],
+            "고혈압 진단받은 적 있는데 라면은?": ["고혈압"],
+            "엄마도 고혈압 있고 나도 고혈압 있는데": ["고혈압"],
+            "당뇨 있는데 고혈압인 것 같아": ["당뇨"],
+            "고혈압이랑 당뇨 있는데 라면은?": ["고혈압", "당뇨"],
+            "고혈압도 있고 당뇨도 있는데": ["고혈압", "당뇨"],
+            "고혈압 있다고 했잖아": ["고혈압"],
+            "고혈압 앓고 있는데": ["고혈압"],
+            "고혈압 있어서 걱정이야": ["고혈압"],
+            "당뇨는 있는데 고혈압인 것 같아": ["당뇨"],
+            "나 고혈압 있는데 머리 아픈 게 고혈압 증상일까?": ["고혈압"],
+            "당뇨 앓고 있는 거 맞아": ["당뇨"],
+        }
+        for question, diseases in cases.items():
+            with self.subTest(question=question):
+                assert stated_diseases(question) == diseases
+
+    def test_question_that_does_not_say_having_disease(self) -> None:
         for question in (
             "그럼 라면은?",
             "나 고혈압인 것 같은데",
@@ -141,6 +206,52 @@ class TestStatesDisease(TestCase):
             "고혈압 진단받은 것도 아닌데",
             "엄마가 고혈압 있는데 나는 라면 먹어도 돼?",
             "짝꿍이 당뇨 있는데 나는?",
+            # 있다는 말을 부정하거나 가정, 되묻는 말 (#585 후속)
+            "고혈압 있다고 한 건 아닌데 오늘 나트륨은?",
+            "고혈압 있다고 한 적 없는데",
+            "고혈압 있다고는 안 했는데",
+            "고혈압이 있다는 건 아니고",
+            "고혈압 있다면 기준이 달라져?",
+            "고혈압 있다고 치면 얼마나 먹어도 돼?",
+            "나 고혈압 있어?",
+            "당뇨 앓고 있는 건 아닌데",
+            "당뇨 앓고 있지는 않은데",
+            "고혈압 진단받으면 뭐가 달라져?",
+            "고혈압 있다고 말 안 했는데",
+            "고혈압 있다고 하지 않았는데",
+            "고혈압 있다는 얘기는 아니고",
+            "고혈압 진단받은 건 아직 아닌데",
+            "저 고혈압 있어요?",
+            "고혈압 진단받아야 돼?",
+            "나 당뇨 앓고 있어?",
         ):
             with self.subTest(question=question):
-                assert not states_disease(question)
+                assert stated_diseases(question) == []
+
+
+class TestUnconfirmedDiseases(TestCase):
+    """짐작이 남아 있으면 직접 밝히지 않은 병은 모두, 짐작이 없으면 아무것도 안 봄."""
+
+    def test_follows_question_order_by_disease(self) -> None:
+        guess = "나 고혈압인 것 같은데"
+        cases: dict[tuple[str, ...], set[str]] = {
+            ("짬뽕 먹어도 돼?",): set(),
+            ("고혈압 있는데",): set(),
+            (guess,): {"고혈압", "당뇨"},  # 말한 적 없는 당뇨를 지어내도 막음
+            (guess, "그럼 라면은?"): {"고혈압", "당뇨"},
+            (guess, "고혈압 있는데"): set(),
+            (guess, "고혈압 있는데", "그럼 어제는?"): set(),  # 밝힌 뒤 이어 물어도 짐작으로 안 돌아감
+            (guess, "당뇨 있는데 오늘 나트륨은?"): {"고혈압"},
+            (guess, "당뇨 있는데 오늘 나트륨은?", "그럼 어제는?"): {"고혈압"},
+            ("당뇨 있는데 고혈압인 것 같아",): {"고혈압"},
+            ("당뇨 있는데", guess): {"고혈압"},
+            (guess, "고혈압 있다고 한 건 아닌데 오늘 나트륨은?"): {"고혈압", "당뇨"},
+            # 밝힌 말을 취소하면 다시 짐작으로
+            (guess, "고혈압 있는데", "아 고혈압 진단받은 건 아니야"): {"고혈압", "당뇨"},
+            (guess, "고혈압 있는데", "고혈압 있다고 한 건 아닌데"): {"고혈압", "당뇨"},
+            (guess, "고혈압 있는데", "고혈압 진단받은 건 아니야", "그럼 어제는?"): {"고혈압", "당뇨"},
+            (guess, "고혈압 있는데", "엄마는 고혈압 진단받은 건 아니야"): set(),  # 남의 말은 취소가 아님
+        }
+        for questions, diseases in cases.items():
+            with self.subTest(questions=questions):
+                assert unconfirmed_diseases(questions) == diseases
