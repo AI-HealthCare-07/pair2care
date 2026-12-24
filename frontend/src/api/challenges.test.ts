@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { continueSolo, declineChallenge, joinChallenge, listChallengeInvites, listChallenges, readChallenge } from './challenges'
+import { continueSolo, declineChallenge, joinChallenge, leaveChallenge, listChallengeInvites, listChallenges, readChallenge } from './challenges'
 import { apiFetch } from './client'
 
 vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<typeof import('./client')>()), apiFetch: vi.fn() }))
@@ -55,6 +55,16 @@ describe('8-8 초대 수락, 거절, 혼자 계속', () => {
     expect(vi.mocked(apiFetch).mock.calls[0]).toEqual(['/challenges/7/join', { method: 'POST' }])
     expect(joined.canCheck).toBe(true)
     expect(joined.partners).toEqual(['걷기 짝꿍'])
+  })
+
+  it('나가기는 POST /leave, 새 호스트를 골랐을 때만 본문을 보냄', async () => {
+    vi.mocked(apiFetch).mockImplementation(async () => new Response(null, { status: 204 }))
+    await leaveChallenge(7)
+    await leaveChallenge(7, 9)
+    expect(vi.mocked(apiFetch).mock.calls).toEqual([
+      ['/challenges/7/leave', { method: 'POST' }],
+      ['/challenges/7/leave', { method: 'POST', body: '{"new_owner_user_id":9}' }],
+    ])
   })
 
   it('거절은 POST /decline 204', async () => {
