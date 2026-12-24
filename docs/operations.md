@@ -153,7 +153,7 @@ COMMIT;  -- 다르면 ROLLBACK;
 - 앱만 되돌릴 때 : DB는 25번 그대로 둠. 옛 앱은 이 표를 쓰지 않음 (그동안의 기록은 안 남음)
 - DB까지 되돌릴 때 : 표가 지워져 기록을 되살릴 수 없음. 2-2와 같이 팀장 승인을 받고 먼저 따로 저장함
 
-## 3. 마이그레이션 되돌리기 : 이메일 짝꿍 초대(20번), 물방울 원장(26번) (담당 : 이지희)
+## 3. 마이그레이션 되돌리기 : 이메일 짝꿍 초대(20번), 물방울 원장(27번) (담당 : 이지희)
 
 이메일 짝꿍 초대(api.md 8-2 이메일, 8-3b, 8-4b)는 `pairs`에 칸 3개(`invitee_user_id`, `token_hash`, `is_email_invite`, 모두 null 허용)를 더함. 되돌리기는 **앱 이미지만 되돌리기(기본)**와 **DB까지 되돌리기(예외)**가 다름. 운영 데이터를 고치거나 지우는 일(UPDATE, DELETE)은 어느 쪽이든 팀장 승인 없이 하지 않음.
 
@@ -209,27 +209,27 @@ SELECT COUNT(*) FROM pairs;
 
 downgrade 뒤 20번이 있는 버전을 다시 배포하면 배포가 `aerich upgrade`로 20번을 다시 적용함 (빈 칸으로 다시 생김, 지운 값은 돌아오지 않음).
 
-### 3-3. 물방울 원장 (마이그레이션 26번)
+### 3-3. 물방울 원장 (마이그레이션 27번)
 
-> api.md 8-16. 26번은 `drop_transactions` 표와 `challenge_checks.reward_mode` 칸을 만들고, 끝에서 그때 활성인 계정(`is_active = 1`)에 가입 보상 10개를 한 번 넣음. 아래는 테스트 전용 DB에서 확인한 내용이고 운영 서버에서 실행해 본 적은 없음 (12/24).
+> api.md 8-16. 27번(#614 정원이 26번을 써서 12/24 최신 develop 위에서 새로 생성)은 `drop_transactions` 표와 `challenge_checks.reward_mode` 칸을 만들고, 끝에서 그때 활성인 계정(`is_active = 1`)에 가입 보상 10개를 한 번 넣음. 아래는 테스트 전용 DB에서 확인한 내용이고 운영 서버에서 실행해 본 적은 없음 (12/24).
 
 #### 배포
-- 배포 스크립트의 `aerich upgrade`가 26번을 적용함. 따로 할 일 없음
+- 배포 스크립트의 `aerich upgrade`가 27번을 적용함. 따로 할 일 없음
 - 마이그레이션과 컨테이너 교체 사이에 옛 앱으로 가입한 사람은 가입 보상이 빠지지만, 워커가 10분 안에 채움 (같은 키 `signup`이라 두 번 들어가지 않음)
 - 배포 뒤 확인 : `SELECT COUNT(*) FROM drop_transactions WHERE source = 'SIGNUP'`이 `SELECT COUNT(*) FROM users WHERE is_active = 1`과 같은지 (배포 뒤 삭제를 마친 계정이 있으면 그만큼 적음)
 
-#### 26번이 중간에 실패했을 때
-- MySQL은 DDL(`CREATE TABLE`, `ALTER TABLE`) 앞뒤로 자동 커밋함. 그래서 26번이 `RUN_IN_TRANSACTION = True`여도 한 덩어리로 되돌아가지 않음. 세 문장(표 만들기 → 칸 추가 → 가입 보상 INSERT) 중 뒤에서 실패하면 **앞에서 만든 표·칸은 남고 `aerich` 표에는 26번 기록이 없음**
+#### 27번이 중간에 실패했을 때
+- MySQL은 DDL(`CREATE TABLE`, `ALTER TABLE`) 앞뒤로 자동 커밋함. 그래서 27번이 `RUN_IN_TRANSACTION = True`여도 한 덩어리로 되돌아가지 않음. 세 문장(표 만들기 → 칸 추가 → 가입 보상 INSERT) 중 뒤에서 실패하면 **앞에서 만든 표·칸은 남고 `aerich` 표에는 27번 기록이 없음**
 - 이 상태에서 `aerich upgrade`를 다시 돌리면 `Duplicate column name 'reward_mode'`(1060)로 다시 실패함 (테스트 DB에서 재현함). 그대로 여러 번 돌려도 풀리지 않음
 - 복구 (테스트 DB에서 확인함) : 앱을 옛 이미지로 둔 채 아래 조건을 **모두** 확인한 뒤에만 지우고 다시 `aerich upgrade`
-  1. `SELECT version FROM aerich WHERE app = 'models' ORDER BY id DESC LIMIT 1`이 25번 (26번 기록이 있으면 실패가 아니므로 멈춤)
+  1. `SELECT version FROM aerich WHERE app = 'models' ORDER BY id DESC LIMIT 1`이 27번(정원) (27번 기록이 있으면 실패가 아니므로 멈춤)
   2. `SELECT COUNT(*) FROM drop_transactions`이 0 (가입 보상 INSERT는 한 문장이라 실패하면 0개. 0이 아니면 멈추고 팀과 상의)
   3. 있는 것만 지움 : `DROP TABLE drop_transactions;` (표가 있을 때), `ALTER TABLE challenge_checks DROP COLUMN reward_mode;` (칸이 있을 때)
 - 가입 보상 INSERT만 실패한 경우에도 위와 같이 지우고 다시 적용함. 손으로 INSERT만 다시 넣고 `aerich` 표에 기록을 직접 넣는 방법은 쓰지 않음 (기록과 실제 상태가 어긋나기 쉬움)
 
 #### 되돌리기
 - 기본은 **앱 이미지만** 옛 버전으로 (`cd-deploy.md` 롤백). 옛 앱은 새 표·칸을 모르고, `reward_mode`는 null 허용이라 체크가 그대로 됨. 이 사이에 만든 체크는 `reward_mode`가 null이라 다시 새 버전을 올려도 보상하지 않음 (배포 전 체크와 같음)
-- **26번 downgrade는 원장 표를 통째로 지움** → 가입 보상·챌린지 보상·쓴 기록이 모두 사라지고, 다시 올리면 그때 활성 계정에 가입 보상만 다시 10개 들어감 (챌린지 보상은 되살아나지 않음). `challenge_checks.reward_mode` 칸도 지워져, 배포 뒤 만든 체크는 다시 올려도 유형이 null이라 보상 대상에서 영구히 빠짐. 팀 승인 없이 하지 않음
+- **27번 downgrade는 원장 표를 통째로 지움** → 가입 보상·챌린지 보상·쓴 기록이 모두 사라지고, 다시 올리면 그때 활성 계정에 가입 보상만 다시 10개 들어감 (챌린지 보상은 되살아나지 않음). `challenge_checks.reward_mode` 칸도 지워져, 배포 뒤 만든 체크는 다시 올려도 유형이 null이라 보상 대상에서 영구히 빠짐. 팀 승인 없이 하지 않음
 
 ## 4. 서비스 종료와 기록 보관 (운영 계획, 담당 : 김지연)
 
