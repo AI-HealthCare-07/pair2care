@@ -61,7 +61,7 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
       if (next.stage !== garden?.stage) reloadPartners() // 다 자라면 비밀 열매가 열림
       setMessage({ place, text: success })
     } catch (problem) {
-      setMessage({ place, text: hasServerDetail(problem) ? problem.message : '저장하지 못했어요. 다시 눌러 주세요.' })
+      setMessage({ place, text: hasServerDetail(problem) ? problem.message : '결과를 받지 못했어요. 나무와 물방울을 확인해 주세요.' })
       reloadGarden() // 다른 기기에서 먼저 썼거나, 저장은 됐는데 응답만 끊긴 경우
     } finally {
       setPending(false)
