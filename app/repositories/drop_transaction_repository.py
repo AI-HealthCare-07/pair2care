@@ -28,6 +28,12 @@ INSERT INTO `drop_transactions`
 VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
 ON DUPLICATE KEY UPDATE `drop_transactions`.`id` = `drop_transactions`.`id`
 """
+# 날짜별 이미 받은 챌린지 보상 합. source로 거르므로 가입 보상·쓰기(음수)는 한도 계산에 들어가지 않음
+CHALLENGE_GRANTED_SQL = """
+SELECT `reward_date`, COALESCE(SUM(`amount`), 0) AS `total` FROM `drop_transactions`
+WHERE `user_id` = %s AND `source` = 'CHALLENGE' AND `reward_date` <= %s
+GROUP BY `reward_date`
+"""
 
 
 # 확정된(완료 날짜 ≤ 기준일) 유형 있는 체크 중 아직 정산 행이 없는 것. 취소한 체크는 행이 없어 안 나옴
@@ -83,6 +89,13 @@ class DropTransactionRepository:
             UnsettledCheck(int(r["id"]), int(r["challenge_id"]), r["checked_on"], RewardMode(r["reward_mode"]))
             for r in rows
         ]
+
+    async def challenge_granted_by_date(
+        self, user_id: int, final_date: date, conn: BaseDBAsyncClient
+    ) -> dict[date, int]:
+        """완료 날짜별로 이미 받은 챌린지 보상 합 (기준일 이하)."""
+        rows = await conn.execute_query_dict(CHALLENGE_GRANTED_SQL, [user_id, final_date])
+        return {row["reward_date"]: int(row["total"]) for row in rows}
 
     async def lock_user_if_active(self, user_id: int, conn: BaseDBAsyncClient) -> bool:
         """users 행을 공유 잠금으로 읽고 활성인지 (삭제 처리가 먼저 커밋했으면 False). 트랜잭션 안에서 부를 것."""

@@ -6,16 +6,19 @@
 활성인지 다시 확인한 뒤 넣음 → 계정 삭제와 순서가 정해져 지운 계정에 행이 다시 생기지 않음.
 """
 
+from collections import defaultdict
 from datetime import date, datetime
 
 from tortoise.transactions import in_transaction
 
 from app.core.logger import default_logger as logger
 from app.models.drop_transactions import DropSource
-from app.repositories.drop_transaction_repository import DropTransactionRepository
+from app.repositories.drop_transaction_repository import DropTransactionRepository, UnsettledCheck
 from app.services.drop_reward_rules import (
+    DAILY_CHALLENGE_CAP,
     SIGNUP_BONUS,
     SIGNUP_KEY,
+    allocate_day,
     challenge_key,
     final_reward_date,
     reward_amount,
@@ -69,18 +72,30 @@ async def _settle_user(repo: DropTransactionRepository, user_id: int, final_date
         # 공유 잠금을 먼저 잡고 활성 확인 → 그 뒤 읽기는 삭제가 끝난(또는 시작 전) 상태만 봄
         if not await repo.lock_user_if_active(user_id, conn):
             return 0
+        checks = await repo.list_unsettled_checks(user_id, final_date, conn)
+        if not checks:
+            return 0
+        granted = await repo.challenge_granted_by_date(user_id, final_date, conn)
+        by_day: dict[date, list[UnsettledCheck]] = defaultdict(list)
+        for check in checks:  # 체크 id 순서를 날짜 안에서도 유지
+            by_day[check.checked_on].append(check)
         added = 0
-        for check in await repo.list_unsettled_checks(user_id, final_date, conn):
-            if await repo.insert_ignore(
-                conn,
-                user_id=user_id,
-                source=DropSource.CHALLENGE,
-                amount=reward_amount(check.reward_mode),
-                idempotency_key=challenge_key(check.challenge_id, check.checked_on),
-                created_at=_stored_now(now),
-                challenge_id=check.challenge_id,
-                reward_date=check.checked_on,
-                reward_mode=check.reward_mode,
-            ):
-                added += 1
+        for day, day_checks in by_day.items():
+            # 하루 한도 : 그날 이미 받은 합을 뺀 남은 만큼 체크 id 순으로, 다 차면 0개 행 (정할 것 38번 ④)
+            amounts = allocate_day(
+                DAILY_CHALLENGE_CAP - granted.get(day, 0), [reward_amount(c.reward_mode) for c in day_checks]
+            )
+            for check, amount in zip(day_checks, amounts, strict=True):
+                if await repo.insert_ignore(
+                    conn,
+                    user_id=user_id,
+                    source=DropSource.CHALLENGE,
+                    amount=amount,
+                    idempotency_key=challenge_key(check.challenge_id, check.checked_on),
+                    created_at=_stored_now(now),
+                    challenge_id=check.challenge_id,
+                    reward_date=check.checked_on,
+                    reward_mode=check.reward_mode,
+                ):
+                    added += 1
         return added
