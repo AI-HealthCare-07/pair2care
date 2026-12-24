@@ -18,14 +18,11 @@ import {
   slotUpload,
   type Slot,
 } from '../components/meal/mealSlots'
+import { IMAGE_TYPES, photoFileError } from '../components/meal/mealPhotoFile'
 import PhotoCropModal from '../components/meal/PhotoCropModal'
 import '../components/meal/meal.css'
 import { CameraIcon } from '../components/common/UiIcons'
 import Skeleton from '../components/common/Skeleton'
-
-// api.md 10-1: jpg / png / webp, 최대 10MB (정할 것 16번 제안값)
-const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
 /** 한 날짜의 조회 결과. day가 지금 보는 날짜와 다르면 아직 불러오는 중 */
 type DayResult = { day: string; data?: MealListResponse; error?: string }
@@ -107,16 +104,9 @@ export default function MealsPage() {
     const file = e.target.files?.[0]
     e.target.value = '' // 같은 사진을 다시 골라도 change가 일어나도록
     if (!file) return
-    if (!IMAGE_TYPES.includes(file.type)) {
-      setUploadError('jpg, png, webp 사진만 올릴 수 있어요.')
-      return
-    }
-    if (file.size > MAX_IMAGE_BYTES) {
-      setUploadError('사진은 10MB까지 올릴 수 있어요.')
-      return
-    }
-    setUploadError(null)
-    setPicked({ file, url: URL.createObjectURL(file) })
+    const problem = photoFileError(file)
+    setUploadError(problem)
+    if (!problem) setPicked({ file, url: URL.createObjectURL(file) })
   }
 
   function closeCrop() {

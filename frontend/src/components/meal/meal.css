@@ -635,6 +635,9 @@
 .meal-search__empty-title { margin: 0; font-size: 16px; font-weight: 700; }
 .meal-search__empty-desc { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--color-muted); }
 
+/* 다른 사진으로 바꾸기 */
+.meal-replace { margin-top: 12px; }
+
 /* 기록 지우기 : 자주 누르는 버튼이 아니라 맨 아래에 글자로만 */
 .meal-delete { margin-top: 8px; text-align: center; }
 .meal-delete__button {
