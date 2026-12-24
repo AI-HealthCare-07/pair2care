@@ -92,6 +92,10 @@
 .challenge-invite__title { font-size: 17px; font-weight: 700; }
 .challenge-invite__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
+/* 그룹 호스트가 나갈 때 새 호스트 고르기 (확인 창 안, 12/24) */
+.ui-confirm .challenge-owner__note { margin: -12px 0 0; color: var(--color-muted); font-size: 15px; line-height: 1.5; text-align: center; text-wrap: balance; word-break: keep-all; }
+.survey-options.challenge-owner { gap: 8px; margin: 0; }
+
 /* 이번 주 목표를 채웠을 때 화면 안 안내 (12/23) */
 .challenge-goal { display: grid; gap: 8px; padding: 14px 16px; border-radius: 14px; background: var(--color-primary-weak, #eef0ff); font-size: 15px; line-height: 1.5; word-break: keep-all; }
 .challenge-goal p { margin: 0; }

@@ -7,15 +7,16 @@ import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import { useConfirm } from '../components/common/useConfirm'
-import { checkChallenge, continueSolo, dateInSeoul, declineChallenge, deleteChallenge, endChallenge, joinChallenge, readChallenge, readChallengeProgress, undoChallengeCheck, type ChallengeProgress } from '../api/challenges'
+import { checkChallenge, continueSolo, dateInSeoul, declineChallenge, deleteChallenge, endChallenge, joinChallenge, leaveChallenge, readChallenge, readChallengeProgress, undoChallengeCheck, type ChallengeProgress } from '../api/challenges'
 import { isPairChallengeEnabled } from '../api/pairs'
 import { WEEKDAYS, WEEKDAY_LABEL, memberSummary, sharedDays, slots, weekStartOf, withToday } from '../challenges/progress'
 import { useSeoulToday } from '../challenges/seoulToday'
 import { retryChallengePath } from '../challenges/challengeForm'
 import { monthDay, periodText, recordWeeks } from '../challenges/record'
-import { DELETE_CONFIRM, END_CONFIRM, manageActions } from '../challenges/manage'
+import { DELETE_CONFIRM, END_CONFIRM, leaveConfirm, manageActions } from '../challenges/manage'
 import ChallengeIndexLink from '../components/challenge/ChallengeIndexLink'
 import GoalSurveyNote from '../components/challenge/GoalSurveyNote'
+import NewOwnerOptions from '../components/challenge/NewOwnerOptions'
 import { ChallengeCheers } from '../components/pair/CheerBox'
 import '../components/challenge/challenge.css'
 import '../components/pair/pair.css'
@@ -56,7 +57,7 @@ export default function ChallengeDetailPage() {
   const progress = progressState?.forId === challengeId && progressState.forWeek === thisWeek ? progressState.value : null
   const together = progress ? sharedDays(progress.members) : [] // 둘 다 체크한 요일
   const [progressKey, setProgressKey] = useState(0) // 체크를 바꾸면 늘려서 다시 부름
-  const [managing, setManaging] = useState<'end' | 'delete' | 'join' | 'decline' | 'solo' | null>(null)
+  const [managing, setManaging] = useState<'end' | 'delete' | 'join' | 'decline' | 'solo' | 'leave' | null>(null)
   const [manageError, setManageError] = useState('')
   // 끝내기, 삭제 응답이 왔을 때 아직 이 챌린지 화면인지 (떠난 뒤 이동, 상태 갱신이 일어나지 않게, #410 CodeRabbit)
   const activeId = useRef(challengeId)
@@ -148,6 +149,34 @@ export default function ChallengeDetailPage() {
         await deleteChallenge(startedFor)
         if (activeId.current === startedFor) navigate('/challenges', { replace: true })
       }
+    } catch (problem) {
+      if (activeId.current === startedFor) setManageError(problem instanceof Error ? problem.message : '처리하지 못했어요. 잠시 후 다시 시도해 주세요.')
+    } finally {
+      setManaging(null)
+    }
+  }
+
+  // 나가기 (8-8 leave). 그룹 호스트면 넘길 사람을 고르고, 후보가 한 명이면 그 사람에게 넘김
+  async function leave() {
+    if (managing || !detail) return
+    const startedFor = challengeId
+    const candidates = detail.mode === 'GROUP' && detail.isOwner ? detail.members : []
+    let newOwnerId = candidates[0]?.userId
+    const ok = await ask(
+      candidates.length > 1
+        ? {
+            message: '새 호스트를 골라 주세요',
+            content: <NewOwnerOptions members={candidates} onChange={(userId) => { newOwnerId = userId }} />,
+            confirmLabel: '넘기고 나가기',
+          }
+        : { message: leaveConfirm(detail.mode, candidates[0]?.nickname), confirmLabel: '나가기' },
+    )
+    if (!ok) return
+    setManaging('leave')
+    setManageError('')
+    try {
+      await leaveChallenge(startedFor, newOwnerId)
+      if (activeId.current === startedFor) navigate('/challenges', { replace: true })
     } catch (problem) {
       if (activeId.current === startedFor) setManageError(problem instanceof Error ? problem.message : '처리하지 못했어요. 잠시 후 다시 시도해 주세요.')
     } finally {
@@ -322,9 +351,10 @@ export default function ChallengeDetailPage() {
         {/* 초대 수락 전, 계속할지 고르는 중엔 위 카드의 버튼만 (끝내기가 두 번 보이지 않게) */}
         {detail && detail.myStatus === 'JOINED' && !detail.decisionRequired && (
           <ChallengeManage
-            actions={manageActions({ isOwner: detail.isOwner, hasOthers: detail.hasOthers, isOver: detail.isOver, checkCount: detail.myChecks.length })}
+            actions={manageActions({ isOwner: detail.isOwner, memberCount: detail.members.length, hasOthers: detail.hasOthers, isOver: detail.isOver, checkCount: detail.myChecks.length })}
             busy={managing}
             error={manageError}
+            onLeave={() => void leave()}
             onEnd={() => void manage('end')}
             onDelete={() => void manage('delete')}
           />
@@ -367,20 +397,29 @@ function ChallengeSettings({ challenge, today }: { challenge: Detail; today: str
   )
 }
 
-/** 끝내기, 삭제 (api.md 8-8). 할 수 있는 게 없으면 카드째 뺌 */
-function ChallengeManage({ actions, busy, error, onEnd, onDelete }: {
-  actions: { canEnd: boolean; canDelete: boolean }
-  busy: 'end' | 'delete' | 'join' | 'decline' | 'solo' | null
+/** 나가기, 끝내기, 삭제 (api.md 8-8). 할 수 있는 게 없으면 카드째 뺌 */
+function ChallengeManage({ actions, busy, error, onLeave, onEnd, onDelete }: {
+  actions: { canLeave: boolean; canEnd: boolean; canDelete: boolean }
+  busy: 'end' | 'delete' | 'join' | 'decline' | 'solo' | 'leave' | null
   error: string
+  onLeave: () => void
   onEnd: () => void
   onDelete: () => void
 }) {
-  if (!actions.canEnd && !actions.canDelete) return null
+  if (!actions.canLeave && !actions.canEnd && !actions.canDelete) return null
   return (
     <section className="challenge-detail__card" aria-labelledby="manage-title">
       <h2 id="manage-title" className="challenge-section__title">
         챌린지 정리
       </h2>
+      {actions.canLeave && (
+        <>
+          <p className="challenge-muted">나가도 함께하는 분은 계속할 수 있어요. 그동안 받은 물방울도 그대로 남아요.</p>
+          <Button variant="secondary" fullWidth loading={busy === 'leave'} disabled={busy !== null} onClick={onLeave}>
+            챌린지 나가기
+          </Button>
+        </>
+      )}
       {actions.canEnd && (
         <>
           <p className="challenge-muted">끝내도 그동안 한 기록은 지난 챌린지에 남아요.</p>

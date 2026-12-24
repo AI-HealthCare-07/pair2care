@@ -5,7 +5,7 @@
 //             if (!(await ask({ message: '...', confirmLabel: '지우기' }))) return
 //             ... 화면 JSX 안에 {confirmDialog}
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Button from './Button'
 import './common.css'
 
@@ -13,6 +13,7 @@ interface Ask {
   message: string
   confirmLabel?: string // 기본 '확인'. 무엇을 하는 버튼인지 동사로 ("끝내기", "저장하기")
   cancelLabel?: string // 기본 '취소'
+  content?: ReactNode // 문구와 버튼 사이에 넣을 것 (보기 고르기 등)
 }
 
 export function useConfirm() {
@@ -56,6 +57,7 @@ export function useConfirm() {
         <strong>{question}</strong>
         {detail && <span className="ui-confirm__detail">{detail}</span>}
       </p>
+      {ask.content}
       <div className="ui-confirm__actions">
         <Button variant="secondary" onClick={() => close(false)}>
           {ask.cancelLabel ?? '취소'}

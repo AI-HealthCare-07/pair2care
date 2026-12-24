@@ -129,7 +129,7 @@ function toChallengeDetail(challenge: {
     my_started_on?: string | null; // 내 실제 참여 시작일 (#354, 서버 전엔 없음)
     ended_at?: string | null; // 8-8 end로 직접 끝낸 시각 (#354, 서버 전엔 없음)
     is_owner?: boolean; // 호스트인지 (12/14 초안, 서버 전엔 없음)
-    participants: { is_me: boolean; status: string; times_per_week: number; nickname: string }[];
+    participants: { user_id: number; is_me: boolean; status: string; times_per_week: number; nickname: string }[];
     my_checks: string[];
     decision_required?: boolean; // 1:1에서 짝꿍이 나가 "혼자 계속 / 끝내기"를 골라야 함 (8-8)
 }) {
@@ -140,6 +140,7 @@ function toChallengeDetail(challenge: {
   return {
     id: challenge.id,
     title: challenge.title,
+    mode: challenge.mode,
     templateId: challenge.challenge_template_id ?? null,
     timesPerWeek: me?.times_per_week ?? challenge.times_per_week, // 내 개인 목표 (8-8 PATCH /me), 없으면 챌린지 기본값
     // 종료일이 지나도 서버 상태는 ACTIVE로 남아 있어서(12/10 기준) 날짜로도 막음, 서버도 기간 밖 체크는 409
@@ -156,6 +157,8 @@ function toChallengeDetail(challenge: {
     endsOn: challenge.ended_at ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(challenge.ended_at)) : challenge.ends_on,
     isOver,
     partners: challenge.participants.filter((member) => !member.is_me && member.status === 'JOINED').map((member) => member.nickname),
+    // 그룹 호스트가 나갈 때 넘길 후보 (8-8 leave)
+    members: challenge.participants.filter((member) => !member.is_me && member.status === 'JOINED').map((member) => ({ userId: member.user_id, nickname: member.nickname })),
     // 나 말고 초대 중(INVITED)인 사람도 있으면 삭제는 막힘 (api.md 8-8 DELETE)
     hasOthers: challenge.participants.some((member) => !member.is_me && (member.status === 'JOINED' || member.status === 'INVITED')),
     // 필드가 없던 서버에선 같이 하는 사람이 없을 때 버튼을 보이고, 호스트가 아니면 서버가 403으로 막음
@@ -184,6 +187,14 @@ export async function joinChallenge(id: number) {
 export async function declineChallenge(id: number) {
   if (isChallengeDemo) return (await loadMock()).declineChallenge(id)
   const response = await apiFetch('/challenges/' + id + '/decline', { method: 'POST' })
+  if (!response.ok) throw await toApiError(response)
+}
+
+/** 8-8 leave : 나가기 (JOINED → LEFT). 204, 내 목록에서 사라짐. newOwnerUserId는 그룹 호스트가 고른 새 호스트 */
+export async function leaveChallenge(id: number, newOwnerUserId?: number) {
+  if (isChallengeDemo) return (await loadMock()).leaveChallenge(id, newOwnerUserId)
+  const body = newOwnerUserId === undefined ? {} : { body: JSON.stringify({ new_owner_user_id: newOwnerUserId }) }
+  const response = await apiFetch('/challenges/' + id + '/leave', { method: 'POST', ...body })
   if (!response.ok) throw await toApiError(response)
 }
 
