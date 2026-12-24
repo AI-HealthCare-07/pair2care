@@ -18,7 +18,10 @@ export function useShareGarden(userId: number, garden: Garden, onSaved?: () => v
         setHasFailed(false)
         if (hasSaved) onSaved?.()
       },
-      () => setHasFailed(true),
+      () => {
+        setHasFailed(true)
+        onSaved?.() // 앞 단계는 저장되고 마지막 값만 실패했을 수 있어서, 열린 열매를 다시 불러옴
+      },
     )
   }
   const shareChanged = useEffectEvent(share)

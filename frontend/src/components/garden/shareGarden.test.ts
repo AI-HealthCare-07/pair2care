@@ -45,3 +45,11 @@ it('보내는 사이 로그아웃하면 남은 값을 다른 계정으로 보내
   await first
   expect(save).toHaveBeenCalledTimes(1)
 })
+
+it('다시 로그인하면 전에 저장한 값과 같아도 보냄', async () => {
+  save.mockResolvedValue()
+  await shareGarden(4, 2, 3)
+  vi.mocked(getAuthGeneration).mockReturnValue(2)
+  expect(await shareGarden(4, 2, 3)).toBe(true)
+  expect(save).toHaveBeenCalledTimes(2)
+})

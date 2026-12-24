@@ -9,7 +9,9 @@ const sending = new Map<number, Promise<boolean>>() // 보내는 중이면 다�
 
 /** 한 번에 하나씩 보내서, 늦게 끝난 옛 저장이 최근 값을 덮어쓰지 않게 함. 새로 저장한 것이 있으면 true, 가장 최근 값을 못 보냈으면 오류 */
 export function shareGarden(userId: number, stage: number, pet: number | null): Promise<boolean> {
-  latest.set(userId, { stage, pet, login: getAuthGeneration() })
+  const login = getAuthGeneration()
+  if (latest.get(userId)?.login !== login) saved.delete(userId) // 로그아웃한 사이 다른 기기가 저장했을 수 있음
+  latest.set(userId, { stage, pet, login })
   const running = sending.get(userId)
   if (running) return running
   const sent = sendLatest(userId).finally(() => sending.delete(userId))
