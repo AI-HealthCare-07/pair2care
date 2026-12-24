@@ -14,11 +14,14 @@ from app.core.jwt.tokens import AccessToken, RefreshToken
 from app.core.utils.security import hash_password, verify_password
 from app.core.validators import validate_birthday
 from app.dtos.auth import ConsentItem, LoginRequest, SignUpRequest
+from app.models.drop_transactions import DropSource
 from app.models.user_consents import REQUIRED_AGREEMENTS
 from app.models.users import User
+from app.repositories.drop_transaction_repository import DropTransactionRepository
 from app.repositories.user_consent_repository import UserConsentRepository
 from app.repositories.user_repository import UserRepository
 from app.services.consents import VERSION_MISMATCH_DETAIL
+from app.services.drop_reward_rules import SIGNUP_BONUS, SIGNUP_KEY
 from app.services.jwt import JwtService
 
 LOGIN_FAIL_KEY_PREFIX = "login_fail:"
@@ -42,6 +45,7 @@ class AuthService:
     def __init__(self):
         self.user_repo = UserRepository()
         self.consent_repo = UserConsentRepository()
+        self.drop_repo = DropTransactionRepository()
         self.jwt_service = JwtService()
 
     async def signup(self, data: SignUpRequest) -> User:
@@ -57,8 +61,8 @@ class AuthService:
         # bcrypt는 한 번에 약 250ms 걸리는 동기 계산이라 별도 스레드에서 (이벤트 루프를 막으면 그동안 다른 요청이 전부 멈춤).
         # 트랜잭션을 열기 전에 해시해서 계산하는 동안 DB 연결을 잡고 있지 않게 함
         hashed_password = await run_in_threadpool(hash_password, data.password)
-        try:
-            async with in_transaction():
+        async with in_transaction():
+            try:
                 user = await self.user_repo.create_user(
                     email=data.email,
                     hashed_password=hashed_password,  # 해시화된 비밀번호를 사용
@@ -66,9 +70,15 @@ class AuthService:
                     gender=data.gender,
                     birthday=data.birthday,
                 )
-                await self.consent_repo.create_many(user_id=user.id, consents=data.consents)
-        except IntegrityError:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="이미 가입된 이메일이에요.") from None
+            except IntegrityError:
+                # users 저장의 유니크 위반만 이메일 중복. 아래 동의·원장 오류는 숨기지 않고 서버 오류로 (트랜잭션은 롤백)
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="이미 가입된 이메일이에요.") from None
+            await self.consent_repo.create_many(user_id=user.id, consents=data.consents)
+            # 가입 축하 물방울 10개 (api.md 2-1·8-15). 같은 트랜잭션이라 가입이 실패하면 같이 안 생김.
+            # 막 만든 사용자라 키 `signup`이 겹칠 일이 없음 (유니크는 워커 채우기·마이그레이션과의 중복을 막음)
+            await self.drop_repo.add(
+                user_id=user.id, source=DropSource.SIGNUP, amount=SIGNUP_BONUS, idempotency_key=SIGNUP_KEY
+            )
 
         return user
 
