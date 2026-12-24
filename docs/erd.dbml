@@ -452,7 +452,7 @@ Table challenge_checks {
   challenge_id bigint [not null, ref: > challenges.id]
   user_id bigint [not null, ref: > users.id]
   checked_on date [not null]
-  reward_mode reward_mode [null]  // 12/23 초안. 체크를 새로 만들 때의 보상 유형 (나 말고 JOINED가 있으면 PAIR·GROUP, 없으면 SOLO). 배포 전 행은 null → 지급 안 함
+  reward_mode reward_mode [null]  // 12/23 확정. 체크를 새로 만들 때의 보상 유형 (나 말고 JOINED가 있으면 PAIR·GROUP, 없으면 SOLO). 배포 전 행은 null → 지급 안 함
   created_at datetime [not null]
 
   indexes {
@@ -462,19 +462,29 @@ Table challenge_checks {
   Note: 'REQ-CHAL-002~003, CHAL-005, PAIR-003 · 짝꿍에게는 날짜별 완료 여부만 (reward_mode는 응답에 안 줌)'
 }
 
-Table drop_rewards {
+Enum drop_source {
+  SIGNUP     // 가입 축하 +10 (한 번)
+  CHALLENGE  // 챌린지 완료 보상 0~2
+  GARDEN     // 정원 물 주기·펫 (음수, 김지연 쓰기 API)
+  GAME       // 미니게임 (음수, 김지연 쓰기 API)
+}
+
+Table drop_transactions {
   id bigint [pk, increment]
   user_id bigint [not null, ref: > users.id]
-  challenge_id bigint [null]           // 챌린지를 지우면 null, 지급 이력과 잔액은 남김 (아래 Ref, erd.md "물방울 보상 결정")
-  reward_date date [not null]          // 보상한 완료 날짜 (= challenge_checks.checked_on)
-  reward_mode reward_mode [not null]   // 지급할 때 체크 행 값을 복사
-  amount smallint [not null]           // SOLO 1, PAIR 2, GROUP 2 (GROUP은 잠정)
-  created_at datetime [not null]       // 지급 시각
+  source drop_source [not null]
+  amount smallint [not null]           // 받음 0 이상, 씀 음수. CHALLENGE는 한도 적용 뒤 실제로 준 개수 (다 찼으면 0)
+  idempotency_key varchar(64) [not null] // signup / challenge:{challenge_id}:{reward_date} / 쓰기 요청 id
+  challenge_id bigint [null]           // CHALLENGE만. 챌린지를 지우면 null, 이력과 잔액은 남김 (아래 Ref, erd.md "물방울 원장 결정")
+  reward_date date [null]              // CHALLENGE만. 보상한 완료 날짜 (= challenge_checks.checked_on), 하루 한도 기준
+  reward_mode reward_mode [null]       // CHALLENGE만. 체크 행 값을 복사
+  created_at datetime [not null]       // 원장에 들어간 시각
 
   indexes {
-    (user_id, challenge_id, reward_date) [unique]  // 같은 사람·챌린지·날짜는 한 번만 (지워진 챌린지의 null 행끼리는 막지 않음, 다시 줄 체크가 없어 문제 없음)
+    (user_id, idempotency_key) [unique]            // 같은 요청은 한 번만 (NOT NULL이라 NULL 구멍 없음, 가입 보상 한 번 보장)
+    (user_id, challenge_id, reward_date) [unique]  // 같은 사람·챌린지·날짜는 한 번만 (다른 source는 null이라 서로 막지 않음)
   }
-  Note: 'REQ-CHAL-005 · 12/23 초안 · 잔액 = 본인 행 amount 합 · 완료 날짜의 다다음 날 0시(KST) 뒤 워커가 지급 · 계정 삭제 때 지움'
+  Note: 'REQ-CHAL-005, GAME-001 · 12/23 팀장 최종 확정 · 잔액 = 본인 행 amount 합 · 챌린지는 완료 날짜의 다다음 날 0시(KST) 뒤 워커가 지급, 하루 5개 · 쓰기 전 users 행 잠금 · 계정 삭제 때 전부 지움'
 }
 
 Table cheers {
@@ -705,7 +715,7 @@ Ref: food_candidates.updated_by_id > users.id [delete: set null]
 Ref: meal_labels.meal_id - meals.id [delete: cascade]
 Ref: meal_labels.food_id > foods.id [delete: set null]
 Ref: meal_labels.labeled_by_id > users.id [delete: set null]
-Ref: drop_rewards.challenge_id > challenges.id [delete: set null]
+Ref: drop_transactions.challenge_id > challenges.id [delete: set null]
 
 TableGroup user_profile {  // 회원·동의·설문·검진
   users
@@ -730,7 +740,7 @@ TableGroup challenge_pair {  // 챌린지·짝꿍
   cheers
   gardens
   garden_fruits
-  drop_rewards
+  drop_transactions
 }
 
 TableGroup health_record {  // 집에서 잰 기록
