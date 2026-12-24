@@ -724,7 +724,7 @@ Table admin_access_logs {
   id bigint [pk, increment]
   user_id bigint [not null]             // 요청한 사람 (403이 된 회원 포함)
   target_id bigint [null]               // 대상 회원, 한 명이 아니면 null
-  action varchar(40) [not null]         // GET_MEMBER, CHANGE_ADMIN_ROLE 등 15개
+  action varchar(40) [not null]         // GET_MEMBER, CHANGE_ADMIN_ROLE 등 16개
   ip varchar(45) [null]
   status_code smallint [null]           // null은 결과 모름
   created_at datetime [not null]

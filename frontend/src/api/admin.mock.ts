@@ -22,6 +22,10 @@ import type {
   MemberDetail,
   MemberList,
   MemberQuery,
+  UsageDetail,
+  UsagePeriod,
+  UsageStep,
+  UsageSummary,
   RoleChangeBody,
   RoleEvent,
   RoleEventList,
@@ -122,6 +126,53 @@ let candidates: FoodCandidateItem[] = [
   },
 ]
 
+// 14-15 이용 현황 (가짜). 대시보드 카드도 같은 숫자를 씀
+const AGREED = 24
+const zero = { member_count: 0, use_count: 0 }
+
+function usageOfDay(ago: number): UsageSummary['steps'] {
+  const opened = ago % 11 === 8 ? 0 : [3, 5, 2, 4, 6, 1, 4][ago % 7]
+  const picked = Math.max(0, opened - (ago % 3))
+  const asked = [2, 0, 3, 1, 4][ago % 5]
+  const survey = ago % 4 === 1 ? 2 : 0
+  const count = (member_count: number, extra: number) => ({ member_count, use_count: member_count && member_count + extra })
+  return {
+    CHALLENGE_OPENED: count(opened, 2),
+    CHALLENGE_HABIT_PICKED: count(picked, 1),
+    CHALLENGE_CREATED: count(Math.max(0, picked - 1), 0),
+    CHAT_OPENED: count(asked && asked + 1, 3),
+    CHAT_ASKED: count(asked, 5),
+    SURVEY_OPENED: count(survey, 1),
+    SURVEY_COMPLETED: count(survey && survey - (ago % 8 === 1 ? 1 : 0), 0),
+  }
+}
+
+function usageOf(days: number): UsageDetail {
+  const daily = Array.from({ length: days }, (_, i) => ({
+    date: dateInSeoul(i - days + 1),
+    steps: usageOfDay(days - 1 - i),
+  }))
+  const steps = Object.fromEntries(
+    (Object.keys(daily[0].steps) as UsageStep[]).map((step) => {
+      const sum = daily.reduce(
+        (a, day) => ({
+          member_count: a.member_count + day.steps[step].member_count,
+          use_count: a.use_count + day.steps[step].use_count,
+        }),
+        zero,
+      )
+      // 여러 날 온 사람은 한 번만 세니 날짜별 합보다 작게
+      return [step, { ...sum, member_count: Math.min(sum.member_count, Math.round((AGREED * sum.member_count) / (sum.member_count + 15))) }]
+    }),
+  ) as UsageSummary['steps']
+  return { since: daily[0].date, agreed_count: AGREED, steps, daily }
+}
+
+export async function getAdminUsage(days: UsagePeriod): Promise<UsageDetail> {
+  await wait()
+  return usageOf(days)
+}
+
 export async function getAdminSummary(): Promise<AdminSummary> {
   await wait()
   const unlabeled = items.filter((item) => item.label === null)
@@ -140,19 +191,7 @@ export async function getAdminSummary(): Promise<AdminSummary> {
       mail_check_count: deletions.filter((row) => row.status === 'MAIL_CHECK').length,
       manager_counts: managerCounts(),
     }),
-    usage: {
-      since: dateInSeoul(-6),
-      agreed_count: 24,
-      steps: {
-        CHALLENGE_OPENED: { member_count: 20, use_count: 34 },
-        CHALLENGE_HABIT_PICKED: { member_count: 14, use_count: 21 },
-        CHALLENGE_CREATED: { member_count: 9, use_count: 12 },
-        CHAT_OPENED: { member_count: 15, use_count: 40 },
-        CHAT_ASKED: { member_count: 9, use_count: 52 },
-        SURVEY_OPENED: { member_count: 10, use_count: 13 },
-        SURVEY_COMPLETED: { member_count: 8, use_count: 8 },
-      },
-    },
+    usage: usageOf(7),
   }
 }
 

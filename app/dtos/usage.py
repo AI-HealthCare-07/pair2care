@@ -1,8 +1,17 @@
+from enum import IntEnum
 from typing import Literal
 
 from pydantic import BaseModel
 
 from app.models.usage_counts import UsageStep
+
+
+class UsagePeriod(IntEnum):
+    """14-15 볼 기간 (오늘 포함한 날 수). 90일보다 오래된 기록은 지워서 없음."""
+
+    WEEK = 7
+    MONTH = 30
+    QUARTER = 90
 
 
 class UsageEventRequest(BaseModel):

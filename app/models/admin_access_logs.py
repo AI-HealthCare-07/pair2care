@@ -9,6 +9,7 @@ class AdminAction(StrEnum):
     """한 일. 값은 admin_routers.py의 함수 이름을 대문자로 쓴 것 → 함수 이름을 바꾸면 예전 기록과 어긋나니 같이 살필 것."""
 
     GET_SUMMARY = "GET_SUMMARY"
+    GET_USAGE = "GET_USAGE"
     LIST_MEALS = "LIST_MEALS"
     PUT_MEAL_LABEL = "PUT_MEAL_LABEL"
     LIST_FOOD_CANDIDATES = "LIST_FOOD_CANDIDATES"

@@ -1,5 +1,6 @@
 // frontend/src/components/admin/AdminTabs.tsx
 // 백오피스 화면 사이를 오가는 메뉴. 넓은 화면은 한 줄 탭, 폰은 지금 메뉴 이름을 누르면 전체 메뉴가 펼쳐짐
+// 이용 현황 상세(/admin/usage)는 대시보드에 딸린 화면이라 대시보드 탭이 켜짐
 // 역할이 못 여는 메뉴는 숨김 (막는 건 서버 403). 조회 관리자는 대시보드만, 회원과 관리자, 삭제 요청은 총괄만
 import { useId, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
@@ -41,7 +42,7 @@ export default function AdminTabs() {
       </button>
       <div id={listId} className={`admin-tabs__list${isOpen ? ' is-open' : ''}`}>
         {tabs.map((tab) => (
-          <NavLink key={tab.to} to={tab.to} end={tab.to === '/admin'} className="admin-tabs__link">
+          <NavLink key={tab.to} to={tab.to} end={tab.to === '/admin' && pathname !== '/admin/usage'} className="admin-tabs__link">
             {tab.text}
           </NavLink>
         ))}

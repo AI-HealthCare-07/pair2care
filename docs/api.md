@@ -2699,7 +2699,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - 언제 남나 : 14장 API를 부를 때마다 한 줄. 권한이 없어 403이 된 시도도 남음. 누구인지 모르는 401과, 본문이 JSON이 아니어서 권한 확인 전에 끝난 422는 안 남음
 - `user_id` : 요청한 사람. 일반 회원이 주소를 직접 불러 403이 되면 그 회원의 번호와 IP도 남음
 - `target_id` : 대상 회원 한 명이 정해진 요청만 (14-6, 14-9, 14-11, 14-14). 목록과 검색은 null이라 어떤 회원이 보였는지는 남지 않음
-- `action` : 정해진 이름 15개 (`AdminAction`, `app/models/admin_access_logs.py`)
+- `action` : 정해진 이름 16개 (`AdminAction`, `app/models/admin_access_logs.py`)
 - `ip` : nginx가 넣는 `X-Real-IP`. `X-Forwarded-For`는 사용자가 값을 붙일 수 있어 쓰지 않음
 - `status_code` : 응답 상태 코드. null이면 결과를 모름 (처리 중 서버가 꺼졌거나 결과 저장만 실패)
 - 남기지 않는 것 : 이메일, 닉네임, 검색어(회원 번호로 찾은 것도), 건강 수치, 요청과 응답 본문
@@ -2720,7 +2720,24 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - 응답은 14-5의 한 줄과 같은 모양
 - 두 사람이 다르게 골라도 먼저 누른 것만 됨. `MAIL_CHECK`가 아니면 409 `"메일을 확인할 요청이 아니에요. 목록을 다시 확인해 주세요."`, 이미 끝났으면 409 `"이미 처리한 요청이에요."`
 
-### 14-15. 나중에 (이번 범위 밖)
+### 14-15. 이용 현황 상세 `GET /api/v1/admin/usage?days=30` → 200 / 403 / 422
+
+이용 현황 상세(`/admin/usage`), 대시보드 카드에서 들어감, REQ-ADMIN-009 (12/24). 합친 숫자만이라 세 역할 모두 볼 수 있음. `usage_counts`를 읽기만 함
+
+- `days` : 오늘을 포함한 날 수. `7`, `30`, `90`만 (필수, 그 밖은 422). 기록을 90일만 보관해서 더 긴 기간은 없음
+
+```json
+{ "since": "2026-11-25", "agreed_count": 24,
+  "steps": { "CHAT_OPENED": { "member_count": 15, "use_count": 40 }, "CHAT_ASKED": { "member_count": 9, "use_count": 52 } },
+  "daily": [ { "date": "2026-11-25", "steps": { "CHAT_OPENED": { "member_count": 2, "use_count": 3 }, "CHAT_ASKED": { "member_count": 1, "use_count": 4 } } } ] }
+```
+- `since`, `agreed_count`, `steps` : 14-0 `usage`와 같은 대상과 규칙으로 고른 기간을 셈 (`steps`는 7개를 모두 줌, 위 예시는 2개만)
+- `daily` : 오래된 날부터 오늘까지 `days`개. 기록이 없는 날도 0으로 있음. 날짜는 한국 날짜
+  - 하루 안에서 한 사람을 한 번만 셈 → **날짜별 `member_count`를 더해도 기간 전체 인원이 아님** (여러 날 한 사람이 날마다 들어감). `use_count`는 더하면 기간 전체와 같음
+  - 뒤 단계를 한 사람을 앞 단계 인원에도 넣는 규칙은 하루 단위로 적용
+- 누가 했는지와 시간대는 없음 (약관의 "누가 했는지는 보이지 않아요", 누른 시각은 저장하지 않음)
+
+### 14-16. 나중에 (이번 범위 밖)
 
 - 이메일 초대와 수락(24시간 일회용 링크), 총괄 이전 화면 (12/17 권한 개편안)
 

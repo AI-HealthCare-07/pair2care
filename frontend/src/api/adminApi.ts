@@ -9,6 +9,7 @@ const loadMock = () => import('./admin.mock')
 
 export const adminApi = {
   summary: () => (useMock ? loadMock().then((m) => m.getAdminSummary()) : real.getAdminSummary()),
+  usage: (days: real.UsagePeriod) => (useMock ? loadMock().then((m) => m.getAdminUsage(days)) : real.getAdminUsage(days)),
   listMeals: (...args: Parameters<typeof real.listAdminMeals>) =>
     useMock ? loadMock().then((m) => m.listAdminMeals(...args)) : real.listAdminMeals(...args),
   putLabel: (mealId: number, body: real.MealLabelBody, food?: Food) =>

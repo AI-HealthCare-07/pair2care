@@ -539,6 +539,94 @@ a.admin-number:focus-visible {
   background: var(--color-primary);
 }
 
+.admin-usage__link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: 44px;
+  color: var(--color-primary);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* 이용 현황 상세 : 하루에 막대 하나. 칸 전체가 title 자리라 0명인 날도 가리킬 수 있음 */
+.admin-daily {
+  margin-top: 12px;
+}
+
+.admin-daily__head,
+.admin-daily__axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.admin-daily__head span,
+.admin-daily__axis {
+  color: var(--color-muted);
+}
+
+.admin-daily__axis {
+  margin-top: 4px;
+}
+
+.admin-daily__bars {
+  display: flex;
+  height: 56px;
+  border-bottom: 1px solid var(--color-muted);
+}
+
+.admin-daily__bars > span {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+}
+
+.admin-daily__bars > span > span {
+  width: 70%;
+  max-width: 24px;
+  border-radius: 2px 2px 0 0;
+  background: var(--color-primary);
+}
+
+.admin-daily__details {
+  margin: 8px 0 12px;
+  font-size: 13px;
+}
+
+.admin-daily__details summary {
+  padding: 12px 0;
+  color: var(--color-primary);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-daily__table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.admin-daily__table th,
+.admin-daily__table td {
+  padding: 8px 8px 8px 0;
+  border-bottom: 1px solid var(--color-line);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-daily__table thead th {
+  color: var(--color-muted);
+}
+
+.admin-daily__table tbody th {
+  white-space: nowrap;
+}
+
 /* 계정 삭제 요청 한 줄. 넓은 화면은 버튼이 오른쪽 */
 .admin-deletion {
   display: grid;
