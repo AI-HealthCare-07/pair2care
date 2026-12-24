@@ -2,14 +2,16 @@
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 from fastapi.responses import ORJSONResponse
 
 from app.dependencies.security import get_request_user
 from app.dtos.health_profiles import HealthProfileCreateRequest
 from app.models.health_profiles import SurveyKind
+from app.models.usage_counts import UsageStep
 from app.models.users import User
 from app.services.health_profiles import DEFAULT_LIMIT, MAX_LIMIT, HealthProfileService
+from app.services.usage import UsageService
 
 health_profile_router = APIRouter(prefix="/health-profiles", tags=["health-profiles"])
 
@@ -19,9 +21,13 @@ async def create_health_profile(
     data: HealthProfileCreateRequest,
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[HealthProfileService, Depends(HealthProfileService)],
+    background_tasks: BackgroundTasks,
 ) -> ORJSONResponse:
     """3-1 설문 저장 (가입 설문·주간 재설문)."""
-    return ORJSONResponse(await service.create(user, data), status_code=status.HTTP_201_CREATED)
+    created = await service.create(user, data)
+    if data.kind == SurveyKind.ONBOARDING:
+        background_tasks.add_task(UsageService().record, user.id, UsageStep.SURVEY_COMPLETED)  # 횟수만 (2-10)
+    return ORJSONResponse(created, status_code=status.HTTP_201_CREATED)
 
 
 @health_profile_router.get("/questions")

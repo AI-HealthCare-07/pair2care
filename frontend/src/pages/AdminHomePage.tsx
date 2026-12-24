@@ -1,5 +1,5 @@
 // frontend/src/pages/AdminHomePage.tsx
-// 백오피스 대시보드 (/admin, api.md 14-0). 처리할 일, 회원 현황, 관리자 현황 숫자와 바로가기.
+// 백오피스 대시보드 (/admin, api.md 14-0). 처리할 일, 회원 현황, 관리자 현황, 이용 현황 숫자와 바로가기.
 // 개수만이라 조회 관리자도 봄. 바로가기는 그 화면을 열 수 있는 역할에게만 보임 (서버도 403). 관리자 현황은 총괄만.
 // 일반 회원은 서버가 403 → 홈으로 (관리자 화면이 있다는 것도 안 알림)
 import { useEffect, useState } from 'react'
@@ -13,6 +13,7 @@ import { useAuth } from '../auth/useAuth'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import AdminTabs from '../components/admin/AdminTabs'
+import UsageCard from '../components/admin/UsageCard'
 import { ROLE_TEXT } from '../components/admin/adminMember'
 import chevronIcon from '../assets/icon-chevron-down.svg'
 import '../components/meal/meal.css'
@@ -168,6 +169,7 @@ export default function AdminHomePage() {
             )}
           </div>
         )}
+        {summary && <UsageCard usage={summary.usage} />}
       </main>
     </div>
   )

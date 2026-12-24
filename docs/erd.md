@@ -27,7 +27,7 @@
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
 |---|---|---|---|
 | `users` | 회원 (템플릿 있음, `phone_number` 제거, 실명 대신 닉네임) | email, hashed_password, nickname, gender(가입 때 필수, 계정 삭제 때만 비움), birthday, quiet_start·quiet_end(방해 금지 시간, null이면 안 씀), region(날씨·미세먼지용 시·도 17개 중 하나, null이면 안 씀 — api.md 11-7 초안), is_active, admin_role(백오피스 역할 `SUPER_ADMIN`/`ADMIN`/`VIEWER`, 일반 회원은 null, 12/17 `is_admin` 대신. `is_admin`은 안 쓰지만 다음 배포까지 남김), role_version(역할이 바뀔 때마다 1씩 오름, 기본 0, 12/22), last_login | USER-001~004, NOTI-001 |
-| `user_consents` | 약관·개인정보·민감정보(필수)·모델 개선 활용(선택) 동의 기록. 동의·철회할 때마다 행을 쌓고, 현재 상태는 종류별 최신 행 | user_id, agreement(TERMS/PRIVACY/SENSITIVE_HEALTH 필수, MODEL_IMPROVEMENT 선택), version, is_agreed, created_at | USER-005 |
+| `user_consents` | 약관·개인정보·민감정보(필수)·모델 개선 활용(선택)·이용 기록(선택) 동의 기록. 동의·철회할 때마다 행을 쌓고, 현재 상태는 종류별 최신 행 | user_id, agreement(TERMS/PRIVACY/SENSITIVE_HEALTH 필수, MODEL_IMPROVEMENT, USAGE_ANALYTICS 선택), version, is_agreed, created_at | USER-005 |
 | `account_deletion_requests` | 계정 삭제 요청 (12/22, api.md 2-9, 14-5, 14-6). 한 사람에 한 행, 처리한 뒤에도 기록으로 남음 | user_id(FK, 유니크), erased_at, processed_by_id(FK), processing_started_at, photos_erased_at, mail_started_at, notify_email(완료 메일을 보내면 비움), notified_at, created_at | ADMIN-003 |
 | `admin_role_events` | 관리자 역할 변경 이력 (12/22, api.md 14-11, 14-12). 바뀔 때마다 한 행, 고치거나 지우지 않음. 이름과 이메일은 옮겨 적지 않음 | actor_id(FK, 바꾼 총괄), target_id(FK, 대상), old_role, new_role(null은 일반 회원), reason_code(ASSIGN/DUTY_CHANGE/REVOKE/DELETION_REQUEST), resulting_version(바꾼 뒤 `users.role_version`, target_id와 묶어 유니크), changed_at(생성 시각이라 created_at 대신) | ADMIN-007 |
 | `admin_access_logs` | 운영진 접속기록 (12/23, api.md 14-13). 관리자 API를 부를 때마다 한 행, 고치거나 지우지 않음. 계정이 지워져도 남게 `users`와 외래키로 묶지 않음. 이름, 이메일, 검색어는 적지 않음 | user_id(요청한 사람, 403이 된 회원 포함), target_id(대상 회원, 없으면 null), action(정해진 이름 15개), ip(최대 45자), status_code(null은 결과 모름), created_at | ADMIN-008 |
@@ -52,6 +52,7 @@
 | `gardens` | 내 정원, 사용자당 1행 (12/23) | user_id(유니크), water(물 준 횟수 0~20, 12/24), stage(나무 0~4단계, 서버가 water로 계산), pets(산 펫 번호 목록 JSON, null 가능, 12/24), pet(나무 옆에 둔 펫 번호 0~9, null 가능), has_grown(한 번이라도 다 자랐는지), created_at, updated_at | PAIR-003, GAME-001 |
 | `garden_fruits` | 짝꿍 한 쌍의 비밀 열매, 관계당 1행 (12/23) | pair_id(유니크), mode(GIFT/PENALTY, 둘이 같이 씀), requester_gift, requester_penalty, partner_gift, partner_penalty(숨긴 번호 0~2, null 가능), created_at, updated_at | PAIR-003, GAME-001 |
 | `game_levels` | 미니게임에서 열린 레벨, 사용자와 게임마다 1행 (12/24) | user_id, game(cats/memory/differences/sudoku), level(열린 가장 높은 레벨 1~5), created_at, updated_at (user_id+game 유니크) | GAME-001 |
+| `usage_counts` | 서비스 개선용 이용 기록. 선택 동의를 켠 회원만, 회원과 행동과 날짜마다 1행, 90일 보관 (12/24) | user_id, step(CHALLENGE_OPENED/CHALLENGE_HABIT_PICKED/CHALLENGE_CREATED/CHAT_OPENED/CHAT_ASKED/SURVEY_OPENED/SURVEY_COMPLETED), used_on(한국 날짜), use_count (user_id+step+used_on 유니크) | ADMIN-009 |
 
 ### 건강 기록 — 이지희
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
@@ -119,7 +120,7 @@
 | `custom_reminders` | 사용자가 직접 만든 리마인더 (영양제·혈압 재기 등). 약 정보는 저장 안 함, `title`은 짝꿍에게 비공개 | user_id, title, days(쉼표 구분 문자열, API는 배열), remind_at, is_enabled | NOTI-009 |
 | `notifications` | 보낸 알림 기록 (앱 안 알림 목록·읽음 표시) | user_id, noti_type, title, body, link(바로 이동할 화면), is_read, read_at, is_push_sent, created_at(보낸 시각) | NOTI-002, NOTI-004~007 |
 
-> 총 30개 (김지연 17 · 이지희 13, 11/27 `recommendation_feedbacks` 추가, 12/16 `chat_messages` 추가, 12/17 `meal_labels`, `food_candidates` 추가, 12/22 `account_deletion_requests` 추가, 12/23 빠져 있던 표와 `gardens`, `garden_fruits`까지 다시 셈, 12/24 `game_levels` 추가, 김지연은 공통 규칙·합치기 추가). 비동기 작업 상태는 별도 테이블 없이 `meals.status`, `recommendations.status`로 관리하는 안
+> 총 31개 (김지연 18 · 이지희 13, 11/27 `recommendation_feedbacks` 추가, 12/16 `chat_messages` 추가, 12/17 `meal_labels`, `food_candidates` 추가, 12/22 `account_deletion_requests` 추가, 12/23 빠져 있던 표와 `gardens`, `garden_fruits`까지 다시 셈, 12/24 `game_levels`, `usage_counts` 추가, 김지연은 공통 규칙·합치기 추가). 비동기 작업 상태는 별도 테이블 없이 `meals.status`, `recommendations.status`로 관리하는 안
 
 ## 3. 관계 한눈에 보기
 
@@ -145,6 +146,7 @@ erDiagram
   challenges ||--o{ cheers : "응원한 챌린지"
   users ||--o| gardens : "정원"
   users ||--o{ game_levels : "미니게임 레벨"
+  users ||--o{ usage_counts : "이용 기록"
   pairs ||--o| garden_fruits : "비밀 열매"
   users ||--o{ drop_transactions : "물방울 원장"
   challenges |o--o{ drop_transactions : "보상한 챌린지"

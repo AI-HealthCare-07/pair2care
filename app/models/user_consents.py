@@ -12,6 +12,7 @@ class Agreement(StrEnum):
     PRIVACY = "PRIVACY"
     SENSITIVE_HEALTH = "SENSITIVE_HEALTH"
     MODEL_IMPROVEMENT = "MODEL_IMPROVEMENT"  # 선택: 모델 개선에 내 데이터 활용 (REQ-NFR-018, docs/feedback-loop.md)
+    USAGE_ANALYTICS = "USAGE_ANALYTICS"  # 선택: 서비스 개선을 위한 이용 기록 (REQ-ADMIN-009, api.md 2-10)
 
 
 # 가입에 꼭 필요한 동의. 철회는 탈퇴로만 (api.md 2-1·2-6, 정할 것 22번)
