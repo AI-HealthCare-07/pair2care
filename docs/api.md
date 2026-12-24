@@ -1842,9 +1842,10 @@ S-22 · REQ-FOOD-001·002
   - 더할 값 중 하나라도 null인 영양소는 합계도 null ("정보 없음", 12/24 팀 결정). 예: 닭개장 + 쌀밥이면 나트륨은 합계, 탄수화물은 null. 하루 합계는 null을 0으로 더하므로 이때 쌀밥 탄수화물도 빠짐
   - 음식, 인분, 밥과 반찬 중 하나라도 실제로 바뀌면 합계를 다시 계산함. 이미 저장된 밥과 반찬은 저장할 때 값을 그대로 씀
   - 밥은 하나만 고르는 것은 화면에서 지킴 (`foods`에 음식 종류 칸이 없음)
-- 응답 200: 10-4와 같은 형식 (`food`·`nutrients`·`feedback` 채워짐)
+- 응답 200: 10-4와 같은 형식 (`food`·`nutrients`·`feedback` 채워짐). 위 요청(육개장 1.5인분 + 쌀밥 + 배추김치)의 예시
 ```json
-"nutrients": { "kcal": 189.0, "carbs_g": 9.5, "sugar_g": 4.8, "sodium_mg": 1266.3, "protein_g": 23.3, "fat_g": 6.3 }
+"nutrients": { "kcal": 540.0, "carbs_g": 87.4, "sugar_g": 6.0, "sodium_mg": 1541.8, "protein_g": 31.0, "fat_g": 7.1 },
+"extra_foods": [{ "food_id": 30, "name": "쌀밥", "kcal": 332.0 }, { "food_id": 41, "name": "배추김치", "kcal": 19.0 }]
 ```
 
 ### 10-6. 다시 분류 `POST /api/v1/meals/{id}/retry` → 202 / 503
