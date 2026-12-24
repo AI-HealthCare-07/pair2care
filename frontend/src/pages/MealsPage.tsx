@@ -18,8 +18,9 @@ import {
   slotUpload,
   type Slot,
 } from '../components/meal/mealSlots'
-import { IMAGE_TYPES, photoFileError } from '../components/meal/mealPhotoFile'
+import { IMAGE_TYPES, photoFilesError } from '../components/meal/mealPhotoFile'
 import PhotoCropModal from '../components/meal/PhotoCropModal'
+import { afterUpload, uploadMeals, uploadNotice } from '../components/meal/uploadMeals'
 import '../components/meal/meal.css'
 import { CameraIcon } from '../components/common/UiIcons'
 import Skeleton from '../components/common/Skeleton'
@@ -46,12 +47,22 @@ export default function MealsPage() {
   const pageRef = useRef<HTMLDivElement>(null)
   const [minHeight, setMinHeight] = useState<number>()
   const [uploading, setUploading] = useState(false)
+  const [progress, setProgress] = useState<{ photo: number; total: number } | null>(null) // 여러 장을 올리는 중이면 몇 번째인지
   const [uploadError, setUploadError] = useState<string | null>(null) // 올리기 전 안내 (끼니 시간, 파일 형식). 오늘에만 보임
   // 올리다 실패한 안내. 올리는 중에 뒤로 가기로 지난날로 옮겨도 보여야 해서 따로 둠 (#607 CodeRabbit)
   const [uploadFailure, setUploadFailure] = useState<string | null>(null)
   const [picked, setPicked] = useState<{ file: File; url: string } | null>(null) // 음식 부분을 고르는 중인 사진
   // 서버에 식단 API가 아직 없음 (404) → 오류 대신 준비 중 안내, 올리기 막음
   const [unavailable, setUnavailable] = useState(false)
+
+  // 여러 장을 올리는 중에 화면을 떠나면 다음 사진부터 멈추고, 음식 고르기로 끌고 가지 않음
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   // 날짜를 빨리 여러 번 옮기면 늦게 온 지난 응답은 버림
   useEffect(() => {
@@ -101,12 +112,14 @@ export default function MealsPage() {
   }
 
   function handleFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
+    const files = Array.from(e.target.files ?? []) // 아래에서 값을 비우면 files도 비므로 먼저 옮겨 둠
     e.target.value = '' // 같은 사진을 다시 골라도 change가 일어나도록
-    if (!file) return
-    const problem = photoFileError(file)
+    if (files.length === 0) return
+    const problem = photoFilesError(files)
     setUploadError(problem)
-    if (!problem) setPicked({ file, url: URL.createObjectURL(file) })
+    if (problem) return
+    if (files.length > 1) void uploadAll(files) // 여러 장이면 자르기 없이 바로 올림
+    else setPicked({ file: files[0], url: URL.createObjectURL(files[0]) })
   }
 
   function closeCrop() {
@@ -138,6 +151,31 @@ export default function MealsPage() {
     } finally {
       setUploading(false)
     }
+  }
+
+  async function uploadAll(files: File[]) {
+    const target = slotRef.current
+    setUploading(true)
+    setUploadFailure(null)
+    const uploaded = await uploadMeals(files, {
+      target,
+      shouldStop: () => !mounted.current,
+      onProgress: (photo) => setProgress({ photo, total: files.length }),
+    })
+    if (!mounted.current) return
+    setUploading(false)
+    setProgress(null)
+    const next = afterUpload(uploaded)
+    if (next.openId !== null) {
+      navigate(`/records/meals/${next.openId}`, { state: { day: target?.date, ...next.state } })
+      return
+    }
+    if (uploaded.failures.some((failure) => failure.status === 404)) {
+      setUnavailable(true)
+      return
+    }
+    setUploadFailure(uploadNotice(uploaded))
+    setReloadKey((key) => key + 1) // 올라간 사진이 있을 수 있어 목록을 다시 불러옴
   }
 
   const loading = result?.day !== date
@@ -262,11 +300,20 @@ export default function MealsPage() {
             )}
           </Button>
         )}
+        {/* 떠나면 남은 사진은 안 올라감. 늘 그려 두어야 바뀔 때마다 화면 읽기가 읽음 */}
+        <div role="status">
+          {progress && (
+            <p className="meal-status">
+              {progress.total}장 중 {progress.photo}장 올리는 중이에요. 다 올릴 때까지 이 화면에 있어 주세요.
+            </p>
+          )}
+        </div>
         <input
           ref={fileRef}
           type="file"
           accept={IMAGE_TYPES.join(',')}
           onChange={handleFile}
+          multiple
           hidden
         />
 

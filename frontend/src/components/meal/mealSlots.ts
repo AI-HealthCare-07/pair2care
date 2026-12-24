@@ -56,6 +56,12 @@ export function slotUpload(date: string, slot: Slot, now: Date): SlotUpload {
   return { eatenAt: `${date}T${SLOT_TIME[slot]}:00+09:00` }
 }
 
+/** 지금의 날짜와 끼니 (KST) */
+export function currentSlot(now: Date): { date: string; slot: Slot } {
+  const nowKst = kstIso(now)
+  return { date: nowKst.slice(0, 10), slot: slotOf(nowKst) }
+}
+
 /** 오늘 날짜(KST) YYYY-MM-DD */
 export function todayKst(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date())

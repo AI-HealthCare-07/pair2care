@@ -43,6 +43,14 @@ describe('서버 오류 문구', () => {
     vi.mocked(apiFetch).mockReset()
   })
 
+  it('분석 등록만 실패한 503은 이미 생긴 기록 번호를 같이 줌. 다른 오류에는 없음', async () => {
+    const image = new File(['x'], 'a.jpg', { type: 'image/jpeg' })
+    vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse(503, { detail: '작업을 시작하지 못했어요.', code: 'MEAL_QUEUE_FAILED', meal_id: 7 }))
+    expect((await errorOf(uploadMeal(image))).savedMealId).toBe(7)
+    vi.mocked(apiFetch).mockResolvedValueOnce(jsonResponse(503, { detail: '지금 사진을 올리는 사람이 많아요.' }))
+    expect((await errorOf(uploadMeal(image))).savedMealId).toBeUndefined()
+  })
+
   it('FastAPI 기본 영어 문구(Not Found)는 화면에 그대로 보이지 않고 준비 중 문구로 바뀜 (10-8 없을 때)', async () => {
     vi.mocked(apiFetch).mockResolvedValue(jsonResponse(404, { detail: 'Not Found' }))
     const err = await errorOf(listFoods())
