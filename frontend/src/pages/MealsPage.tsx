@@ -250,6 +250,7 @@ export default function MealsPage() {
                         <span className="meal-row__main">
                           <span className="meal-row__slot">{slotOf(item.eaten_at)}</span>
                           <span className="meal-row__title">{s.title}</span>
+                          {s.extras && <span className="meal-row__extras">+ {s.extras}</span>}
                         </span>
                         <span className="meal-row__side">
                           {s.picked && (s.kcal == null ? (

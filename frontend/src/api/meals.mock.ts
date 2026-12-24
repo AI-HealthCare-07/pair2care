@@ -1,6 +1,6 @@
 // frontend/src/api/meals.mock.ts
 // 백엔드가 없을 때 쓰는 가짜 식단 API. meals.ts와 함수 이름·시그니처가 같음.
-// 음식 18행과 영양값은 foods_seed.csv(식약처 식품영양성분DB 1인분 값) 그대로이고, 검색용 음식은 2개만 넣었습니다.
+// 음식 18행과 영양값은 foods_seed.csv(식약처 식품영양성분DB 1인분 값) 그대로이고, 검색용 음식은 2개와 밥, 반찬만 넣었습니다.
 // 닭개장은 간편조리세트 행이라 탄수화물·지방이 null (실제와 같음 → 화면 "정보 없음" 확인용).
 // 식단 기록(5건)·분류 후보 점수는 화면 확인용 가짜입니다.
 
@@ -77,6 +77,14 @@ const FOODS: Food[] = [
   { id: 18, name: '콩나물국', model_label: '콩나물국', serving_size: 250.0, serving_unit: 'ML', kcal: 12.5, carbs_g: 1.2, sugar_g: 0.2, sodium_mg: 230.0, protein_g: 1.8, fat_g: 0.4 },
   { id: 19, name: '콤비네이션피자', model_label: null, serving_size: 200.0, serving_unit: 'G', kcal: 548.0, carbs_g: 51.1, sugar_g: 9.7, sodium_mg: 882.0, protein_g: 21.4, fat_g: 28.7 },
   { id: 20, name: '떡볶이', model_label: null, serving_size: 200.0, serving_unit: 'G', kcal: 288.0, carbs_g: 51.9, sugar_g: 8.8, sodium_mg: 782.0, protein_g: 7.0, fat_g: 5.9 },
+  // 같이 먹은 밥과 반찬 (S-22)
+  { id: 21, name: '쌀밥', model_label: null, serving_size: 200.0, serving_unit: 'G', kcal: 332.0, carbs_g: 74.7, sugar_g: 0.0, sodium_mg: 0.0, protein_g: 6.7, fat_g: 0.6 },
+  { id: 22, name: '잡곡밥', model_label: null, serving_size: 200.0, serving_unit: 'G', kcal: 292.0, carbs_g: 58.7, sugar_g: 0.6, sodium_mg: 6.0, protein_g: 10.6, fat_g: 1.7 },
+  { id: 23, name: '배추김치', model_label: null, serving_size: 50.0, serving_unit: 'G', kcal: 19.0, carbs_g: 3.2, sugar_g: 1.2, sodium_mg: 275.5, protein_g: 1.0, fat_g: 0.2 },
+  { id: 24, name: '깍두기', model_label: null, serving_size: 50.0, serving_unit: 'G', kcal: 16.5, carbs_g: 2.1, sugar_g: 1.3, sodium_mg: 404.0, protein_g: 0.8, fat_g: 0.5 },
+  { id: 25, name: '콩나물무침', model_label: null, serving_size: 50.0, serving_unit: 'G', kcal: 34.5, carbs_g: 1.6, sugar_g: 0.3, sodium_mg: 193.5, protein_g: 1.9, fat_g: 2.3 },
+  { id: 26, name: '시금치나물', model_label: null, serving_size: 50.0, serving_unit: 'G', kcal: 34.5, carbs_g: 1.7, sugar_g: 0.1, sodium_mg: 68.0, protein_g: 1.9, fat_g: 2.2 },
+  { id: 27, name: '달걀프라이', model_label: null, serving_size: 60.0, serving_unit: 'G', kcal: 124.8, carbs_g: 3.1, sugar_g: 0.0, sodium_mg: 96.6, protein_g: 9.4, fat_g: 8.3 },
 ]
 
 const CANDIDATE_ORDER = [14, 6, 4, 13, 3] // 육개장 후보 5개 (api.md 10-4 예시)
@@ -101,14 +109,19 @@ function buildCandidates(order: number[] = CANDIDATE_ORDER): MealCandidate[] {
 // meals (메모리 저장. 새로고침하면 초기화)
 // ─────────────────────────────────────────────
 
-function pickFood(id: number, portion: Portion) {
+function pickFood(id: number, portion: Portion, extraIds: number[] = []) {
   const f = FOODS.find((x) => x.id === id)!
   const nutrients = {} as Nutrients
-  for (const k of NUTRIENT_KEYS) nutrients[k] = f[k] == null ? null : round1(f[k]! * portion)
+  const extras = extraIds.map((extraId) => FOODS.find((x) => x.id === extraId)!)
+  for (const k of NUTRIENT_KEYS) {
+    const values = [f[k] == null ? null : round1(f[k] * portion), ...extras.map((extra) => extra[k])]
+    nutrients[k] = values.reduce((sum, value) => (sum == null || value == null ? null : round1(sum + value)), 0) // 하나라도 없으면 null
+  }
   return {
     food: { id: f.id, name: f.name, model_label: f.model_label, serving_size: f.serving_size, serving_unit: f.serving_unit },
     portion,
     nutrients,
+    extra_foods: extras.map((extra) => ({ food_id: extra.id, name: extra.name, kcal: extra.kcal })),
   }
 }
 
@@ -126,6 +139,7 @@ function baseMeal(id: number, hhmm: string, status: MealDetail['status'], day = 
     food: null,
     portion: 1.0,
     nutrients: null,
+    extra_foods: [],
     feedback: null,
     created_at: at(hhmm, day),
     updated_at: at(hhmm, day),
@@ -283,6 +297,7 @@ export async function listMeals(date: string): Promise<MealListResponse> {
     food: m.food ? { id: m.food.id, name: m.food.name, model_label: m.food.model_label } : null,
     portion: m.portion,
     nutrients: m.nutrients,
+    extra_foods: m.extra_foods,
   }))
   const daily_total = {} as Nutrients
   for (const k of NUTRIENT_KEYS) daily_total[k] = round1(dayMeals.reduce((s, m) => s + (m.nutrients?.[k] ?? 0), 0))
@@ -309,17 +324,22 @@ export async function updateMeal(id: number, body: UpdateMealBody): Promise<Meal
   if (body.eaten_at && new Date(body.eaten_at).getTime() > Date.now()) {
     throw new MealApiError(422, '먹은 시간은 지금 이후로 할 수 없어요.')
   }
-  if (body.food_id === undefined && body.portion !== undefined && !m.food) {
-    throw new MealApiError(409, '음식을 먼저 골라 주세요.')
+  if (body.food_id === undefined && (body.portion !== undefined || body.extra_food_ids) && !m.food) {
+    throw new MealApiError(400, '음식을 먼저 골라 주세요.')
   }
-  if (body.food_id !== undefined && !FOODS.some((f) => f.id === body.food_id)) {
+  if (body.extra_food_ids && (body.extra_food_ids.length > 6 || new Set(body.extra_food_ids).size !== body.extra_food_ids.length)) {
+    throw new MealApiError(422, '밥과 반찬은 서로 다른 음식으로 6개까지 고를 수 있어요.')
+  }
+  const askedIds = [...(body.food_id === undefined ? [] : [body.food_id]), ...(body.extra_food_ids ?? [])]
+  if (askedIds.some((askedId) => !FOODS.some((f) => f.id === askedId))) {
     throw new MealApiError(404, '음식을 찾을 수 없어요.')
   }
 
   if (body.eaten_at) m.eaten_at = body.eaten_at
   const foodId = body.food_id ?? m.food?.id
   const portion = (body.portion ?? m.portion) as Portion
-  if (foodId !== undefined) Object.assign(m, pickFood(foodId, portion)) // 고를 때 값을 스냅샷으로 저장
+  const extraIds = body.extra_food_ids ?? (m.extra_foods ?? []).map((extra) => extra.food_id)
+  if (foodId !== undefined) Object.assign(m, pickFood(foodId, portion, extraIds)) // 고를 때 값을 스냅샷으로 저장
   return clone(withFeedback(m))
 }
 
