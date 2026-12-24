@@ -49,6 +49,11 @@ function heartsLeft(wallet: Wallet, day: string) {
   return hearts.left
 }
 
+function levelOf(wallet: Wallet, gameId: string) {
+  const level = wallet.levels?.[gameId] ?? 1
+  return Number.isInteger(level) && level >= 1 && level <= maxGameLevel ? level : 1
+}
+
 // 화면을 켜 둔 채 한국 시간 자정을 넘기거나, 다른 탭에 있다 돌아오면 오늘 날짜를 다시 계산함
 function useSeoulToday() {
   const [today, setToday] = useState(() => dayFormat.format(new Date()))
@@ -134,16 +139,13 @@ export function usePreviewRewards(userId: number) {
     /** 판을 시작할 때 하트 1개를 미리 빼고 성공하면 돌려줌. 하다가 나가거나 새로고침해도 실패로 남게 */
     takeHeart: () => updateHearts((left) => Math.max(left - 1, 0)),
     returnHeart: () => updateHearts((left) => Math.min(left + 1, dailyHearts)),
-    /** 물방울을 쓴 뒤에 부름 (api.md 8-18). 하트를 다 썼을 때만 1개를 채움 */
-    refillHeart: () => updateHearts((left) => left === 0 ? 1 : left),
+    /** 물방울을 쓴 뒤에 부름 (api.md 8-18). 두 탭에서 각각 냈으면 2개가 되게 1개씩 더함 */
+    refillHeart: () => updateHearts((left) => Math.min(left + 1, dailyHearts)),
     /** 이어 할 레벨. 저장한 적 없거나 값이 이상하면 1 */
-    gameLevel: (gameId: string) => {
-      const level = wallet.levels?.[gameId] ?? 1
-      return Number.isInteger(level) && level >= 1 && level <= maxGameLevel ? level : 1
-    },
+    gameLevel: (gameId: string) => levelOf(wallet, gameId),
     /** 낮은 레벨을 다시 해도 열린 레벨은 내려가지 않음 */
     saveGameLevel: (gameId: string, level: number) => update((current) =>
-      level <= (current.levels?.[gameId] ?? 1) ? current : { ...current, levels: { ...current.levels, [gameId]: level } },
+      level <= levelOf(current, gameId) ? current : { ...current, levels: { ...current.levels, [gameId]: level } },
     ),
   }
 }

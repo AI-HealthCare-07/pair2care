@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { NavigateFunction } from 'react-router-dom'
-import { readDropBalance, spendGameDrops, type GameDropUse } from '../api/drops'
+import { readDropBalance, isGameSpendUnsure, spendGameDrops, type GameDropUse } from '../api/drops'
 import { hasServerDetail } from '../api/client'
 import { useAuth } from '../auth/useAuth'
 import TopBar from '../components/common/TopBar'
@@ -114,7 +114,8 @@ export default function GamesPage() {
   const navigate = useNavigate()
   const hasHistory = useHasHistory()
   const { state } = useAuth()
-  const rewards = usePreviewRewards(state.status === 'authed' ? state.me.id : 0)   // RequireAuth 안이라 늘 authed
+  const userId = state.status === 'authed' ? state.me.id : 0   // RequireAuth 안이라 늘 authed
+  const rewards = usePreviewRewards(userId)
   const drops = useServerValue(readDropBalance)
   const game = games.find(({ id }) => id === gameId)
   const [isSynced, setIsSynced] = useState(false)
@@ -134,7 +135,7 @@ export default function GamesPage() {
       <div className="games-content"><p role="status">게임을 불러오고 있어요.</p></div>
     </div>
   )
-  if (game) return <GameScreen key={game.id} game={game} rewards={rewards} drops={drops} />
+  if (game) return <GameScreen key={game.id} game={game} userId={userId} rewards={rewards} drops={drops} />
 
   return (
     <div className="games-screen">
@@ -178,8 +179,9 @@ function balanceText({ value, hasFailed }: { value: number | null; hasFailed: bo
   return value !== null ? `${value}개` : hasFailed ? '못 불러옴' : '확인 중'
 }
 
-function GameScreen({ game, rewards, drops }: {
+function GameScreen({ game, userId, rewards, drops }: {
   game: (typeof games)[number]
+  userId: number
   rewards: ReturnType<typeof usePreviewRewards>
   drops: ReturnType<typeof useServerValue<number>>
 }) {
@@ -199,6 +201,9 @@ function GameScreen({ game, rewards, drops }: {
   const { Board, id, title, rule, failRule } = game
   const [spendError, setSpendError] = useState('')
   const balance = drops.value ?? 0   // 불러오기 전에는 쓰는 버튼을 막음
+  // 결과를 모르는 요청을 이어 갈 때 구분하는 이름. 하트는 네 게임이 같이 씀
+  const items = { HEART: `${userId}`, SKIP: `${userId} ${id} ${level}` }
+  const canPay = (use: GameDropUse, cost: number) => !pending && (balance >= cost || isGameSpendUnsure(use, items[use]))
   // 하는 동안에는 미리 뺀 하트를 아직 가진 것으로 보여 줌
   const shownHearts = Math.min(rewards.hearts + (outcome !== 'fail' && charged ? 1 : 0), dailyHearts)
 
@@ -257,17 +262,15 @@ function GameScreen({ game, rewards, drops }: {
     setPending(true)
     setSpendError('')
     try {
-      const left = await spendGameDrops(use)
+      const left = await spendGameDrops(use, items[use])
+      drops.show(left)   // 잔액은 게임 목록과 같이 써서 이 화면을 나갔어도 맞춤
       await save()
       if (!isMounted.current) return
-      drops.show(left)
       done()
     } catch (problem) {
+      drops.reload()
       if (!isMounted.current) return
-      const isRefused = hasServerDetail(problem)
-      setSpendError(isRefused ? problem.message : '결과를 받지 못했어요. 다시 누르면 이어서 처리해요.')
-      // 결과를 모를 때 잔액을 다시 읽으면, 이미 빠져서 버튼이 막히고 받을 것을 못 받음
-      if (isRefused) drops.reload()
+      setSpendError(hasServerDetail(problem) ? problem.message : '결과를 받지 못했어요. 다시 누르면 이어서 처리해요.')
     } finally {
       isPending.current = false
       if (isMounted.current) setPending(false)
@@ -295,7 +298,7 @@ function GameScreen({ game, rewards, drops }: {
   const refill = (
     <div className="games-choices">
       <p role="status">오늘 하트를 다 썼어요. 밤 12시에 {dailyHearts}개로 채워져요.</p>
-      <button className="ui-btn ui-btn--primary ui-btn--full" type="button" disabled={pending || balance < 1}
+      <button className="ui-btn ui-btn--primary ui-btn--full" type="button" disabled={!canPay('HEART', 1)}
         onClick={() => void pay('HEART', rewards.refillHeart, () => play(level))}>하트 1개 채우기 (물방울 1개)</button>
       {drops.value === 0 && <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/challenges">챌린지로 물방울 모으기</Link>}
     </div>
@@ -328,7 +331,7 @@ function GameScreen({ game, rewards, drops }: {
                 <RetryIcon size={24} /><span>다시 하기</span><Cost kind="heart" amount={1} />
               </button>
               {level < maxGameLevel && (
-                <button type="button" disabled={pending || balance < levelSkipCost} onClick={skip}>
+                <button type="button" disabled={!canPay('SKIP', levelSkipCost)} onClick={skip}>
                   <SkipIcon size={24} /><span>건너뛰기</span><Cost kind="drop" amount={levelSkipCost} />
                 </button>
               )}

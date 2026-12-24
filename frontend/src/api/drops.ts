@@ -6,9 +6,10 @@ import { ApiError, apiFetch, toApiError } from './client'
 // shortcut: 메모리에만 둠. 응답을 못 받은 채 새로고침하면 이미 빠졌는지 화면이 모름, 그런 문의가 생기면 저장해 둠
 const unsure = new Map<string, string>()
 
-/** 물방울을 쓰는 요청 하나. 응답이 끊기거나 서버 오류(5xx)면 다음에 같은 번호로 다시 보냄 */
-export async function postSpend<Result>(path: string, body: Record<string, string> = {}): Promise<Result> {
-  const key = path + JSON.stringify(body)
+/** 물방울을 쓰는 요청 하나. 응답이 끊기거나 서버 오류(5xx)면 다음에 같은 번호로 다시 보냄.
+ * item : 주소와 본문이 같아도 다른 일이면 다르게 넣음 */
+export async function postSpend<Result>(path: string, body: Record<string, string> = {}, item = ''): Promise<Result> {
+  const key = path + JSON.stringify(body) + item
   const requestId = unsure.get(key) ?? crypto.randomUUID()
   unsure.set(key, requestId)
   const response = await apiFetch(path, { method: 'POST', body: JSON.stringify({ ...body, request_id: requestId }) })
@@ -30,8 +31,15 @@ export async function readDropBalance(signal: AbortSignal): Promise<number> {
 
 export type GameDropUse = 'HEART' | 'SKIP'
 
-/** 쓰고 난 잔액을 돌려줌 */
-export async function spendGameDrops(use: GameDropUse): Promise<number> {
+const gameDropsPath = '/games/drops'
+
+/** 결과를 모르는 요청이 남았는지. 이미 물방울이 빠졌을 수 있어 잔액이 모자라도 다시 누를 수 있어야 함 */
+export function isGameSpendUnsure(use: GameDropUse, item: string): boolean {
+  return unsure.has(gameDropsPath + JSON.stringify({ use }) + item)
+}
+
+/** 쓰고 난 잔액을 돌려줌. item : 누가 어느 게임 몇 레벨에 쓰는지 (서버로 보내지 않음) */
+export async function spendGameDrops(use: GameDropUse, item: string): Promise<number> {
   if (isChallengeDemo) return (await import('./gardens.mock')).spendDemo(use === 'HEART' ? 1 : 2)
-  return (await postSpend<{ balance: number }>('/games/drops', { use })).balance
+  return (await postSpend<{ balance: number }>(gameDropsPath, { use }, item)).balance
 }

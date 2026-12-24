@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { apiFetch } from './client'
-import { postSpend } from './drops'
+import { isGameSpendUnsure, postSpend, spendGameDrops } from './drops'
 
+vi.mock('./challenges', () => ({ isChallengeDemo: false }))
 vi.mock('./client', async (original) => ({ ...await original<typeof import('./client')>(), apiFetch: vi.fn() }))
 const send = vi.mocked(apiFetch)
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
@@ -38,4 +39,21 @@ it('물방울이 모자라 거절되면 서버 문구를 알리고 다음에 새
   await expect(postSpend('/garden/pets/1')).rejects.toThrow()
   const [first, second] = sentIds()
   expect(first).not.toBe(second)
+})
+
+it('끊긴 건너뛰기는 같은 사람, 같은 게임, 같은 레벨에서만 이어 감', async () => {
+  send.mockRejectedValueOnce(new TypeError('끊김'))
+  await expect(spendGameDrops('SKIP', '1 cats 1')).rejects.toThrow('끊김')
+  expect(isGameSpendUnsure('SKIP', '1 cats 1')).toBe(true)
+  send.mockImplementation(async () => answer(200, { balance: 6 }))
+  const others = ['1 sudoku 1', '1 cats 2', '2 cats 1']
+  for (const item of others) {
+    expect(isGameSpendUnsure('SKIP', item)).toBe(false)
+    await spendGameDrops('SKIP', item)
+  }
+  await spendGameDrops('SKIP', '1 cats 1')
+  expect(isGameSpendUnsure('SKIP', '1 cats 1')).toBe(false)
+  const ids = sentIds()
+  expect(ids.at(-1)).toBe(ids[0])
+  expect(new Set(ids).size).toBe(others.length + 1)
 })

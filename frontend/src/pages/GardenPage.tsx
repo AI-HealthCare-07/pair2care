@@ -63,6 +63,7 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
     } catch (problem) {
       setMessage({ place, text: hasServerDetail(problem) ? problem.message : '결과를 받지 못했어요. 나무와 물방울을 확인해 주세요.' })
       reloadGarden() // 다른 기기에서 먼저 썼거나, 저장은 됐는데 응답만 끊긴 경우
+      reloadPartners()
     } finally {
       setPending(false)
     }

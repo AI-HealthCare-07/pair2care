@@ -233,7 +233,21 @@ downgrade 뒤 20번이 있는 버전을 다시 배포하면 배포가 `aerich up
 
 ### 3-4. 서버 정원 (마이그레이션 29번)
 - `gardens`에 물 준 횟수(`water`)와 산 펫(`pets`)을 더하고, 이미 있던 정원은 나무 단계만큼 물 준 횟수를 채움. 브라우저에 있던 물방울 잔액과 나무 옆에 두지 않은 펫은 서버가 몰라서 옮기지 못함
-- 되돌리기는 **앱 이미지만** 옛 버전으로. 29번 downgrade는 물 준 횟수와 산 펫을 지움. 옛 앱이 단계를 고치면 물 준 횟수와 어긋날 수 있고, 새 버전에서 물을 주면 물 준 횟수로 다시 계산함
+- 되돌리기는 **앱 이미지만** 옛 버전으로. 29번 downgrade는 물 준 횟수와 산 펫을 지움. 옛 앱이 단계나 펫을 고치면 `water`, `pets`와 어긋날 수 있음 → 새 버전을 다시 올린 뒤 아래 "맞추기"를 한 번 실행
+- 처음 배포할 때도 마이그레이션과 컨테이너 교체 사이에 옛 앱이 저장한 정원이 있을 수 있어, 배포 뒤 "맞추기"를 한 번 실행. 여러 번 실행해도 결과가 같음 (테스트 DB에서 확인함)
+
+#### 맞추기 (단계와 물 준 횟수 중 높은 쪽으로, 둔 펫은 산 펫에 넣기)
+`CAST`를 빼면 글자로 비교해서(`"8"`이 `"20"`보다 큼) 물 준 횟수가 줄어듦
+```sql
+UPDATE gardens SET water = GREATEST(water, CAST(ELT(stage + 1, 0, 4, 8, 14, 20) AS SIGNED));
+UPDATE gardens SET stage = (water >= 4) + (water >= 8) + (water >= 14) + (water >= 20);
+UPDATE gardens SET pets = JSON_ARRAY_APPEND(COALESCE(pets, JSON_ARRAY()), '$', pet)
+WHERE pet IS NOT NULL AND NOT JSON_CONTAINS(COALESCE(pets, JSON_ARRAY()), CAST(pet AS JSON));
+```
+
+#### 29번이 중간에 실패했을 때
+- 27번과 같은 이유로 앞에서 만든 칸이 남고, 다시 `aerich upgrade`를 돌리면 `Duplicate column name 'water'`로 실패함 (테스트 DB에서 재현함)
+- 복구 (테스트 DB에서 확인함) : 앱을 옛 이미지로 둔 채 마지막 마이그레이션이 `28_20261224114909_game_levels.py`인지 확인하고(29번 기록이 있으면 실패가 아니므로 멈춤), **있는 칸만** 지운 뒤 다시 `aerich upgrade`. `ALTER TABLE gardens DROP COLUMN water;`, `ALTER TABLE gardens DROP COLUMN pets;` (새 앱이 뜨기 전이라 지워도 잃는 값이 없음)
 
 ## 4. 서비스 종료와 기록 보관 (운영 계획, 담당 : 김지연)
 

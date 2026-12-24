@@ -43,7 +43,7 @@ describe('브라우저에 저장하는 하트와 레벨', () => {
     expect(usePreviewRewards(42).hearts).toBe(2)
   })
 
-  it('하트는 하루 3개이고, 다 썼을 때만 1개를 채움', async () => {
+  it('하트는 하루 3개이고, 낸 만큼 1개씩 채우되 3개를 넘지 않음', async () => {
     const rewards = usePreviewRewards(42)
     expect(rewards.hearts).toBe(3)
     expect(await rewards.refillHeart()).toBe(false)
@@ -51,6 +51,8 @@ describe('브라우저에 저장하는 하트와 레벨', () => {
     expect(await rewards.takeHeart()).toBe(false)
     expect(await rewards.refillHeart()).toBe(true)
     expect(usePreviewRewards(42).hearts).toBe(1)
+    expect(await rewards.refillHeart()).toBe(true) // 다른 탭에서 낸 것
+    expect(usePreviewRewards(42).hearts).toBe(2)
   })
 
   it('성공하면 하트를 돌려주되 3개를 넘지 않음', async () => {
@@ -78,8 +80,10 @@ describe('브라우저에 저장하는 하트와 레벨', () => {
     expect(usePreviewRewards(43).gameLevel('sudoku')).toBe(1)
   })
 
-  it.each([0, 6, 2.5, '3', null])('저장된 레벨이 이상하면(%s) 1부터 시작함', (level) => {
+  it.each([0, 6, 2.5, '3', null])('저장된 레벨이 이상하면(%s) 1부터 시작하고, 새 레벨은 저장됨', async (level) => {
     saved.set(walletKey, JSON.stringify({ levels: { sudoku: level } }))
     expect(usePreviewRewards(42).gameLevel('sudoku')).toBe(1)
+    await usePreviewRewards(42).saveGameLevel('sudoku', 3)
+    expect(usePreviewRewards(42).gameLevel('sudoku')).toBe(3)
   })
 })
