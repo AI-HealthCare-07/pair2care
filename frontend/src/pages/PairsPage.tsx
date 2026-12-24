@@ -214,7 +214,7 @@ function Pairs() {
   return (
     <section className="pair-page" aria-labelledby="pair-title">
       <h1 id="pair-title" className="ui-visually-hidden">짝꿍</h1>
-      <p className="pair-muted">짝꿍에게는 닉네임과 챌린지 완료 여부만 보여요. 건강 수치나 {INDEX_NAME}는 보이지 않아요.</p>
+      <p className="pair-muted">짝꿍에게는 닉네임과 정원, 함께하는 챌린지의 이름, 주간 목표 횟수, 완료 여부가 보여요. 건강 수치나 {INDEX_NAME}는 보이지 않아요.</p>
 
       {message?.isError && (
         <p className="pair-alert" role="alert">

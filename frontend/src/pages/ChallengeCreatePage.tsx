@@ -10,6 +10,7 @@
 //    ② ?template=<id> : 고른 습관 한 줄 + 이름, 횟수, 날짜, 누구와. S-13 목록에서 습관을 누르면 바로 ②
 //    ?partner는 ①에서 ②로 넘어갈 때도 그대로 넘김. 없는 습관 id면 ①로 돌려보냄. 목록을 못 불러오면 다시 시도
 //  - 화면 개선안 M06 (12/15) : 시작 버튼 바로 위에 무엇을, 기간, 주 몇 회 + 누구와 한 줄 요약
+//  - 물 마시기 (12/23) : 설문 몸무게로 하루 잔 수를 채워 두고 -/+로 바꿈. 짝꿍과 함께면 잔 수를 숨기고 이름은 "물 마시기"
 //  - 보내기 전엔 습관 선택, 제목 길이, 날짜 순서만 막고 나머지는 서버 400 문구를 그대로 보여 줌
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -27,12 +28,17 @@ import {
   MAX_TIMES_PER_WEEK,
   MIN_TIMES_PER_WEEK,
   clampTimesPerWeek,
+  defaultTitle,
   formErrors,
   formSummary,
+  isWaitingForCups,
   toCreateRequest,
   type ChallengeForm,
   type ChallengeFormErrors,
 } from '../challenges/challengeForm'
+import { useRecommendedCups } from '../challenges/useRecommendedCups'
+import { DEFAULT_CUPS } from '../challenges/waterGoal'
+import WaterCupsField from '../components/challenge/WaterCupsField'
 
 export default function ChallengeCreatePage() {
   const navigate = useNavigate()
@@ -87,6 +93,14 @@ export default function ChallengeCreatePage() {
   if (isCustom && !form.isCustom)
     setForm((prev) => ({ ...prev, isCustom: true, templateId: null, templateTitle: '', timesPerWeek: presetTimes ? clampTimesPerWeek(presetTimes) : 3 }))
   const isDetails = presetId !== null || isCustom
+  // 물 마시기 : 직접 고른 잔 수 > 몸무게로 권하는 잔 수 > 6잔
+  const isWater = preset?.category === 'WATER'
+  const recommended = useRecommendedCups(isWater)
+  const [chosenCups, setChosenCups] = useState<number | null>(null)
+  const cups = chosenCups ?? recommended ?? DEFAULT_CUPS
+  const draft: ChallengeForm = { ...form, waterCups: isWater ? cups : null }
+  // 몸무게를 불러오기 전에 저장하면 6잔으로 굳으므로 잠깐 막음 (직접 골랐거나 잔 수가 이름에 안 들어가면 안 막음, #626 CodeRabbit)
+  const waitingCups = isWaitingForCups(form, chosenCups, recommended)
   // ②에서 뒤로 : 들어온 곳(① 또는 S-13)으로. 주소를 바로 열었으면(앞 기록 없음) ①로, partner는 그대로 (#340 CodeRabbit)
   // ①에서 뒤로 : 목록
   function back() {
@@ -158,7 +172,7 @@ export default function ChallengeCreatePage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (saving) return
+    if (saving || waitingCups) return
     const found = formErrors(form, today)
     if (form.mode === 'PAIR' && !partners?.some((pair) => pair.partner?.user_id === form.partnerUserId))
       found.partner = '함께할 짝꿍을 골라 주세요.'
@@ -169,7 +183,7 @@ export default function ChallengeCreatePage() {
     // 저장하는 동안은 다른 습관, 뒤로 버튼을 막음. 그래도 브라우저 뒤로 가기로 ①에 갔으면 결과를 버리지 않고 만든 챌린지 상세로 보냄
     // (버리면 서버엔 이미 생겼는데 모르고 다시 저장해서 두 개가 됨, #340 현지 리뷰)
     try {
-      const { id, crisisNotice } = await createChallenge(toCreateRequest(form))
+      const { id, crisisNotice } = await createChallenge(toCreateRequest(draft))
       // 109 안내는 상세 화면 위에 띄움 (만들자마자 넘어가서 여기선 보일 틈이 없음, REQ-NFR-015)
       if (!mounted.current) return
       // 짝꿍도 보낸 초대도 없으면 상세에서 짝꿍 초대를 한 번 안내 (만드는 도중엔 화면을 떠나지 않게, 지희 의견)
@@ -242,7 +256,7 @@ export default function ChallengeCreatePage() {
           <>
             <div className="habit-picked">
               <HabitIcon category={preset ? preset.category : null} selected />
-              <strong>{preset ? preset.title : '직접 만들기'}</strong>
+              <strong>{isWater ? defaultTitle(draft) : preset ? preset.title : '직접 만들기'}</strong>
               <Link
                 className="habit-picked__change"
                 to={createPath(null)}
@@ -256,12 +270,22 @@ export default function ChallengeCreatePage() {
             <Input
               label="챌린지 이름"
               hint={isCustom ? '굶기, 약 끊기처럼 몸에 해로울 수 있는 목표는 만들 수 없어요' : '비워 두면 고른 습관 이름으로 만들어요'}
-              placeholder={isCustom ? '예) 단 음료 대신 보리차' : form.templateTitle || '예) 점심 먹고 10분 걷기'}
+              placeholder={isCustom ? '예) 단 음료 대신 보리차' : defaultTitle(draft) || '예) 점심 먹고 10분 걷기'}
               value={form.title}
               maxLength={100}
               onChange={(event) => setForm((prev) => ({ ...prev, title: event.target.value }))}
               error={errors.title}
             />
+
+            {isWater && (
+              <WaterCupsField
+                isPair={form.mode === 'PAIR'}
+                title={form.title}
+                cups={cups}
+                recommended={recommended}
+                onChange={setChosenCups}
+              />
+            )}
 
             <fieldset>
               <legend>일주일에 몇 번 할까요?</legend>
@@ -332,7 +356,7 @@ export default function ChallengeCreatePage() {
                 <p className="challenge-muted">
                   고르지 않아도 바로 시작할 수 있어요.
                   <br />
-                  짝꿍에게는 닉네임과 날짜별 완료 여부만 보여요.
+                  짝꿍에게는 닉네임, 챌린지 이름, 주간 목표 횟수, 날짜별 완료 여부가 보여요. 건강 수치는 보이지 않아요.
                 </p>
                 {errors.partner && (
                   <p className="challenge-alert" role="alert">
@@ -361,7 +385,7 @@ export default function ChallengeCreatePage() {
 
             {(() => {
               const partnerName = partners?.find((pair) => pair.partner?.user_id === form.partnerUserId)?.partner?.nickname ?? null
-              const summary = formSummary(form, partnerName)
+              const summary = formSummary(draft, partnerName)
               return (
                 <div className="create-summary" aria-live="polite">
                   <CalendarIcon size={20} />
@@ -378,8 +402,14 @@ export default function ChallengeCreatePage() {
               </p>
             )}
             {/* 짝꿍을 정해 들어왔는데(?partner) 목록이 아직이면 잠깐 막음. 오류가 짝꿍 칸 안에 있어 안 보이는 걸 막음 (#369 현지, CodeRabbit) */}
-            <Button type="submit" fullWidth loading={saving || waitingPartners}>
-              {saving ? '챌린지를 만들고 있어요' : waitingPartners ? '짝꿍 목록을 불러오고 있어요' : '챌린지 시작하기'}
+            <Button type="submit" fullWidth loading={saving || waitingPartners || waitingCups}>
+              {saving
+                ? '챌린지를 만들고 있어요'
+                : waitingPartners
+                  ? '짝꿍 목록을 불러오고 있어요'
+                  : waitingCups
+                    ? '맞는 잔 수를 계산하고 있어요'
+                    : '챌린지 시작하기'}
             </Button>
           </>
         )}

@@ -309,7 +309,7 @@ export default function ChallengeDetailPage() {
                 <p className={together.length > 0 ? 'pair-week__together' : 'challenge-muted'}>
                   {together.length > 0 ? `이번 주 ${together.length}일을 함께 해냈어요 (${together.map((day) => WEEKDAY_LABEL[day]).join(', ')})` : '둘 다 체크한 날은 진하게 칠해져요.'}
                 </p>
-                <p className="challenge-muted">짝꿍에게는 날짜별 완료 여부만 보여요.</p>
+                <p className="challenge-muted">짝꿍에게는 닉네임, 챌린지 이름, 주간 목표 횟수, 날짜별 완료 여부가 보여요. 건강 수치는 보이지 않아요.</p>
               </>
             )}
           </section>
@@ -362,7 +362,7 @@ function ChallengeSettings({ challenge, today }: { challenge: Detail; today: str
           </div>
         )}
       </dl>
-      {!challenge.isOver && <ChallengeIndexLink templateId={challenge.templateId} />}
+      {!challenge.isOver && <ChallengeIndexLink templateId={challenge.templateId} title={challenge.title} />}
     </section>
   )
 }
