@@ -5,9 +5,15 @@ import { apiFetch } from './client'
 const useMock = import.meta.env.VITE_USE_MOCK === 'true'
 
 /** 화면이 세는 행동. 만들기, 질문, 설문 완료는 서버가 직접 셈 */
-export type UsageEvent = 'CHALLENGE_OPENED' | 'CHALLENGE_HABIT_PICKED' | 'CHAT_OPENED' | 'SURVEY_OPENED'
+export type UsageEvent =
+  | 'CHALLENGE_TAB_OPENED'
+  | 'CHALLENGE_OPENED'
+  | 'CHALLENGE_HABIT_PICKED'
+  | 'CHAT_OPENED'
+  | 'SURVEY_OPENED'
 
 const EVENT_BY_PATH: Record<string, UsageEvent> = {
+  '/challenges': 'CHALLENGE_TAB_OPENED',
   '/challenges/new': 'CHALLENGE_OPENED',
   '/chat': 'CHAT_OPENED',
   '/onboarding': 'SURVEY_OPENED',

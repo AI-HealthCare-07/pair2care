@@ -19,7 +19,12 @@ KEEP_DAYS: Final = 90  # 약관의 보유 기간과 같음
 
 # 앞에서 뒤로 가는 흐름. 화면(UsageCard)도 이 순서로 보여 줌
 FLOWS: Final = (
-    (UsageStep.CHALLENGE_OPENED, UsageStep.CHALLENGE_HABIT_PICKED, UsageStep.CHALLENGE_CREATED),
+    (
+        UsageStep.CHALLENGE_TAB_OPENED,
+        UsageStep.CHALLENGE_OPENED,
+        UsageStep.CHALLENGE_HABIT_PICKED,
+        UsageStep.CHALLENGE_CREATED,
+    ),
     (UsageStep.CHAT_OPENED, UsageStep.CHAT_ASKED),
     (UsageStep.SURVEY_OPENED, UsageStep.SURVEY_COMPLETED),
 )

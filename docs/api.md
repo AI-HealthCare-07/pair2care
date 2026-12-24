@@ -237,7 +237,8 @@ S-27, 재동의 화면 · REQ-USER-003 · 본문 없음
 ```json
 { "step": "CHAT_OPENED" }
 ```
-- 화면이 보내는 `step` 4개 : `CHALLENGE_OPENED`(만들기 화면), `CHALLENGE_HABIT_PICKED`(습관을 골라 다음 단계로), `CHAT_OPENED`, `SURVEY_OPENED`(가입 설문). 그 밖의 이름은 422
+- 화면이 보내는 `step` 5개 : `CHALLENGE_TAB_OPENED`(챌린지 탭), `CHALLENGE_OPENED`(만들기 화면), `CHALLENGE_HABIT_PICKED`(습관을 골라 다음 단계로), `CHAT_OPENED`, `SURVEY_OPENED`(가입 설문). 그 밖의 이름은 422
+  - 챌린지 탭에서 습관을 누르면 `/challenges/new?template=`으로 바로 가서 `CHALLENGE_OPENED`와 `CHALLENGE_HABIT_PICKED`가 같이 세어짐. 그래서 탭을 연 것을 첫 단계로 두고 비율을 계산함 (#643 성은 리뷰)
 - 나머지 3개는 서버가 저장에 성공한 뒤 직접 셈 : `CHALLENGE_CREATED`(8-7), `CHAT_ASKED`(13-1, 횟수만), `SURVEY_COMPLETED`(3-1 `ONBOARDING`)
 - **선택 동의 `USAGE_ANALYTICS`를 켠 회원만 저장함.** 안 켰어도 204라 화면은 구분하지 않음. 화면은 실패해도 알리지 않음
 - 저장 : `usage_counts`에 회원, `step`, 한국 날짜마다 한 행, 횟수만 더함. 누른 시각, 고른 습관, 챌린지 이름, 질문 내용, 건강 정보, 이메일은 담지 않음
@@ -2475,7 +2476,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
   "member_count": 120, "joined_today_count": 3,
   "mail_check_count": 0, "manager_counts": { "SUPER_ADMIN": 1, "ADMIN": 2, "VIEWER": 1 },
   "usage": { "since": "2026-12-18", "agreed_count": 24,
-    "steps": { "CHALLENGE_OPENED": { "member_count": 20, "use_count": 34 }, "CHALLENGE_HABIT_PICKED": { "member_count": 14, "use_count": 21 } } } }
+    "steps": { "CHALLENGE_TAB_OPENED": { "member_count": 22, "use_count": 96 }, "CHALLENGE_OPENED": { "member_count": 20, "use_count": 34 }, "CHALLENGE_HABIT_PICKED": { "member_count": 14, "use_count": 21 } } } }
 ```
 - `unlabeled_meals`, `labeled_meals` : 14-1과 같은 대상(팀 테스트 계정의 분석 끝난 식단)에서 라벨 없는 것, 있는 것
 - `mismatch_meals` : 라벨 없는 것 중 사용자가 고른 음식이 모델 답과 다른 것 (14-1 `mismatch`와 같은 기준, 먼저 볼 사진)
@@ -2486,7 +2487,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - `mail_check_count`, `manager_counts` : **총괄에게만 줌** (다른 역할은 칸 자체가 없음). `mail_check_count`는 14-5의 `MAIL_CHECK` 수이고 `deletion_requests`에 이미 들어 있어서 더하지 않음. `manager_counts`는 활성 관리자의 역할별 인원
 - `usage` (REQ-ADMIN-009, 12/24) : 오늘을 포함한 최근 7일의 이용 현황. 대상은 `member_count`와 같은 일반 회원 중 이용 기록(2-10)에 동의한 사람
   - `agreed_count` : 지금 동의를 켜 둔 회원 수. 동의하지 않은 회원의 행동은 숫자에 없음
-  - `steps` : 2-10의 7개를 0이어도 모두 줌 (위 예시는 2개만 적음). `member_count`는 한 사람을 한 번만 센 인원, `use_count`는 횟수 합
+  - `steps` : 2-10의 8개를 0이어도 모두 줌 (위 예시는 3개만 적음). `member_count`는 한 사람을 한 번만 센 인원, `use_count`는 횟수 합
   - 뒤 단계를 한 사람은 앞 단계 인원에도 넣음 (화면이 보낸 기록이 빠지거나 7일 경계에 걸려도 비율이 100%를 넘지 않게). 횟수에는 더하지 않음
 
 ### 14-1. 라벨링할 사진 목록 `GET /api/v1/admin/meals?labeled=unlabeled&before_id=` → 200 / 403

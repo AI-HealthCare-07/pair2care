@@ -98,12 +98,14 @@ class TestUsageAPI(TestCase):
         tester, _ = await self.signup("tester", domain="example.com")
         admin, _ = await self.signup("admin")
         await User.filter(id=admin).update(admin_role=AdminRole.ADMIN)
-        opened, picked, created = (
+        tab, opened, picked, created = (
+            UsageStep.CHALLENGE_TAB_OPENED,
             UsageStep.CHALLENGE_OPENED,
             UsageStep.CHALLENGE_HABIT_PICKED,
             UsageStep.CHALLENGE_CREATED,
         )
         for user_id, step, days_ago, use_count in (
+            (first, tab, 0, 4),
             (first, opened, 0, 2),
             (first, opened, 6, 1),
             (second, created, 0, 1),  # 앞 단계 기록이 빠져도 연 사람, 고른 사람에 들어감
@@ -118,6 +120,7 @@ class TestUsageAPI(TestCase):
         assert usage["since"] == (self.today - timedelta(days=6)).isoformat()
         assert usage["agreed_count"] == 2
         assert usage["steps"].keys() == set(UsageStep)
+        assert usage["steps"][tab] == {"member_count": 2, "use_count": 4}
         assert usage["steps"][opened] == {"member_count": 2, "use_count": 3}
         assert usage["steps"][picked] == {"member_count": 1, "use_count": 0}
         assert usage["steps"][created] == {"member_count": 1, "use_count": 1}

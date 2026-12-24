@@ -5,6 +5,7 @@ const FLOWS: { title: string; steps: [UsageStep, string][] }[] = [
   {
     title: '챌린지',
     steps: [
+      ['CHALLENGE_TAB_OPENED', '챌린지 탭 열기'], // 탭에서 습관을 누르면 아래 두 단계가 같이 세어져서, 목록만 보고 나간 사람은 여기서 보임 (#643 성은 리뷰)
       ['CHALLENGE_OPENED', '만들기 화면 열기'],
       ['CHALLENGE_HABIT_PICKED', '습관 고르기'],
       ['CHALLENGE_CREATED', '만들기 완료'],

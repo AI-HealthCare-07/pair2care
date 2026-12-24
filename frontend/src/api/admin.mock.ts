@@ -144,6 +144,7 @@ export async function getAdminSummary(): Promise<AdminSummary> {
       since: dateInSeoul(-6),
       agreed_count: 24,
       steps: {
+        CHALLENGE_TAB_OPENED: { member_count: 22, use_count: 96 },
         CHALLENGE_OPENED: { member_count: 20, use_count: 34 },
         CHALLENGE_HABIT_PICKED: { member_count: 14, use_count: 21 },
         CHALLENGE_CREATED: { member_count: 9, use_count: 12 },
