@@ -82,6 +82,7 @@ class TestMealListAPI(TestCase):
             "food": {"id": yuk.id, "name": "육개장_가짜", "model_label": "육개장"},
             "portion": 1.5,
             "nutrients": NUTRIENTS,
+            "extra_foods": [],
         }
         not_chosen = body["items"][2]
         assert (not_chosen["food"], not_chosen["nutrients"], not_chosen["portion"]) == (None, None, 1.0)

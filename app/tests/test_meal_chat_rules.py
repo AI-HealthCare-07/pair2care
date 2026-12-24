@@ -49,6 +49,7 @@ class FakeMeal:
     nutrients: dict[str, Any] | None = None
     status: MealStatus = MealStatus.COMPLETED
     portion: Decimal = field(default_factory=lambda: Decimal("1.0"))
+    extra_foods: list[dict[str, Any]] | None = None
 
 
 def at(hour: int, minute: int = 0, day: date = DAY) -> datetime:
@@ -248,6 +249,24 @@ def test_last_meal_matches_feedback_screen() -> None:
     assert (carbs["meal_percent"], carbs["percent"]) == (46.0, 48.0)
     assert carbs["judgment"] == "한 끼에 하루 기준의 3분의 1 이상"
     assert item_of(result, "sugar_g")["judgment"] == "하루 기준 안"
+
+
+def test_extra_foods_are_named_with_the_meal() -> None:
+    """같이 먹은 밥과 반찬도 이름을 준다. 값은 합계라서 음식 하나의 값처럼 말하지 않게 (12/24 지연 님)."""
+    extra_foods = [
+        {"food_id": 30, "name": "쌀밥", "nutrients": {}},
+        {"food_id": 41, "name": "배추김치", "nutrients": {}},
+    ]
+    meals = [FakeMeal(1, at(8), YUKGAEJANG_ID, YUKGAEJANG, extra_foods=extra_foods)]
+
+    result = meal_record_last_meal(meals, FOOD_NAMES, DAY)
+
+    assert result.facts["meals"][0]["extra_foods"] == [
+        {"food": "쌀밥", "portion": 1.0},
+        {"food": "배추김치", "portion": 1.0},
+    ]
+    assert meal_record_fallback(result).startswith("12월 9일 08:00 육개장, 쌀밥, 배추김치 한 끼는")
+    assert meal_record_day(meals, FOOD_NAMES, DAY).facts["meals"] == result.facts["meals"]
 
 
 def test_last_meal_reports_not_counted_meals_in_running_total() -> None:

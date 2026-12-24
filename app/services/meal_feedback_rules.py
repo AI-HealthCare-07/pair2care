@@ -94,6 +94,35 @@ def nutrient_snapshot(food: Mapping[str, NutrientValue], portion: Decimal) -> di
     return snapshot
 
 
+def add_extra_foods(
+    nutrients: Mapping[str, NutrientValue], extra_foods: Iterable[Mapping[str, Any]]
+) -> dict[str, Decimal | None]:
+    """고른 음식 값에 밥과 반찬을 더한 끼니 합계. 하나라도 null인 영양소는 null (적은 값을 맞는 값처럼 보이지 않게)."""
+    extras = list(extra_foods)
+    return {
+        key: _combine(nutrients.get(key), [extra["nutrients"].get(key) for extra in extras], 1) for key in nutrients
+    }
+
+
+def chosen_food_nutrients(
+    total: Mapping[str, NutrientValue], extra_foods: Iterable[Mapping[str, Any]] | None
+) -> dict[str, Decimal | None]:
+    """끼니 합계에서 밥과 반찬을 뺀, 고른 음식 하나의 값. 예전 기록(extra_foods가 null)은 합계 그대로."""
+    extras = list(extra_foods or [])
+    return {key: _combine(total.get(key), [extra["nutrients"].get(key) for extra in extras], -1) for key in total}
+
+
+def _combine(value: NutrientValue, others: list[NutrientValue], sign: int) -> Decimal | None:
+    if value is None:
+        return None
+    result = to_decimal(value)
+    for other in others:
+        if other is None:
+            return None
+        result += sign * to_decimal(other)
+    return result
+
+
 def percent_of_daily(key: str, value: Decimal) -> Decimal:
     """하루 기준치 대비 퍼센트 (소수 첫째 자리)."""
     return round_one_decimal(value / DAILY_REFERENCE[key] * 100)

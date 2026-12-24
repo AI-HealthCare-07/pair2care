@@ -58,6 +58,7 @@ def meal(meal_id: int, hour: int, food_id: int | None, status: MealStatus = Meal
         nutrients=NUTRIENTS if food_id else None,
         status=status,
         portion=Decimal("1.0"),
+        extra_foods=None,
     )
 
 
