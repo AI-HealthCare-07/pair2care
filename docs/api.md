@@ -1749,6 +1749,7 @@ S-21 · REQ-FOOD-001
   - `eaten_at`이 같으면 `id` 순. 분석 중(PENDING·PROCESSING)·실패(FAILED)·고르기 전 식단도 모두 넣음. 음식을 고르기 전이면 `food`·`nutrients`는 null
   - `daily_total`은 영양값 6개를 늘 채움 : 음식을 고른 식단만 더하고 null은 0으로, 소수 첫째 자리(0.05 올림). 고른 식단이 없으면 모두 0.0 (프론트 계약상 null 아님)
   - `food`는 `{ id, name, model_label }` (`model_label`은 검색용 음식이면 null). 음식 요약은 한 번에 조회 (식단 수만큼 조회하지 않음)
+  - `extra_foods` (12/24)는 10-4와 같음
   - `image_url`은 아래 "사진 저장소"와 같음 (조회마다 만든 서명 URL)
 
 **응답 200**
@@ -1763,7 +1764,8 @@ S-21 · REQ-FOOD-001
       "status": "COMPLETED",
       "food": { "id": 14, "name": "육개장", "model_label": "육개장" },
       "portion": 1.0,
-      "nutrients": { "kcal": 126.0, "carbs_g": 6.3, "sugar_g": 3.2, "sodium_mg": 844.2, "protein_g": 15.5, "fat_g": 4.2 }
+      "nutrients": { "kcal": 126.0, "carbs_g": 6.3, "sugar_g": 3.2, "sodium_mg": 844.2, "protein_g": 15.5, "fat_g": 4.2 },
+      "extra_foods": []
     },
     {
       "id": 102,
@@ -1772,7 +1774,8 @@ S-21 · REQ-FOOD-001
       "status": "PROCESSING",
       "food": null,
       "portion": 1.0,
-      "nutrients": null
+      "nutrients": null,
+      "extra_foods": []
     }
   ],
   "daily_total": { "kcal": 126.0, "carbs_g": 6.3, "sugar_g": 3.2, "sodium_mg": 844.2, "protein_g": 15.5, "fat_g": 4.2 }
@@ -1803,6 +1806,7 @@ S-22, S-23 · REQ-FOOD-001~003
   "food": null,
   "portion": 1.0,
   "nutrients": null,
+  "extra_foods": [],
   "feedback": null,
   "created_at": "2026-11-19T12:31:02+09:00",
   "updated_at": "2026-11-19T12:31:05+09:00"
@@ -1813,27 +1817,35 @@ S-22, S-23 · REQ-FOOD-001~003
 - `food`: 고르기 전엔 null. 고른 뒤엔 `foods` 행 요약 `{ id, name, model_label, serving_size, serving_unit }` (`model_label`은 검색용 음식이면 null)
 - 화면은 S-22에서 후보를 미리 선택하지 않음. 사용자가 직접 누른 음식만 10-5로 저장하고, 이미 저장한 식단은 저장한 `food`가 선택된 채 열림 (12/16, 5주차 멘토링)
 - 후보마다 `foods`의 1인분 값을 붙여 응답함 (`serving_size`, `serving_unit`, `kcal`). DB의 `candidates`에는 `food_id`·`score`만 저장하고 응답할 때 붙임 → S-22에서 고르기 전에도 "1인분 797mL · 390kcal"을 보여 주고, 저장 기본값은 `portion` 1.0
+- `extra_foods` (12/24): 같이 먹은 밥과 반찬 `[{ "food_id": 30, "name": "쌀밥", "kcal": 332.0 }]`, 각각 1인분. 없거나 예전 기록이면 `[]`. `kcal`은 저장할 때 값, 정보가 없으면 null
+- `nutrients`: 고른 음식 × `portion` + 밥과 반찬을 모두 더한 값. 고른 음식의 1인분 열량은 밥과 반찬 `kcal`을 먼저 빼고 `portion`으로 나눔
 - `feedback`: 음식을 고른 뒤에만 채움 (10-9)
 
 ### 10-5. 음식·인분 고르기 `PATCH /api/v1/meals/{id}`
 S-22 · REQ-FOOD-001·002
 ```json
-{ "food_id": 14, "portion": 1.5 }
+{ "food_id": 14, "portion": 1.5, "extra_food_ids": [30, 41] }
 ```
 | 필드 | 규칙 |
 |---|---|
 | food_id | `foods`에 있는 id. 없으면 404. 후보 5개 밖의 음식(직접 검색)도 가능 |
 | portion | 0.5 / 1.0 / 1.5 / 2.0 / 3.0만 (2.0·3.0은 12/17 추가). 아니면 422 |
+| extra_food_ids | 선택 (12/24). 같이 먹은 밥과 반찬의 `foods` id, 각각 1인분. 최대 6개, 넘거나 같은 id가 두 번이거나 null이면 422, 없는 id는 404. 생략하면 저장된 그대로, `[]`면 비움 |
 | eaten_at | 선택. 10-1과 같은 규칙. 단 미래 시각은 10-1(422)과 달리 400 (12/18 대조, 1장 422 전환 대상) |
-| 공통 | 보낸 필드만 바꿈. 음식을 고른 적 없는데 `portion`만 보내면 400 `"음식을 먼저 골라 주세요."` (12/18 구현 기준으로 고침) |
+| 공통 | 보낸 필드만 바꿈. 음식을 고른 적 없는데 `portion`이나 `extra_food_ids`만 보내면 400 `"음식을 먼저 골라 주세요."` (12/18 구현 기준으로 고침) |
 
 - `status`가 `PENDING`·`PROCESSING`이면 **409** `"사진을 분석하고 있어요. 잠시 후 골라 주세요."`
 - `FAILED`여도 직접 골라 저장 가능 (C-02 "직접 고르기")
 - 저장할 때 `nutrients` = `foods` 1인분 값 × `portion` (소수 첫째 자리 반올림, 0.05는 올림 — 예: 23.25 → 23.3) 스냅샷. 나중에 `foods` 값이 바뀌어도 이 기록은 그대로
 - `foods` 영양값이 null인 항목(예: 닭개장 탄수화물·지방)은 `nutrients`에서도 null → 화면은 "정보 없음"
-- 응답 200: 10-4와 같은 형식 (`food`·`nutrients`·`feedback` 채워짐)
+- 밥과 반찬을 골랐으면 `nutrients`에 1인분 값을 더해 저장 → 하루 합계와 피드백은 그대로 맞음. `portion`은 고른 음식에만 곱함
+  - 더할 값 중 하나라도 null인 영양소는 합계도 null ("정보 없음", 12/24 팀 결정). 예: 닭개장 + 쌀밥이면 나트륨은 합계, 탄수화물은 null. 하루 합계는 null을 0으로 더하므로 이때 쌀밥 탄수화물도 빠짐
+  - 음식, 인분, 밥과 반찬 중 하나라도 실제로 바뀌면 합계를 다시 계산함. 이미 저장된 밥과 반찬은 저장할 때 값을 그대로 씀
+  - 밥은 하나만 고르는 것은 화면에서 지킴 (`foods`에 음식 종류 칸이 없음)
+- 응답 200: 10-4와 같은 형식 (`food`·`nutrients`·`feedback` 채워짐). 위 요청(육개장 1.5인분 + 쌀밥 + 배추김치)의 예시
 ```json
-"nutrients": { "kcal": 189.0, "carbs_g": 9.5, "sugar_g": 4.8, "sodium_mg": 1266.3, "protein_g": 23.3, "fat_g": 6.3 }
+"nutrients": { "kcal": 540.0, "carbs_g": 87.4, "sugar_g": 6.0, "sodium_mg": 1541.8, "protein_g": 31.0, "fat_g": 7.1 },
+"extra_foods": [{ "food_id": 30, "name": "쌀밥", "kcal": 332.0 }, { "food_id": 41, "name": "배추김치", "kcal": 19.0 }]
 ```
 
 ### 10-6. 다시 분류 `POST /api/v1/meals/{id}/retry` → 202 / 503
@@ -1997,7 +2009,7 @@ S-23 · REQ-LLM-002
 
 - 경로의 `id`는 **`meals.id`**. 식단이 없거나 다른 사용자의 기록이면 **404**. 10-5에서 음식을 골라 저장하기 전(`food_id = null`)이면 **409** `"음식을 골라 저장한 뒤 추천을 받아 주세요."` → 사진 분류에 실패했더라도 음식을 직접 골라 저장했으면 생성 가능.
 - `rec_type = MEAL_ALTERNATIVE`, `meal_id = meals.id`, `target_on`은 기준 식단의 `eaten_at`을 KST로 변환한 날짜. `meal_id` 유니크 기준으로 **식단당 1행**을 쓰고 실패 시 같은 행을 재사용함.
-- 확정된 메뉴·먹은 양과 사용자의 기록을 바탕으로 다음 끼니에 적용할 대체 메뉴나 바꿀 점 **1개**를 제안함. 영양값은 10장의 저장값을 쓰고, 값이 없는 항목은 추정하지 않음.
+- 확정된 메뉴·먹은 양과 사용자의 기록을 바탕으로 다음 끼니에 적용할 대체 메뉴나 바꿀 점 **1개**를 제안함. 영양값은 10장의 저장값에서 같이 먹은 밥과 반찬(`extra_foods`)을 뺀, 고른 음식 하나의 값을 쓰고(12/24), 값이 없는 항목은 추정하지 않음.
 
 ### 11-4. 다음 끼니 추천 조회 `GET /api/v1/meals/{id}/recommendation` → 200 ⚕️
 - 해당 식단의 저장본을 반환. 식단이 없거나 다른 사용자의 것이면 **404** `"식단 기록을 찾을 수 없어요."` → 생성하지 않음.

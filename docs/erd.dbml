@@ -628,7 +628,8 @@ Table meals {
   model_version varchar(50) [null]
   candidates json [null]
   portion decimal(2,1) [not null, default: 1.0]
-  nutrients json [null]
+  nutrients json [null]   // 고른 음식 x portion + extra_foods
+  extra_foods json [null]   // 같이 먹은 밥과 반찬 (api.md 10-5)
   created_at datetime [not null]
   updated_at datetime [not null]
 
