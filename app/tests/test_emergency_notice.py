@@ -280,6 +280,11 @@ def test_number_notices_start_with_119_part() -> None:
         "약을 평소보다 많이 먹었어",
         "오늘 혈압약 너무 많이 먹었는데 어떡해",
         "혈압약 10개 먹었어",
+        # #658 성은 리뷰
+        "수면제 한 움큼 먹었어",
+        "약을 한 줌 삼켰어",
+        "해열제 한 병 다 마셨어",
+        "수면제 한 통 먹고 누웠어",
     ],
 )
 def test_overdose_is_found(text: str) -> None:
@@ -318,6 +323,11 @@ def test_overdose_is_found(text: str) -> None:
         "방울토마토 약 15개 먹었어",
         "귤 약 10개 먹었어",
         "약 12시에 먹었어",
+        # 평소 먹는 약 이야기 (#658 성은 리뷰)
+        "약을 많이 먹고 있어",
+        "약을 많이 먹고 사는데 괜찮아?",
+        "약 먹고 물 많이 마셨어",
+        "견과류 한 줌 먹었어",
     ],
 )
 def test_usual_medicine_and_food_words_are_not_overdose(text: str) -> None:
