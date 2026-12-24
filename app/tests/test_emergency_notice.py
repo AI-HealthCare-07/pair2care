@@ -2,7 +2,13 @@
 
 import pytest
 
-from app.services.emergency_notice import NUMBER_NOTICES, has_emergency_expression, number_notice
+from app.services.emergency_notice import (
+    EMERGENCY_NOTICE,
+    NUMBER_NOTICES,
+    emergency_message,
+    has_emergency_expression,
+    number_notice,
+)
 
 
 @pytest.mark.parametrize(
@@ -170,6 +176,42 @@ def test_danger_numbers_get_record_card_text(text: str, kind: str) -> None:
 )
 def test_usual_numbers_get_no_notice(text: str) -> None:
     assert number_notice(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("혈당 45인데 식은땀이 나", "glucose_low"),
+        ("식은땀이 나는데 혈당이 45야", "glucose_low"),
+        ("혈당 50인데 손이 떨리고 어지러워", "glucose_low"),
+        ("혈당 60 나왔는데 저혈당인가?", "glucose_low"),
+        ("혈당 320인데 어지러워", "glucose_high"),
+        ("혈압 190/120인데 어지러워", "blood_pressure"),
+    ],
+)
+def test_danger_number_with_low_glucose_symptom_gets_number_notice(text: str, kind: str) -> None:
+    # 이미 잰 숫자를 썼는데 "혈당을 먼저 재 보세요"라고 답하지 않게
+    assert emergency_message(text) == NUMBER_NOTICES[kind]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "식은땀이 나",  # 숫자가 없으면 그대로
+        "혈당 100인데 어지러워",  # 기준을 넘지 않은 숫자
+        # 다른 증상이 하나라도 있으면 119 안내가 먼저 (마실 것을 권하지 않게)
+        "혈당 45인데 의식을 잃었어",
+        "혈당 45인데 식은땀이 나고 쓰러질 것 같아",
+        "혈당 45인데 어지럽고 말이 어눌해",
+        "혈압 190/120인데 가슴이 아파",
+    ],
+)
+def test_other_cases_with_symptom_get_119_notice(text: str) -> None:
+    assert emergency_message(text) == EMERGENCY_NOTICE["message"]
+
+
+def test_no_symptom_and_usual_number_get_no_message() -> None:
+    assert emergency_message("혈당이 120이야") is None
 
 
 def test_number_notices_start_with_119_part() -> None:

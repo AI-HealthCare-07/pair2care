@@ -18,6 +18,11 @@ _NOT_FIGURATIVE: Final = (
     r"(?!(?!.*(?:아파|아프|아픈|아픔|아팠|통증)).{0,5}(?:만큼|정도|것같이|듯이|듯한|날씨|더위|더워|게(?!됐|되|돼)))"
 )
 
+# 응급 안내가 "혈당을 먼저 재 보세요"라고 답하는 증상. 잰 숫자를 같이 썼는지에 따라 안내가 달라져서 따로 둠 (emergency_message)
+_LOW_GLUCOSE_SYMPTOMS: Final = re.compile(
+    r"식은땀|손[이도]?(?:자꾸|너무|덜덜)?떨[려리림]|어지러|어지럽"
+    r"|저혈당(?:이)?(?:인가|인지|인것같|온것같|왔)"
+)
 # 띄어쓰기를 지운 글에서 찾음. "숨이 차게 운동", "저혈당 기준이 뭐야?" 같은 운동, 정보 질문은 걸리지 않게 좁힘
 _SYMPTOMS: Final = re.compile(
     r"가슴(?!살).{0,4}(?:아프|아파|아픈|통증|답답|조이|조여|쥐어짜|뻐근|찌릿)|가슴이?두근.{0,4}답답|흉통"
@@ -27,8 +32,8 @@ _SYMPTOMS: Final = re.compile(
     r"|(?:한|왼|오른)쪽.{0,6}(?:마비|힘이빠|힘이안|저려|저리)|(?:팔|다리|얼굴).{0,3}마비"
     r"|(?:말|발음)이?.{0,3}어눌|발음이?.{0,3}꼬[여이]"
     r"|앞이(?:잘)?안보|머리가.{0,3}깨질"
-    r"|식은땀|손[이도]?(?:자꾸|너무|덜덜)?떨[려리림]|어지러|어지럽"
-    r"|저혈당(?:이)?(?:인가|인지|인것같|온것같|왔)|쓰러질것같|의식이흐"
+    r"|쓰러질것같|의식이흐"
+    r"|" + _LOW_GLUCOSE_SYMPTOMS.pattern
 )
 # 12/22 v1.5.28 운영 QA에서 범위 밖 안내로 간 표현 (현영). 비유로도 쓰는 말은 _NOT_FIGURATIVE를 붙임
 _MORE_SYMPTOMS: Final = re.compile(
@@ -134,3 +139,17 @@ def number_notice(text: str) -> str | None:
         if int(value) >= GLUCOSE_HIGH:
             return NUMBER_NOTICES["glucose_high"]
     return None
+
+
+def emergency_message(text: str) -> str | None:
+    """질문에 바로 낼 응급 안내 문구. 없으면 None (큐로 감).
+
+    "혈당 45인데 식은땀이 나"처럼 잰 숫자를 같이 쓰면 "혈당을 먼저 재 보세요" 대신 숫자 안내를 냄.
+    가슴 통증, 의식 저하 같은 다른 증상이 하나라도 있으면 숫자가 있어도 119 안내가 먼저 (마실 것을 권하지 않게).
+    """
+    number_message = number_notice(text)
+    if number_message is not None:
+        other_symptoms = _LOW_GLUCOSE_SYMPTOMS.sub("/", "".join(text.split()))
+        if not has_emergency_expression(other_symptoms):
+            return number_message
+    return EMERGENCY_NOTICE["message"] if has_emergency_expression(text) else None
