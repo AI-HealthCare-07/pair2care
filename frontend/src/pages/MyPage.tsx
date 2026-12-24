@@ -337,19 +337,26 @@ export default function MyPage() {
           계정
         </h2>
         {me && (
-          <p>
-            <strong>{me.nickname}</strong>
-            <br />
-            <span className="home-muted">{me.email}</span>
-          </p>
+          <dl className="my-profile__facts">
+            <div>
+              <dt>닉네임</dt>
+              <dd>{me.nickname}</dd>
+            </div>
+            <div>
+              <dt>이메일</dt>
+              <dd className="my-account__email">{me.email}</dd>
+            </div>
+          </dl>
         )}
-        <Link className="my-profile__edit" to="/my/password">
-          비밀번호 변경
-        </Link>
-        <Button variant="secondary" loading={loggingOut} onClick={() => void handleLogout()}>
-          {loggingOut ? '로그아웃하고 있어요' : '로그아웃'}
-        </Button>
-        <AccountDeletionRequest />
+        <div className="my-account__menu">
+          <Link className="my-account__row" to="/my/password">
+            비밀번호 변경
+          </Link>
+          <button type="button" className="my-account__row" disabled={loggingOut} aria-busy={loggingOut || undefined} onClick={() => void handleLogout()}>
+            {loggingOut ? '로그아웃하고 있어요' : '로그아웃'}
+          </button>
+          <AccountDeletionRequest />
+        </div>
       </section>
     </section>
   )
