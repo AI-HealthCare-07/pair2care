@@ -206,7 +206,7 @@ async def test_pipeline_appends_source_line() -> None:
     result = await answer_question(CTX, "한국 성인 흡연율은?", [], llm)
 
     assert result.tools == ["national_stats"] and result.hold_reason is None
-    assert result.answer.splitlines()[-1].startswith("출처 : 질병관리청 2024 지역사회건강조사")
+    assert result.answer.splitlines()[-2].startswith("출처 : 질병관리청 2024 지역사회건강조사")
     assert "not_counted" not in llm.facts["national_stats"][0]  # 출처 줄은 LLM에 안 감
 
 

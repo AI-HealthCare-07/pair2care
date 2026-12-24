@@ -18,13 +18,21 @@ export async function askQuestion(question: string): Promise<ChatAnswer> {
       holdReason: 'emergency',
     }
   if (/약|처방|치료/.test(text)) return { answer: '약이나 치료는 담당 의료진과 상담해 주세요. 기록은 제가 같이 볼 수 있어요.', holdReason: 'medical' }
+  // 되묻기에 답하기 (진짜는 워커 ask_back.py가 앞 답을 보고 고름). 가짜는 앞 답을 안 봐서 늘 혈압 기준
+  if (/^(응|네|좋아)$/.test(text))
+    return {
+      answer: '혈압은 수축기 120 미만이고 이완기 80 미만이면 정상 범위예요. 한 번 잰 값으로 정하지 않고 여러 번 잰 값과 의료진 확인이 필요해요.\n출처 : 질병관리청 국가건강정보포털\n오늘의 한 가지도 볼까요?',
+      holdReason: null,
+      tools: ['health_criteria'],
+    }
+  if (/^(아니|아니요)$/.test(text)) return { answer: '알겠어요. 궁금한 게 생기면 편하게 물어봐 주세요.', holdReason: null, tools: [] }
   if (/오늘의한가지/.test(text))
     return { answer: "오늘의 한 가지는 '점심 먹고 10분 걷기'예요. 식후 가볍게 걸으면 혈당 관리에 도움이 된다고 질병관리청 안내에 있어요.", holdReason: null, tools: ['daily_action'] }
   if (/체중/.test(text)) return { answer: '이번 주 체중 기록이 없어요.', holdReason: 'no_evidence', tools: ['record_review'] }
   if (/혈압/.test(text))
-    return { answer: '지난주 혈압은 2번 재서 평균 130.5/85예요.\n그 전 주보다 수축기는 3.5 줄었고, 이완기는 0.3 줄었어요.', holdReason: null, tools: ['record_review'] }
+    return { answer: '지난주 혈압은 2번 재서 평균 130.5/85예요.\n그 전 주보다 수축기는 3.5 줄었고, 이완기는 0.3 줄었어요.\n혈압 기준도 알려 드릴까요?', holdReason: null, tools: ['record_review'] }
   if (/나트륨|식단|먹었|짜/.test(text))
-    return { answer: '12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.', holdReason: null, tools: ['meal_record'] }
+    return { answer: '12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.\n오늘의 한 가지도 볼까요?', holdReason: null, tools: ['meal_record'] }
   if (/챌린지/.test(text)) return { answer: '이번 주 "점심 먹고 10분 걷기"는 목표 3번 중 2번 채웠어요.', holdReason: null, tools: ['challenge_progress'] }
   return { answer: `${SCOPE}\n\n이런 걸 물어볼 수 있어요\n• 나 오늘 너무 짜게 먹었나?\n• 요즘 내 혈압 괜찮아?\n• 짬뽕이랑 냉면 중에 뭐가 더 짜?\n\n몸이 많이 불편하면 119에 연락하거나 진료를 받아 보세요.`, holdReason: 'out_of_scope' }
 }
