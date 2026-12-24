@@ -20,9 +20,9 @@ const demoChallenges: Challenge[] = [
 ]
 
 // 짝꿍 챌린지의 상대 (8-9 participants 중 내가 아닌 사람). 짝꿍에게는 닉네임과 체크한 요일만 보임 (REQ-PAIR-003)
-const partners: Record<number, { nickname: string; target: number; checkedDays: Weekday[] }> = {
-  4: { nickname: '현영', target: 2, checkedDays: ['MON'] },
-  8: { nickname: '현영', target: 3, checkedDays: [] },
+const partners: Record<number, { userId: number; nickname: string; target: number; checkedDays: Weekday[] }[]> = {
+  4: [{ userId: 7, nickname: '현영', target: 2, checkedDays: ['MON'] }],
+  8: [{ userId: 7, nickname: '현영', target: 3, checkedDays: [] }],
 }
 
 /** 8-9 view=ACTIVE : 끝내지 않았고 종료일이 오늘 이후인 것 (#354) */
@@ -123,6 +123,7 @@ export function readChallenge(id: number) {
   return {
     id,
     title: challenge.title,
+    mode: challenge.mode ?? 'SOLO',
     templateId: challenge.challenge_template_id ?? null,
     timesPerWeek: challenge.this_week.target,
     canCheck: !challenge.decision_required && !isOver && challenge.my_status === 'JOINED',
@@ -133,7 +134,8 @@ export function readChallenge(id: number) {
     startsOn,
     endsOn,
     isOver,
-    partners: partners[id] ? [partners[id].nickname] : [],
+    partners: (partners[id] ?? []).map((partner) => partner.nickname),
+    members: (partners[id] ?? []).map(({ userId, nickname }) => ({ userId, nickname })),
     hasOthers: Boolean(partners[id]),
     isOwner: true,
     // 끝난 챌린지는 마지막 날까지만, 체험 모드 날짜별 체크, 취소도 반영 (#353)
@@ -165,6 +167,18 @@ export function joinChallenge(id: number) {
 export function declineChallenge(id: number) {
   const challenge = findChallenge(id)
   if (challenge.my_status !== 'INVITED') throw new ApiError(404, '챌린지를 찾을 수 없어요.')
+  challenge.my_status = 'LEFT'
+}
+
+/** 8-8 leave : 서버와 같은 순서로 거절 */
+export function leaveChallenge(id: number, newOwnerUserId?: number) {
+  const challenge = findChallenge(id)
+  if (challenge.my_status === 'LEFT') throw new ApiError(404, '챌린지를 찾을 수 없어요.')
+  if (challenge.my_status === 'INVITED') throw new ApiError(409, '아직 수락하지 않은 초대예요. 거절하기를 써 주세요.')
+  if (isPast(challenge)) throw new ApiError(409, '이미 끝난 챌린지예요.')
+  if (!partners[id]) throw new ApiError(409, '함께하는 분이 없어서 나갈 수 없어요. 챌린지 끝내기를 써 주세요.')
+  if (challenge.mode === 'GROUP' && newOwnerUserId !== undefined && !partners[id].some(({ userId }) => userId === newOwnerUserId))
+    throw new ApiError(409, '새 호스트는 함께 참여 중인 분 중에서 골라 주세요.')
   challenge.my_status = 'LEFT'
 }
 
@@ -224,7 +238,7 @@ export function undoChallengeCheck(id: number, day = dateInSeoul()) {
 
 export function readNextChallenge(): NextChallenge | null {
   const remaining = (item: Challenge) => item.this_week.target - item.this_week.checked
-  const [next] = demoChallenges.filter((item) => !isPast(item) && !item.checked_today && remaining(item) > 0)
+  const [next] = demoChallenges.filter((item) => !isPast(item) && item.my_status === 'JOINED' && !item.checked_today && remaining(item) > 0)
     .sort((first, second) => remaining(first) - remaining(second) || first.id - second.id)
   if (!next) return null
   return {
@@ -275,9 +289,12 @@ export function createChallenge(body: ChallengeCreateBody): { id: number; crisis
     streak_weeks: 0,
   })
   // shortcut: 가짜 모드는 초대받은 짝꿍이 바로 함께하는 것으로 둠 (실서버는 상대가 8-8 join 해야 JOINED). 수락 대기 화면은 API 나온 뒤
-  const partnerName = body.mode === 'PAIR' && body.invite_user_ids[0] !== undefined ? partnerNickname(body.invite_user_ids[0]) : null
+  const invited = body.invite_user_ids.flatMap((userId) => {
+    const nickname = partnerNickname(userId)
+    return nickname ? [{ userId, nickname }] : []
+  })
   createdPeriods[id] = { startsOn: body.starts_on, endsOn: body.ends_on }
-  if (partnerName) partners[id] = { nickname: partnerName, target: body.times_per_week, checkedDays: [] }
+  if (invited.length > 0) partners[id] = invited.map((partner) => ({ ...partner, target: body.times_per_week, checkedDays: [] }))
   const compact = (body.title ?? '').replace(/\s/g, '')
   return { id, crisisNotice: DEMO_CRISIS_WORDS.some((word) => compact.includes(word)) ? DEMO_CRISIS_NOTICE : null }
 }
@@ -297,8 +314,7 @@ export function readChallengeProgress(id: number, weekStart: string): ChallengeP
   const challenge = findChallenge(id)
   const meDays = myCheckedDays(challenge)
   const members = [{ nickname: '데모', is_me: true, filled: Math.min(challenge.this_week.checked, challenge.this_week.target), target: challenge.this_week.target, checked_days: meDays }]
-  const partner = partners[id]
-  if (partner) members.push({ nickname: partner.nickname, is_me: false, filled: Math.min(partner.checkedDays.length, partner.target), target: partner.target, checked_days: [...partner.checkedDays] })
+  for (const partner of partners[id] ?? []) members.push({ nickname: partner.nickname, is_me: false, filled: Math.min(partner.checkedDays.length, partner.target), target: partner.target, checked_days: [...partner.checkedDays] })
   return {
     week_start: weekStart,
     filled: members.reduce((sum, member) => sum + member.filled, 0),

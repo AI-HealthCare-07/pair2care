@@ -168,7 +168,7 @@ function Pairs() {
     const question = pair.partner
       ? `${pair.partner.nickname}님과 짝꿍을 해제할까요?` +
         // 남은 사람이 고르는 건 8-8이 생긴 뒤라 짝꿍 챌린지가 열릴 때만 안내
-        (isPairChallengeEnabled ? ' 함께하던 챌린지는 남은 사람이 계속할지 고르게 돼요.' : '')
+        (isPairChallengeEnabled ? ' 둘이 하던 챌린지는 남은 사람이 계속할지 고르고, 같이 하던 그룹 챌린지에서는 내가 나가게 돼요.' : '')
       : `${sentEmails[pair.pair_id] ? `${sentEmails[pair.pair_id]}에 보낸` : '이'} 초대를 취소할까요? 보낸 링크는 더 이상 쓸 수 없어요.`
     if (!(await ask({ message: question, confirmLabel: pair.partner ? '해제하기' : '초대 취소', cancelLabel: '그대로 두기' }))) return
     setMessage(null)

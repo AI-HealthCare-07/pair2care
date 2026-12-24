@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Challenge, ChallengeTemplate } from '../api/challenges'
 import { applyTodayCheck, availableTemplates, challengeSubText, clampTimesPerWeek, pastChallengeText,
-  retryChallengePath, formErrors, toCreateRequest, type ChallengeForm, formSummary } from './challengeForm'
+  retryChallengePath, formErrors, toCreateRequest, togglePartner, type ChallengeForm, formSummary } from './challengeForm'
 
 const TODAY = '2026-12-03'
 const form = (overrides: Partial<ChallengeForm> = {}): ChallengeForm => ({
@@ -39,15 +39,17 @@ describe('챌린지 만들기 요청 (api.md 8-7)', () => {
     expect(toCreateRequest(form({ title: '  점심 먹고 걷기 ' })).title).toBe('점심 먹고 걷기')
   })
 
-  it('짝꿍과 함께면 PAIR + 그 짝꿍 한 명', () => {
-    const request = toCreateRequest(form({ mode: 'PAIR', partnerUserId: 7 }))
-    expect(request.mode).toBe('PAIR')
-    expect(request.invite_user_ids).toEqual([7])
+  it('짝꿍 1명이면 PAIR, 2~3명이면 GROUP, 고른 사람을 모두 초대 (12/24 지희 QA)', () => {
+    for (const [ids, mode] of [[[7], 'PAIR'], [[7, 8], 'GROUP'], [[7, 8, 9], 'GROUP']] as const)
+      expect(toCreateRequest(form({ partnerUserIds: [...ids] }))).toMatchObject({ mode, invite_user_ids: ids })
   })
 
-  it('짝꿍과 함께를 골랐는데 짝꿍이 없으면 보내기 전에 막음', () => {
-    expect(formErrors(form({ mode: 'PAIR', partnerUserId: null }), TODAY).partner).toBe('함께할 짝꿍을 골라 주세요.')
-    expect(formErrors(form({ mode: 'PAIR', partnerUserId: 7 }), TODAY).partner).toBeUndefined()
+  it('짝꿍은 누르면 더하고 다시 누르면 빠짐, 네 번째는 더하지 않음', () => {
+    expect(togglePartner([7], 8)).toEqual([7, 8])
+    expect(togglePartner([7, 8], 7)).toEqual([8])
+    const full = [7, 8, 9]
+    expect(togglePartner(full, 10)).toBe(full)
+    expect(togglePartner(full, 9)).toEqual([7, 8])
   })
 
   it('종료일이 있으면 그대로, 주 횟수는 1~7로 맞춤', () => {
@@ -179,10 +181,11 @@ describe('formSummary (화면 개선안 M06 한 줄 요약)', () => {
   const form = { templateId: 1, templateTitle: '걷기', title: '', timesPerWeek: 3, startsOn: '2026-12-15', endsOn: '2027-01-04' }
 
   it('이름이 비면 습관 이름, 기간과 횟수, 짝꿍과 함께', () => {
-    expect(formSummary(form, '민수')).toEqual({ what: '걷기, 12/15 ~ 1/4, 주 3회', who: '짝꿍 민수님과 함께해요' })
+    expect(formSummary(form, ['민수'])).toEqual({ what: '걷기, 12/15 ~ 1/4, 주 3회', who: '짝꿍 민수님과 함께해요' })
+    expect(formSummary(form, ['민수', '영희']).who).toBe('짝꿍 민수님, 영희님과 함께해요')
   })
 
   it('종료일이 없으면 끝나는 날 없음, 짝꿍이 없으면 혼자', () => {
-    expect(formSummary({ ...form, title: '점심 걷기', endsOn: '' }, null)).toEqual({ what: '점심 걷기, 12/15 ~ 끝나는 날 없음, 주 3회', who: '혼자 시작해요' })
+    expect(formSummary({ ...form, title: '점심 걷기', endsOn: '' }, [])).toEqual({ what: '점심 걷기, 12/15 ~ 끝나는 날 없음, 주 3회', who: '혼자 시작해요' })
   })
 })

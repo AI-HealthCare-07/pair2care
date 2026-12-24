@@ -2,7 +2,7 @@
 // S-14 챌린지 만들기 (Figma M06, api.md 8-1 기본 목록 + 8-7 만들기). 저장하면 상세(S-15)로 (12/3)
 //  - 기본 목록 7종에서 고르거나 직접 만들기 (12/16 멘토링 "너무 스태틱" → 직접 만들기 열기). 직접 만들기는 ?template=custom,
 //    이름은 꼭 써야 하고 굶기, 약 끊기 같은 목표는 서버가 400 (api.md 8-7)
-//  - "짝꿍과 함께"를 고르면 내 짝꿍(8-5) 중 한 명을 고름 (1:1 PAIR, 1:N은 아직). 짝꿍이 없으면 짝꿍 탭으로 안내 (12/4)
+//  - 내 짝꿍(8-5) 중 3명까지 고름 (1명 PAIR, 2~3명 GROUP, 12/24 지희 QA). 짝꿍이 없으면 짝꿍 탭으로 안내 (12/4)
 //    짝꿍 챌린지 API가 서버에 생기기 전(PAIR_CHALLENGE_API_READY = false)엔 실서버에서 "준비 중"으로 막아 둠
 //  - 짝꿍 탭이나 초대 수락 화면에서 오면 ?partner=<user_id>로 그 짝꿍이 골라진 채로 시작
 //  - 두 화면으로 나눔 (12/10, 고른 습관인데 7개 타일부터 다시 보여 주고 아래로 내려야 해서 어색했음)
@@ -27,12 +27,14 @@ import '../components/challenge/challenge.css'
 import {
   MAX_TIMES_PER_WEEK,
   MIN_TIMES_PER_WEEK,
+  TOO_MANY_PARTNERS,
   clampTimesPerWeek,
   defaultTitle,
   formErrors,
   formSummary,
   isWaitingForCups,
   toCreateRequest,
+  togglePartner,
   type ChallengeForm,
   type ChallengeFormErrors,
 } from '../challenges/challengeForm'
@@ -63,8 +65,7 @@ export default function ChallengeCreatePage() {
     timesPerWeek: 3,
     startsOn: today,
     endsOn: '',
-    mode: presetPartner ? 'PAIR' : 'SOLO',
-    partnerUserId: presetPartner,
+    partnerUserIds: presetPartner ? [presetPartner] : [],
   })
   const [errors, setErrors] = useState<ChallengeFormErrors>({})
   const [serverError, setServerError] = useState<string | null>(null)
@@ -142,26 +143,23 @@ export default function ChallengeCreatePage() {
         if (controller.signal.aborted) return
         setPartners(items)
         // 주소로 넘어온 짝꿍이 내 짝꿍 목록에 없으면 고른 걸 풀어 둠 (초대는 수락된 짝꿍에게만, #283 CodeRabbit)
-        setForm((prev) =>
-          prev.partnerUserId != null && !items.some((pair) => pair.partner?.user_id === prev.partnerUserId)
-            ? { ...prev, mode: 'SOLO', partnerUserId: null } // 풀 칩이 없을 수 있어서 짝꿍 없이 시작하게 (#369 CodeRabbit)
-            : prev,
-        )
+        // 풀 칩이 없을 수 있어서 짝꿍 없이 시작하게 (#369 CodeRabbit)
+        setForm((prev) => ({ ...prev, partnerUserIds: prev.partnerUserIds?.filter((id) => items.some((pair) => pair.partner?.user_id === id)) }))
       })
       .catch((problem: unknown) => {
         if (controller.signal.aborted) return
         setPartnersError(problem instanceof ApiError ? problem.message : '짝꿍 목록을 불러오지 못했어요.')
-        setForm((prev) => ({ ...prev, mode: 'SOLO', partnerUserId: null })) // 짝꿍을 확인할 수 없으니 짝꿍 없이만 시작
+        setForm((prev) => ({ ...prev, partnerUserIds: [] })) // 짝꿍을 확인할 수 없으니 짝꿍 없이만 시작
       })
     return () => controller.abort()
   }, [])
 
+  const partnerIds = form.partnerUserIds ?? []
   // 짝꿍은 골라도 되고 안 골라도 됨. 고른 짝꿍을 다시 누르면 풀림 (지희 의견, 12/11)
   function pickPartner(userId: number) {
-    setForm((prev) =>
-      prev.partnerUserId === userId ? { ...prev, mode: 'SOLO', partnerUserId: null } : { ...prev, mode: 'PAIR', partnerUserId: userId },
-    )
-    setErrors((prev) => ({ ...prev, partner: undefined }))
+    const next = togglePartner(partnerIds, userId)
+    setForm((prev) => ({ ...prev, partnerUserIds: next }))
+    setErrors((prev) => ({ ...prev, partner: next === partnerIds ? TOO_MANY_PARTNERS : undefined }))
   }
 
   function retryLoad() {
@@ -172,10 +170,8 @@ export default function ChallengeCreatePage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (saving || waitingCups) return
+    if (saving || waitingCups || waitingPartners) return
     const found = formErrors(form, today)
-    if (form.mode === 'PAIR' && !partners?.some((pair) => pair.partner?.user_id === form.partnerUserId))
-      found.partner = '함께할 짝꿍을 골라 주세요.'
     setErrors(found)
     if (Object.keys(found).length > 0) return
     setServerError(null)
@@ -196,7 +192,7 @@ export default function ChallengeCreatePage() {
     }
   }
 
-  const waitingPartners = isPairChallengeEnabled && form.mode === 'PAIR' && partners === null && !partnersError
+  const waitingPartners = isPairChallengeEnabled && partnerIds.length > 0 && partners === null && !partnersError
   const loading = templates === null && !loadError && <p role="status">습관 목록을 불러오고 있어요.</p>
   const retry = loadError && (
     <div className="challenge-retry">
@@ -279,7 +275,7 @@ export default function ChallengeCreatePage() {
 
             {isWater && (
               <WaterCupsField
-                isPair={form.mode === 'PAIR'}
+                isPair={partnerIds.length > 0}
                 title={form.title}
                 cups={cups}
                 recommended={recommended}
@@ -345,7 +341,7 @@ export default function ChallengeCreatePage() {
                     pair.partner ? (
                       <Chip
                         key={pair.pair_id}
-                        selected={form.partnerUserId === pair.partner.user_id}
+                        selected={partnerIds.includes(pair.partner.user_id)}
                         onClick={() => pair.partner && pickPartner(pair.partner.user_id)}
                       >
                         {pair.partner.nickname}
@@ -353,16 +349,18 @@ export default function ChallengeCreatePage() {
                     ) : null,
                   )}
                 </div>
-                <p className="challenge-muted">
-                  고르지 않아도 바로 시작할 수 있어요.
-                  <br />
-                  짝꿍에게는 닉네임, 챌린지 이름, 주간 목표 횟수, 날짜별 완료 여부가 보여요. 건강 수치는 보이지 않아요.
-                </p>
                 {errors.partner && (
                   <p className="challenge-alert" role="alert">
                     {errors.partner}
                   </p>
                 )}
+                <p className="challenge-muted">
+                  3명까지 고를 수 있어요.
+                  <br />
+                  고르지 않아도 바로 시작할 수 있어요.
+                  <br />
+                  함께하는 사람에게는 닉네임, 챌린지 이름, 주간 목표 횟수, 날짜별 완료 여부가 보여요. 건강 수치는 보이지 않아요.
+                </p>
               </fieldset>
             )}
             {isPairChallengeEnabled && !partnersError && partners?.length === 0 && typeof pendingCount === 'number' && (
@@ -384,8 +382,8 @@ export default function ChallengeCreatePage() {
             )}
 
             {(() => {
-              const partnerName = partners?.find((pair) => pair.partner?.user_id === form.partnerUserId)?.partner?.nickname ?? null
-              const summary = formSummary(draft, partnerName)
+              const partnerNames = partnerIds.flatMap((id) => partners?.find((pair) => pair.partner?.user_id === id)?.partner?.nickname ?? [])
+              const summary = formSummary(draft, partnerNames)
               return (
                 <div className="create-summary" aria-live="polite">
                   <CalendarIcon size={20} />
