@@ -6,7 +6,7 @@ import type { ChatAnswer, PastPage } from './chat'
 
 const SCOPE = `저는 건강 기록, 식단, 챌린지, ${INDEX_NAME} 결과를 같이 볼 수 있어요.`
 
-export async function askQuestion(question: string): Promise<ChatAnswer> {
+export async function askQuestion(question: string, lastAnswer = ''): Promise<ChatAnswer> {
   await new Promise((resolve) => setTimeout(resolve, 700)) // 워커가 생각하는 시간 흉내
   const text = question.replace(/\s/g, '')
   if (/죽고싶|자살|자해/.test(text))
@@ -18,8 +18,9 @@ export async function askQuestion(question: string): Promise<ChatAnswer> {
       holdReason: 'emergency',
     }
   if (/약|처방|치료/.test(text)) return { answer: '약이나 치료는 담당 의료진과 상담해 주세요. 기록은 제가 같이 볼 수 있어요.', holdReason: 'medical' }
-  // 되묻기에 답하기 (진짜는 워커 ask_back.py가 앞 답을 보고 고름). 가짜는 앞 답을 안 봐서 늘 혈압 기준
-  if (/^(응|네|좋아)$/.test(text))
+  // 되묻기에 답하기 (진짜는 워커 ask_back.py가 앞 답을 보고 고름)
+  if (/^(응|네|좋아)$/.test(text) && lastAnswer.endsWith('오늘의 한 가지도 볼까요?')) return askQuestion('오늘의 한 가지')
+  if (/^(응|네|좋아)$/.test(text) && lastAnswer.endsWith('혈압 기준도 알려 드릴까요?'))
     return {
       answer: '혈압은 수축기 120 미만이고 이완기 80 미만이면 정상 범위예요. 한 번 잰 값으로 정하지 않고 여러 번 잰 값과 의료진 확인이 필요해요.\n출처 : 질병관리청 국가건강정보포털\n오늘의 한 가지도 볼까요?',
       holdReason: null,
@@ -41,9 +42,9 @@ export async function askQuestion(question: string): Promise<ChatAnswer> {
 let PAST = [
   { day: -2, question: '이번 주 챌린지 몇 번 했어?', answer: '이번 주 "점심 먹고 10분 걷기"는 목표 3번 중 1번 채웠어요.' },
   { day: -2, question: '나트륨을 줄이려면?', answer: '나트륨 하루 기준치는 2,000mg예요 (식약처 1일 영양성분 기준치). 다음 식사에서 국물 음식이 있다면 국물을 조금 남겨 보는 건 어때요?\n출처 : 질병관리청 국가건강정보포털 고혈압' },
-  { day: -1, question: '요즘 내 혈압 괜찮아?', answer: '이번 주 혈압은 2번 재서 평균 130.5/85예요.' },
+  { day: -1, question: '나 얼마나 걸었어?', answer: '이번 주 걸음 수는 오늘까지 평균 9,446보예요.' },
   { day: -1, question: '오늘 나트륨 얼마나 먹었어?', answer: '기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.' },
-  { day: 0, question: '나 얼마나 걸었어?', answer: '이번 주 걸음 수는 오늘까지 평균 9,446보예요.' },
+  { day: 0, question: '요즘 내 혈압 괜찮아?', answer: '이번 주 혈압은 2번 재서 평균 130.5/85예요.\n혈압 기준도 알려 드릴까요?' },
 ]
 
 export async function getPastTurns(cursor: number | null): Promise<PastPage> {

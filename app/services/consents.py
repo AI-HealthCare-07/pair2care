@@ -38,7 +38,7 @@ class ConsentService:
             await lock_active_user(user_id, conn)
             row = await self.repo.create(user_id, consent)
             if consent.agreement == Agreement.USAGE_ANALYTICS and not consent.is_agreed:
-                await UsageCountRepository().delete_of(user_id, conn)  # 끄면 쌓인 기록도 지움 (약관 v1.4)
+                await UsageCountRepository().delete_of(user_id, conn)  # 끄면 쌓인 기록도 지움 (약관의 동의 글)
         return to_status(consent.agreement, row)
 
 

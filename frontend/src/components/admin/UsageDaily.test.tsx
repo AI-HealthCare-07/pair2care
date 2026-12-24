@@ -7,7 +7,7 @@ import UsageDaily from './UsageDaily'
 import { dayText, usageFlows } from './usageFlows'
 
 const NONE = Object.fromEntries(
-  ['CHALLENGE_OPENED', 'CHALLENGE_HABIT_PICKED', 'CHALLENGE_CREATED', 'CHAT_OPENED', 'CHAT_ASKED', 'SURVEY_OPENED', 'SURVEY_COMPLETED'].map(
+  ['CHALLENGE_TAB_OPENED', 'CHALLENGE_OPENED', 'CHALLENGE_HABIT_PICKED', 'CHALLENGE_CREATED', 'CHAT_OPENED', 'CHAT_ASKED', 'SURVEY_OPENED', 'SURVEY_COMPLETED'].map(
     (step) => [step as UsageStep, { member_count: 0, use_count: 0 }],
   ),
 ) as UsageSummary['steps']

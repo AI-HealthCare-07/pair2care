@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 class UsageStep(StrEnum):
     """세는 행동. 여기 없는 이름은 저장하지 않음. 건강 정보, 질문 내용, 직접 쓴 글은 담지 않음."""
 
+    CHALLENGE_TAB_OPENED = "CHALLENGE_TAB_OPENED"
     CHALLENGE_OPENED = "CHALLENGE_OPENED"
     CHALLENGE_HABIT_PICKED = "CHALLENGE_HABIT_PICKED"
     CHALLENGE_CREATED = "CHALLENGE_CREATED"

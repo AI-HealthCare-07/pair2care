@@ -52,7 +52,7 @@
 | `gardens` | 내 정원, 사용자당 1행 (12/23) | user_id(유니크), water(물 준 횟수 0~20, 12/24), stage(나무 0~4단계, 서버가 water로 계산), pets(산 펫 번호 목록 JSON, null 가능, 12/24), pet(나무 옆에 둔 펫 번호 0~9, null 가능), has_grown(한 번이라도 다 자랐는지), created_at, updated_at | PAIR-003, GAME-001 |
 | `garden_fruits` | 짝꿍 한 쌍의 비밀 열매, 관계당 1행 (12/23) | pair_id(유니크), mode(GIFT/PENALTY, 둘이 같이 씀), requester_gift, requester_penalty, partner_gift, partner_penalty(숨긴 번호 0~2, null 가능), created_at, updated_at | PAIR-003, GAME-001 |
 | `game_levels` | 미니게임에서 열린 레벨, 사용자와 게임마다 1행 (12/24) | user_id, game(cats/memory/differences/sudoku), level(열린 가장 높은 레벨 1~5), created_at, updated_at (user_id+game 유니크) | GAME-001 |
-| `usage_counts` | 서비스 개선용 이용 기록. 선택 동의를 켠 회원만, 회원과 행동과 날짜마다 1행, 90일 보관 (12/24) | user_id, step(CHALLENGE_OPENED/CHALLENGE_HABIT_PICKED/CHALLENGE_CREATED/CHAT_OPENED/CHAT_ASKED/SURVEY_OPENED/SURVEY_COMPLETED), used_on(한국 날짜), use_count (user_id+step+used_on 유니크) | ADMIN-009 |
+| `usage_counts` | 서비스 개선용 이용 기록. 선택 동의를 켠 회원만, 회원과 행동과 날짜마다 1행, 90일 보관 (12/24) | user_id, step(CHALLENGE_TAB_OPENED/CHALLENGE_OPENED/CHALLENGE_HABIT_PICKED/CHALLENGE_CREATED/CHAT_OPENED/CHAT_ASKED/SURVEY_OPENED/SURVEY_COMPLETED), used_on(한국 날짜), use_count (user_id+step+used_on 유니크) | ADMIN-009 |
 
 ### 건강 기록 — 이지희
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |

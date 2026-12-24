@@ -137,6 +137,7 @@ function usageOfDay(ago: number): UsageSummary['steps'] {
   const survey = ago % 4 === 1 ? 2 : 0
   const count = (member_count: number, extra: number) => ({ member_count, use_count: member_count && member_count + extra })
   return {
+    CHALLENGE_TAB_OPENED: count(opened && opened + 2, 6),
     CHALLENGE_OPENED: count(opened, 2),
     CHALLENGE_HABIT_PICKED: count(picked, 1),
     CHALLENGE_CREATED: count(Math.max(0, picked - 1), 0),

@@ -22,7 +22,12 @@ UsageRow = tuple[UsageStep, int, date, int]  # 단계, 회원, 한국 날짜, �
 
 # 앞에서 뒤로 가는 흐름. 화면(UsageCard)도 이 순서로 보여 줌
 FLOWS: Final = (
-    (UsageStep.CHALLENGE_OPENED, UsageStep.CHALLENGE_HABIT_PICKED, UsageStep.CHALLENGE_CREATED),
+    (
+        UsageStep.CHALLENGE_TAB_OPENED,
+        UsageStep.CHALLENGE_OPENED,
+        UsageStep.CHALLENGE_HABIT_PICKED,
+        UsageStep.CHALLENGE_CREATED,
+    ),
     (UsageStep.CHAT_OPENED, UsageStep.CHAT_ASKED),
     (UsageStep.SURVEY_OPENED, UsageStep.SURVEY_COMPLETED),
 )
@@ -76,7 +81,7 @@ class UsageService:
 
 
 def count_steps(rows: Iterable[UsageRow]) -> dict[UsageStep, dict[str, int]]:
-    """단계마다 한 사람을 한 번만 센 인원과 횟수 합. 0이어도 7단계를 모두 줌."""
+    """단계마다 한 사람을 한 번만 센 인원과 횟수 합. 0이어도 모든 단계를 줌."""
     members: dict[UsageStep, set[int]] = {step: set() for step in UsageStep}
     uses = dict.fromkeys(UsageStep, 0)
     for step, user_id, _, use_count in rows:

@@ -11,6 +11,7 @@
 - 건강 기록은 4주치를 바로 넣음 (6-4 주간 기록은 API로는 이번 주·지난주만 저장돼서)
 - 짝꿍 데모 계정(demo-buddy@example.com, 비밀번호 같음)과 짝꿍 관계, 둘이 함께하는 1:1 챌린지, 직접 만든 챌린지 (12/17)
 - 식단은 음식(seed_foods)이 들어 있을 때만 지난 일주일 점심. 사진은 없어서 화면은 사진 자리만 그림
+- 체크마다 실제 체크와 같은 규칙으로 물방울 보상 유형(SOLO, PAIR)을 넣음 → 워커가 10분 안에 다다음 날이 지난 체크의 물방울을 넣음 (api.md 8-16)
 """
 
 import asyncio
@@ -32,7 +33,7 @@ from app.core.validators.user_validators import validate_password
 from app.dtos.auth import ConsentItem, SignUpRequest
 from app.dtos.checkup_records import CheckupRecordCreateRequest
 from app.dtos.health_profiles import HealthProfileCreateRequest
-from app.models.challenge_checks import ChallengeCheck
+from app.models.challenge_checks import ChallengeCheck, RewardMode
 from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
 from app.models.challenge_templates import ChallengeCategory, ChallengeTemplate
 from app.models.challenges import Challenge, ChallengeStatus
@@ -48,6 +49,7 @@ from app.models.users import Gender, User
 from app.services import meal_storage
 from app.services.auth import AuthService
 from app.services.checkup_records import CheckupRecordService
+from app.services.drop_reward_rules import reward_mode_of
 from app.services.health_log_rules import KST, RULES
 from app.services.health_profiles import HealthProfileService
 from app.services.meal_feedback_rules import NUTRIENT_KEYS, nutrient_snapshot
@@ -296,6 +298,9 @@ async def seed(now: datetime, password: str) -> SeedSummary:
     )
 
 
+# 혼자 하는 챌린지의 보상 유형 (실제 체크와 같은 규칙, 8-8)
+SOLO_MODE: Final = reward_mode_of(pair_id=None, other_joined_count=0)
+
 # 페르소나(흡연·음주 잦음·아버지 고혈압)에 맞춘 기본 챌린지 2개: (템플릿, 시작 확률, 4주 뒤 확률)
 # 하루마다 확률로 체크 → 처음엔 목표에 못 미치다가 점점 채움 (기록·관리 지수 추이와 같은 "4주 동안 좋아짐")
 DEMO_CHALLENGES: Final = (
@@ -331,7 +336,12 @@ async def seed_challenges(user: User, now: datetime) -> None:
             progress = (ONBOARDING_DAYS_AGO - days_ago) / ONBOARDING_DAYS_AGO
             if rng.random() < start_rate + (end_rate - start_rate) * progress:
                 checks.append(
-                    ChallengeCheck(challenge=challenge, user=user, checked_on=today - timedelta(days=days_ago))
+                    ChallengeCheck(
+                        challenge=challenge,
+                        user=user,
+                        checked_on=today - timedelta(days=days_ago),
+                        reward_mode=SOLO_MODE,
+                    )
                 )
     await ChallengeCheck.bulk_create(checks)
 
@@ -344,11 +354,19 @@ CUSTOM_CHALLENGE: Final = ("점심 먹고 계단 오르기", 3, 10, 0.5)  # (이
 
 
 def add_checks(
-    challenge: Challenge, user: User, today: date, days: int, rate: float, rng: random.Random
+    challenge: Challenge,
+    user: User,
+    today: date,
+    days: int,
+    rate: float,
+    rng: random.Random,
+    reward_mode: RewardMode = SOLO_MODE,
 ) -> list[ChallengeCheck]:
     """days일 전 ~ 오늘, 하루마다 rate 확률로 체크."""
     return [
-        ChallengeCheck(challenge=challenge, user=user, checked_on=today - timedelta(days=days_ago))
+        ChallengeCheck(
+            challenge=challenge, user=user, checked_on=today - timedelta(days=days_ago), reward_mode=reward_mode
+        )
         for days_ago in range(days, -1, -1)
         if rng.random() < rate
     ]
@@ -383,7 +401,9 @@ async def seed_pair_challenge(user: User, buddy: User, now: datetime) -> None:
         await ChallengeParticipant.create(
             challenge=challenge, user=member, status=ParticipantStatus.JOINED, joined_at=accepted_at
         )
-        checks += add_checks(challenge, member, now.date(), PAIR_DAYS_AGO, rate, rng)
+        # 둘 다 처음부터 참여 중이라 서로가 나 말고 JOINED 1명
+        mode = reward_mode_of(pair_id=pair.id, other_joined_count=1)
+        checks += add_checks(challenge, member, now.date(), PAIR_DAYS_AGO, rate, rng, mode)
     await ChallengeCheck.bulk_create(checks)
 
 
