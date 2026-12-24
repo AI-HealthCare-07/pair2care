@@ -300,6 +300,51 @@ describe('토큰 없는 탭의 첫 갱신 중 다른 탭 알림 (CodeRabbit #365
   })
 })
 
+describe('다른 탭 로그인 알림보다 이 탭의 401이 먼저 올 때 (CodeRabbit #628)', () => {
+  afterEach(() => {
+    onSessionExpired(null)
+    setAccessToken(null)
+  })
+
+  // before 토큰으로 쓰다가 저장 요청이 401을 받고, 공유 쿠키로 갱신하니 received 토큰이 옴
+  async function saveWithRefresh(before: string | null, received: string) {
+    setAccessToken(before)
+    const listener = vi.fn()
+    onSessionExpired(listener)
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async (url, init) => {
+      if (url.includes('/auth/token/refresh')) return ok({ access_token: received })
+      return new Headers(init.headers).get('Authorization') === `Bearer ${received}` ? ok({}) : new Response('{}', { status: 401 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const res = await apiFetch('/health-logs', { method: 'POST', body: '{}' })
+    const saves = fetchMock.mock.calls
+      .filter(([url]) => url.includes('/health-logs'))
+      .map(([, init]) => new Headers(init.headers).get('Authorization'))
+    return { status: res.status, saves, listener }
+  }
+
+  it('갱신으로 다른 계정 토큰을 받으면 다시 보내지 않고 세션을 끝냄', async () => {
+    const { status, saves, listener } = await saveWithRefresh(jwt(1), jwt(2))
+    expect(saves).toEqual([`Bearer ${jwt(1)}`]) // 1번 화면의 기록이 2번 토큰으로 나가지 않음
+    expect(status).toBe(401)
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('같은 계정 토큰이면 전처럼 새 토큰으로 다시 보냄', async () => {
+    const { status, saves, listener } = await saveWithRefresh(jwt(1), `${jwt(1)}x`)
+    expect(saves).toEqual([`Bearer ${jwt(1)}`, `Bearer ${jwt(1)}x`])
+    expect(status).toBe(200)
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('토큰이 없던 첫 갱신은 비교할 계정이 없어 받은 토큰을 그대로 씀', async () => {
+    const { status, saves, listener } = await saveWithRefresh(null, jwt(2))
+    expect(saves).toEqual([`Bearer ${jwt(2)}`])
+    expect(status).toBe(200)
+    expect(listener).not.toHaveBeenCalled()
+  })
+})
+
 describe('anySignal (AbortSignal.any 없는 브라우저)', () => {
   function withoutAny(run: () => void) {
     const original = AbortSignal.any
