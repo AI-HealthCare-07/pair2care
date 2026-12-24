@@ -25,6 +25,7 @@ from app.services.meal_chat_rules import (
 )
 
 FOOD_VALUES_LIMIT: Final = 3  # 한 번에 비교할 음식 수 (facts 크기를 작게)
+COMPARE_MIN_FOODS: Final = 2  # rank라도 음식이 이만큼 오면 그 음식끼리 비교하는 질문
 FoodName = Annotated[str, StringConstraints(min_length=1, max_length=20)]
 
 
@@ -74,7 +75,8 @@ class FoodFactsTool:
             result = food_reference()
         else:
             catalog = catalog_from_foods(await MealChatRepository().list_foods())
-            if args.ask == "values":
+            # 두 음식을 비교하는 질문에 LLM이 가끔 rank를 고름 (12/23 반복 시험 25번 중 10번). 순위는 물어본 음식을 안 봐서 값으로 답함
+            if args.ask == "values" or len(args.foods) >= COMPARE_MIN_FOODS:
                 result = food_values(args.foods, args.portion, args.nutrient, catalog)
             else:
                 result = food_rank(args.nutrient or "sodium_mg", args.order, catalog)

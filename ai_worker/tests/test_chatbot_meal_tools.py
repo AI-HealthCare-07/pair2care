@@ -234,6 +234,27 @@ class FoodFactsToolTests(IsolatedAsyncioTestCase):
         assert (result.facts["nutrient"], result.facts["order"]) == ("sodium_mg", "적은 순")
         assert [entry["food"] for entry in result.facts["foods"]] == ["육개장", "짬뽕"]
 
+    async def test_rank_with_two_foods_compares_those_foods(self) -> None:
+        """ "짬뽕이랑 뼈다귀해장국 중에 뭐가 더 짜?"에 LLM이 rank를 골라도 전체 순위 말고 물어본 음식의 값을 준다."""
+        foods = ["짬뽕", "뼈다귀해장국"]
+        result, _ = await self.run_tool(FoodFactsArgs(ask="rank", foods=foods, nutrient="sodium_mg", order="high"))
+
+        assert result.status == "ok"
+        assert [entry["food"] for entry in result.facts["foods"]] == foods
+        assert [entry["items"][0]["value"] for entry in result.facts["foods"]] == [1400.0, 1400.0]
+        assert not_counted_lines("둘 다 1400mg이에요.", [result]) == []  # 순위 범위 문장은 안 붙음
+
+    async def test_rank_with_two_foods_tells_unknown_food(self) -> None:
+        result, _ = await self.run_tool(FoodFactsArgs(ask="rank", foods=["짬뽕", "마라탕"]))
+
+        assert (result.status, result.reason) == ("no_data", "NOT_IN_CATALOG")
+
+    async def test_rank_with_one_food_stays_rank(self) -> None:
+        """ "짬뽕보다 덜 짠 음식 알려 줘"처럼 음식이 하나면 순위 그대로."""
+        result, _ = await self.run_tool(FoodFactsArgs(ask="rank", foods=["짬뽕"]))
+
+        assert result.facts["order"] == "적은 순"
+
     async def test_rank_scope_line_is_added_once(self) -> None:
         """LLM이 빠뜨려도, 기본 문장으로 답해도 범위 문장은 답 끝에 한 번만 붙는다."""
         result, _ = await self.run_tool(FoodFactsArgs(ask="rank"))

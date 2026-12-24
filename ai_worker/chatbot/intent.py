@@ -37,12 +37,18 @@ FALLBACK_MEDICAL_PHRASES: Final = ("약 먹어야", "약을 먹어야")
 DRUG_ONLY_PHRASES: Final = ("같이 먹어도", "먹어도 돼", "먹어도 괜찮", "안 먹어도")
 # 약 글자, 약 이름이 들어가도 약이 아닌 말 (수면제한은 #389 CodeRabbit, 만약과 곤약은 #606 현지 리뷰, CodeRabbit)
 # "비만약"은 약이라 그 안의 "만약"은 안 뺌
-_NOT_DRUG: Final = re.compile(r"예약|약속|약간|수면제한|(?<!비)만약|곤약")
+# 띄어쓰기를 안 봐서 걸리던 "요약줄여 줘"(약 줄)도 뺌 (#606 팀장님 리뷰)
+# - 요약은 낱말 맨 앞이나 기록, 식단 뒤이고 "줄여 줘"처럼 부탁할 때만. "요약 줄여도 돼?", "이 요약 줄여야 해?"는 약으로 남김 (#624 팀장님 리뷰)
+_NOT_DRUG: Final = re.compile(
+    r"예약|약속|약간|수면제한|(?<!비)만약|곤약|(?:(?<![가-힣])|(?<=기록)|(?<=식단))요약(?=을?\s*줄여\s*(?:줘|주|줄))"
+)
+# "걸음 몇알려줘"의 "몇 알". 약 이야기가 없을 때만 뺌 ("혈압약 몇알려줘"는 약, #624 팀장님 리뷰)
+_HOW_MANY_TELL: Final = re.compile(r"몇\s*알(?=려)")
 # 약이 든 음식(약과, 약밥, 약식)은 확실히 음식일 때만 뺌. 헷갈리면 약으로 남겨 상담 안내 쪽 (#389 성은 리뷰, CodeRabbit)
 # - 낱말 맨 앞 + 바로 뒤가 띄어쓰기, 조사(과, 와, 랑 포함), 문장부호, 끝일 때만 ("혈압약과"는 약 + 조사, "약식후"는 약 + 식후)
-#   붙여 쓴 "약밥먹어도돼?"도 음식이라 바로 뒤 "먹"도 받음
+#   붙여 쓴 "약밥먹어도돼?", "약밥안먹어도돼?"도 음식이라 바로 뒤 "먹", "안 먹"도 받음
 # - 같이 먹는 말이 문장에 하나라도 있으면 안 뺌 ("약과 아침에 같이 먹어도 돼?")
-_DRUG_FOOD: Final = re.compile(r"(?<![가-힣])약(?:과|밥|식)(?=$|[\s?!.,을를이은는도만과와랑먹])")
+_DRUG_FOOD: Final = re.compile(r"(?<![가-힣])약(?:과|밥|식)(?=$|[\s?!.,을를이은는도만과와랑먹]|안\s*먹)")
 _TAKEN_TOGETHER: Final = re.compile(r"같이|함께|동시|한꺼번|복용")
 # "약" 글자 없이 부르는 흔한 약 이름 ("타이레놀 먹어도 괜찮아?", #380 성은 리뷰)
 DRUG_NAMES: Final = (
@@ -143,6 +149,8 @@ def _mentions_drug(question: str) -> bool:
 def is_medical(question: str) -> bool:
     # 약 자체를 묻는 구가 먼저. 기록 질문에 약 얘기만 섞이면 ("혈압약 먹는데 나트륨 괜찮아?") 구가 안 걸려 기록 쪽으로 감
     question = _NOT_DRUG.sub(" ", question)
+    if not _mentions_drug(question):
+        question = _HOW_MANY_TELL.sub(" ", question)
     if _MEDICAL.search(question):
         return True
     return bool(_DRUG_ONLY.search(question)) and _mentions_drug(question)

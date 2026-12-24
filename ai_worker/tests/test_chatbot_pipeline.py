@@ -529,6 +529,36 @@ class IntentAndInputTests(IsolatedAsyncioTestCase):
         ):
             assert is_medical(text), text
 
+    async def test_joined_words_are_not_drugs(self) -> None:
+        # 붙여 쓴 말 속 "몇 알", "약 줄", 약이 든 음식 바로 뒤 "안 먹" (#606 팀장님 리뷰, CodeRabbit)
+        for text in (
+            "오늘 걸음 몇알려줘",
+            "기록 요약줄여 줘",
+            "기록요약 줄여줘",
+            "식단 요약을 줄여 줘",
+            "약밥안먹어도돼?",
+            "약과안먹어도 괜찮아?",
+        ):
+            assert await classify_intent(text) == "HEALTH_RECORD", text
+        # 진짜 약은 그대로
+        for text in (
+            "혈압약 몇알먹어?",
+            "혈압약 몇 알 먹는지 알려줘",
+            "혈압이 높아요약줄여도 돼?",
+            "이 요약 먹어도 돼?",
+            "혈압약안먹어도돼?",
+            "약안먹어도돼?",
+            # 약 이야기가 있으면 "몇알려줘"도, 부탁이 아닌 "요약 줄여"도 약으로 남김 (#624 팀장님 리뷰)
+            "혈압약 몇알려줘",
+            "타이레놀 몇알려줘",
+            "요약 줄여도 돼?",
+            "이 요약 줄여도 돼?",
+            "요약을 줄여도 될까?",
+            "이 요약 줄여야 해?",
+            "요약 줄여서 먹어도 돼?",
+        ):
+            assert is_medical(text), text
+
     async def test_rule_fallback_ignores_spacing(self) -> None:
         for text in ("이번주 어땠어?", "관리지수 알려줘", "오늘의 한가지 알려줘"):
             assert await classify_intent(text) == "HEALTH_RECORD", text
