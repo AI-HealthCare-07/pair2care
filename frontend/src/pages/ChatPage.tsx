@@ -1,5 +1,5 @@
 // frontend/src/pages/ChatPage.tsx
-// 건강 도우미 챗봇 (S-xx 번호 미정, REQ-LLM-006, api.md 13장). 탭 화면 오른쪽 아래 버튼으로 들어옴
+// 챗봇 토닥 (S-xx 번호 미정, REQ-LLM-006, api.md 13장). 탭 화면 오른쪽 아래 버튼으로 들어옴
 //  - 들어오면 최근 30일 대화를 위에 보여 줌 (13-4). 이어 묻기에는 이 화면에서 나눈 최근 3턴만 보냄 (13-1)
 //  - 위기 표현은 109 카드, 나머지 멈춤 답은 받은 문장 그대로 (13-2 hold_reason)
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
@@ -156,7 +156,7 @@ export default function ChatPage() {
   return (
     <div className="chat-page">
       <TopBar
-        title="건강 도우미"
+        title="토닥"
         onBack={() => (hasPreviousEntry(window.history.state) ? navigate(-1) : navigate('/home'))}
         right={
           (past.length > 0 || turns.length > 0) && (

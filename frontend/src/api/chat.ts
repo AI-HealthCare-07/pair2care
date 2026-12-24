@@ -1,5 +1,5 @@
 // frontend/src/api/chat.ts
-// 건강 도우미 챗봇 질문과 답 (api.md 13장, REQ-LLM-006). 답은 서버에 30일 저장 (13-3). 이어 묻기용 최근 3턴은 화면이 보냄 (13-1 history)
+// 챗봇 토닥의 질문과 답 (api.md 13장, REQ-LLM-006). 답은 서버에 30일 저장 (13-3). 이어 묻기용 최근 3턴은 화면이 보냄 (13-1 history)
 import { apiFetch, toApiError } from './client'
 import { isChallengeDemo } from './challenges'
 import { waitForTask } from './events'
