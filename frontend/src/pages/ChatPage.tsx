@@ -13,6 +13,7 @@ import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import { MEDICAL_NOTICE_LINES } from '../components/common/medicalNoticeText'
 import TopBar from '../components/common/TopBar'
 import { useConfirm } from '../components/common/useConfirm'
+import BotText from '../components/chat/BotText'
 import { nextActions } from '../components/chat/nextActions'
 import { rememberNotice, todayTurns, withDayLabels, withoutShown } from '../components/chat/pastChat'
 import { CHAT_WAIT_STEPS } from '../components/chat/waitSteps'
@@ -220,7 +221,7 @@ export default function ChatPage() {
               <CrisisNoticeCard notice={{ ...(turn.holdReason === 'crisis' ? CRISIS_CARD : EMERGENCY_CARD), message: turn.answer }} />
             ) : (
               <BotRow>
-                <p className="chat-bubble chat-bubble--bot">{turn.answer}</p>
+                <p className="chat-bubble chat-bubble--bot"><BotText text={turn.answer} /></p>
               </BotRow>
             )}
             {index === turns.length - 1 && !pending && <NextActionRow turn={turn} onAsk={(text) => void ask(text)} />}
@@ -320,7 +321,7 @@ function PastChat({ turns, state, hasMore, onLoad }: PastChatProps) {
               {turn.label && <p className="chat-day">{turn.label}</p>}
               <p className="chat-bubble chat-bubble--me">{turn.question}</p>
               <BotRow>
-                <p className="chat-bubble chat-bubble--bot">{turn.answer}</p>
+                <p className="chat-bubble chat-bubble--bot"><BotText text={turn.answer} /></p>
               </BotRow>
             </div>
           ))}
