@@ -214,7 +214,7 @@ S-27 · REQ-USER-003
 - 비밀번호 확인 (틀리면 403)
 - **처리 (한 트랜잭션)**
   1. 짝꿍 관계는 8-6 "끊기"와 같이 처리 (모든 짝꿍 ENDED, 1:1 챌린지는 상대가 "종료 / 혼자 계속" 고르기, 1:N은 LEFT + 호스트 넘기기)
-  2. 건강 정보(`health_profiles`·`checkup_records`·`risk_predictions`·`health_logs`·`meals`·`recommendations`·`chat_messages`), 본인이 쓴 응원(`cheers.from_user_id`, 직접 쓴 글이라 지움, 12/23), 정원(`gardens`), 짝꿍과의 비밀 열매(`garden_fruits`), 알림·푸시 구독·리마인더 **즉시 삭제**
+  2. 건강 정보(`health_profiles`·`checkup_records`·`risk_predictions`·`health_logs`·`meals`·`recommendations`·`chat_messages`), 본인이 쓴 응원(`cheers.from_user_id`, 직접 쓴 글이라 지움, 12/23), 정원(`gardens`), 미니게임 레벨(`game_levels`), 짝꿍과의 비밀 열매(`garden_fruits`), 알림·푸시 구독·리마인더 **즉시 삭제**
   3. `users`는 `is_active = false`, 이메일·닉네임을 지워서(예: `deleted_3@invalid`, "탈퇴한 사용자") 같은 이메일로 다시 가입 가능하게 함. 비밀번호와 생년월일은 알아볼 수 없는 값으로 바꾸고 성별, 지역, 방해 금지 시간은 비움 (성별은 12/22 추가, 약관 v1.2와 맞춤). 상대에게 남는 체크 기록은 "탈퇴한 사용자"로 보임. 상대가 써 준 응원은 상대 것이라 남음
 - **식단 사진**: 트랜잭션 커밋 뒤 `meal_storage.delete_user(user_id)`로 `meals/{user_id}/` 아래 사진을 모두 지울 예정 (R2는 DB 트랜잭션 밖이라 커밋 뒤에. 실패하면 경고 로그만, 응답은 204). **연동은 14-6에서 함 (12/22)**, 실패하면 완료 처리하지 않고 다시 누르게 함
 - **업로드와 겹칠 때**: 탈퇴 트랜잭션은 맨 앞에서 `users` 행을 `SELECT … FOR UPDATE`로 잠금. 10-1도 `meals` 저장 트랜잭션에서 같은 행을 잠그고 `is_active`를 확인함 → 두 흐름이 한 줄로 서서, 탈퇴가 커밋된 뒤에는 새 `meals` 행이 생기지 않음. 사진은 위 "식단 사진"처럼 남을 수 있음 (10-1 "사진 저장소" 참고)
@@ -1405,6 +1405,24 @@ S-29, REQ-PAIR-003, REQ-GAME-001 (12/23). 짝꿍에게 줄 선물이나 벌칙�
 - 422 : 모르는 `mode`, 범위 밖 `choice`
 
 짝꿍 한 쌍에 1행(`garden_fruits`). 둘 중 한 명이 계정을 삭제하면 행을 지움 (2-8). 한 번 열린 뒤 새 나무를 심어 다시 숨기는 기능은 아직 없음
+
+### 8-16. 미니게임 레벨 `GET /api/v1/games/levels` → 200, `PUT /api/v1/games/{game}/level` → 204
+S-28, REQ-GAME-001 (12/24). 같은 계정이면 어느 기기에서든 열린 레벨부터 이어 하게 함
+
+`GET` 응답 : 게임마다 열린 가장 높은 레벨. 저장한 적 없는 게임은 빠짐 (화면은 1로 봄)
+```json
+{ "levels": { "sudoku": 3, "cats": 2 } }
+```
+`PUT` 요청 : `game`은 `cats`, `memory`, `differences`, `sudoku`
+```json
+{ "level": 3 }
+```
+- `level` 1~5. 모르는 게임이나 범위 밖이면 422
+- 저장된 값보다 높을 때만 바꿈. 낮은 레벨을 다시 하거나 다른 기기가 늦게 보내도 내려가지 않음
+- 실제로 깼는지는 서버가 확인하지 않음 (레벨에 걸린 보상이 없음)
+- 화면은 브라우저에도 저장해 두고, 들어올 때 서버와 비교해 높은 쪽을 씀. 저장에 실패한 레벨은 다음에 들어올 때 다시 보냄
+- 하트와 물방울은 아직 브라우저에만 저장함
+- 계정을 삭제하면 같이 지움 (2-8)
 
 
 ## 10. 식단 — `meals`, `foods` (여현지)

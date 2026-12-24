@@ -10,6 +10,7 @@ import DifferenceGame from '../components/games/DifferenceGame'
 import SudokuGame from '../components/games/SudokuGame'
 import { maxGameLevel, maxPictureMisses, maxSudokuMistakes, maxTriesPerPair } from '../components/games/GameRound'
 import { dailyHearts, usePreviewRewards } from '../components/games/previewRewards'
+import { sendGameLevel, syncGameLevels } from '../components/games/syncGameLevels'
 import './games.css'
 import { BulbIcon, DropIcon, LifeIcon, RetryIcon, SkipIcon, SparkIcon, TrophyIcon } from '../components/common/UiIcons'
 
@@ -112,7 +113,23 @@ export default function GamesPage() {
   const { state } = useAuth()
   const rewards = usePreviewRewards(state.status === 'authed' ? state.me.id : 0)   // RequireAuth 안이라 늘 authed
   const game = games.find(({ id }) => id === gameId)
+  const [isSynced, setIsSynced] = useState(false)
+  const { gameLevel, saveGameLevel } = rewards
+  const sync = useRef(() => syncGameLevels(games.map(({ id }) => id), gameLevel, saveGameLevel))
 
+  useEffect(() => {
+    let isCurrent = true
+    void sync.current().then(() => { if (isCurrent) setIsSynced(true) })
+    return () => { isCurrent = false }
+  }, [])
+
+  // 다른 기기에서 연 레벨을 받은 뒤에 시작함
+  if (game && !isSynced) return (
+    <div className="games-screen">
+      <TopBar title={game.title} onBack={() => goBack(navigate, hasHistory, '/games')} />
+      <div className="games-content"><p role="status">게임을 불러오고 있어요.</p></div>
+    </div>
+  )
   if (game) return <GameScreen key={game.id} game={game} rewards={rewards} />
 
   return (
@@ -196,6 +213,11 @@ function GameScreen({ game, rewards }: { game: (typeof games)[number]; rewards: 
     })
   }
 
+  function openLevel(opened: number) {
+    void rewards.saveGameLevel(id, opened)
+    sendGameLevel(id, opened)
+  }
+
   function finish(completed: boolean) {
     if (outcome !== 'playing' || isPending.current) return
     setOutcome(completed ? 'success' : 'fail')
@@ -205,7 +227,7 @@ function GameScreen({ game, rewards }: { game: (typeof games)[number]; rewards: 
       if (taken) await rewards.returnHeart()
       if (heart.current === taking) setCharged(false)
     })
-    void rewards.saveGameLevel(id, Math.min(level + 1, maxGameLevel))   // 성공하고 여기서 나가도 다음 레벨부터 이어 함
+    openLevel(Math.min(level + 1, maxGameLevel))   // 성공하고 여기서 나가도 다음 레벨부터 이어 함
     setShowResult(true)
   }
 
@@ -231,7 +253,7 @@ function GameScreen({ game, rewards }: { game: (typeof games)[number]; rewards: 
   function startRound(nextLevel: number) {
     setOutcome('playing')
     setLevel(nextLevel)
-    void rewards.saveGameLevel(id, nextLevel)
+    if (nextLevel > rewards.gameLevel(id)) openLevel(nextLevel)
     setRevealed(false)
     setShowResult(false)
     setRound((previous) => previous + 1)
