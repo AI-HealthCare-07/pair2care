@@ -4,7 +4,7 @@
 import { apiFetch, setAccessToken, toApiError } from './client'
 
 /** 서버 config.TERMS_VERSION과 같아야 함 (다르면 400 "필수 약관에 모두 동의해 주세요.") */
-export const TERMS_VERSION = 'v1.3'
+export const TERMS_VERSION = 'v1.4'
 
 export type Gender = 'MALE' | 'FEMALE'
 // 필수 3종(이용약관 · 개인정보 · 민감정보) + 선택 MODEL_IMPROVEMENT(모델 개선에 데이터 활용), USAGE_ANALYTICS(서비스 개선을 위한 이용 기록) (api.md 2-1)

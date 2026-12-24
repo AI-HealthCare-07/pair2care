@@ -14,7 +14,7 @@ export default function PartnerGardenCard({ partner, onSaved, onFail }: {
   onSaved: (fruit: GardenFruit) => void
   onFail: () => void
 }) {
-  const { user_id: partnerId, nickname, stage, pet, fruit } = partner
+  const { user_id: partnerId, nickname, stage, pet, pet_name: petName, fruit } = partner
   const [isSaving, setIsSaving] = useState(false)
   const [message, setMessage] = useState('')
   const isGift = fruit.mode === 'GIFT'
@@ -38,10 +38,10 @@ export default function PartnerGardenCard({ partner, onSaved, onFail }: {
   return (
     <section className="garden-card" aria-labelledby={`garden-partner-${partnerId}`}>
       <h2 id={`garden-partner-${partnerId}`}>{nickname}님의 정원</h2>
-      {stage !== null && <GardenTree stage={stage} pet={pet ?? undefined} scene={null} />}
+      {stage !== null && <GardenTree stage={stage} pet={pet ?? undefined} petName={petName ?? undefined} scene={null} />}
       <div className="garden-card-body">
         <p>{stage === null ? '아직 나무를 키우기 전이에요.'
-          : <>{gardenStages[stage].name}{pet !== null && gardenPets[pet] && `, 함께 있는 펫 ${gardenPets[pet].name}`}</>}</p>
+          : <>{gardenStages[stage].name}{pet !== null && gardenPets[pet] && `, 함께 있는 펫 ${petName ? `${petName} (${gardenPets[pet].name})` : gardenPets[pet].name}`}</>}</p>
         <h3>비밀 열매</h3>
         <div className="garden-toggle" role="group" aria-label="비밀 열매 방식">
           {modes.map(({ mode, label }) => (

@@ -38,7 +38,7 @@
 | 숫자 | decimal 컬럼(체중·허리둘레·기록 값)은 JSON number로 주고받음 (소수 둘째 자리까지) |
 | 목록 | `?limit=20&cursor=<마지막 id>` 커서 방식, 최신순. 응답 `{ "items": [...], "next_cursor": 123 \| null }` |
 | 에러 | 기존 코드처럼 FastAPI 기본 형식 `{ "detail": "한국어 메시지" }`. 입력 검사 실패는 FastAPI 기본 422 (`detail`이 배열)<br>**프론트가 종류로 갈라 처리해야 하는 에러에만** `code`를 붙임: `{ "detail": "한국어 메시지", "code": "SURVEY_VERSION_MISMATCH" }` → 프론트는 문구 글자가 아니라 `code`로 분기 (문구는 바뀔 수 있음)<br>구현: `app/core/exceptions.py`의 `AppError` + 전용 핸들러 (`HTTPException(detail={...})`는 `detail`이 한 번 더 감싸져서 쓰지 않음). `code` 목록은 아래 표와 `ErrorCode`를 같이 고침 |
-| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 422 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 422 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 422 (2-1, `field: consents`) · `TERMS_VERSION_MISMATCH` 409 (2-1, 2-6 공통, 약관 버전이 서버와 다름 → 새로고침) · `CRISIS_TITLE_SHARED` 422 (8-7, 함께하는 챌린지 제목에 위기 표현 → 같은 높이의 `crisis_notice`로 109 카드, REQ-NFR-015) · `CRISIS_CHEER` 422 (8-12, 응원에 위기 표현, `crisis_notice` 같이 → 보내지 않고 상담 안내) · `PAIR_STATUS_CHANGED` 409 (8-6, 화면에서 본 상태와 지금 상태가 다름 → 목록 다시 불러오기, #306), `CHAT_DAILY_LIMIT` 429 (13-1, 챗봇 하루 질문 수 [제안]), `CHECKUP_OCR_DAILY_LIMIT` 429 (4-6-1, 결과지 인식 하루 10번), `PAIR_INVITE_DAILY_LIMIT` 429 (8-2, 이메일 초대 하루 10번), `REAUTH_FAILED` 403, `REAUTH_LOCKED` 429 (같은 높이에 `retry_after` 초), `PROTECTED_ROLE`, `DELETION_PENDING`, `ROLE_CONFLICT` 409 (모두 14-11) · `MEAL_QUEUE_FAILED` 503 (10-1, 큐 등록 실패, 같은 높이에 `meal_id` → 10-4로 `FAILED`인지 본 뒤 10-6. 10-6도 같은 응답 예정. **[팀 리뷰 후 확정]** 이름) |
+| 에러 code 목록 | `SURVEY_VERSION_MISMATCH` 409 (3-1, 설문 버전 다름 → 3-6 다시 불러오기) · `ONBOARDING_REQUIRED` 409 (3-1·3-6, 가입 설문 없이 WEEKLY·EDIT → S-06) · `ONBOARDING_ALREADY_DONE` 409 (3-1, 가입 설문 두 번 → 홈) · `SURVEY_FIELD_INVALID` 422 (3-1 문항 규칙 위반, `field`에 문항 이름 → 그 문항으로 이동) · `SIGNUP_UNDER_14` 422 (2-1, `field: birthday`) · `SIGNUP_TERMS_REQUIRED` 422 (2-1, `field: consents`) · `TERMS_VERSION_MISMATCH` 409 (2-1, 2-6 공통, 약관 버전이 서버와 다름 → 새로고침) · `CRISIS_TITLE_SHARED` 422 (8-7, 함께하는 챌린지 제목에 위기 표현 → 같은 높이의 `crisis_notice`로 109 카드, REQ-NFR-015) · `CRISIS_CHEER` 422 (8-12, 응원에 위기 표현, `crisis_notice` 같이 → 보내지 않고 상담 안내) · `CRISIS_PET_NAME` 422 (8-14, 펫 이름에 위기 표현, `crisis_notice` 같이 → 저장하지 않고 상담 안내) · `PAIR_STATUS_CHANGED` 409 (8-6, 화면에서 본 상태와 지금 상태가 다름 → 목록 다시 불러오기, #306), `CHAT_DAILY_LIMIT` 429 (13-1, 챗봇 하루 질문 수 [제안]), `CHECKUP_OCR_DAILY_LIMIT` 429 (4-6-1, 결과지 인식 하루 10번), `PAIR_INVITE_DAILY_LIMIT` 429 (8-2, 이메일 초대 하루 10번), `REAUTH_FAILED` 403, `REAUTH_LOCKED` 429 (같은 높이에 `retry_after` 초), `PROTECTED_ROLE`, `DELETION_PENDING`, `ROLE_CONFLICT` 409 (모두 14-11) · `MEAL_QUEUE_FAILED` 503 (10-1, 큐 등록 실패, 같은 높이에 `meal_id` → 10-4로 `FAILED`인지 본 뒤 10-6. 10-6도 같은 응답 예정. **[팀 리뷰 후 확정]** 이름) |
 | 상태 코드 | 200 조회·수정 / 201 생성 / 204 삭제 / 401 인증 / 403 권한 없음(예: 호스트만 가능), 본인 확인 실패(현재 비밀번호, 인증번호) / 404 없음 / 409 지금 저장된 상태와 맞지 않음(중복, 순서, 내 초대, 음식 먼저 고르기) / 410 만료(예: 초대 링크 7일) / 422 보낸 값이 잘못됨(형식, 범위 밖, 미래 날짜, 문항 규칙 위반) / 429 횟수 제한(예: 응원 하루 1번) |
 | 400 대신 422 | **12/10 기준 바꿈 (4주차 멘토링 7번)** : 상태 코드만 보고 뜻이 보이게 400은 안 씀. **보낸 값만 봐도 틀린 걸 알면 422**, **저장된 내 데이터나 서버의 지금 상태(약관 버전, 설문 버전)와 비교해야 알면 409**, 본인 확인 실패는 403. FastAPI 기본 입력 검사도 422라 같은 뜻이 됨. 조회 결과가 너무 많아 기간을 줄이라는 것도 요청 값 문제라 422. 코드는 담당별로 따라 바꾸는 중이라 그동안은 400이 나올 수 있음 (프론트는 400, 422를 같이 받기) |
 | 로그 | 요청·응답 본문의 건강 수치는 서버 로그에 남기지 않음 (REQ-NFR-006) |
@@ -77,11 +77,11 @@ S-02, S-03 · REQ-USER-001·005 · 로그인 필요 없음
   "gender": "MALE",
   "birthday": "1972-03-15",
   "consents": [
-    { "agreement": "TERMS", "version": "v1.3", "is_agreed": true },
-    { "agreement": "PRIVACY", "version": "v1.3", "is_agreed": true },
-    { "agreement": "SENSITIVE_HEALTH", "version": "v1.3", "is_agreed": true },
-    { "agreement": "MODEL_IMPROVEMENT", "version": "v1.3", "is_agreed": false },
-    { "agreement": "USAGE_ANALYTICS", "version": "v1.3", "is_agreed": false }
+    { "agreement": "TERMS", "version": "v1.4", "is_agreed": true },
+    { "agreement": "PRIVACY", "version": "v1.4", "is_agreed": true },
+    { "agreement": "SENSITIVE_HEALTH", "version": "v1.4", "is_agreed": true },
+    { "agreement": "MODEL_IMPROVEMENT", "version": "v1.4", "is_agreed": false },
+    { "agreement": "USAGE_ANALYTICS", "version": "v1.4", "is_agreed": false }
   ]
 }
 ```
@@ -171,11 +171,11 @@ S-27 "동의 내역" · REQ-USER-005
 ```json
 {
   "items": [
-    { "agreement": "TERMS", "version": "v1.3", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.3" },
-    { "agreement": "PRIVACY", "version": "v1.3", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.3" },
-    { "agreement": "SENSITIVE_HEALTH", "version": "v1.3", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.3" },
-    { "agreement": "MODEL_IMPROVEMENT", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.3" },
-    { "agreement": "USAGE_ANALYTICS", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.3" }
+    { "agreement": "TERMS", "version": "v1.4", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.4" },
+    { "agreement": "PRIVACY", "version": "v1.4", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.4" },
+    { "agreement": "SENSITIVE_HEALTH", "version": "v1.4", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.4" },
+    { "agreement": "MODEL_IMPROVEMENT", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.4" },
+    { "agreement": "USAGE_ANALYTICS", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.4" }
   ],
   "needs_reconsent": false
 }
@@ -185,11 +185,11 @@ S-27 "동의 내역" · REQ-USER-005
 - `needs_reconsent`: **필수 3종** 중 하나라도 최신 행이 현재 버전이 아니면 true → 프론트가 동의 화면을 띄움 (선택 동의는 안 셈)
 - **재동의 화면에서는 선택 동의도 다시 물음** (12/22, 기본 체크 해제, 안 해도 넘어감). v1.2에서 `MODEL_IMPROVEMENT`에 식단 사진이 더해져, v1.1에서 켠 사람은 식단 사진에 동의한 것이 아님. 식단 사진은 v1.2 이후 동의만 인정함 (`docs/operations.md` 1-3)
 - **재동의 화면** (12/23): 로그인이 필요한 화면을 열 때 `needs_reconsent`가 true면 그 화면 대신 보여 줌 (주소는 그대로, 동의하면 이어서 열림). POST는 선택 동의 → 필수 3종 순서로 5번. 필수가 먼저 끝나면 `needs_reconsent`가 꺼져, 실패한 선택 동의를 다시 물을 수 없어서. 이 GET이 실패하면 막지 않고 들여보내고 다음에 앱을 열 때 다시 확인함
-**POST** (재동의·선택 동의 켜기·끄기) `{ "agreement": "MODEL_IMPROVEMENT", "version": "v1.3", "is_agreed": false }` → 201, 응답은 GET `items`의 그 종류 한 줄
+**POST** (재동의·선택 동의 켜기·끄기) `{ "agreement": "MODEL_IMPROVEMENT", "version": "v1.4", "is_agreed": false }` → 201, 응답은 GET `items`의 그 종류 한 줄
 - 새 행을 쌓음 (기존 행은 안 고침)
 - 필수 3종은 철회(`is_agreed: false`)를 받지 않고 탈퇴(2-8)로 안내 → 422 `"필수 동의는 철회할 수 없어요. 탈퇴로 진행해 주세요."` → 정할 것 22번
 - **선택 `MODEL_IMPROVEMENT`는 켜기·끄기 둘 다 받음** (마이 S-27 토글). 끄면 다음 재학습부터 빠짐 (`docs/feedback-loop.md` ①, 뽑을 때 최신 행 확인)
-- **선택 `USAGE_ANALYTICS`**(서비스 개선을 위한 이용 기록, 12/24)도 가입, 재동의, 마이에서 켜고 끔. 약관 버전은 v1.3 그대로임 : 이미 받은 동의의 글은 안 바뀌고 선택 항목만 늘어서 전체 재동의를 띄우지 않음 (#643 현영 리뷰). 이미 v1.3에 동의한 회원은 행이 없어 꺼진 상태이고, 마이에서 켜기 전에는 세지 않음. **끄면 쌓인 `usage_counts`를 같은 트랜잭션에서 지움** (2-10)
+- **선택 `USAGE_ANALYTICS`**(서비스 개선을 위한 이용 기록, 12/24)도 가입, 재동의, 마이에서 켜고 끔. 이 항목을 더할 때는 약관 버전을 v1.3 그대로 뒀음 : 이미 받은 동의의 글은 안 바뀌고 선택 항목만 늘어서 전체 재동의를 띄우지 않음 (#643 현영 리뷰). 이미 v1.3에 동의한 회원은 행이 없어 꺼진 상태이고, 마이에서 켜기 전에는 세지 않음. **끄면 쌓인 `usage_counts`를 같은 트랜잭션에서 지움** (2-10)
 - `version`이 현재 버전이 아니면 409 `"약관 버전이 바뀌었어요. 새로고침해 주세요."` + `code: TERMS_VERSION_MISMATCH`
 - 약관 문구는 정적 페이지, 버전은 서버 상수
 
@@ -1396,39 +1396,43 @@ S-12, S-29, REQ-PAIR-003, REQ-GAME-001 (12/23, 12/24 서버 물방울로 바꿈)
 | `POST /api/v1/garden/water` → 200 | 물 1번 주기 | 1개 |
 | `POST /api/v1/garden/pets/{pet}` → 200 | 펫 사기 | 5~60개 (서버 가격표 : 애벌레 5, 새와 나비 15, 다람쥐 25, 고양이와 강아지 40, 회색 태비와 샴 고양이와 비숑과 웰시코기 60. 12/24 하루 최대 5개에 맞춰 올림, 이미 산 펫은 그대로) |
 | `PUT /api/v1/garden/me` → 200 | 산 펫을 나무 옆에 두거나 빼기 | |
+| `PUT /api/v1/garden/pets/{pet}/name` → 200 | 산 펫 이름 짓기 (12/24) | |
 | `GET /api/v1/garden/partners` → 200 | 짝꿍 정원 | |
 
-앞의 네 API 응답은 모두 같음
+짝꿍 정원 말고는 응답이 모두 같음
 ```json
-{ "balance": 6, "water": 4, "stage": 1, "pets": [5], "pet": null }
+{ "balance": 6, "water": 4, "stage": 1, "pets": [5], "pet": null, "pet_names": { "5": "꼬물이" } }
 ```
-- `balance` : 쓰고 난 물방울 잔액 (8-16 `balance`와 같은 합). `water` : 지금까지 물 준 횟수 0~20. `pets` : 산 펫 번호, 산 순서. `pet` : 나무 옆에 둔 펫, 없으면 `null`
+- `balance` : 쓰고 난 물방울 잔액 (8-16 `balance`와 같은 합). `water` : 지금까지 물 준 횟수 0~20. `pets` : 산 펫 번호, 산 순서. `pet` : 나무 옆에 둔 펫, 없으면 `null`. `pet_names` : 펫 번호 → 지은 이름, 안 지은 펫은 없음
 - `stage` : 서버가 `water`로 계산함. 0 새싹(0번부터), 1 묘목(4번), 2 작은 나무(8번), 3 큰 나무(14번), 4 열매(20번)
 - 아직 키우지 않았으면 `water`, `stage` 0, `pets` 빈 목록, `pet` `null`
 
 `POST` 요청 : `{ "request_id": "3f2a…" }` (화면이 만든 UUID)
 - 물방울을 쓰는 순서와 중복 방지는 8-16 "쓰기 API가 지킬 것"을 따름. 물방울 빼기와 정원 저장은 한 트랜잭션
 - **같은 `request_id`를 다시 보내면** 또 빼지 않고 지금 정원을 200으로 돌려줌. 화면은 응답을 못 받았을 때 같은 id로 다시 보냄
-- 가격은 서버가 정함 : 물 주기 1개. 펫은 번호 순서대로 다람쥐 2, 고양이 3, 강아지 3, 새 2, 나비 2, 애벌레 1, 회색 태비 3, 샴 고양이 3, 비숑 3, 웰시코기 3
+- 가격은 서버가 정함 : 물 주기 1개. 펫은 번호 순서대로 다람쥐 25, 고양이 40, 강아지 40, 새 15, 나비 15, 애벌레 5, 회색 태비 60, 샴 고양이 60, 비숑 60, 웰시코기 60
 
-`PUT` 요청 : `{ "pet": 9 }`, 빼려면 `{ "pet": null }`
+`PUT /garden/me` 요청 : `{ "pet": 9 }`, 빼려면 `{ "pet": null }`
+
+`PUT /garden/pets/{pet}/name` 요청 : `{ "name": "초코" }`. 10자까지, 앞뒤 빈칸은 뗌. 비우면 지은 이름을 지워 원래 이름(다람쥐)으로 돌아감
 
 **오류**
 - 409 `"물방울이 모자라요."`
 - 409 `"나무가 이미 다 자랐어요."`, `"이미 산 펫이에요."`, `"아직 사지 않은 펫이에요."`
 - 409 `"다른 요청에 쓴 번호예요. 다시 눌러 주세요."` : 같은 `request_id`로 다른 것을 보냄 (물 주기와 1개짜리 펫처럼 개수가 같아도 구분함)
-- 422 : 펫 번호가 0~9 밖, UUID가 아닌 `request_id`
+- 422 `CRISIS_PET_NAME` `"이 이름은 저장하지 않았어요."` + `crisis_notice` (6-1과 같은 모양) : 이름에 위기 표현. 짝꿍에게 보이는 글이라 응원(8-12)처럼 저장하지 않고, 전에 지은 이름은 그대로. 다른 거절보다 먼저 봄. 로그엔 건수만
+- 422 : 펫 번호가 0~9 밖, 11자 이상인 이름, UUID가 아닌 `request_id`
 
 **짝꿍 정원**
 
 `GET` 응답 : 지금 맺어진(`ACCEPTED`) 짝꿍만, 최근에 맺은 짝꿍 먼저. 짝꿍이 없으면 빈 목록
 ```json
-{ "items": [{ "user_id": 7, "nickname": "민수", "stage": 3, "pet": 9,
+{ "items": [{ "user_id": 7, "nickname": "민수", "stage": 3, "pet": 9, "pet_name": "감자",
   "fruit": { "mode": "GIFT", "is_mode_locked": false, "my_choice": 2, "is_my_fruit_open": false, "partner_choice": null, "is_partner_fruit_open": false } }] }
 ```
 - 물을 주거나 펫을 산 적이 없는 짝꿍은 `stage`, `pet`이 `null`
 - `fruit` : 비밀 열매 (8-15). 아직 아무도 숨기지 않았으면 `GIFT`에 고른 것이 모두 `null`
-- 짝꿍에게는 닉네임, 나무 단계, 나무 옆에 둔 펫, 열린 비밀 열매만 보임. 물방울과 산 펫 목록은 안 보임. 정원에서 고른 날씨 지역은 날씨를 불러올 때(11-7)만 보내고, 내 정보의 지역은 바꾸지 않음
+- 짝꿍에게는 닉네임, 나무 단계, 나무 옆에 둔 펫과 그 펫의 이름, 열린 비밀 열매만 보임. 물방울과 산 펫 목록, 두지 않은 펫의 이름은 안 보임. 정원에서 고른 날씨 지역은 날씨를 불러올 때(11-7)만 보내고, 내 정보의 지역은 바꾸지 않음
 - 계정을 삭제하면 같이 지움 (2-8)
 
 ### 8-15. 비밀 열매 `PUT /api/v1/garden/partners/{user_id}/fruit` → 200

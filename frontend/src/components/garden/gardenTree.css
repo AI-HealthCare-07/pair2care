@@ -57,6 +57,36 @@
   animation:garden-float 9s ease-in-out infinite, garden-wings .56s step-end infinite;
 }
 .garden-animal[data-art="11"] { background-position-y:100%; --period:18s; height:min(28%,24cqw); bottom:5%; }
+/* 이름표(발바닥 말풍선)는 펫을 따라다님. 펫이 돌아설 때(55~80%) 글자가 뒤집히지 않게 같은 때 되돌림. 나비는 돌아서지 않음 */
+.garden-pet-tag {
+  position:absolute; bottom:calc(100% + 5px); left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:3px; box-sizing:border-box; max-width:34cqw; padding:2px 9px 2px 7px;
+  border:2px solid #f3d9b1; border-radius:14px; background:#fffdf6;
+  color:#5b4631; font-size:13px; font-weight:800; line-height:1.4; white-space:nowrap;
+  animation:garden-tag-turn var(--period) linear infinite; animation-delay:inherit;
+}
+.garden-pet-tag svg { flex:none; fill:#f08a5d; }
+.garden-pet-tag span { overflow:hidden; text-overflow:ellipsis; }
+.garden-pet-tag::after {
+  content:""; position:absolute; left:50%; bottom:-6px; width:7px; height:7px; margin-left:-5px;
+  background:inherit; border:solid #f3d9b1; border-width:0 2px 2px 0; transform:rotate(45deg);
+}
+/* 날아다니는 펫 : 새는 낮게 날고, 나비는 이름표를 아래에 달아 화면 위로 잘리지 않게 */
+.garden-animal[data-art="9"]:has(.garden-pet-tag) { --path:garden-flight-low; }
+.garden-animal[data-art="10"] .garden-pet-tag { bottom:auto; top:calc(100% + 5px); max-width:30cqw; animation:none; }
+.garden-animal[data-art="10"] .garden-pet-tag::after { bottom:auto; top:-6px; transform:rotate(225deg); }
+@keyframes garden-flight-low {
+  0%,15%,80%,100% { left:78%; bottom:8%; }
+  21%,74% { left:70%; bottom:30%; }
+  30%,65% { left:40%; bottom:42%; }
+  40%,55% { left:20%; bottom:15%; }
+  0%,54.99%,80%,100% { transform:translateX(-50%); }
+  55%,79.99% { transform:translateX(-50%) scaleX(-1); }
+}
+@keyframes garden-tag-turn {
+  0%,54.99%,80%,100% { transform:translateX(-50%); }
+  55%,79.99% { transform:translateX(-50%) scaleX(-1); }
+}
 @keyframes garden-stroll {
   0%,15%,80%,100% { left:82%; }
   40%,55% { left:63%; }
@@ -95,7 +125,7 @@
   15%,17.2727%,19.5455%,21.8182%,24.0909%,26.3636%,28.6364%,30.9091%,33.1818%,35.4545%,37.7273%,55%,57.2727%,59.5455%,61.8182%,64.0909%,66.3636%,68.6364%,70.9091%,73.1818%,75.4545%,77.7273% { background-position-x:33.333%; }
   16.1364%,18.4091%,20.6818%,22.9545%,25.2273%,27.5%,29.7727%,32.0455%,34.3182%,36.5909%,38.8636%,56.1364%,58.4091%,60.6818%,62.9545%,65.2273%,67.5%,69.7727%,72.0455%,74.3182%,76.5909%,78.8636% { background-position-x:66.667%; }
 }
-@media (prefers-reduced-motion: reduce) { .garden-landscape .garden-animal[data-art] { animation:none; } }
+@media (prefers-reduced-motion: reduce) { .garden-landscape .garden-animal[data-art], .garden-animal .garden-pet-tag { animation:none; } }
 /* 추가 펫 그림 순서는 저장된 구매 번호와 일치함 */
 .garden-animal:is([data-art="12"],[data-art="13"],[data-art="14"],[data-art="15"]) {
   background-image:url('/garden/breeds.webp');
@@ -135,6 +165,8 @@
 .garden-landscape .garden-plant { transition:left .45s ease; }
 .garden-landscape:has(.todak-pour) .garden-plant { left:35%; }
 .garden-landscape:has(.todak-pour) .garden-animal { visibility:hidden; animation-play-state:paused; }
+/* 멈춤은 자식에게 안 내려가서 이름표도 같이 멈춤. 안 그러면 다시 움직일 때 글자가 뒤집힘 */
+.garden-landscape:has(.todak-pour) .garden-pet-tag { animation-play-state:paused; }
 .todak-pour {
   position:absolute; left:54%; bottom:30%; height:min(42cqw,60%); aspect-ratio:1;
   pointer-events:none; animation:todak-arrive 3.4s both;

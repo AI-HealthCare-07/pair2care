@@ -11,6 +11,7 @@ from app.dtos.gardens import (
     GardenSpendRequest,
     MyGardenResponse,
     PartnerGardensResponse,
+    PetNameRequest,
 )
 from app.models.users import Region, User
 from app.services.garden_weather import GardenWeatherService
@@ -54,6 +55,17 @@ async def buy_garden_pet(
 ) -> MyGardenResponse:
     """8-14 물방울로 펫 사기."""
     return await service.buy_pet(user, pet, data.request_id)
+
+
+@garden_router.put("/pets/{pet}/name")
+async def name_garden_pet(
+    pet: Annotated[int, Path(ge=0, lt=len(PET_COSTS))],
+    data: PetNameRequest,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[GardenService, Depends(GardenService)],
+) -> MyGardenResponse:
+    """8-14 산 펫 이름 짓기."""
+    return await service.name_pet(user, pet, data.name)
 
 
 @garden_router.put("/me")

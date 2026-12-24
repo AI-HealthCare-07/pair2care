@@ -1,4 +1,6 @@
-from pydantic import UUID4, BaseModel, Field
+from typing import Annotated
+
+from pydantic import UUID4, BaseModel, Field, StringConstraints
 
 from app.models.gardens import FruitMode
 
@@ -15,12 +17,19 @@ class GardenPetRequest(BaseModel):
     pet: int | None = Field(ge=0, le=9)
 
 
+class PetNameRequest(BaseModel):
+    """8-14 산 펫 이름. 비우면 원래 이름(다람쥐)으로 돌아감."""
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=10)]
+
+
 class MyGardenResponse(BaseModel):
     balance: int  # 물방울 잔액 (8-16과 같은 합)
     water: int
     stage: int
     pets: list[int]
     pet: int | None
+    pet_names: dict[str, str]  # 이름을 지은 펫만
 
 
 class FruitSaveRequest(BaseModel):
@@ -44,6 +53,7 @@ class PartnerGarden(BaseModel):
     nickname: str
     stage: int | None  # 아직 정원을 키우지 않았으면 null
     pet: int | None
+    pet_name: str | None  # 나무 옆에 둔 펫의 지은 이름. 다른 펫 이름은 안 보냄
     fruit: FruitResponse
 
 
