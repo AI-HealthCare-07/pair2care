@@ -1,7 +1,7 @@
 """8-6 짝꿍 끊기 ↔ 1:1 챌린지 연동, 8-8 남은 사람이 고르기 (decision_required·continue-solo·end).
 
 정책 확인 전이라 이 파일이 "바꾸지 않음"으로 고정하는 것 : 1:1 호스트가 끊었는데 상대가 아직 INVITED(남은 JOINED 0명),
-GROUP 챌린지, 이미 끝난 챌린지.
+이미 끝난 챌린지. GROUP 연동(12/24 팀장 확정)은 test_challenge_leave_api.py.
 """
 
 from datetime import datetime, time, timedelta
@@ -221,17 +221,15 @@ class TestPairEndLeavesOneToOneChallenge(TestCase):
         }
         assert await ChallengeCheck.filter(challenge_id=challenge_id).count() == 2
 
-    async def test_finished_and_group_challenges_are_untouched(self) -> None:
-        """① 진행 중인 1:1만. 종료일 지난 1:1, ENDED 1:1, GROUP(정책 확인 전)은 그대로."""
+    async def test_finished_challenges_are_untouched(self) -> None:
+        """① 진행 중인 것만. 종료일 지난 1:1, ENDED 1:1은 그대로 (1:N 연동은 test_challenge_leave_api.py)."""
         async with new_client() as host, new_client() as guest:
             me = await login(host, "pe-untouched@example.com")
             partner = await login(guest, "pe-untouched-guest@example.com")
             pair = await make_pair(me, partner)
             expired_id = await create_pair_challenge(host, partner)
             ended_id = await create_pair_challenge(host, partner)
-            group = await host.post(URL, json=body("GROUP", [partner.id]))
-            group_id = group.json()["id"]
-            for challenge_id in (expired_id, ended_id, group_id):
+            for challenge_id in (expired_id, ended_id):
                 await guest.post(f"{URL}/{challenge_id}/join")
             yesterday = datetime.now(KST).date() - timedelta(days=1)
             await Challenge.filter(id=expired_id).update(starts_on=yesterday - timedelta(days=7), ends_on=yesterday)
@@ -239,7 +237,7 @@ class TestPairEndLeavesOneToOneChallenge(TestCase):
 
             await end_pair(guest, pair)
 
-        for challenge_id in (expired_id, ended_id, group_id):
+        for challenge_id in (expired_id, ended_id):
             assert await participants_of(challenge_id) == {
                 me.id: ParticipantStatus.JOINED,
                 partner.id: ParticipantStatus.JOINED,

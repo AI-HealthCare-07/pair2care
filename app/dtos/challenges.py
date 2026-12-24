@@ -33,6 +33,15 @@ class ChallengeJoinRequest(BaseModel):
     times_per_week: StrictInt | None = Field(default=None, ge=1, le=7)
 
 
+class ChallengeLeaveRequest(BaseModel):
+    """8-8 leave. 1:N 호스트가 넘겨줄 사람(남은 JOINED 중 한 명), 안 보내면 먼저 들어온 사람.
+
+    strict 정수 (join과 같음) : true·false·숫자 문자열은 422. 후보가 아닌 값은 서비스에서 409 (12/24 팀장 확정)
+    """
+
+    new_owner_user_id: StrictInt | None = None
+
+
 class ChallengeCheckRequest(BaseModel):
     """8-10. 챌린지 완료 체크 요청."""
 
