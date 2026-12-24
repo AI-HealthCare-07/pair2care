@@ -1,6 +1,6 @@
 """물 마시기 제목에 쓴 잔 수는 쓴 사람에게만 보임 (api.md 8-9, 12/24). 모든 데이터는 가상 값."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 from httpx import AsyncClient
@@ -11,9 +11,11 @@ from app.models.challenge_participants import ChallengeParticipant, ParticipantS
 from app.models.challenge_templates import ChallengeCategory, ChallengeTemplate
 from app.models.challenges import Challenge
 from app.models.drop_transactions import DropSource, DropTransaction
+from app.models.users import User
 from app.services.account_deletion import leave_group_challenges
 from app.services.challenge_notifications import notify_after_check
-from app.services.challenges import KST
+from app.services.challenges import KST, ChallengeService
+from app.services.pairs import PairService
 from app.tests.challenge_apis.test_challenge_invite_api import URL, body, login, make_pair, make_user, new_client
 
 MINE = "물 10잔 마시기"
@@ -31,6 +33,26 @@ async def create_pair(host: AsyncClient, partner_id: int, template: ChallengeTem
     assert created.status_code == 201, created.json()
     assert created.json()["title"] == title  # 만든 사람에게는 쓴 그대로
     return int(created.json()["id"])
+
+
+async def make_group(members: list[User]) -> Challenge:
+    """첫 사람이 호스트인 그룹 물 챌린지. 모두 참여 중이고 적은 순서대로 1분씩 늦게 들어옴."""
+    base = datetime.now(KST) - timedelta(hours=1)
+    challenge = await Challenge.create(
+        created_by=members[0],
+        challenge_template=await make_template(),
+        title=MINE,
+        times_per_week=3,
+        starts_on=base.date(),
+    )
+    for minutes, user in enumerate(members):
+        await ChallengeParticipant.create(
+            challenge=challenge,
+            user=user,
+            status=ParticipantStatus.JOINED,
+            joined_at=base + timedelta(minutes=minutes),
+        )
+    return challenge
 
 
 async def titles_of(client: AsyncClient, challenge_id: int) -> set[str]:
@@ -125,21 +147,36 @@ class TestWaterTitle(TestCase):
     async def test_group_heir_does_not_get_cups_of_deleted_host(self) -> None:
         host = await make_user("water-group-host@example.com")
         heir = await make_user("water-group-heir@example.com")
-        now = datetime.now(KST)
-        challenge = await Challenge.create(
-            created_by=host,
-            challenge_template=await make_template(),
-            title=MINE,
-            times_per_week=3,
-            starts_on=now.date(),
-        )
-        for user in (host, heir):
-            await ChallengeParticipant.create(
-                challenge=challenge, user=user, status=ParticipantStatus.JOINED, joined_at=now
-            )
+        challenge = await make_group([host, heir])
 
         async with in_transaction() as conn:
-            await leave_group_challenges(host.id, now, conn)
+            await leave_group_challenges(host.id, datetime.now(KST), conn)
+
+        await challenge.refresh_from_db()
+        assert (challenge.created_by_id, challenge.title) == (heir.id, PARTNERS)
+
+    async def test_group_heir_does_not_get_cups_when_host_leaves(self) -> None:
+        """나가기(8-8) : 새 호스트를 골라도, 안 골라 먼저 들어온 사람이 받아도 같음 (#650 리뷰)."""
+        for index, is_chosen in enumerate((True, False)):
+            host = await make_user(f"water-leave-host-{index}@example.com")
+            heir = await make_user(f"water-leave-heir-{index}@example.com")
+            other = await make_user(f"water-leave-other-{index}@example.com")
+            challenge = await make_group([host, heir, other])
+
+            await ChallengeService().leave(host, challenge.id, heir.id if is_chosen else None)
+
+            await challenge.refresh_from_db()
+            assert (challenge.created_by_id, challenge.title) == (heir.id, PARTNERS)
+
+    async def test_group_heir_does_not_get_cups_when_host_ends_pair(self) -> None:
+        """짝꿍 끊기(8-6)로 호스트가 그룹에서 빠질 때."""
+        host = await make_user("water-end-host@example.com")
+        heir = await make_user("water-end-heir@example.com")
+        other = await make_user("water-end-other@example.com")
+        pair = await make_pair(host, heir)
+        challenge = await make_group([host, heir, other])
+
+        await PairService().end_pair(host, pair.id, "ACCEPTED")
 
         await challenge.refresh_from_db()
         assert (challenge.created_by_id, challenge.title) == (heir.id, PARTNERS)

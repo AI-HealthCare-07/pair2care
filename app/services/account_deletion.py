@@ -343,13 +343,8 @@ async def leave_group_challenges(user_id: int, now: datetime, conn: BaseDBAsyncC
         joined = [p for p in others if p.status == ParticipantStatus.JOINED]
         if joined:
             heir = min(joined, key=lambda p: (p.joined_at is None, p.joined_at or now, p.id))
-            await challenge.fetch_related("challenge_template", using_db=conn)
-            title = title_for(challenge, heir.user_id)  # 넘겨받는 사람에게 보이던 제목 그대로
-            await (
-                Challenge.filter(id=challenge.id)
-                .using_db(conn)
-                .update(created_by_id=heir.user_id, title=title, updated_at=now)
-            )
+            await repo.load_template(challenge, conn)
+            await repo.transfer_owner(challenge.id, heir.user_id, title_for(challenge, heir.user_id), now, conn)
         else:
             await repo.end_challenge(challenge.id, now, conn)
 

@@ -13,11 +13,11 @@ from app.models.challenge_templates import ChallengeCategory
 from app.models.challenges import Challenge
 
 WATER_TITLE: Final = "물 마시기"
-# "하루 10잔", "8~10잔씩", "2L", "500mL를"처럼 숫자로 쓴 물의 양
+# "하루 10잔", "8~10잔씩", "2L 이상", "1,500mL를"처럼 숫자로 쓴 물의 양. 단위는 화면(waterGoal.ts hasCupsInTitle)과 같게
 # shortcut: "열 잔"처럼 한글로 쓴 수는 못 뺌, 그런 제목이 보이면 한글 수를 더함
 WATER_AMOUNT: Final = re.compile(
-    r"(?:하루\s*(?:에\s*)?)?\d+(?:\.\d+)?(?:\s*[~-]\s*\d+(?:\.\d+)?)?\s*"
-    r"(?:잔|컵|밀리리터|리터|ml(?![a-z])|l(?![a-z]))(?:씩|정도|이상|까지|쯤|을|를|로)*",
+    r"(?:하루\s*(?:에\s*)?)?\d+(?:[.,]\d+)*(?:\s*[~-]\s*\d+(?:[.,]\d+)*)?\s*"
+    r"(?:잔|컵|밀리리터|리터|m?ℓ|㎖|㏄|(?:ml|l|cc)(?![a-z]))(?:씩|\s*(?:정도|이상|이하|까지|쯤)|을|를|로)*",
     re.IGNORECASE,
 )
 

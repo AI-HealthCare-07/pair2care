@@ -404,11 +404,22 @@ class ChallengeRepository:
             .update(pair_id=None, created_by_id=owner_id, title=title, updated_at=updated_at)
         )
 
+    async def load_template(self, challenge: Challenge, using_db: BaseDBAsyncClient) -> None:
+        """잠근 챌린지에 템플릿을 채움. 호스트를 바꾸기 전에 title_for로 새 호스트에게 보이던 제목을 구할 때 씀."""
+        await challenge.fetch_related("challenge_template", using_db=using_db)
+
     async def transfer_owner(
-        self, challenge_id: int, owner_id: int, updated_at: datetime, using_db: BaseDBAsyncClient
+        self, challenge_id: int, owner_id: int, title: str, updated_at: datetime, using_db: BaseDBAsyncClient
     ) -> None:
-        """8-8 1:N 호스트 넘기기 : created_by(현재 호스트)만 바꿈. 챌린지 행을 잠근 트랜잭션에서 부름."""
-        await Challenge.filter(id=challenge_id).using_db(using_db).update(created_by_id=owner_id, updated_at=updated_at)
+        """8-8 1:N 호스트 넘기기 : created_by(현재 호스트)와 제목만 바꿈. 챌린지 행을 잠근 트랜잭션에서 부름.
+
+        title은 새 호스트에게 보이던 제목 (continue_solo와 같은 이유)
+        """
+        await (
+            Challenge.filter(id=challenge_id)
+            .using_db(using_db)
+            .update(created_by_id=owner_id, title=title, updated_at=updated_at)
+        )
 
     async def lock_running_shared_group_challenges(
         self, user_id: int, other_user_id: int, today: date, using_db: BaseDBAsyncClient

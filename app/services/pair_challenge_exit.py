@@ -18,6 +18,7 @@ from app.services.challenge_rules import (
     leaves_on_pair_end,
     next_host_candidates,
 )
+from app.services.challenge_title_rules import title_for
 from app.services.health_log_rules import KST
 
 
@@ -78,4 +79,5 @@ async def leave_shared_group_challenges(
         if leaver.status == ParticipantStatus.JOINED and challenge.created_by_id == leaver_id:
             heir_id = default_next_host(next_host_candidates(participants, leaver_id))
             if heir_id is not None:  # 둘 다 JOINED일 때만 호스트가 빠지므로 상대가 늘 후보에 있음
-                await repo.transfer_owner(challenge.id, heir_id, locked_at, conn)
+                await repo.load_template(challenge, conn)
+                await repo.transfer_owner(challenge.id, heir_id, title_for(challenge, heir_id), locked_at, conn)

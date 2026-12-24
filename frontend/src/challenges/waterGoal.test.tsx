@@ -91,7 +91,7 @@ describe('만들기 화면의 잔 수 칸', () => {
   it('이름을 직접 쓰면 저장되지 않는 잔 수 고르기를 숨기고 알려 줌', () => {
     expect(field('아침 물')).not.toContain('한 잔 늘리기')
     expect(field('아침 물')).toContain('따로 저장되지 않아요')
-    expect(field('아침 물 3잔')).toContain('이름에 쓴 잔 수를 목표로')
+    for (const title of ['아침 물 3잔', '물 2L 마시기', '물 1,500ml']) expect(field(title)).toContain('이름에 쓴 양을 목표로')
   })
 
   it('짝꿍과 함께면 숨기고, 심장과 콩팥 안내는 늘 보임', () => {
@@ -105,8 +105,9 @@ describe('만들기 화면의 잔 수 칸', () => {
     expect(field('', true, null)).toContain('나는 하루 6잔부터')
   })
 
-  it('짝꿍과 함께하며 이름에 잔 수를 쓰면 짝꿍 화면에서는 빠진다고 알려 줌', () => {
-    expect(field('물 10잔 마시기', true)).toContain('짝꿍 화면에는 잔 수를 뺀 이름이')
+  it('짝꿍과 함께하며 이름에 물의 양을 쓰면 짝꿍 화면에서는 빠진다고 알려 줌', () => {
+    for (const title of ['물 10잔 마시기', '물 2L 마시기', '물 2ℓ 마시기'])
+      expect(field(title, true)).toContain('짝꿍 화면에는 물의 양을 뺀 이름이')
   })
 
   it('10잔일 때만 왜 10잔까지인지 알려 줌', () => {

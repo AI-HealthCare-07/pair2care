@@ -569,7 +569,8 @@ class ChallengeService:
             if hands_over:
                 heir_id = new_owner_user_id if new_owner_user_id is not None else default_next_host(candidates)
                 if heir_id is not None:  # 후보가 있어야 여기까지 옴
-                    await repo.transfer_owner(challenge_id, heir_id, now, conn)
+                    await repo.load_template(challenge, conn)
+                    await repo.transfer_owner(challenge_id, heir_id, title_for(challenge, heir_id), now, conn)
 
     async def continue_solo(self, user: User, challenge_id: int) -> dict:
         """8-8 continue-solo : 1:1에서 짝꿍이 빠진 뒤 남은 사람이 "혼자 계속"을 고름 → pair_id = null (SOLO로 보임).
@@ -595,7 +596,7 @@ class ChallengeService:
             for participant in await repo.lock_participants(challenge_id, conn):
                 if participant.status == ParticipantStatus.INVITED:
                     await repo.mark_left(participant.id, now, conn)
-            await challenge.fetch_related("challenge_template", using_db=conn)
+            await repo.load_template(challenge, conn)
             await repo.continue_solo(challenge_id, user.id, title_for(challenge, user.id), now, conn)
         return await self.get_detail(user, challenge_id)
 

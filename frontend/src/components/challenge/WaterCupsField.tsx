@@ -20,7 +20,7 @@ const LIMIT_TEXT = ` 건강한 어른은 하루 1.5~2L면 충분해서 ${MAX_CUP
 
 /** 짝꿍과 함께일 때 : 이름에 잔 수를 썼으면 누구에게 어떻게 보이는지, 아니면 내 잔 수 */
 function pairText(title: string, recommended: number | null | undefined): string {
-  if (hasCupsInTitle(title)) return '내 화면에는 쓴 이름 그대로 보이고, 짝꿍 화면에는 잔 수를 뺀 이름이 보여요.'
+  if (hasCupsInTitle(title)) return '내 화면에는 쓴 이름 그대로 보이고, 짝꿍 화면에는 물의 양을 뺀 이름이 보여요.'
   if (recommended === undefined) return '나에게 맞는 잔 수를 계산하고 있어요.'
   const mine =
     recommended === null
@@ -60,7 +60,7 @@ export default function WaterCupsField({ isPair, title, cups, recommended, onCha
           {isPair
             ? pairText(title, recommended)
             : hasCupsInTitle(title)
-              ? '이름에 쓴 잔 수를 목표로 해요.'
+              ? '이름에 쓴 양을 목표로 해요.'
               : '이름을 직접 쓰면 잔 수는 따로 저장되지 않아요. 정해 둔 잔 수가 있으면 이름에 같이 써 주세요. 예) 아침 물 3잔'}
         </p>
       )}
