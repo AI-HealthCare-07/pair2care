@@ -25,6 +25,7 @@ from ai_worker.chatbot.llm import ToolCall
 from ai_worker.chatbot.pipeline import answer_question
 from ai_worker.chatbot.tool_base import TOOLS, ToolResult
 from ai_worker.tests.test_chatbot_pipeline import CTX, FakeTool, StubLLM
+from app.services.prediction.display_text import checkup_lines
 
 
 def ok(tool: str, **facts: Any) -> ToolResult:
@@ -68,28 +69,48 @@ def test_offer_texts_do_not_end_with_each_other() -> None:
     ],
 )
 def test_next_question(result: ToolResult, log_type: str | None, expected: Any) -> None:
-    assert next_question([result], [result.tool], log_type, []) == [expected.text]
+    assert next_question([result], log_type, []) == [expected.text]
 
 
 def test_does_not_repeat_or_go_back() -> None:
     guide = ok("nutrient_guide", nutrient="나트륨")
     after_meal = said(REDUCE["sodium_mg"].text)
-    assert next_question([guide], ["nutrient_guide"], None, after_meal) == [DAILY.text]  # 방금 본 식단으로 안 돌아감
-    assert next_question([guide], ["nutrient_guide"], None, [*after_meal, *said(DAILY.text)]) == []
-    assert next_question([ok("daily_action")], ["daily_action"], None, []) == []
+    assert next_question([guide], None, after_meal) == [DAILY.text]  # 방금 본 식단으로 안 돌아감
+    assert next_question([guide], None, [*after_meal, *said(DAILY.text)]) == []
+    assert next_question([ok("daily_action")], None, []) == []
 
 
 @pytest.mark.parametrize("key", ["severe_bp_count", "glucose_high_count", "glucose_low_count"])
 def test_no_question_after_alert(key: str) -> None:
-    assert next_question([ok("record_review", **{key: 1})], ["record_review"], "BLOOD_PRESSURE", []) == []
+    assert next_question([ok("record_review", **{key: 1})], "BLOOD_PRESSURE", []) == []
 
 
-@pytest.mark.parametrize("word", ["응", "응!", "네~", "네 알려주세요", "좋아요", "ㅇㅇ", "응 ㅋㅋ", "볼래", "알려 줘"])
+def risk(**facts: Any) -> ToolResult:
+    return ok("risk_explain", diseases=[{"disease": "HYPERTENSION", **facts}], not_counted=["출처."])
+
+
+def test_no_question_after_severe_checkup() -> None:
+    # "가능한 빨리 진료를 받아 보세요" 뒤에 다른 이야기를 꺼내지 않음 (#638 성은 리뷰)
+    line = f"{checkup_lines('HYPERTENSION', {'blood_pressure': {'band': 'SEVERE'}})[0]}."
+    assert next_question([risk(checkup_lines=[line])], None, []) == []
+    managed = ok("risk_explain", diseases=[], not_counted=[line])  # 관리 중이면 서버가 답 뒤에 붙이는 줄
+    assert next_question([managed], None, []) == []
+    empty = ToolResult("risk_explain", "no_data", {"lines": [line]}, "MANAGED_DISEASE")
+    assert next_question([meal(sodium_mg=120.0), empty], None, []) == []
+    normal = checkup_lines("HYPERTENSION", {"blood_pressure": {"band": "HIGH"}})
+    assert next_question([risk(checkup_lines=normal)], None, []) == [DAILY.text]
+
+
+@pytest.mark.parametrize(
+    "word", ["응", "응!", "네~", "네 알려주세요", "좋아요", "ㅇㅇ", "응 ㅋㅋ", "볼래", "네 볼게요", "알려 줘"]
+)
 def test_yes(word: str) -> None:
     assert reply_to_offer(word, said(DAILY.text)) == ("yes", DAILY)
 
 
-@pytest.mark.parametrize("word", ["아니", "아니요.", "괜찮아요", "아뇨 괜찮아요", "나중에", "됐어"])
+@pytest.mark.parametrize(
+    "word", ["아니", "아니요.", "괜찮아요", "아뇨 괜찮아요", "나중에", "됐어", "아니야", "아니에요", "아니예요", "싫어"]
+)
 def test_no(word: str) -> None:
     assert reply_to_offer(word, said(DAILY.text)) == ("no", DAILY)
 

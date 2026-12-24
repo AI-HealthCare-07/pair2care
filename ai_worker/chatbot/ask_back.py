@@ -5,13 +5,13 @@
 """
 
 import re
-from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Final, Literal
 
 from ai_worker.chatbot.llm import ToolCall
 from ai_worker.chatbot.tool_base import ToolResult
 from app.services.meal_feedback_rules import DAILY_OVER_PERCENT
+from app.services.prediction.display_text import BLOOD_PRESSURE_BAND_TEXT
 
 
 @dataclass(frozen=True)
@@ -71,14 +71,15 @@ OFFERS: Final = (*REDUCE.values(), *EATEN_TODAY.values(), *CRITERIA.values(), BP
 DECLINED_ANSWER: Final = "알겠어요. 궁금한 게 생기면 편하게 물어봐 주세요."
 # 바로 진료나 다시 재기를 권하는 답 뒤에는 다른 이야기를 꺼내지 않음 (record_review facts)
 ALERT_COUNTS: Final = ("severe_bp_count", "glucose_high_count", "glucose_low_count")
+SEVERE_CHECKUP: Final = BLOOD_PRESSURE_BAND_TEXT["SEVERE"]  # risk_explain 검진 줄의 "가능한 빨리 진료" (#638 성은 리뷰)
 
 # 문장 전체가 이 말일 때만. "응 근데 어제는?"처럼 다른 말이 붙으면 지금처럼 LLM이 문맥으로 봄
 _YES: Final = re.compile(
     r"(?:응+|웅+|어+|네+|넵|넹|예|ㅇㅇ|ㅇㅋ|좋아요?|그래요?)?"
-    r"(?:알려(?:줘요?|주세요)|보여(?:줘요?|주세요)|볼래요?|해줘요?|부탁해요?|궁금해요?|좋아요?)?"
+    r"(?:알려(?:줘요?|주세요)|보여(?:줘요?|주세요)|볼래요?|볼게요?|해줘요?|부탁해요?|궁금해요?|좋아요?)?"
 )
 _NO: Final = re.compile(
-    r"(?:아니요?|아니오|아뇨|아냐|ㄴㄴ)?(?:괜찮아요?|됐어요?|안볼래요?|나중에(?:요|볼게요?)?|필요없어요?)?"
+    r"(?:아니요?|아니오|아니야|아니에요|아니예요|아뇨|아냐|싫어요?|ㄴㄴ)?(?:괜찮아요?|괜찮습니다|됐어요?|안볼래요?|안할래요?|나중에(?:요|볼게요?)?|필요없어요?)?"
 )
 
 
@@ -95,14 +96,16 @@ def _offer_after(result: ToolResult, log_type: str | None) -> Offer | None:
     return None
 
 
-def next_question(
-    ok: list[ToolResult], tools: Collection[str], log_type: str | None, history: list[dict[str, str]]
-) -> list[str]:
+def next_question(results: list[ToolResult], log_type: str | None, history: list[dict[str, str]]) -> list[str]:
     """이번 답 뒤에 물을 말 한 줄 (없으면 빈 리스트). 이번 턴에 부른 Tool, 최근 대화에서 물은 주제는 빼고, 없으면 오늘의 한 가지, 그것도 했으면 안 물음."""
-    if any(result.facts.get(key) for result in ok for key in ALERT_COUNTS):
+    if any(result.facts.get(key) for result in results for key in ALERT_COUNTS):
         return []
+    # 관리 중인 질환의 검진 줄은 not_counted나 기록 없는 Tool의 줄로 답에 붙으므로 facts 전체를 봄
+    if any(SEVERE_CHECKUP in str(result.facts) for result in results):
+        return []
+    tools = {result.tool for result in results}
     asked = {offer.topic for turn in history for offer in OFFERS if offer.text in turn["answer"]}
-    candidates = [*(_offer_after(result, log_type) for result in ok), DAILY]
+    candidates = [*(_offer_after(result, log_type) for result in results if result.status == "ok"), DAILY]
     return [o.text for o in candidates if o and o.topic not in asked and o.call.name not in tools][:1]
 
 
