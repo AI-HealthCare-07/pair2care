@@ -45,7 +45,8 @@
 | `challenge_templates` | 기본 제공 챌린지 목록 (걷기·물·운동·스트레칭·절주·체중·금연, 11/19 체중·금연 추가) | title, category, default_times_per_week | CHAL-001 |
 | `challenges` | 만든 챌린지. 1:1 짝꿍 챌린지면 `pair_id` 있음, 1:N은 비움 | created_by(현재 호스트), challenge_template_id, pair_id(null 가능), title, times_per_week, starts_on, ends_on, ended_at(일찍 끝낸 시각), status | CHAL-001, PAIR-002 |
 | `challenge_participants` | 챌린지 참여자 (개인 1명, 1:1 짝꿍 2명, 1:N 2~4명) | challenge_id, user_id, status(INVITED/JOINED/LEFT), times_per_week(개인 목표, null이면 챌린지 값), joined_at(수락 시각), hidden_at(내 목록에서 숨긴 시각, null 가능, 12/15 초안) | PAIR-002 |
-| `challenge_checks` | 날짜별 완료 체크. 연속 달성·달성률 계산 | challenge_id, user_id, checked_on (challenge_id+user_id+checked_on 유니크) | CHAL-002~003, PAIR-003 |
+| `challenge_checks` | 날짜별 완료 체크. 연속 달성·달성률 계산 | challenge_id, user_id, checked_on (challenge_id+user_id+checked_on 유니크), reward_mode(체크할 때의 보상 유형 SOLO/PAIR/GROUP, null 가능, 12/23 확정) | CHAL-002~003, CHAL-005, PAIR-003 |
+| `drop_transactions` | 물방울 원장 (받고 쓴 것 전부, 12/23 팀장 확정). 잔액 = 본인 행 `amount` 합 | user_id, source(SIGNUP/CHALLENGE/GARDEN/GAME), amount(받음 0 이상, 씀 음수), idempotency_key(사용자 안에서 유니크, 같은 요청 두 번 막기), challenge_id·reward_date·reward_mode(CHALLENGE만, 나머지 null. challenge_id는 챌린지를 지우면 null), created_at (user_id+idempotency_key 유니크, user_id+challenge_id+reward_date 유니크) | CHAL-005, GAME-001 |
 | `pairs` | 짝꿍 관계 | requester_id, partner_id(null 가능), invite_code, pair_key(작은 id:큰 id, unique), status(PENDING/ACCEPTED/ENDED), accepted_at, 이메일 초대용 invitee_user_id·token_hash(SHA-256, unique)·is_email_invite (모두 null 가능, 12/18) | PAIR-001 |
 | `cheers` | 짝꿍 응원, 챌린지마다 하루 1번 (12/22) | from_user_id, to_user_id, challenge_id, message, sent_on(보낸 날짜 KST) (challenge_id+from_user_id+sent_on 유니크) | PAIR-004 |
 | `gardens` | 짝꿍에게 보여 줄 내 정원, 사용자당 1행 (12/23) | user_id(유니크), stage(나무 0~4단계), pet(펫 번호 0~9, null 가능), has_grown(한 번이라도 다 자랐는지), created_at, updated_at | PAIR-003, GAME-001 |
@@ -143,6 +144,8 @@ erDiagram
   challenges ||--o{ cheers : "응원한 챌린지"
   users ||--o| gardens : "정원"
   pairs ||--o| garden_fruits : "비밀 열매"
+  users ||--o{ drop_transactions : "물방울 원장"
+  challenges |o--o{ drop_transactions : "보상한 챌린지"
   users ||--o{ health_logs : "기록"
   users ||--o{ meals : "식단"
   foods |o--o{ meals : "선택한 음식"
@@ -208,6 +211,31 @@ erDiagram
 - [x] `health_logs`는 한 테이블 + `log_type` enum. 주간 기록 6종도 enum 추가로 (11/18 이지희)
 - [x] 이미지 저장 위치 — S3 제공 안 됨 → 운영 Cloudflare R2, 로컬 디스크. `meals.image_url` 칸에 저장 키를 넣고 응답에서 서명 URL로 바꿈 (칸 이름 그대로, 마이그레이션 없음, 12/4, api.md 10-1 "사진 저장소")
 - [x] `PROCESSING`에서 멈춘 작업(`meals`·`recommendations`) 다시 시도 (11/19 AI 워커 #44) — 워커가 처리 중 죽으면 다시 켜질 때 재처리, 5분 넘게 멈춘 작업은 다른 워커가 XAUTOCLAIM으로 가져감, 배달 3번 넘으면 dead-letter + `FAILED`
+
+### 물방울 원장 결정 (12/23 팀장 최종 확정, 이지희 · REQ-CHAL-005 · api.md 8-16)
+- 그룹 2개, JOINED만 셈, 소급 없음은 12/23 팀장 확정
+- **표 하나 = 원장** `drop_transactions` : 가입 보상(SIGNUP +10), 챌린지 보상(CHALLENGE 0~2), 쓰기(GARDEN·GAME 음수, 김지연 쓰기 API가 넣음)를 모두 한 표에. 잔액 칸은 두지 않고 `amount` 합이 잔액 → 이력과 잔액이 어긋나지 않음
+  - 처음 초안의 챌린지 보상 전용 표(`drop_rewards`)를 이 원장으로 바꿈. push·배포 전이라 남는 표나 마이그레이션은 없음
+- **중복 막기 = `idempotency_key` NOT NULL + (user_id, idempotency_key) 유니크** : 모든 행이 키를 가져서 MySQL의 "NULL끼리는 유니크로 안 막음"에 걸리지 않음
+  - SIGNUP : `signup` → 가입 보상은 사용자당 한 행 (DB가 보장)
+  - CHALLENGE : `challenge:{challenge_id}:{reward_date}` → 챌린지가 지워져 `challenge_id`가 null이 돼도 키는 그대로라 다시 줄 수 없음
+  - GARDEN·GAME : 화면이 만든 요청 id (예 `garden:{uuid}`) → 같은 요청을 다시 보내도 한 번만 빠짐 (김지연 쓰기 API)
+  - 챌린지 행은 (user_id, challenge_id, reward_date) 유니크도 그대로 둠 (구조로도 막음. 다른 source는 challenge_id가 null이라 서로 막지 않음)
+- **하루 한도** : 같은 사용자·`reward_date`의 CHALLENGE `amount` 합 ≤ 5. 체크 id 순으로 채우고 남은 만큼만 줌, 다 찼으면 `amount = 0` 행. 0 행도 키가 있어 한 번만 생기고, 정산 대상에서 빠짐. 칸 추가 없음
+- **잠금 규칙** (api.md 8-16) : 원장에 쓰기 전에 그 사용자의 `users` 행을 먼저 잠금. 쓰기(잔액 판단)는 `FOR UPDATE`, 정산은 `FOR SHARE`(체크 API와 교착 피함), 가입은 새 행이라 잠금 없음. 계정 삭제도 `users` 행을 `FOR UPDATE`로 잠가 순서가 정해짐
+- 지급 단위 = `challenge_checks` 행 1개(개인의 하루 완료)
+- `challenge_checks.reward_mode`는 **보상 금액을 정하려고 체크할 때 한 번 기록**하는 값. 새로 만든 체크에만 채우고 이미 있는 행은 다시 체크해도 그대로
+  - 위 "짝꿍 챌린지 결정"의 화면용 `mode`(저장 안 하고 응답에서 계산)는 그대로. 판정 규칙이 달라서 이름을 나눔 : 화면 `mode`는 INVITED도 세지만, `reward_mode`는 **나 말고 JOINED가 있을 때만** PAIR(`pair_id` 있음)·GROUP(`pair_id` 없음), 아니면 SOLO (수락 전 초대만으로 2개를 받지 않게)
+  - 배포 전에 생긴 체크는 null → 지급하지 않음 (소급 없음)
+- 금액 SOLO 1, PAIR 2, GROUP 2. 원장의 `reward_mode`는 체크 행 값을 복사하고 `amount`는 **실제로 준 개수**(한도 적용 뒤)를 남김 (뒤에 규칙이 바뀌어도 받은 이력은 그대로)
+- 지급 = AI 워커가 10분마다 "완료 날짜가 (지금 − 10분)의 KST 날짜 − 2일 이하이고 아직 정산 행이 없는 체크"를 사용자별로 넣음. 체크·취소가 어제까지 가능해서 다다음 날 0시 뒤 최종 상태만 봄. 같은 일을 여러 번 해도 결과가 같아 워커가 멈췄다 켜져도 빠진 날이 없음. 비활성(삭제한) 사용자는 주지 않음
+- 계정 삭제 : 14-6은 users 행을 남기는 방식이라 CASCADE가 돌지 않음 → 삭제 처리에서 본인 원장 **전체**를 직접 지움(가입·챌린지·쓰기). `user_id` FK는 CASCADE
+- 가입 보상 10개 (12/23 팀장 확정, 하루 한도에 안 셈) : 새 가입은 가입 트랜잭션 안에서, **기존 활성 계정은 27번 마이그레이션**(12/23 이지희 추가 결정)이 표를 만든 뒤 `INSERT … SELECT … FROM users WHERE is_active … ON DUPLICATE KEY UPDATE id = id`로 한 번. 삭제를 마친 계정(`is_active` false) 제외. 배포 중 옛 앱으로 가입한 사람은 AI 워커가 10분마다 같은 키로 채움. 어느 길이든 `signup` 키 유니크라 한 사람에 한 행. 브라우저 잔액은 옮기지 않음
+  - `created_at` : 앱은 KST 시각(naive)을 저장하므로 마이그레이션도 `UTC_TIMESTAMP(6) + INTERVAL 9 HOUR`로 넣음 (MySQL 서버 시간대에 기대지 않음)
+  - 27번 downgrade는 표를 지워 지급 이력이 사라짐 → 운영에서는 이미지 롤백만 하고 27번 downgrade는 따로 승인 (operations.md 3-3)
+- 챌린지 삭제 : `challenge_id`는 **null 허용 + ON DELETE SET NULL** (12/23 지희 결정). 이미 정당하게 준 물방울은 챌린지가 지워져도 이력과 잔액을 남김 (물방울 사용·나무 성장으로 넓힐 때 잔액이 줄거나 음수가 되지 않게)
+  - 지금은 챌린지를 지우는 API가 없고, 명세 초안(api.md 8-8 `DELETE`)도 체크 0개일 때만이라 실제로 null이 되는 일은 없음. 기록 있는 챌린지 삭제를 허용하는 경우를 미리 막아 둔 것
+  - 유니크 (user_id, challenge_id, reward_date)에 주는 영향 : MySQL 유니크는 NULL끼리 겹친다고 보지 않아서 지워진 챌린지의 행은 서로 막지 않음. 챌린지를 지우면 그 체크 행도 CASCADE로 같이 지워져 다시 줄 대상이 없고, `idempotency_key`가 그대로 남아 있어 중복 지급은 생기지 않음
 
 ### 식단 테이블 결정 (11/19, PR #32 리뷰 의견 반영 — 이지희 복귀 후 확인)
 - [x] 한 음식에 한 행 — `foods` 18행, `model_label` unique 그대로 (냉면 = 물냉면, 순두부찌개 = 해물). 식단이 P2라 종류 고르기는 1차에서 뺌. 나중에 붙이면 `variant_name varchar(50) null` + `is_default bool` 추가, unique를 `(model_label, variant_name)`으로 바꾸는 안 (리뷰 찬성)

@@ -40,6 +40,7 @@ from app.services.challenge_rules import (
 )
 from app.services.challenge_title_rules import is_harmful_goal
 from app.services.crisis_notice import crisis_notice_for
+from app.services.drop_reward_rules import reward_mode_of
 from app.services.pairs import make_pair_key
 
 KST = ZoneInfo("Asia/Seoul")
@@ -601,11 +602,15 @@ class ChallengeService:
                     detail="챌린지 진행 기간이 아니에요.",
                 )
 
+            # 물방울 보상 유형 (8-16) : 같은 잠금 안에서 나 말고 JOINED 수를 셈 (나는 위에서 JOINED 확인)
+            joined_user_ids = await repo.list_joined_user_ids(challenge_id, using_db=conn)
+            reward_mode = reward_mode_of(pair_id=challenge.pair_id, other_joined_count=len(joined_user_ids) - 1)
             record, created = await repo.get_or_create_check(
                 challenge_id=challenge_id,
                 user_id=user.id,
                 checked_on=target_day,
                 using_db=conn,
+                reward_mode=reward_mode,
             )
 
             week_start = target_day - timedelta(days=target_day.weekday())

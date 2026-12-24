@@ -60,22 +60,22 @@ async def wait_event(event: asyncio.Event, task: asyncio.Task[int], what: str) -
         raise AssertionError(f"{what} : 시간 안에 오지 않음 (작업 끝남 여부 {task.done()})")
 
 
-async def running_locking_query(table: str) -> dict[str, Any] | None:
-    """같은 계정 연결 중 `table`을 FOR UPDATE로 읽는 쿼리가 서버에서 진행 중이면 그 행."""
+async def running_locking_query(table: str, clause: str = "FOR UPDATE") -> dict[str, Any] | None:
+    """같은 계정 연결 중 `table`을 clause(FOR UPDATE / FOR SHARE)로 읽는 쿼리가 서버에서 진행 중이면 그 행."""
     rows = await connections.get("models").execute_query_dict("SHOW FULL PROCESSLIST")
     for row in rows:
         info = row.get("Info") or ""
-        if row.get("Command") == "Query" and "FOR UPDATE" in info and f"`{table}`" in info:
+        if row.get("Command") == "Query" and clause in info and f"`{table}`" in info:
             return row
     return None
 
 
-async def wait_lock_wait(table: str, task: asyncio.Task[int]) -> None:
-    """task의 `table` FOR UPDATE가 끝나지 않고 머무는 것을 확인 (같은 연결에서 두 번 연속 보이고 task는 안 끝남)."""
+async def wait_lock_wait(table: str, task: asyncio.Task[int], clause: str = "FOR UPDATE") -> None:
+    """task의 `table` 잠금 읽기가 끝나지 않고 머무는 것을 확인 (같은 연결에서 두 번 연속 보이고 task는 안 끝남)."""
     deadline = asyncio.get_running_loop().time() + TIMEOUT_SECONDS
     previous_id = None
     while asyncio.get_running_loop().time() < deadline:
-        row = await running_locking_query(table)
+        row = await running_locking_query(table, clause)
         if row is not None and row["Id"] == previous_id and not task.done():
             return
         previous_id = row["Id"] if row is not None else None
@@ -86,7 +86,11 @@ async def wait_lock_wait(table: str, task: asyncio.Task[int]) -> None:
 
 
 async def race(
-    holder: Coroutine[Any, Any, Any], gate: Gate, competitor: Callable[[], Coroutine[Any, Any, Any]], table: str
+    holder: Coroutine[Any, Any, Any],
+    gate: Gate,
+    competitor: Callable[[], Coroutine[Any, Any, Any]],
+    table: str,
+    clause: str = "FOR UPDATE",
 ) -> list[int]:
     """holder가 잠금을 쥔 채 gate에서 멈춤 → competitor 시작 → competitor가 `table` 잠금을 기다리는 것 확인 → gate 열기.
 
@@ -97,7 +101,7 @@ async def race(
     try:
         await wait_event(gate.entered, first, "먼저 시작한 작업의 잠금")
         second = asyncio.create_task(outcome(competitor()))
-        await wait_lock_wait(table, second)
+        await wait_lock_wait(table, second, clause)
         gate.release.set()
         results = await asyncio.wait_for(asyncio.gather(first, second), timeout=TIMEOUT_SECONDS)
         return list(results)

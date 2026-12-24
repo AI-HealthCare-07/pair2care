@@ -7,7 +7,7 @@ from tortoise import BaseDBAsyncClient
 from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
 
-from app.models.challenge_checks import ChallengeCheck
+from app.models.challenge_checks import ChallengeCheck, RewardMode
 from app.models.challenge_participants import (
     ChallengeParticipant,
     ParticipantStatus,
@@ -149,9 +149,14 @@ class ChallengeRepository:
         user_id: int,
         checked_on: date,
         using_db: BaseDBAsyncClient | None = None,
+        reward_mode: RewardMode | None = None,
     ) -> tuple[ChallengeCheck, bool]:
-        """완료 체크를 생성하고, 이미 있으면 기존 기록을 반환한다 (챌린지 행을 잠근 트랜잭션 안에서 부름)."""
+        """완료 체크를 생성하고, 이미 있으면 기존 기록을 반환한다 (챌린지 행을 잠근 트랜잭션 안에서 부름).
+
+        reward_mode는 새로 만들 때만 들어감 (defaults). 이미 있는 행은 처음 기록한 유형 그대로 (api.md 8-10·8-16)
+        """
         return await ChallengeCheck.get_or_create(
+            defaults={"reward_mode": reward_mode},
             challenge_id=challenge_id,
             user_id=user_id,
             checked_on=checked_on,

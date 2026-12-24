@@ -23,6 +23,7 @@ TORTOISE_APP_MODELS = [
     "app.models.challenges",
     "app.models.challenge_participants",
     "app.models.challenge_checks",
+    "app.models.drop_transactions",
     "app.models.cheers",
     "app.models.gardens",
     "app.models.foods",

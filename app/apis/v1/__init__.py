@@ -7,6 +7,7 @@ from app.apis.v1.challenge_template_routers import challenge_template_router
 from app.apis.v1.chat_routers import chat_router
 from app.apis.v1.checkup_record_routers import checkup_record_router
 from app.apis.v1.dashboard_routers import dashboard_router
+from app.apis.v1.drop_routers import drop_router
 from app.apis.v1.event_routers import event_router
 from app.apis.v1.food_routers import food_router
 from app.apis.v1.garden_routers import garden_router
@@ -26,6 +27,7 @@ v1_routers.include_router(auth_router)
 v1_routers.include_router(user_router)
 v1_routers.include_router(challenge_template_router)
 v1_routers.include_router(challenge_router)
+v1_routers.include_router(drop_router)
 v1_routers.include_router(recommendation_router)
 v1_routers.include_router(health_profile_router)
 v1_routers.include_router(health_log_router)

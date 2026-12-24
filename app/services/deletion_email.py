@@ -16,7 +16,7 @@ def deletion_html(erased_on: str) -> str:
 <ul style="margin:0;padding-left:19px;color:#405074;font-size:15px;line-height:24px">
 <li style="margin-bottom:8px">이메일, 닉네임, 비밀번호, 성별, 생년월일, 지역, 방해 금지 시간<br><span style="font-size:13px;color:#53607b">(알아볼 수 없는 값으로 바꾼 것 포함)</span></li>
 <li style="margin-bottom:8px">설문, 검진 수치, 관리 지수, 건강 기록, 식단 기록과 사진, 추천, 챗봇 대화, 짝꿍에게 보낸 응원, 정원, 비밀 열매</li>
-<li>동의 기록, 알림 설정, 알림을 받을 브라우저 정보</li></ul>
+<li>동의 기록, 알림 설정, 알림을 받을 브라우저 정보, 물방울 기록</li></ul>
 <h2 style="margin:22px 0 8px;padding-top:20px;border-top:1px solid #e6eaf3;font-size:18px;line-height:27px">남는 것</h2>
 <ul style="margin:0;padding-left:19px;color:#405074;font-size:15px;line-height:24px">
 <li style="margin-bottom:8px">챌린지 제목과 체크 기록<br>이름은 “탈퇴한 사용자”로 보여요.</li>
