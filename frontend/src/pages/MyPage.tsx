@@ -162,7 +162,7 @@ export default function MyPage() {
           <h2 id="my-profile-title" className="home-section-title">
             내 건강 정보
           </h2>
-          {profile && <p className="home-muted">{answeredOn(profile.created_at)} 응답 기준</p>}
+          {profile && <p className="home-muted">마지막 설문 {answeredOn(profile.created_at)}</p>}
         </div>
         {!profile && !profileError && <p className="home-muted" role="status">설문 답을 불러오고 있어요.</p>}
         {profileError && (

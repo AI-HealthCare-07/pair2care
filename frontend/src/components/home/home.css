@@ -141,9 +141,9 @@
 .home-feedback__edit { flex: none; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--color-primary); font: inherit; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .home-feedback__edit:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 4px; }
 
-/* S-27 마이 내 건강 정보 (최근 설문 답, 12/10) : 날짜는 제목 아래, 숫자 타일, 구분선 있는 표 줄, 카드 폭 접기 줄, 맨 아래 수정 줄 */
-.my-profile__head { display: grid; gap: 2px; }
-.my-profile__head .home-muted { margin: 0; font-size: 14px; }
+/* S-27 마이 내 건강 정보 (최근 설문 답, 12/10) : 날짜는 제목 오른쪽, 숫자 타일, 구분선 있는 표 줄, 카드 폭 접기 줄, 맨 아래 수정 줄 */
+.my-profile__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; } /* 좁거나 해가 다르면 날짜가 아래로 */
+.my-profile__head .home-muted { margin: 0; font-size: 13px; }
 .my-profile__tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
 .my-profile__tiles li { display: grid; gap: 2px; min-width: 0; padding: 12px 6px 12px 10px; border-radius: 12px; background: var(--color-bg); }
 .my-profile__tiles small { color: var(--color-muted); font-size: 13px; }
