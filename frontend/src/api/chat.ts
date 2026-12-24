@@ -107,7 +107,7 @@ export async function waitAnswer(taskId: string, signal?: AbortSignal): Promise<
 
 /** 13-1로 묻고 답을 기다림. 위기 표현이면 13-1이 바로 200으로 답함 */
 export async function askQuestion(question: string, turns: ChatTurn[], signal?: AbortSignal): Promise<ChatAnswer> {
-  if (isChallengeDemo) return (await import('./chat.mock')).askQuestion(question)
+  if (isChallengeDemo) return (await import('./chat.mock')).askQuestion(question, turns.at(-1)?.answer)
   const response = await apiFetch('/chat/questions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

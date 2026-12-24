@@ -14,7 +14,7 @@ import { MEDICAL_NOTICE_LINES } from '../components/common/medicalNoticeText'
 import TopBar from '../components/common/TopBar'
 import { useConfirm } from '../components/common/useConfirm'
 import { nextActions } from '../components/chat/nextActions'
-import { todayTurns, withDayLabels, withoutShown } from '../components/chat/pastChat'
+import { rememberNotice, todayTurns, withDayLabels, withoutShown } from '../components/chat/pastChat'
 import { CHAT_WAIT_STEPS } from '../components/chat/waitSteps'
 import { hasPreviousEntry } from '../navigation/historyState'
 import { INDEX_NAME } from '../prediction/labels'
@@ -89,9 +89,12 @@ export default function ChatPage() {
     return () => timers.forEach(clearTimeout)
   }, [pending])
 
+  // 지난 대화를 처음 불러오는 동안은 기다림 : 먼저 보내면 "응"이 무엇에 대한 답인지 못 보냄. 못 불러오면 그냥 물을 수 있음
+  const isLoadingFirst = pastState === 'loading' && past.length === 0
+
   async function ask(text: string) {
     const question = text.trim()
-    if (!question || clearing || isChatBusy(pending, rechecking)) return // 다시 확인하는 중엔 새 질문을 막음 (취소가 엉키지 않게)
+    if (!question || clearing || isLoadingFirst || isChatBusy(pending, rechecking)) return // 다시 확인하는 중엔 새 질문을 막음 (취소가 엉키지 않게)
     setDraft('')
     setError(null)
     setWaitStep(0)
@@ -100,6 +103,7 @@ export default function ChatPage() {
     controller.current = current
     try {
       const answer = await askQuestion(question, [...todayTurns(past, dateInSeoul()), ...turns], current.signal)
+      if (answer.holdReason === 'crisis' || answer.holdReason === 'emergency') rememberNotice()
       setTurns((prev) => [...prev, { question, ...answer }])
     } catch (problem) {
       if (current.signal.aborted) return
@@ -273,7 +277,7 @@ export default function ChatPage() {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
         />
-        <Button type="submit" className="chat-form__send" aria-label="보내기" loading={pending !== null} disabled={!draft.trim() || rechecking !== null || clearing}>
+        <Button type="submit" className="chat-form__send" aria-label="보내기" loading={pending !== null} disabled={!draft.trim() || rechecking !== null || clearing || isLoadingFirst}>
           {/* 종이비행기 (12/11 지연) */}
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M22 2 11 13" />
