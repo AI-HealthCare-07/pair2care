@@ -58,8 +58,19 @@ _MORE_SYMPTOMS: Final = re.compile(
             r"눈앞이.{0,2}(?:캄캄|깜깜|하얘)",
             r"(?:기절|실신)" + _NOT_FIGURATIVE,
             r"쓰러졌|쓰러질뻔|(?:의식|정신)을?잃",
+            # 의식이 흐리거나 삼키기 어려운 상태 (#654 지연 리뷰). 눈 밑 떨림, 알약 이야기, 챗봇에게 하는 말은 뺌
+            r"의식[이도은]?(?:거의|전혀)?(?:없|희미)|혼미",
+            r"깨워도.{0,6}(?:안|못|일어나지|반응)",
+            r"(?<!눈밑)(?<!눈꺼풀)(?<!근육)경련(?!에좋|예방)|발작(?!버튼)",
+            r"(?<!약)(?<!약을)(?<!약은)(?<!약이)(?:못삼[켜키]|삼키(?:지못|기[가도]?(?:너무)?(?:힘|어려))|삼킬수[가도]?없)",
+            r"(?<!왜)(?<!넌)(?<!너는)(?<!챗봇이)(?<!챗봇은)(?<!질문에)대답[을도]?(?:잘|제대로|전혀)?(?:못|하지못)",
         ]
     )
+)
+# 평소에도 쓰는 말이라 위험한 혈당 숫자와 같이 쓸 때만 119로 보냄 ("요즘 정신이 없어서 기록을 못 했어", #654 지연 리뷰)
+_WITH_GLUCOSE_NUMBER: Final = re.compile(
+    r"정신이?(?:너무|하나도|좀)?(?:없|흐|오락가락)|몽롱|횡설수설|축늘어|(?:안|못)(?:일어나|깨)"
+    r"|경련|(?:못|안)삼[켜키]|삼키(?:지못|기)|대답[을도]?.{0,3}(?:못|안|없)|말[을도](?:잘)?못"
 )
 
 EMERGENCY_NOTICE: Final = {
@@ -150,6 +161,8 @@ def emergency_message(text: str) -> str | None:
     number_message = number_notice(text)
     if number_message is not None:
         other_symptoms = _LOW_GLUCOSE_SYMPTOMS.sub("/", "".join(text.split()))
-        if not has_emergency_expression(other_symptoms):
-            return number_message
+        is_glucose = number_message != NUMBER_NOTICES["blood_pressure"]
+        if has_emergency_expression(other_symptoms) or (is_glucose and _WITH_GLUCOSE_NUMBER.search(other_symptoms)):
+            return EMERGENCY_NOTICE["message"]
+        return number_message
     return EMERGENCY_NOTICE["message"] if has_emergency_expression(text) else None

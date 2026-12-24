@@ -75,6 +75,14 @@ from app.services.emergency_notice import (
         "숨이 턱턱 막히게 돼",
         "기절할 정도로 배가 아픈데",
         "머리가 터질 것 같이 아픈데 어떡해",
+        # 의식이 흐리거나 삼키기 어려운 상태 (#654 지연 리뷰)
+        "의식이 없어",
+        "깨워도 안 일어나",
+        "경련을 해",
+        "발작이 왔어",
+        "물을 못 삼켜",
+        "아버지가 대답을 못 해",
+        "정신이 혼미해",
     ],
 )
 def test_emergency_symptoms_are_found(text: str) -> None:
@@ -119,6 +127,11 @@ def test_emergency_symptoms_are_found(text: str) -> None:
         "숨이 턱턱 막히는 날씨",
         "팔다리에 힘이 생기는 운동 알려줘",
         "턱걸이하고 팔이 아파",
+        # 평소에 쓰는 말 (#654 지연 리뷰)
+        "요즘 정신이 없어서 기록을 못 했어",
+        "눈 밑 경련이 자꾸 나",
+        "알약을 못 삼켜",
+        "왜 대답을 못 해?",
     ],
 )
 def test_everyday_questions_are_not_flagged(text: str) -> None:
@@ -187,6 +200,7 @@ def test_usual_numbers_get_no_notice(text: str) -> None:
         ("혈당 60 나왔는데 저혈당인가?", "glucose_low"),
         ("혈당 320인데 어지러워", "glucose_high"),
         ("혈압 190/120인데 어지러워", "blood_pressure"),
+        ("요즘 정신이 없어서 못 쟀는데 혈압 190/120이야", "blood_pressure"),  # "정신이 없어"는 혈당 숫자일 때만 119
     ],
 )
 def test_danger_number_with_low_glucose_symptom_gets_number_notice(text: str, kind: str) -> None:
@@ -204,6 +218,20 @@ def test_danger_number_with_low_glucose_symptom_gets_number_notice(text: str, ki
         "혈당 45인데 식은땀이 나고 쓰러질 것 같아",
         "혈당 45인데 어지럽고 말이 어눌해",
         "혈압 190/120인데 가슴이 아파",
+        # 의식이 흐리거나 삼키기 어려우면 주스를 권하지 않게 (#654 지연 리뷰)
+        "혈당 45인데 식은땀 나고 의식이 없어",
+        "혈당 45인데 식은땀 흘리고 깨워도 안 일어나",
+        "혈당 45인데 손 떨리고 경련을 해",
+        "혈당 45인데 식은땀 나고 못 삼켜",
+        "혈당 45인데 어지럽고 대답을 못해",
+        "혈당 45인데 의식이 없어",
+        "혈당 45인데 발작을 해",
+        "혈당 45인데 정신이 혼미해",
+        # 평소에도 쓰는 말은 위험한 혈당 숫자와 같이 쓸 때만
+        "혈당 45인데 정신이 없어",
+        "혈당 45인데 정신이 하나도 없고 식은땀이 나",
+        "혈당 45인데 몽롱해",
+        "혈당 45인데 약을 못 삼켜",
     ],
 )
 def test_other_cases_with_symptom_get_119_notice(text: str) -> None:
