@@ -1,5 +1,6 @@
 """챗봇이 답 끝에 되묻고 "응"을 알아듣는지 (ask_back). 실제 LLM, DB 없이 스텁으로 확인함."""
 
+from decimal import Decimal
 from typing import Any
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
@@ -24,7 +25,9 @@ from ai_worker.chatbot.intent import is_medical
 from ai_worker.chatbot.llm import ToolCall
 from ai_worker.chatbot.pipeline import answer_question
 from ai_worker.chatbot.tool_base import TOOLS, ToolResult
+from ai_worker.tests.test_chatbot_meal_tools import FOODS
 from ai_worker.tests.test_chatbot_pipeline import CTX, FakeTool, StubLLM
+from app.services.meal_chat_rules import catalog_from_foods, food_rank, food_reference, food_values
 from app.services.prediction.display_text import checkup_lines
 
 
@@ -70,6 +73,26 @@ def test_offer_texts_do_not_end_with_each_other() -> None:
 )
 def test_next_question(result: ToolResult, log_type: str | None, expected: Any) -> None:
     assert next_question([result], log_type, []) == [expected.text]
+
+
+CATALOG = catalog_from_foods(FOODS)
+
+
+@pytest.mark.parametrize(
+    ("facts", "name"),
+    [
+        (food_rank("sugar_g", "low", CATALOG).facts, "당류"),
+        (food_rank("carbs_g", "high", CATALOG).facts, "탄수화물"),
+        (food_rank("sodium_mg", "low", CATALOG).facts, "나트륨"),
+        (food_values(["육개장"], Decimal(1), "sugar_g", CATALOG).facts, "당류"),
+        (food_values(["육개장"], Decimal(1), None, CATALOG).facts, "나트륨"),  # 셋 다 답했으면 나트륨
+        (food_reference().facts, "나트륨"),
+    ],
+)
+def test_food_answer_asks_same_nutrient(facts: dict[str, Any], name: str) -> None:
+    # 당류 순위를 물었는데 나트륨을 권하던 것 (#638 현지 리뷰). 손으로 쓴 facts가 아니라 실제 서버 계산으로 확인
+    assert facts.get("foods") or name == "나트륨"
+    assert next_question([ok("food_facts", **facts)], None, []) == [EATEN_TODAY[name].text]
 
 
 def test_does_not_repeat_or_go_back() -> None:
