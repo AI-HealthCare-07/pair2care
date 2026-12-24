@@ -20,7 +20,7 @@ export default function MyPets({ garden, disabled, onPlace, onRename }: {
     const before = garden.pet_names[pet] ?? ''
     let name = before
     const ok = await ask({
-      message: `이름을 지어 주시겠어요? ${NAME_MAX}자까지 쓸 수 있고, 나무 옆에 두면 짝꿍에게도 보여요. 비우면 ${gardenPets[pet].name}로 돌아가요.`,
+      message: `이름을 지어 주시겠어요? ${NAME_MAX}자까지 쓸 수 있고, 나무 옆에 두면 짝꿍에게도 보여요. 비우면 원래 이름(${gardenPets[pet].name})으로 돌아가요.`,
       confirmLabel: '저장',
       content: (
         <div className="garden-pet-name">

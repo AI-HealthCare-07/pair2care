@@ -4,8 +4,10 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { hasServerDetail } from '../api/client'
 import { checkChallenge } from '../api/challenges'
-import { buyPet, namePet, placePet, readMyGarden, waterTree, type MyGarden } from '../api/gardens'
+import { buyPet, CrisisNameError, namePet, placePet, readMyGarden, waterTree, type MyGarden } from '../api/gardens'
 import { fetchGardenWeather, gardenRegions, gardenWeatherLabels, type GardenRegion, type GardenWeatherScene } from '../api/gardenWeather'
+import type { CrisisNotice } from '../api/crisisNotice'
+import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Select from '../components/common/Select'
 import TopBar from '../components/common/TopBar'
 import { DropIcon, GameIcon } from '../components/common/UiIcons'
@@ -28,7 +30,7 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
   const { gardens: partnerGardens, hasFailed: hasPartnerFailed, reload: reloadPartners, showFruit } = usePartnerGardens()
   const [pending, setPending] = useState(false)
   const [watering, setWatering] = useState(false) // 토닥이가 물 주는 중
-  const [message, setMessage] = useState<{ place: 'tree' | 'pets' | 'shop'; text: string } | null>(null)
+  const [message, setMessage] = useState<{ place: 'tree' | 'pets' | 'shop'; text: string; crisis?: CrisisNotice } | null>(null)
   const [region, setRegion] = useState<GardenRegion | ''>(() => gardenRegions.find((item) => item === defaultRegion) ?? '')
   const [weather, setWeather] = useState<{ region: GardenRegion; scene: GardenWeatherScene | null } | null>(null)
   const currentWeather = weather?.region === region ? weather : null
@@ -77,7 +79,7 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
       if (next.stage !== garden?.stage) reloadPartners() // 다 자라면 비밀 열매가 열림
       setMessage({ place, text: success })
     } catch (problem) {
-      setMessage({ place, text: hasServerDetail(problem) ? problem.message : '결과를 받지 못했어요. 나무와 물방울을 확인해 주세요.' })
+      setMessage({ place, text: hasServerDetail(problem) ? problem.message : '결과를 받지 못했어요. 나무와 물방울을 확인해 주세요.', crisis: problem instanceof CrisisNameError ? problem.notice : undefined })
       reloadGarden() // 다른 기기에서 먼저 썼거나, 저장은 됐는데 응답만 끊긴 경우
       reloadPartners()
     } finally {
@@ -158,6 +160,7 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
         <section className="garden-shop" aria-labelledby="garden-mypets-title">
           <h2 id="garden-mypets-title">내 펫 {garden.pets.length}</h2>
           <p className="garden-status" role="status">{message?.place === 'pets' && message.text}</p>
+          {message?.crisis && <CrisisNoticeCard notice={message.crisis} />}
           <MyPets garden={garden} disabled={pending}
             onPlace={(pet) => void act('pets', () => placePet(pet), pet === null ? '펫이 정원에서 쉬러 갔어요.' : `${petName(pet)}, 나무 옆으로 왔어요.`)}
             onRename={(pet, name) => void act('pets', () => namePet(pet, name), '이름을 저장했어요.')} />

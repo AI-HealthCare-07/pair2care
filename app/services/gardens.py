@@ -8,6 +8,8 @@ from fastapi import HTTPException, status
 from tortoise import BaseDBAsyncClient
 from tortoise.transactions import in_transaction
 
+from app.core.exceptions import AppError, ErrorCode
+from app.core.logger import default_logger as logger
 from app.dtos.gardens import (
     FruitResponse,
     FruitSaveRequest,
@@ -22,6 +24,7 @@ from app.repositories.drop_transaction_repository import DropTransactionReposito
 from app.repositories.garden_repository import GardenRepository
 from app.repositories.pair_repository import PairRepository
 from app.services.active_user import lock_active_user
+from app.services.crisis_notice import crisis_notice_for
 from app.services.drop_spending import DropSpending, run_locked
 
 STAGE_WATERS: Final = (0, 4, 8, 14, 20)  # 단계마다 필요한 물 준 횟수 (화면 gardenStages와 같게). 마지막이 다 자란 나무
@@ -30,6 +33,7 @@ PET_COSTS: Final = (25, 40, 40, 15, 15, 5, 60, 60, 60, 60)  # 펫 번호 순서 
 FULL_TREE_DETAIL: Final = "나무가 이미 다 자랐어요."
 PET_OWNED_DETAIL: Final = "이미 산 펫이에요."
 PET_NOT_OWNED_DETAIL: Final = "아직 사지 않은 펫이에요."
+CRISIS_PET_NAME_DETAIL: Final = "이 이름은 저장하지 않았어요."
 NOT_PARTNER_DETAIL: Final = "짝꿍을 찾을 수 없어요."
 MODE_LOCKED_DETAIL: Final = "이미 열린 열매가 있어서 방식을 바꿀 수 없어요."
 CHOICE_LOCKED_DETAIL: Final = "이미 열린 열매는 바꿀 수 없어요."
@@ -131,6 +135,17 @@ class GardenService:
         return await run_locked(user.id, work)
 
     async def name_pet(self, user: User, pet: int, name: str) -> MyGardenResponse:
+        # 짝꿍에게 보이는 글이라 위기 표현이면 저장하지 않고 상담 안내만 (응원 8-12와 같음, #655 성은 리뷰)
+        notice = crisis_notice_for(name)
+        if notice is not None:
+            logger.info("위기 표현 안내 1건 (펫 이름)")  # 내용은 남기지 않음
+            raise AppError(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=CRISIS_PET_NAME_DETAIL,
+                code=ErrorCode.CRISIS_PET_NAME,
+                extra={"crisis_notice": notice},
+            )
+
         async def work(conn: BaseDBAsyncClient) -> MyGardenResponse:
             garden = await self._gardens.get_or_new(user.id, conn)
             if pet not in (garden.pets or []):

@@ -90,6 +90,11 @@ class TestGardens(TestCase):
             assert (await name(0, " ")).json()["pet_names"] == {"3": "하늘이"}  # 비우면 원래 이름으로
             assert (await name(0, "가" * 10)).status_code == 200
             assert (await name(0, "가" * 11)).status_code == 422
+            await name(0, "초코")
+            crisis = await name(0, "죽고 싶어")  # 저장하지 않고 109 안내 (REQ-NFR-015, #655 성은 리뷰)
+            assert (crisis.status_code, crisis.json()["code"]) == (422, "CRISIS_PET_NAME")
+            assert crisis.json()["crisis_notice"]["phone"] == "109"
+            assert await seen_by_partner() == "초코"
             not_owned = await name(1, "나비")
             assert (not_owned.status_code, not_owned.json()["detail"]) == (409, "아직 사지 않은 펫이에요.")
 

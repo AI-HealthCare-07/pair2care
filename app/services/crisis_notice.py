@@ -5,6 +5,7 @@
   - 지금: 건강 기록 메모 (6-1·6-3, app/services/health_logs.py)
   - 챌린지 제목 (8-7, app/services/challenges.py), 리마인더 제목 (12-4, 명세)
   - 짝꿍 응원 (8-12, app/services/pair_today.py). 짝꿍에게 가는 글이라 아래 규칙과 달리 저장하지도 보내지도 않음
+  - 펫 이름 (8-14, app/services/gardens.py). 짝꿍 정원에 보여서 응원처럼 저장하지 않음
   - 나중에: 식단 챗봇 → LLM에 보내기 **전에** has_crisis_expression으로 먼저 검사
     (이 모듈은 app·DB에 의존하지 않아서 ai_worker에서도 그대로 import 가능)
 규칙
