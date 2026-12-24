@@ -26,6 +26,8 @@ export interface Nutrients {
 /** 서버 에러 본문 (503·429·422·409 등 공통) */
 export interface ApiErrorBody {
   detail: string
+  /** 10-1, 10-6의 503 MEAL_QUEUE_FAILED에만 있음. 분석 등록만 실패했고 기록은 이미 생김 */
+  meal_id?: number
 }
 
 /**
@@ -34,10 +36,13 @@ export interface ApiErrorBody {
  */
 export class MealApiError extends Error {
   status: number
-  constructor(status: number, detail: string) {
+  /** 오류지만 기록은 이미 생긴 경우의 식단 번호 → 다시 올리면 두 개가 됨 */
+  savedMealId?: number
+  constructor(status: number, detail: string, savedMealId?: number) {
     super(detail)
     this.name = 'MealApiError'
     this.status = status
+    this.savedMealId = savedMealId
   }
 }
 
@@ -69,14 +74,16 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   const res = await apiFetch(path, options)
   if (!res.ok) {
     let detail: string | null = null
+    let savedMealId: number | undefined
     try {
       const body = (await res.json()) as Partial<ApiErrorBody>
       // 422(검증 오류)는 detail이 배열일 수 있어서 문자열일 때만 사용
       if (typeof body.detail === 'string') detail = body.detail
+      if (typeof body.meal_id === 'number') savedMealId = body.meal_id
     } catch {
       // 본문이 JSON이 아니면 기본 문구
     }
-    throw new MealApiError(res.status, errorText(res.status, detail))
+    throw new MealApiError(res.status, errorText(res.status, detail), savedMealId)
   }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T

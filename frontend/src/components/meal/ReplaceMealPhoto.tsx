@@ -7,17 +7,20 @@ import { MealApiError, type MealDetail } from '../../api/meals'
 import Button from '../common/Button'
 import { CameraIcon } from '../common/UiIcons'
 import { IMAGE_TYPES, photoFileError } from './mealPhotoFile'
+import { replaceInQueue, type MealQueue } from './mealQueue'
 import PhotoCropModal from './PhotoCropModal'
 import { replaceMeal } from './replaceMeal'
 
 type Props = {
   meal: Pick<MealDetail, 'id' | 'eaten_at'>
   disabled: boolean
+  /** 여러 장을 차례로 고르는 중이면 새 기록이 같은 순서에 들어감 */
+  queue: MealQueue | null
   /** 바꾸는 동안 저장, 지우기를 막게 알려 줌 */
   onBusyChange: (busy: boolean) => void
 }
 
-export default function ReplaceMealPhoto({ meal, disabled, onBusyChange }: Props) {
+export default function ReplaceMealPhoto({ meal, disabled, queue, onBusyChange }: Props) {
   const navigate = useNavigate()
   const fileRef = useRef<HTMLInputElement>(null)
   const [picked, setPicked] = useState<{ file: File; url: string } | null>(null)
@@ -53,7 +56,11 @@ export default function ReplaceMealPhoto({ meal, disabled, onBusyChange }: Props
     onBusyChange(true)
     try {
       const { mealId, oldRemoved } = await replaceMeal(meal, file)
-      if (mounted.current) navigate(`/records/meals/${mealId}`, { replace: true, state: { day: meal.eaten_at, oldMealLeft: !oldRemoved } })
+      if (!mounted.current) return
+      navigate(`/records/meals/${mealId}`, {
+        replace: true,
+        state: { day: meal.eaten_at, oldMealLeft: !oldRemoved, queue: queue ? replaceInQueue(queue.mealIds, meal.id, mealId) : undefined },
+      })
     } catch (err) {
       setError(err instanceof MealApiError ? err.message : '사진을 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.')
       setBusy(false)

@@ -1,6 +1,7 @@
 // frontend/src/pages/MealPickPage.tsx
 // S-22 음식 고르기 (Figma M10) · REQ-FOOD-001·002 · api.md 10-2, 10-4, 10-5, 10-6, 10-8
 // 흐름: 분석 중 → (완료) 후보 5개에서 고르기 / (실패) 다시 분석 · 직접 고르기(C-02) → PATCH → S-23
+// 여러 장을 올렸으면(state.queue) 저장하거나 건너뛸 때 S-23 대신 다음 사진으로, 마지막이면 식단 목록으로
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -19,6 +20,7 @@ import ReplaceMealPhoto from '../components/meal/ReplaceMealPhoto'
 import { servingText } from '../components/meal/mealFormat'
 import { fromCandidate, fromFood, isFoodNotFound, saveState, searchMissingText, selectedChoice, showSaveArea, type Choice } from '../components/meal/mealPick'
 import { dayFromState, mealListPath, mealToday } from '../components/meal/mealDays'
+import { nextInQueuePath, queueFromState, removeFromQueue, saveLabel, type MealQueue } from '../components/meal/mealQueue'
 import { afterSavePath } from '../components/meal/mealSlots'
 import '../components/meal/meal.css'
 
@@ -48,6 +50,7 @@ function MealPick({ id }: { id: string | undefined }) {
   const searchMissingRef = useRef<HTMLParagraphElement>(null)
   const [busy, setBusy] = useState(false)
   const [replacing, setReplacing] = useState(false) // 사진을 바꾸는 중
+  const [deleting, setDeleting] = useState(false) // 기록을 지우는 중
   const [actionError, setActionError] = useState<string | null>(null)
   // 저장을 기다리는 동안 화면을 떠났으면 결과 화면으로 끌고 가지 않음 (#552 CodeRabbit)
   const mounted = useRef(true)
@@ -129,9 +132,15 @@ function MealPick({ id }: { id: string | undefined }) {
   // 이 식단의 날짜 목록으로. 아직 못 불러왔으면 목록에서 보던 날짜, 그것도 없으면 오늘
   const day = meal?.eaten_at ?? dayFromState(location.state)
   const listPath = mealListPath(day, mealToday())
+  const queue = queueFromState(location.state, mealId)
 
   function goBack() {
     navigate(listPath)
+  }
+
+  // replace: 차례 중 어디서 뒤로 가도 앞 사진이 아니라 식단 목록으로
+  function goNext(current: MealQueue, mealIds = current.mealIds) {
+    navigate(nextInQueuePath(current, listPath), { replace: true, state: { day, queue: mealIds } })
   }
 
   async function handleRetry() {
@@ -153,7 +162,9 @@ function MealPick({ id }: { id: string | undefined }) {
     setActionError(null)
     try {
       await mealsApi.updateMeal(mealId, { food_id: choice.food_id, portion: portion as Portion })
-      if (mounted.current) navigate(afterSavePath(mealId), { replace: true, state: { day } }) // 결과에서 뒤로 가면 고르기가 또 나오지 않고 목록으로 (12/21 현지 QA)
+      if (!mounted.current) return
+      if (queue) goNext(queue)
+      else navigate(afterSavePath(mealId), { replace: true, state: { day } }) // 결과에서 뒤로 가면 고르기가 또 나오지 않고 목록으로 (12/21 현지 QA)
     } catch (err) {
       setActionError(err instanceof MealApiError ? err.message : '저장하지 못했어요. 잠시 후 다시 시도해 주세요.')
       if (err instanceof MealApiError && err.status === 409) void load() // 아직 분석 중
@@ -162,12 +173,41 @@ function MealPick({ id }: { id: string | undefined }) {
     }
   }
 
+  // 다음 사진으로 넘어온 것을 화면 읽기가 알 수 있게 순서로 포커스를 옮김 (누른 버튼은 사라짐)
+  const queueCountRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    queueCountRef.current?.focus({ preventScroll: true })
+  }, [])
+
+  // 여러 장 중 일부만 올렸을 때 식단 탭이 넘긴 안내
+  const uploadNotice = (location.state as { uploadNotice?: string | null } | null)?.uploadNotice
+  // 불러오지 못한 사진(다른 기기에서 지움)에서도 안내를 보고 다음으로 갈 수 있게 두 화면에 같이 둠
+  const queueBar = queue && (
+    <div className="meal-queue">
+      <p ref={queueCountRef} className="meal-queue__count" tabIndex={-1}>
+        사진 {queue.mealIds.length}장 중 {queue.position}번째
+      </p>
+      <button type="button" className="meal-queue__skip" onClick={() => goNext(queue)} disabled={busy || replacing || deleting}>
+        나중에 고르기
+      </button>
+    </div>
+  )
+  const uploadNoticeText = uploadNotice && (
+    <p className="meal-status meal-status--error meal-upload-notice" role="alert">
+      {uploadNotice}
+    </p>
+  )
+
   // ───── 불러오기 전·실패 ─────
-  if (!Number.isInteger(mealId) || loadError || !meal) {
+  // 지우거나 사진을 바꾸는 중에 예비 조회가 404여도 오류 화면으로 바꾸지 않음 → 버튼이 사라지면 끝난 뒤 다음으로 못 넘어감
+  const hasLoadError = loadError !== null && !replacing && !deleting
+  if (!Number.isInteger(mealId) || hasLoadError || !meal) {
     return (
       <div className="meal-screen">
         <TopBar title="음식 고르기" onBack={goBack} />
         <div className="meal-screen__body">
+          {queueBar}
+          {uploadNoticeText}
           {loading && !loadError && Number.isInteger(mealId) ? (
             <p className="meal-status">불러오는 중이에요.</p>
           ) : (
@@ -197,9 +237,11 @@ function MealPick({ id }: { id: string | undefined }) {
       <TopBar title="음식 고르기" onBack={goBack} />
 
       <div className="meal-screen__body">
+        {queueBar}
+        {uploadNoticeText}
         <MealPhoto key={meal.id} src={meal.image_url} onExpired={() => void load()} scanning={waiting} />
         {/* 음식을 저장한 뒤에는 저장한 기록이 지워지지 않게 숨김 */}
-        {!meal.food && <ReplaceMealPhoto meal={meal} disabled={busy} onBusyChange={setReplacing} />}
+        {!meal.food && <ReplaceMealPhoto meal={meal} disabled={busy || deleting} queue={queue} onBusyChange={setReplacing} />}
         {(location.state as { oldMealLeft?: boolean } | null)?.oldMealLeft && (
           <p className="meal-status" role="status">
             바꾸기 전 기록을 지우지 못했어요. 식단 목록에서 지워 주세요.
@@ -234,7 +276,7 @@ function MealPick({ id }: { id: string | undefined }) {
             <p className="meal-wait__title">사진을 분석하지 못했어요</p>
             <p className="meal-wait__desc">{retryMessage(retry, searchMissing)}</p>
             {retry === 'RETRY' && (
-              <Button variant="secondary" fullWidth className="meal-mt-16" onClick={handleRetry} loading={busy} disabled={replacing}>
+              <Button variant="secondary" fullWidth className="meal-mt-16" onClick={handleRetry} loading={busy} disabled={replacing || deleting}>
                 {busy ? '다시 분석하는 중이에요' : '다시 분석하기'}
               </Button>
             )}
@@ -330,10 +372,10 @@ function MealPick({ id }: { id: string | undefined }) {
               className="meal-mt-24"
               onClick={() => selected && handleSave(selected, portion)}
               loading={busy}
-              disabled={save.disabled || replacing}
+              disabled={save.disabled || replacing || deleting}
               aria-describedby={save.hint ? 'meal-save-hint' : undefined}
             >
-              {busy ? '저장하고 있어요' : '영양 분석 보기'}
+              {busy ? '저장하고 있어요' : saveLabel(queue)}
             </Button>
             {save.hint && (
               <p id="meal-save-hint" className="meal-status" role="status">
@@ -350,7 +392,13 @@ function MealPick({ id }: { id: string | undefined }) {
         )}
 
         <MedicalNotice />
-        <DeleteMealButton mealId={mealId} listPath={listPath} disabled={busy || replacing} />
+        <DeleteMealButton
+          mealId={mealId}
+          listPath={listPath}
+          onDeleted={queue ? () => goNext(queue, removeFromQueue(queue.mealIds, mealId)) : undefined}
+          disabled={busy || replacing}
+          onBusyChange={setDeleting}
+        />
       </div>
     </div>
   )

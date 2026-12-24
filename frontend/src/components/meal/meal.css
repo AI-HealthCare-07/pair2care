@@ -257,6 +257,11 @@
   color: var(--meal-error);
 }
 
+/* 사진 위에 놓이는 안내 (여러 장 중 일부만 올렸을 때) */
+.meal-upload-notice {
+  margin: 0 0 12px;
+}
+
 .meal-retry {
   margin-left: 8px;
   padding: 0;
@@ -287,6 +292,29 @@
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
+
+/* 여러 장을 올린 뒤 차례로 고르는 중 */
+.meal-queue {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -12px 0 8px;
+}
+.meal-queue__count { margin: 0; font-size: 15px; font-weight: 700; }
+.meal-queue__count:focus { outline: none; } /* 넘어왔을 때 포커스만 받는 글자 */
+.meal-queue__skip {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.meal-queue__skip:disabled { opacity: 0.5; cursor: default; }
 
 /* 사진 */
 .meal-photo {
