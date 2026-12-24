@@ -1,8 +1,39 @@
-"""몸에 해로운 챌린지 목표 키워드 (api.md 8-7, 12/16)."""
+"""몸에 해로운 챌린지 목표 키워드 (api.md 8-7, 12/16)와 물 마시기 제목에서 양 빼기 (8-9, 12/24)."""
 
 import pytest
 
-from app.services.challenge_title_rules import is_harmful_goal
+from app.services.challenge_title_rules import is_harmful_goal, without_water_amount
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("물 10잔 마시기", "물 마시기"),
+        ("물 6 잔 마시기", "물 마시기"),
+        ("하루 10잔", "물 마시기"),
+        ("물 10잔", "물 마시기"),
+        ("아침 물 3잔", "아침 물"),
+        ("물 8~10잔씩 마시기", "물 마시기"),
+        ("물 1.5L 마시기", "물 마시기"),
+        ("물 2000ml 마시기", "물 마시기"),
+        ("물 2리터 마시기", "물 마시기"),
+        ("물 마시기 (10잔)", "물 마시기"),
+        # #650 리뷰 : 쉼표, 단위 기호, 띄어 쓴 "이상"
+        ("물 1,500ml 마시기", "물 마시기"),
+        ("물 2ℓ 마시기", "물 마시기"),
+        ("물 500㎖ 마시기", "물 마시기"),
+        ("물 2L 이상 마시기", "물 마시기"),
+        ("물 8잔 정도 마시기", "물 마시기"),
+        # 한글로 쓴 수는 그대로
+        ("물 열 잔 마시기", "물 열 잔 마시기"),
+        # 양이 아닌 숫자와 양이 없는 이름은 그대로
+        ("물 마시기", "물 마시기"),
+        ("아침 7시에 물 마시기", "아침 7시에 물 마시기"),
+        ("민수랑  물 마시기", "민수랑  물 마시기"),
+    ],
+)
+def test_water_amount_is_removed(title: str, expected: str) -> None:
+    assert without_water_amount(title) == expected
 
 
 @pytest.mark.parametrize(

@@ -2,9 +2,24 @@
 
 굶기, 단식, 약 끊기처럼 따라 하면 건강을 해칠 수 있는 목표는 만들지 않음. 위기 표현(crisis_notice)처럼
 띄어쓰기를 지우고 키워드로 찾음. 템플릿 제목은 우리가 쓴 글이라 검사하지 않음.
+
+title_for : 물 마시기 챌린지 제목에 쓴 물의 양은 쓴 사람에게만 보임 (api.md 8-9).
 """
 
+import re
 from typing import Final
+
+from app.models.challenge_templates import ChallengeCategory
+from app.models.challenges import Challenge
+
+WATER_TITLE: Final = "물 마시기"
+# "하루 10잔", "8~10잔씩", "2L 이상", "1,500mL를"처럼 숫자로 쓴 물의 양. 단위는 화면(waterGoal.ts hasCupsInTitle)과 같게
+# shortcut: "열 잔"처럼 한글로 쓴 수는 못 뺌, 그런 제목이 보이면 한글 수를 더함
+WATER_AMOUNT: Final = re.compile(
+    r"(?:하루\s*(?:에\s*)?)?\d+(?:[.,]\d+)*(?:\s*[~-]\s*\d+(?:[.,]\d+)*)?\s*"
+    r"(?:잔|컵|밀리리터|리터|m?ℓ|㎖|㏄|(?:ml|l|cc)(?![a-z]))(?:씩|\s*(?:정도|이상|이하|까지|쯤)|을|를|로)*",
+    re.IGNORECASE,
+)
 
 # 띄어쓰기를 지운 형태. "굶지 않고 아침 먹기", "야식 끊기", "약 챙겨 먹기"처럼 좋은 습관엔 안 걸리게 좁힘
 HARMFUL_GOAL_KEYWORDS: Final = (
@@ -38,6 +53,28 @@ NEGATIONS: Final = ("지않", "지말", "안하", "안할", "금지", "그만", 
 # 키워드와 부정 사이에 올 수 있는 말. "끊고", "하고"처럼 다른 행동으로 넘어가면 그 부정은 이 키워드 것이 아님
 # ("혈압약 끊고 술 금지"의 "금지"는 술을 부정, #475 지희 2차 리뷰)
 NEGATION_GAPS: Final = ("", "하", "을하", "를하", "은", "는")
+
+
+def without_water_amount(title: str) -> str:
+    """제목에서 물의 양을 뺌 ("아침 물 3잔" → "아침 물"). 남는 말이 없으면 "물 마시기"."""
+    if WATER_AMOUNT.search(title) is None:
+        return title
+    rest = " ".join(WATER_AMOUNT.sub(" ", title).replace("()", " ").replace("( )", " ").split()).strip(" ,-~")
+    return WATER_TITLE if rest in ("", "물") else rest
+
+
+def title_for(challenge: Challenge, user_id: int) -> str:
+    """user_id에게 보일 제목. 만든 사람에게는 쓴 그대로, 함께하는 사람에게는 물 마시기 제목의 양을 빼고.
+
+    물의 양은 사람마다 몸무게에 맞게 다르고, 잔 수로 만든 사람의 몸무게를 짐작할 수 있음 (12/24).
+    challenge_template을 같이 읽은(select_related) 챌린지를 넘겨야 함.
+    """
+    if challenge.created_by_id == user_id:
+        return challenge.title
+    template = challenge.challenge_template
+    if template is None or template.category != ChallengeCategory.WATER:
+        return challenge.title
+    return without_water_amount(challenge.title)
 
 
 def is_harmful_goal(title: str | None) -> bool:

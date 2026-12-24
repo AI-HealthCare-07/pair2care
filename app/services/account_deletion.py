@@ -39,6 +39,7 @@ from app.models.users import User
 from app.repositories.challenge_repository import ChallengeRepository
 from app.repositories.pair_repository import PairRepository
 from app.services import meal_storage
+from app.services.challenge_title_rules import title_for
 from app.services.deletion_email import deletion_html
 from app.services.health_log_rules import KST
 from app.services.mail import MailSendError, mask_email, send_mail
@@ -342,7 +343,8 @@ async def leave_group_challenges(user_id: int, now: datetime, conn: BaseDBAsyncC
         joined = [p for p in others if p.status == ParticipantStatus.JOINED]
         if joined:
             heir = min(joined, key=lambda p: (p.joined_at is None, p.joined_at or now, p.id))
-            await Challenge.filter(id=challenge.id).using_db(conn).update(created_by_id=heir.user_id, updated_at=now)
+            await repo.load_template(challenge, conn)
+            await repo.transfer_owner(challenge.id, heir.user_id, title_for(challenge, heir.user_id), now, conn)
         else:
             await repo.end_challenge(challenge.id, now, conn)
 

@@ -9,6 +9,7 @@ from app.core.logger import default_logger as logger
 from app.models.notification_settings import NotificationType
 from app.repositories.challenge_repository import ChallengeRepository
 from app.repositories.notification_setting_repository import NotificationSettingRepository
+from app.services.challenge_title_rules import title_for
 from app.services.cheer_texts import PRESETS
 from app.services.push import send_push
 from shared.tasks import KST
@@ -47,7 +48,7 @@ async def notify_after_check(
             days=today.weekday()
         )  # 월요일에 일요일 몫을 누르면 지난주 횟수라 안 보냄
         if is_this_week and this_week["checked"] == this_week["target"]:
-            await send_push(user_id, WEEK_GOAL_TITLE, challenge.title, url)
+            await send_push(user_id, WEEK_GOAL_TITLE, title_for(challenge, user_id), url)
         if challenge.pair_id is None:  # 짝꿍 알림은 1:1 챌린지만
             return
         for partner_id in await ChallengeRepository().list_joined_user_ids(challenge_id):

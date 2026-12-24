@@ -51,10 +51,17 @@ export function formErrors(form: ChallengeForm, today: string): ChallengeFormErr
   return errors
 }
 
+const WATER_LABEL = '물 마시기'
+
 /** 이름을 비웠을 때 쓰는 이름. 물 마시기는 혼자면 "물 9잔 마시기", 짝꿍과 함께면 잔 수 없이 "물 마시기" */
 export function defaultTitle(form: ChallengeForm): string {
   if (form.waterCups == null) return form.templateTitle
-  return partnerIdsOf(form).length > 0 ? '물 마시기' : `물 ${form.waterCups}잔 마시기`
+  return partnerIdsOf(form).length > 0 ? WATER_LABEL : `물 ${form.waterCups}잔 마시기`
+}
+
+/** 습관 목록에 보일 이름. 물은 사람마다 잔 수가 달라서 기본 이름("물 6잔 마시기") 대신 잔 수 없이 (12/24) */
+export function templateLabel(template: ChallengeTemplate): string {
+  return template.category === 'WATER' ? WATER_LABEL : template.title
 }
 
 /** 이름에 넣을 잔 수를 아직 모름 : 권하는 잔 수를 불러오는 중(undefined)이고, 직접 고르지도 이름을 쓰지도 않았고, 혼자일 때 */

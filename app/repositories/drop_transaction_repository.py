@@ -90,7 +90,7 @@ class DropTransactionRepository:
         return (
             await self._model.filter(user_id=user_id)
             .using_db(conn)
-            .select_related("challenge")
+            .select_related("challenge", "challenge__challenge_template")
             .order_by("-created_at", "-id")
             .limit(limit)
         )
