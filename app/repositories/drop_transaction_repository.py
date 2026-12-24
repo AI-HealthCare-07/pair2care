@@ -72,15 +72,24 @@ class DropTransactionRepository:
         """챌린지 칸이 없는 행 하나 (가입 보상, 쓰기). 같은 키가 이미 있으면 IntegrityError (유니크)."""
         return await self._model.create(user_id=user_id, source=source, amount=amount, idempotency_key=idempotency_key)
 
-    async def balance_of(self, user_id: int) -> int:
+    async def balance_of(self, user_id: int, conn: BaseDBAsyncClient | None = None) -> int:
         """본인 원장 amount 전체 합 (받은 것 + 쓴 것(음수)). 행이 없으면 0."""
-        row = await self._model.filter(user_id=user_id).annotate(total=Sum("amount")).first().values("total")
+        row = (
+            await self._model.filter(user_id=user_id)
+            .using_db(conn)
+            .annotate(total=Sum("amount"))
+            .first()
+            .values("total")
+        )
         return int(row["total"] or 0) if row else 0
 
-    async def list_recent(self, user_id: int, limit: int) -> list[DropTransaction]:
+    async def list_recent(
+        self, user_id: int, limit: int, conn: BaseDBAsyncClient | None = None
+    ) -> list[DropTransaction]:
         """최근 것부터 (created_at 늦은 순, 같으면 id 역순). 챌린지 이름을 같이 읽음 (지워졌으면 None)."""
         return (
             await self._model.filter(user_id=user_id)
+            .using_db(conn)
             .select_related("challenge")
             .order_by("-created_at", "-id")
             .limit(limit)
