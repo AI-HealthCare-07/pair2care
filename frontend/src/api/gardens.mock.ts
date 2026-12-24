@@ -3,7 +3,7 @@ import { ApiError } from './client'
 import type { MyGarden } from './gardens'
 
 // 가짜 모드의 내 정원. 새로고침하면 처음으로 돌아감
-export let demoGarden: MyGarden = { balance: 10, water: 0, stage: 0, pets: [], pet: null }
+export let demoGarden: MyGarden = { balance: 10, water: 0, stage: 0, pets: [], pet: null, pet_names: {} }
 
 export function spendDemo(cost: number): number {
   if (demoGarden.balance < cost) throw new ApiError(409, '물방울이 모자라요.')
@@ -26,5 +26,12 @@ export function buyDemoPet(pet: number): MyGarden {
 
 export function placeDemoPet(pet: number | null): MyGarden {
   demoGarden = { ...demoGarden, pet }
+  return demoGarden
+}
+
+export function nameDemoPet(pet: number, name: string): MyGarden {
+  const pet_names: Record<string, string> = { ...demoGarden.pet_names, [pet]: name.trim() }
+  if (!pet_names[pet]) delete pet_names[pet]
+  demoGarden = { ...demoGarden, pet_names }
   return demoGarden
 }

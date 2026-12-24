@@ -510,11 +510,12 @@ Table gardens {
   stage smallint [not null] // 0 새싹 ~ 4 열매, 서버가 water로 계산
   pets json // 산 펫 번호 목록, 산 적 없으면 null (12/24)
   pet smallint // 나무 옆에 둔 펫 번호 0~9, 없으면 null
+  pet_names json // 펫 번호 → 지은 이름, 지은 적 없으면 null (12/24)
   has_grown boolean [not null, default: false] // 한 번이라도 다 자랐는지, 열린 열매가 다시 안 닫히게
   created_at datetime [not null]
   updated_at datetime [not null]
 
-  Note: 'REQ-PAIR-003, GAME-001. 짝꿍에게는 stage와 pet만 보임. 물방울은 drop_transactions'
+  Note: 'REQ-PAIR-003, GAME-001. 짝꿍에게는 stage와 pet, 둔 펫의 이름만 보임. 물방울은 drop_transactions'
 }
 
 Table game_levels {

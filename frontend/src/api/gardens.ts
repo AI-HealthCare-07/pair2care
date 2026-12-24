@@ -9,6 +9,7 @@ export interface MyGarden {
   stage: number // 서버가 water로 계산
   pets: number[] // 산 펫 번호
   pet: number | null // 나무 옆에 둔 펫
+  pet_names: Record<string, string> // 펫 번호 → 지은 이름. 안 지은 펫은 없음
 }
 
 const loadMock = () => import('./gardens.mock')
@@ -38,6 +39,14 @@ export async function placePet(pet: number | null): Promise<MyGarden> {
   return (await response.json()) as MyGarden
 }
 
+/** 산 펫 이름 짓기. 비우면 원래 이름으로 돌아감 */
+export async function namePet(pet: number, name: string): Promise<MyGarden> {
+  if (isChallengeDemo) return (await loadMock()).nameDemoPet(pet, name)
+  const response = await apiFetch(`/garden/pets/${pet}/name`, { method: 'PUT', body: JSON.stringify({ name }) })
+  if (!response.ok) throw await toApiError(response)
+  return (await response.json()) as MyGarden
+}
+
 export type FruitMode = 'GIFT' | 'PENALTY'
 
 export interface GardenFruit {
@@ -54,6 +63,7 @@ export interface PartnerGarden {
   nickname: string
   stage: number | null // 아직 정원을 키우지 않았으면 null
   pet: number | null
+  pet_name: string | null // 나무 옆에 둔 펫의 지은 이름
   fruit: GardenFruit
 }
 
@@ -63,7 +73,7 @@ let demoFruit: GardenFruit = {
 }
 
 export async function listPartnerGardens(signal: AbortSignal): Promise<PartnerGarden[]> {
-  if (isChallengeDemo) return [{ user_id: 7, nickname: '현영', stage: 3, pet: 9, fruit: demoFruit }]
+  if (isChallengeDemo) return [{ user_id: 7, nickname: '현영', stage: 3, pet: 9, pet_name: '감자', fruit: demoFruit }]
   const response = await apiFetch('/garden/partners', { signal })
   if (!response.ok) throw await toApiError(response)
   return ((await response.json()) as { items: PartnerGarden[] }).items

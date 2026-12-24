@@ -130,6 +130,18 @@ class GardenService:
 
         return await run_locked(user.id, work)
 
+    async def name_pet(self, user: User, pet: int, name: str) -> MyGardenResponse:
+        async def work(conn: BaseDBAsyncClient) -> MyGardenResponse:
+            garden = await self._gardens.get_or_new(user.id, conn)
+            if pet not in (garden.pets or []):
+                raise HTTPException(status.HTTP_409_CONFLICT, PET_NOT_OWNED_DETAIL)
+            names = {key: value for key, value in (garden.pet_names or {}).items() if key != str(pet)}
+            garden.pet_names = names | ({str(pet): name} if name else {})
+            await self._gardens.save(garden, conn)
+            return await self._response(garden, conn)
+
+        return await run_locked(user.id, work)
+
     async def _response(self, garden: Garden, conn: BaseDBAsyncClient) -> MyGardenResponse:
         return MyGardenResponse(
             balance=await self._drops.balance_of(garden.user_id, conn),
@@ -137,6 +149,7 @@ class GardenService:
             stage=garden.stage,
             pets=garden.pets or [],
             pet=garden.pet,
+            pet_names=garden.pet_names or {},
         )
 
     async def list_partners(self, user: User) -> PartnerGardensResponse:
@@ -158,6 +171,7 @@ class GardenService:
                     nickname=pair["partner_nickname"] if is_requester else pair["requester_nickname"],
                     stage=garden.stage if garden else None,
                     pet=garden.pet if garden else None,
+                    pet_name=(garden.pet_names or {}).get(str(garden.pet)) if garden else None,
                     fruit=FruitView(fruit, is_requester, gardens.get(user.id), garden).response(),
                 )
             )

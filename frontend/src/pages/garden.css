@@ -15,7 +15,7 @@
 .garden-card h2, .garden-card-body, .garden-shop { padding: 12px; }
 .garden-card-body { display: grid; gap: 9px; }
 .garden-fruit { padding: 9px; background: #f8f4e8; border-radius: 8px; color: #654c30; min-height: 42px; }
-.garden-page button, .garden-page select { font: inherit; min-height: 40px; padding: 6px 9px; border: 1px solid #cddfd1; border-radius: 7px; color: #233b99; background: #fff; }
+.garden-page button:not(:where(.ui-btn)), .garden-page select { font: inherit; min-height: 40px; padding: 6px 9px; border: 1px solid #cddfd1; border-radius: 7px; color: #233b99; background: #fff; }
 .garden-page button:disabled { opacity: .58; }
 .garden-page :is(button, select, a):focus-visible { outline: 2px solid #255f91; outline-offset: 2px; }
 .garden-page button[aria-pressed=true], .garden-actions button:first-child { background: #1e3bd6; color: #fff; }
@@ -25,7 +25,20 @@
 .garden-pets button { display: grid; place-items: center; gap: 2px; }
 /* pets.webp : gardenPets 순서로 한 줄에 한 칸씩. 펫을 더하면 그림도 뒤에 붙이고 1000%를 같이 늘림 */
 .garden-pet-picture { width: 64px; height: 64px; background: url('/garden/pets.webp') 0 0 / 1000% 100% no-repeat; }
-.garden-pets button[aria-pressed=true] small { color: #fff; }
+/* 내 펫 : 한 줄에 한 마리 */
+.garden-mypets { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.garden-mypets li { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid #dfe4f5; border-radius: 14px; }
+.garden-mypets li.is-placed { border-color: var(--color-primary); background: #f1f4ff; }
+.garden-mypets .garden-pet-picture { flex: none; width: 72px; height: 72px; }
+.garden-mypets__info { flex: 1; min-width: 0; }
+.garden-mypets__row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.garden-mypets .garden-mypets__name { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 0; border: 0; background: none; color: var(--color-muted); text-align: left; }
+.garden-mypets__name strong { min-width: 0; font-size: 17px; color: var(--color-text); overflow-wrap: anywhere; }
+.garden-mypets__name svg { flex: none; }
+.garden-mypets .garden-mypets__place { border-color: var(--color-primary); border-radius: 10px; white-space: nowrap; }
+.garden-pet-name { display: grid; justify-items: center; gap: 12px; }
+.garden-pet-name .garden-pet-picture { width: 96px; height: 96px; }
+.garden-pet-name .ui-field { width: 100%; }
 /* 비어 있을 때도 화면 낭독기가 알아채게 남겨 두고 간격만 없앰 */
 .garden-card-body .garden-status:empty { margin-top: -9px; }
 .garden-shop .garden-status:not(:empty) { padding-top: 8px; }

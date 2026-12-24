@@ -4,13 +4,15 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { hasServerDetail } from '../api/client'
 import { checkChallenge } from '../api/challenges'
-import { buyPet, placePet, readMyGarden, waterTree, type MyGarden } from '../api/gardens'
+import { buyPet, namePet, placePet, readMyGarden, waterTree, type MyGarden } from '../api/gardens'
 import { fetchGardenWeather, gardenRegions, gardenWeatherLabels, type GardenRegion, type GardenWeatherScene } from '../api/gardenWeather'
 import Select from '../components/common/Select'
 import TopBar from '../components/common/TopBar'
 import { DropIcon, GameIcon } from '../components/common/UiIcons'
 import GardenTree from '../components/garden/GardenTree'
+import MyPets from '../components/garden/MyPets'
 import PartnerGardenCard from '../components/garden/PartnerGardenCard'
+import PetPicture from '../components/garden/PetPicture'
 import { useGardenWalk } from '../components/garden/useGardenWalk'
 import { usePartnerGardens } from '../components/garden/usePartnerGardens'
 import { useServerValue } from '../components/garden/useServerValue'
@@ -26,7 +28,7 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
   const { gardens: partnerGardens, hasFailed: hasPartnerFailed, reload: reloadPartners, showFruit } = usePartnerGardens()
   const [pending, setPending] = useState(false)
   const [watering, setWatering] = useState(false) // 토닥이가 물 주는 중
-  const [message, setMessage] = useState<{ place: 'tree' | 'shop'; text: string } | null>(null)
+  const [message, setMessage] = useState<{ place: 'tree' | 'pets' | 'shop'; text: string } | null>(null)
   const [region, setRegion] = useState<GardenRegion | ''>(() => gardenRegions.find((item) => item === defaultRegion) ?? '')
   const [weather, setWeather] = useState<{ region: GardenRegion; scene: GardenWeatherScene | null } | null>(null)
   const currentWeather = weather?.region === region ? weather : null
@@ -65,7 +67,7 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
     }
   }
 
-  async function act(place: 'tree' | 'shop', send: () => Promise<MyGarden>, success: string) {
+  async function act(place: 'tree' | 'pets' | 'shop', send: () => Promise<MyGarden>, success: string) {
     if (pending) return
     setPending(true)
     try {
@@ -82,6 +84,8 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
       setPending(false)
     }
   }
+
+  const petName = (pet: number) => garden?.pet_names[pet] ?? gardenPets[pet].name
 
   return (
     <main className="garden-page">
@@ -104,7 +108,7 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
                 setRegion(gardenRegions.find((item) => item === value) ?? '')
               }} />
           </div>
-          {garden && <GardenTree stage={garden.stage} pet={garden.pet ?? undefined} scene={scene} watering={watering} />}
+          {garden && <GardenTree stage={garden.stage} pet={garden.pet ?? undefined} petName={garden.pet === null ? undefined : garden.pet_names[garden.pet]} scene={scene} watering={watering} />}
           <div className="garden-card-body">
             {!garden && (hasGardenFailed ? <>
               <p role="alert">내 정원을 불러오지 못했어요.</p>
@@ -150,21 +154,27 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
           </section>
         )}
       </div>
+      {garden && garden.pets.length > 0 && (
+        <section className="garden-shop" aria-labelledby="garden-mypets-title">
+          <h2 id="garden-mypets-title">내 펫 {garden.pets.length}</h2>
+          <p className="garden-status" role="status">{message?.place === 'pets' && message.text}</p>
+          <MyPets garden={garden} disabled={pending}
+            onPlace={(pet) => void act('pets', () => placePet(pet), pet === null ? '펫이 정원에서 쉬러 갔어요.' : `${petName(pet)}, 나무 옆으로 왔어요.`)}
+            onRename={(pet, name) => void act('pets', () => namePet(pet, name), '이름을 저장했어요.')} />
+        </section>
+      )}
       <section className="garden-shop" aria-labelledby="garden-shop-title">
         <h2 id="garden-shop-title">펫 상점</h2>
         <p className="garden-status" role="status">{message?.place === 'shop' && message.text}</p>
+        {garden?.pets.length === gardenPets.length && <p>모든 펫과 함께하고 있어요.</p>}
         <div className="garden-pets">
-          {gardenPets.map(({ name, cost }, index) => {
-            const owned = garden?.pets.includes(index) ?? false
-            const active = garden?.pet === index
-            return <button key={name} type="button" disabled={pending || !garden || (!owned && garden.balance < cost)}
-              aria-pressed={owned ? active : undefined}
-              onClick={() => void act('shop', () => owned ? placePet(active ? null : index) : buyPet(index),
-                owned ? (active ? `${name} 펫을 정원에서 뺐어요.` : `${name} 펫을 나무 옆에 뒀어요.`) : `${name} 펫을 구매했어요.`)}>
-              <span className="garden-pet-picture" style={{ backgroundPositionX: `${index / (gardenPets.length - 1) * 100}%` }} aria-hidden="true" />
-              <strong>{name}</strong><small>{active ? '함께 있는 중' : owned ? '나무 옆에 두기' : `물방울 ${cost}개`}</small>
+          {gardenPets.map(({ name, cost }, index) => !garden?.pets.includes(index) && (
+            <button key={name} type="button" disabled={pending || !garden || garden.balance < cost}
+              onClick={() => void act('shop', () => buyPet(index), `${name}, 내 펫이 됐어요. 위에서 이름을 지어 주세요.`)}>
+              <PetPicture pet={index} />
+              <strong>{name}</strong><small>물방울 {cost}개</small>
             </button>
-          })}
+          ))}
         </div>
       </section>
       {scene && <small>날씨 정보는 기상청 단기예보에서 제공해요.</small>}

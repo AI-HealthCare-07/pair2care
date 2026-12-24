@@ -52,7 +52,7 @@ class TestGardenSpending(TestCase):
             user = await login(phone, "spend-two@example.com")
             await login(other, "spend-other@example.com")
             laptop.headers.update(phone.headers)
-            fresh = {"balance": SIGNUP_DROPS, "water": 0, "stage": 0, "pets": [], "pet": None}
+            fresh = {"balance": SIGNUP_DROPS, "water": 0, "stage": 0, "pets": [], "pet": None, "pet_names": {}}
             assert (await phone.get(GARDEN)).json() == fresh
             assert not await Garden.filter(user_id=user.id).exists()  # 보기만 하면 만들지 않음
 
@@ -62,7 +62,7 @@ class TestGardenSpending(TestCase):
             assert (await send(laptop, pet_url(5))).json()["pets"] == [5]
             assert (await laptop.put(GARDEN, json={"pet": 5})).status_code == 200
 
-            seen = {"balance": 1, "water": 4, "stage": 1, "pets": [5], "pet": 5}
+            seen = {"balance": 1, "water": 4, "stage": 1, "pets": [5], "pet": 5, "pet_names": {}}
             assert (await phone.get(GARDEN)).json() == (await laptop.get(GARDEN)).json() == seen
             assert (await phone.get("/api/v1/drops")).json()["balance"] == 1
             assert (await other.get(GARDEN)).json() == fresh

@@ -51,17 +51,47 @@ class TestGardens(TestCase):
             pair = await make_pair(me, partner)
 
             empty = {
-                "items": [{"user_id": partner.id, "nickname": "민수", "stage": None, "pet": None, "fruit": NEW_FRUIT}]
+                "user_id": partner.id,
+                "nickname": "민수",
+                "stage": None,
+                "pet": None,
+                "pet_name": None,
+                "fruit": NEW_FRUIT,
             }
-            assert (await host.get(PARTNERS)).json() == empty
+            assert (await host.get(PARTNERS)).json() == {"items": [empty]}
 
             await grow(partner, 3, pet=9)
-            seen = {"items": [{"user_id": partner.id, "nickname": "민수", "stage": 3, "pet": 9, "fruit": NEW_FRUIT}]}
-            assert (await host.get(PARTNERS)).json() == seen
+            assert (await host.get(PARTNERS)).json() == {"items": [empty | {"stage": 3, "pet": 9}]}
             assert (await stranger.get(PARTNERS)).json() == {"items": []}
 
             await Pair.filter(id=pair.id).update(status=PairStatus.ENDED)
             assert (await host.get(PARTNERS)).json() == {"items": []}
+
+    async def test_pet_name_is_mine_to_change_and_partner_sees_only_the_placed_one(self) -> None:
+        async with new_client() as host, new_client() as guest:
+            me = await login(host, "pet-name-me@example.com")
+            partner = await login(guest, "pet-name-partner@example.com")
+            await make_pair(me, partner)
+            await grow(me, 1, pet=0)
+            await Garden.filter(user_id=me.id).update(pets=[0, 3])
+
+            async def name(pet: int, text: str) -> Any:
+                return await host.put(f"/api/v1/garden/pets/{pet}/name", json={"name": text})
+
+            async def seen_by_partner() -> str | None:
+                return (await guest.get(PARTNERS)).json()["items"][0]["pet_name"]
+
+            await name(3, "하늘이")
+            assert await seen_by_partner() is None  # 둔 펫(0)은 아직 이름이 없고, 안 둔 펫 이름은 안 보임
+            assert (await name(0, "  초코  ")).json()["pet_names"] == {"0": "초코", "3": "하늘이"}
+            assert await seen_by_partner() == "초코"
+            assert (await host.get("/api/v1/garden/me")).json()["pet_names"] == {"0": "초코", "3": "하늘이"}
+
+            assert (await name(0, " ")).json()["pet_names"] == {"3": "하늘이"}  # 비우면 원래 이름으로
+            assert (await name(0, "가" * 10)).status_code == 200
+            assert (await name(0, "가" * 11)).status_code == 422
+            not_owned = await name(1, "나비")
+            assert (not_owned.status_code, not_owned.json()["detail"]) == (409, "아직 사지 않은 펫이에요.")
 
     async def test_rejects_guests(self) -> None:
         async with new_client() as client:

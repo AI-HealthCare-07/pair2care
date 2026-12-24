@@ -12,6 +12,7 @@ class Garden(models.Model):
     stage = fields.SmallIntField()  # 0 새싹, 1 묘목, 2 작은 나무, 3 큰 나무, 4 열매. 서버가 water로 계산
     pets: list[int] | None = fields.JSONField(null=True)  # type: ignore[assignment]  # 산 펫 번호, 산 순서
     pet = fields.SmallIntField(null=True)  # 나무 옆에 둔 펫 번호 (0~9, 화면 gardenPets 순서). 없으면 null
+    pet_names: dict[str, str] | None = fields.JSONField(null=True)  # type: ignore[assignment]  # 펫 번호(글자) → 지은 이름, 안 지은 펫은 없음
     has_grown = fields.BooleanField(default=False)  # 한 번이라도 다 자랐는지. 열린 열매가 다시 안 닫히게
     created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)
