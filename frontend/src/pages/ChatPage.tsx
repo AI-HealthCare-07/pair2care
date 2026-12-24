@@ -1,6 +1,6 @@
 // frontend/src/pages/ChatPage.tsx
 // 챗봇 토닥 (S-xx 번호 미정, REQ-LLM-006, api.md 13장). 탭 화면 오른쪽 아래 버튼으로 들어옴
-//  - 들어오면 최근 30일 대화를 위에 보여 줌 (13-4). 이어 묻기에는 이 화면에서 나눈 최근 3턴만 보냄 (13-1)
+//  - 들어오면 최근 30일 대화를 위에 보여 줌 (13-4). 이어 묻기에는 오늘 나눈 최근 3턴을 보냄 (13-1)
 //  - 위기 표현은 109 카드, 나머지 멈춤 답은 받은 문장 그대로 (13-2 hold_reason)
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
@@ -14,7 +14,7 @@ import { MEDICAL_NOTICE_LINES } from '../components/common/medicalNoticeText'
 import TopBar from '../components/common/TopBar'
 import { useConfirm } from '../components/common/useConfirm'
 import { nextActions } from '../components/chat/nextActions'
-import { withDayLabels, withoutShown } from '../components/chat/pastChat'
+import { todayTurns, withDayLabels, withoutShown } from '../components/chat/pastChat'
 import { CHAT_WAIT_STEPS } from '../components/chat/waitSteps'
 import { hasPreviousEntry } from '../navigation/historyState'
 import { INDEX_NAME } from '../prediction/labels'
@@ -99,7 +99,7 @@ export default function ChatPage() {
     const current = new AbortController() // 끝날 때 ref가 아니라 이 요청의 신호를 봄 (#381 CodeRabbit)
     controller.current = current
     try {
-      const answer = await askQuestion(question, turns, current.signal)
+      const answer = await askQuestion(question, [...todayTurns(past, dateInSeoul()), ...turns], current.signal)
       setTurns((prev) => [...prev, { question, ...answer }])
     } catch (problem) {
       if (current.signal.aborted) return
@@ -294,7 +294,8 @@ interface PastChatProps {
 
 /** 지난 대화 (13-4) : 오래된 것부터, 날짜가 바뀌면 구분선. 들어올 때 한꺼번에 읽히지 않게 aria-live를 끔 */
 function PastChat({ turns, state, hasMore, onLoad }: PastChatProps) {
-  const labeled = withDayLabels(turns, dateInSeoul())
+  const today = dateInSeoul()
+  const labeled = withDayLabels(turns, today)
   return (
     <>
       {state === 'error' && (
@@ -319,13 +320,17 @@ function PastChat({ turns, state, hasMore, onLoad }: PastChatProps) {
               </BotRow>
             </div>
           ))}
-          {/* 지난 대화는 이어 묻기(history)에 안 들어가서, 어디부터 이어지는지 알려 줌 (12/22 지연) */}
-          <p className="chat-day">새 대화</p>
-          <p className="chat-note">
-            위 대화에 이어서 묻기는 아직 안 돼요.
-            <br />
-            “어제 나트륨 얼마나 먹었어?”처럼 풀어서 물어봐 주세요.
-          </p>
+          {/* 오늘 대화가 있으면 그대로 이어지고, 없으면 여기부터 새 대화라고 알려 줌 (12/24 지연) */}
+          {todayTurns(turns, today).length === 0 && (
+            <>
+              <p className="chat-day">새 대화</p>
+              <p className="chat-note">
+                오늘 나눈 대화만 이어서 물을 수 있어요.
+                <br />
+                “어제 나트륨 얼마나 먹었어?”처럼 풀어서 물어봐 주세요.
+              </p>
+            </>
+          )}
         </div>
       )}
     </>

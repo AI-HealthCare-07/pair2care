@@ -41,9 +41,9 @@ export async function askQuestion(question: string): Promise<ChatAnswer> {
 let PAST = [
   { day: -2, question: '이번 주 챌린지 몇 번 했어?', answer: '이번 주 "점심 먹고 10분 걷기"는 목표 3번 중 1번 채웠어요.' },
   { day: -2, question: '나트륨을 줄이려면?', answer: '나트륨 하루 기준치는 2,000mg예요 (식약처 1일 영양성분 기준치). 다음 식사에서 국물 음식이 있다면 국물을 조금 남겨 보는 건 어때요?\n출처 : 질병관리청 국가건강정보포털 고혈압' },
-  { day: -1, question: '요즘 내 혈압 괜찮아?', answer: '이번 주 혈압은 2번 재서 평균 130.5/85예요.' },
+  { day: -1, question: '나 얼마나 걸었어?', answer: '이번 주 걸음 수는 오늘까지 평균 9,446보예요.' },
   { day: -1, question: '오늘 나트륨 얼마나 먹었어?', answer: '기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.' },
-  { day: 0, question: '나 얼마나 걸었어?', answer: '이번 주 걸음 수는 오늘까지 평균 9,446보예요.' },
+  { day: 0, question: '요즘 내 혈압 괜찮아?', answer: '이번 주 혈압은 2번 재서 평균 130.5/85예요.\n혈압 기준도 알려 드릴까요?' },
 ]
 
 export async function getPastTurns(cursor: number | null): Promise<PastPage> {
