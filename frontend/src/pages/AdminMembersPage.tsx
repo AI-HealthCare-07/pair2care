@@ -81,7 +81,7 @@ export default function AdminMembersPage() {
 
   return (
     <div className="meal-screen admin-screen">
-      <TopBar title="백오피스" onBack={id ? close : () => navigate('/my')} />
+      <TopBar title="백오피스" onBack={id ? close : () => navigate('/home')} />
       <main className={`meal-page admin-page${id ? ' admin-page--detail' : ''}`}>
         <AdminTabs />
         <div className="admin-split">

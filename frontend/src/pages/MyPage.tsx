@@ -12,7 +12,6 @@ import { termsPath } from '../auth/termsRoute'
 import { TERMS_TEXT } from '../auth/termsText'
 import { useAuth } from '../auth/useAuth'
 import { useLogout } from '../auth/useLogout'
-import { ShieldIcon } from '../components/common/Icons'
 import AccountDeletionRequest from '../components/common/AccountDeletionRequest'
 import Button from '../components/common/Button'
 import HomeScreenGuide from '../components/common/HomeScreenGuide'
@@ -22,7 +21,7 @@ import { needsHomeScreenHere, needsSafariFirst } from '../notifications/homeScre
 import { disablePush, enablePush, isPushSupported, pushState } from '../notifications/push'
 import ReminderSetting from '../notifications/ReminderSetting'
 import { canInstall, promptInstall, subscribeInstall } from '../notifications/install'
-import { profileAnswers, profileSummary } from '../survey/profileSummary'
+import { breakSmoking, profileAnswers, profileSummary } from '../survey/profileSummary'
 import '../components/home/home.css'
 
 type PushNotice = 'guide' | 'unsupported' | 'denied' | 'enabled' | 'disabled' | 'error'
@@ -158,18 +157,12 @@ export default function MyPage() {
       <h1 id="my-title" className="ui-visually-hidden">
         마이
       </h1>
-      {me?.admin_role && (
-        // 관리자만 보임 (api.md 2-5 admin_role). 막는 건 서버(14장 403)라 입구만 숨김
-        <Link className="my-header__admin" to="/admin" aria-label="백오피스" title="백오피스">
-          <ShieldIcon size={30} />
-        </Link>
-      )}
       <section className="home-card" aria-labelledby="my-profile-title">
         <div className="my-profile__head">
           <h2 id="my-profile-title" className="home-section-title">
             내 건강 정보
           </h2>
-          {profile && <p className="home-muted">{answeredOn(profile.created_at)} 응답 기준</p>}
+          {profile && <p className="home-muted">마지막 설문 {answeredOn(profile.created_at)}</p>}
         </div>
         {!profile && !profileError && <p className="home-muted" role="status">설문 답을 불러오고 있어요.</p>}
         {profileError && (
@@ -204,7 +197,7 @@ export default function MyPage() {
               </div>
               <div>
                 <dt>흡연</dt>
-                <dd>{summary.smoking}</dd>
+                <dd>{breakSmoking(summary.smoking)}</dd>
               </div>
               <div>
                 <dt>음주</dt>
@@ -242,7 +235,7 @@ export default function MyPage() {
                       {group.rows.map((row) => (
                         <div key={row.name}>
                           <dt>{row.name}</dt>
-                          <dd>{row.value}</dd>
+                          <dd>{breakSmoking(row.value)}</dd>
                         </div>
                       ))}
                     </dl>
@@ -344,19 +337,26 @@ export default function MyPage() {
           계정
         </h2>
         {me && (
-          <p>
-            <strong>{me.nickname}</strong>
-            <br />
-            <span className="home-muted">{me.email}</span>
-          </p>
+          <dl className="my-profile__facts">
+            <div>
+              <dt>닉네임</dt>
+              <dd>{me.nickname}</dd>
+            </div>
+            <div>
+              <dt>이메일</dt>
+              <dd className="my-account__email">{me.email}</dd>
+            </div>
+          </dl>
         )}
-        <Link className="my-profile__edit" to="/my/password">
-          비밀번호 변경
-        </Link>
-        <Button variant="secondary" loading={loggingOut} onClick={() => void handleLogout()}>
-          {loggingOut ? '로그아웃하고 있어요' : '로그아웃'}
-        </Button>
-        <AccountDeletionRequest />
+        <div className="my-account__menu">
+          <Link className="my-account__row" to="/my/password">
+            비밀번호 변경
+          </Link>
+          <button type="button" className="my-account__row" disabled={loggingOut} aria-busy={loggingOut || undefined} onClick={() => void handleLogout()}>
+            {loggingOut ? '로그아웃하고 있어요' : '로그아웃'}
+          </button>
+          <AccountDeletionRequest />
+        </div>
       </section>
     </section>
   )

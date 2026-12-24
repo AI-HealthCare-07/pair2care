@@ -145,7 +145,7 @@ S-27 · REQ-USER-003
 ```json
 { "id": 3, "email": "minsu@example.com", "nickname": "민수", "gender": "MALE", "birthday": "1972-03-15", "has_health_profile": true, "region": "서울", "admin_role": null, "created_at": "2026-11-19T10:00:00+09:00" }
 ```
-- `admin_role` : 백오피스 역할 `SUPER_ADMIN`, `ADMIN`, `VIEWER`, 일반 회원은 `null` (14장, 12/17). 화면은 마이에 "백오피스" 링크를 보일지에만 씀. 막는 건 서버(14장 API의 403)
+- `admin_role` : 백오피스 역할 `SUPER_ADMIN`, `ADMIN`, `VIEWER`, 일반 회원은 `null` (14장, 12/17). 화면은 홈 오른쪽 위에 "백오피스" 링크를 보일지에만 씀 (12/24 마이에서 옮김). 막는 건 서버(14장 API의 403)
 **PATCH** `{ "nickname": "민수아빠" }` 또는 `{ "region": "경기" }`
 - 바꿀 수 있는 건 **`nickname`** (2~20자)과 **`region`** (날씨·미세먼지용 시·도, 11-7). `region`은 11-7의 17개 값 중 하나 또는 `null`(날씨 안 씀), 그 밖의 값은 422
 - `email`: 로그인 아이디라 바꾸지 않음 (1차)

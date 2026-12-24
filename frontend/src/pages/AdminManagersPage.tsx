@@ -82,7 +82,7 @@ export default function AdminManagersPage() {
 
   return (
     <div className="meal-screen admin-screen">
-      <TopBar title="백오피스" onBack={() => navigate('/my')} />
+      <TopBar title="백오피스" onBack={() => navigate('/home')} />
       <main className="meal-page admin-page">
         <AdminTabs />
         <div className="admin-managers__head">
