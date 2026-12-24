@@ -61,7 +61,7 @@ class TestCheckRecordsRewardMode(TestCase):
         assert await mode_of(me, challenge_id) == RewardMode.PAIR
 
     async def test_pair_with_invited_partner_is_solo(self) -> None:
-        """수락 전 초대만 걸어 둔 1:1은 혼자로 봄 (정할 것 38번 ②, 잠정)."""
+        """수락 전 초대만 걸어 둔 1:1은 혼자로 봄 (정할 것 38번 ②)."""
         me = await make_user("mode-pair-invited@example.com")
         partner = await make_user("mode-pair-invited-partner@example.com")
         pair = await make_pair(me, partner)
