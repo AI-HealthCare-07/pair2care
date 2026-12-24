@@ -3,6 +3,7 @@
 //  - 받은 응원, 고를 말 3개, 직접 쓰기(50자). 챌린지마다 하루 1번이라 보내면 버튼 대신 보낸 말을 보임
 //  - 위기 표현이면 서버가 보내지 않고 상담 안내를 줌 (REQ-NFR-015)
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useLocation } from 'react-router-dom'
 import { CHEER_MAX, readCheers, sendCheer, type Cheers, type CheerResult } from '../../api/pairToday'
 import Button from '../common/Button'
 import Chip from '../common/Chip'
@@ -103,6 +104,7 @@ export function CheerProblem({ result }: { result: CheerProblemResult }) {
 /** 챌린지 상세의 응원 카드. 따로 불러오고, 못 불러오거나 보여 줄 것이 없으면 카드를 뺌. 날짜나 챌린지가 바뀌면 key로 새로 시작 */
 export function ChallengeCheers({ challengeId, nickname, refreshKey }: { challengeId: number; nickname: string | null; refreshKey: number }) {
   const [cheers, setCheers] = useState<Cheers | null>(null)
+  const location = useLocation() // 이 화면을 보던 중에 응원 푸시를 눌러도 새 응원을 다시 부름
   useEffect(() => {
     let controller = new AbortController()
     const load = () => {
@@ -126,11 +128,11 @@ export function ChallengeCheers({ challengeId, nickname, refreshKey }: { challen
       controller.abort()
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [challengeId, refreshKey])
+  }, [challengeId, refreshKey, location])
 
   if (!cheers || (cheers.cheer_options.length === 0 && cheers.sent_cheer === null && cheers.received_cheer === null)) return null
   return (
-    <section className="challenge-detail__card" aria-labelledby="cheer-title">
+    <section id="cheer" className="challenge-detail__card" aria-labelledby="cheer-title">
       <h2 id="cheer-title" className="challenge-section__title">
         짝꿍 응원
       </h2>

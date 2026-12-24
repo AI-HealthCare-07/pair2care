@@ -60,6 +60,7 @@
 }
 
 /* 짝꿍 응원 (8-12). 홈 짝꿍 카드와 챌린지 상세 */
+#cheer { scroll-margin-top: 72px; } /* 응원 푸시로 내려올 때 위 고정 바에 가리지 않게 */
 .pair-cheer { display: grid; gap: 12px; }
 .pair-cheer p { margin: 0; word-break: keep-all; overflow-wrap: anywhere; }
 .pair-cheer__title { font-size: 16px; font-weight: 700; }

@@ -77,7 +77,9 @@ async def notify_cheer(partner_id: int, nickname: str, challenge_id: int, messag
         settings = await NotificationSettingRepository().list_for_user(partner_id)
         if any(row.noti_type == NotificationType.PARTNER_ACTIVITY and not row.is_enabled for row in settings):
             return
+        # 상세가 길어서 응원 카드(#cheer, 프론트 CheerBox.tsx)로 바로 내려가게 함
+        url = f"{challenge_url(challenge_id)}#cheer"
         body = message if message in PRESETS else "눌러서 확인해 보세요."
-        await send_push(partner_id, f"{nickname}님이 응원을 보냈어요", body, challenge_url(challenge_id))
+        await send_push(partner_id, f"{nickname}님이 응원을 보냈어요", body, url)
     except Exception:
         logger.exception("cheer notification failed challenge_id=%s", challenge_id)
