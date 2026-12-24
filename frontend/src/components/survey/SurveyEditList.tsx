@@ -63,7 +63,7 @@ export default function SurveyEditList({ def, answers, gender, openField, isChan
                     </strong>
                   </button>
                   {isOpen && (
-                    <div className="survey-edit__panel">
+                    <div className="survey-edit__panel" inert={submitting}>{/* 저장 중에 바꾼 답은 이미 보낸 요청에 안 들어감 */}
                       <p id={`survey-edit-title-${field}`} className="survey-edit__question">{title}</p>
                       {question.help && <p className="survey-help">{question.help}</p>}
                       {question.type === 'NUMBER' ? (

@@ -159,7 +159,7 @@ function SurveyFlow({ gender, kind, initialDef, initialAnswers, intro }: SurveyF
 
   if (kind === 'EDIT') {
     return (
-      <Shell title={TITLES[kind]} onBack={exitPath ? () => navigate(exitPath, { replace: true }) : undefined}>
+      <Shell title={TITLES[kind]} onBack={() => { if (exitPath && !submitting) navigate(exitPath, { replace: true }) }}>{/* 저장 중에 나가면 저장이 끝난 뒤 관리 지수로 끌려감 */}
         {notice && (
           <p className="survey-notice" role="status">
             {notice}
@@ -174,7 +174,10 @@ function SurveyFlow({ gender, kind, initialDef, initialAnswers, intro }: SurveyF
           submitting={submitting}
           error={serverError?.message}
           onOpen={setCurrentField}
-          onChange={setAnswer}
+          onChange={(field, value) => {
+            window.clearTimeout(advanceTimer.current) // 누른 직후 방향키로 바꾸면 숨겨진 문항이 열리지 않게
+            setAnswer(field, value)
+          }}
           onPick={pickInList}
           onSave={() => void submit(def, answers)}
         />
