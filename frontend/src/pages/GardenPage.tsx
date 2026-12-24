@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { preload } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { hasServerDetail } from '../api/client'
@@ -21,11 +22,20 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
   const loadedWalk = useGardenWalk(refresh)
   const { gardens: partnerGardens, hasFailed: hasPartnerFailed, reload: reloadPartners, showFruit } = usePartnerGardens()
   const [pending, setPending] = useState(false)
+  const [watering, setWatering] = useState(false) // 토닥이가 물 주는 중
   const [message, setMessage] = useState<{ place: 'tree' | 'shop'; text: string } | null>(null)
   const [region, setRegion] = useState<GardenRegion | ''>(() => gardenRegions.find((item) => item === defaultRegion) ?? '')
   const [weather, setWeather] = useState<{ region: GardenRegion; scene: GardenWeatherScene | null } | null>(null)
   const currentWeather = weather?.region === region ? weather : null
   const scene = currentWeather?.scene ?? null
+
+  preload('/garden/todak-water.webp', { as: 'image' }) // 처음 물 줄 때 물방울만 먼저 보이지 않게
+
+  useEffect(() => {
+    if (!watering) return
+    const timer = window.setTimeout(() => setWatering(false), 3400) // gardenTree.css의 todak-arrive와 같은 시간
+    return () => window.clearTimeout(timer)
+  }, [watering])
 
   useEffect(() => {
     if (!region) return
@@ -58,6 +68,7 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
     try {
       const next = await send()
       showGarden(next)
+      if (place === 'tree') setWatering(true)
       if (next.stage !== garden?.stage) reloadPartners() // 다 자라면 비밀 열매가 열림
       setMessage({ place, text: success })
     } catch (problem) {
@@ -92,7 +103,7 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
       <div className="garden-grid">
         <section className="garden-card" aria-labelledby="garden-mine">
           <h2 id="garden-mine">내 나무</h2>
-          {garden && <GardenTree stage={garden.stage} pet={garden.pet ?? undefined} scene={scene} />}
+          {garden && <GardenTree stage={garden.stage} pet={garden.pet ?? undefined} scene={scene} watering={watering} />}
           <div className="garden-card-body">
             {!garden && (hasGardenFailed ? <>
               <p role="alert">내 정원을 불러오지 못했어요.</p>
@@ -108,10 +119,10 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
                 {challenge.checked_today ? '오늘 걷기 완료' : '오늘 걷기 체크'}
               </button>}
               {loadedWalk === null && <Link className="garden-start" to="/challenges/new">챌린지 만들기</Link>}
-              <button type="button" disabled={pending || !garden || garden.balance < 1 || garden.stage === gardenStages.length - 1}
-                onClick={() => void act('tree', waterTree, '나무에 물을 줬어요.')}>물 주기 (1개)</button>
+              <button type="button" disabled={pending || watering || !garden || garden.balance < 1 || garden.stage === gardenStages.length - 1}
+                onClick={() => void act('tree', waterTree, '토닥이가 나무에 물을 줬어요.')}>물 주기 (1개)</button>
             </div>
-            <p className="garden-status" role="status">{message?.place === 'tree' && message.text}</p>
+            <p className="garden-status" role="status">{watering ? '토닥이가 물을 주고 있어요.' : message?.place === 'tree' && message.text}</p>
             <small>{gardenStages.map(({ name }) => name).join(' → ')}</small>
           </div>
         </section>
