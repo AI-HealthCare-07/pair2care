@@ -36,7 +36,7 @@ export default function HomeGardenCard({ userId, refreshKey }: { userId: number;
           {walk === 'loading' ? '걷기 기록을 불러오고 있어요.'
             : walk === 'error' ? '걷기 기록을 불러오지 못했어요.'
             : walk ? <>이번 주 걷기 <strong>{walk.this_week.checked} / {walk.this_week.target}회</strong></>
-            : '걷기 챌린지로 물방울을 모아요.'}
+            : '챌린지를 실천하고 물방울을 모아요.'}
         </p>
         <Link className="home-garden__link" to="/garden">정원 열기</Link>
       </div>

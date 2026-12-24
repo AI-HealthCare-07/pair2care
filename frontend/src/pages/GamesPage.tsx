@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, KeyboardEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { NavigateFunction } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
@@ -11,7 +11,7 @@ import SudokuGame from '../components/games/SudokuGame'
 import { maxGameLevel, maxPictureMisses, maxSudokuMistakes, maxTriesPerPair } from '../components/games/GameRound'
 import { dailyHearts, usePreviewRewards } from '../components/games/previewRewards'
 import './games.css'
-import { DropIcon, LifeIcon, SparkIcon, TrophyIcon } from '../components/common/UiIcons'
+import { BulbIcon, DropIcon, LifeIcon, RetryIcon, SkipIcon, SparkIcon, TrophyIcon } from '../components/common/UiIcons'
 
 const games = [
   { id: 'cats', title: '고양이 찾기', rule: '고양이들이 숨기 전에 위치를 기억하고 다시 찾아요.', failRule: '채점해서 틀리면', Board: CatMemoryGame },
@@ -59,24 +59,49 @@ function GameThumbnail({ game }: { game: GameId }) {
   return <span className="game-thumb" data-game={game} aria-hidden="true">{artwork[game]}</span>
 }
 
-function Hearts({ left }: { left: number }) {
+function Hearts({ left, size = 18 }: { left: number; size?: number }) {
   return (
     <span className="games-hearts" role="img" aria-label={`하트 ${left}개`}>
-      {Array.from({ length: dailyHearts }, (_, index) => <span key={index} data-full={index < left}><LifeIcon size={18} /></span>)}
+      {Array.from({ length: dailyHearts }, (_, index) => <span key={index} data-full={index < left}><LifeIcon size={size} /></span>)}
+    </span>
+  )
+}
+
+/** 줄어드는 하트나 물방울. 아이콘은 화면 낭독기가 안 읽어서 글자로도 넣음 */
+function Cost({ kind, amount }: { kind: 'heart' | 'drop'; amount: number }) {
+  return (
+    <span className="games-cost" data-kind={kind}>
+      <span className="ui-visually-hidden">{kind === 'heart' ? '하트' : '물방울'}</span>
+      {kind === 'heart' ? <LifeIcon size={16} /> : <DropIcon size={16} />} {amount}개
     </span>
   )
 }
 
 function HeartRules({ failRule }: { failRule?: string }) {
+  const heartLoss = <><Cost kind="heart" amount={1} /> 줄어요</>
+  const rules = [
+    { when: '성공하거나, 누르기 전에 나가기', effect: '하트 그대로' },
+    { when: failRule ?? '게임마다 정해진 만큼 틀리면', effect: heartLoss },
+    { when: '정답 보기, 다시 하기, 하다가 나가기', effect: heartLoss },
+    { when: '다 쓴 하트 1개 채우기', effect: <><Cost kind="drop" amount={1} /> 써요</> },
+    { when: '다음 레벨로 건너뛰기', effect: <><Cost kind="drop" amount={levelSkipCost} /> 써요</> },
+  ]
   return (
-    <ul className="games-rules">
-      <li>하트는 매일 밤 12시에 {dailyHearts}개로 채워지고, 네 게임이 같이 써요.</li>
-      <li>성공하면 하트가 줄지 않고 다음 레벨로 가요.</li>
-      <li>{failRule ?? '게임마다 정해진 만큼 틀리면'} 하트가 1개 줄어요.</li>
-      <li>정답 보기, 다시 하기를 누르거나 하다가 나가도 1개 줄어요.</li>
-      <li>하트를 다 쓰면 물방울 1개로 하트 1개를 채울 수 있어요.</li>
-      <li>물방울 {levelSkipCost}개로 다음 레벨로 건너뛸 수 있어요. 하트는 줄지 않아요.</li>
-    </ul>
+    <div className="games-rules">
+      <p>하트는 네 게임이 같이 쓰고, 매일 밤 12시에 {dailyHearts}개로 채워져요.</p>
+      <ul>
+        {rules.map(({ when, effect }) => <li key={when}><span>{when}</span><strong>{effect}</strong></li>)}
+      </ul>
+    </div>
+  )
+}
+
+function RulesFold({ failRule }: { failRule?: string }) {
+  return (
+    <details className="games-fold">
+      <summary>하트 규칙 <span aria-hidden="true">›</span></summary>
+      <HeartRules failRule={failRule} />
+    </details>
   )
 }
 
@@ -95,21 +120,22 @@ export default function GamesPage() {
       <TopBar title="미니게임" onBack={() => goBack(navigate, hasHistory, '/home')} />
       <div className="games-content">
         {gameId && <p role="status">게임을 찾을 수 없어요. 아래에서 선택해 주세요.</p>}
-        <section className="games-rewards" aria-labelledby="games-rewards-title">
+        <section className="games-rewards" aria-label="오늘 하트와 내 물방울">
           <div className="games-wallet">
-            <h2 id="games-rewards-title">내 물방울</h2>
-            <strong><DropIcon size={18} className="ui-icon--inline" /> {rewards.balance}개</strong>
+            <div>
+              <h2>오늘 하트</h2>
+              <Hearts left={rewards.hearts} size={28} />
+            </div>
+            <div>
+              <h2>내 물방울</h2>
+              <strong><DropIcon size={28} /> {rewards.balance}개</strong>
+            </div>
           </div>
-          <div className="games-wallet">
-            <h2>오늘 하트</h2>
-            <Hearts left={rewards.hearts} />
+          <div className="games-earn">
+            <p>챌린지를 실천하면 물방울을 받아요.</p>
+            <Link to="/garden">정원 열기 <span aria-hidden="true">›</span></Link>
           </div>
-          <details>
-            <summary>하트 규칙 보기</summary>
-            <HeartRules />
-          </details>
-          <p>물방울은 걷기 챌린지를 체크하면 받아요.</p>
-          <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/garden">정원 열기</Link>
+          <RulesFold />
         </section>
         <ul className="games-list">
           {games.map(({ id, title, rule }) => (
@@ -131,19 +157,20 @@ function GameScreen({ game, rewards }: { game: (typeof games)[number]; rewards: 
   const navigate = useNavigate()
   const hasHistory = useHasHistory()
   const [round, setRound] = useState(0)
-  const [outcome, setOutcome] = useState<'playing' | 'success' | 'fail' | null>(null)   // null이면 아직 시작 전
-  const [level, setLevel] = useState(1)
+  const [outcome, setOutcome] = useState<'playing' | 'success' | 'fail' | null>(() => rewards.hearts > 0 ? 'playing' : null)   // null이면 하트가 없어 못 하는 중
+  const [level, setLevel] = useState(() => rewards.gameLevel(game.id))
+  const [charged, setCharged] = useState(false)   // 이번 판에 하트를 뺐는지
   const [showResult, setShowResult] = useState(false)
   const [revealed, setRevealed] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const isPending = useRef(false)
+  const heart = useRef<Promise<boolean> | null>(null)   // 이번 판에 뺀 하트. null이면 아직 판을 안 누름
   const isMounted = useRef(false)
   const [pending, setPending] = useState(false)
   const { Board, id, title, rule, failRule } = game
   const { balance } = rewards
-  const savedLevel = rewards.gameLevel(id)
   // 하는 동안에는 미리 뺀 하트를 아직 가진 것으로 보여 줌
-  const shownHearts = Math.min(rewards.hearts + (outcome === 'playing' ? 1 : 0), dailyHearts)
+  const shownHearts = Math.min(rewards.hearts + (outcome !== 'fail' && charged ? 1 : 0), dailyHearts)
 
   useEffect(() => {
     isMounted.current = true
@@ -155,16 +182,35 @@ function GameScreen({ game, rewards }: { game: (typeof games)[number]; rewards: 
     if (showResult && layer && !layer.open) layer.showModal()
   }, [showResult])
 
+  /** 판을 처음 누를 때 하트 1개를 뺌. 들어왔다가 그냥 나가면 줄지 않게 */
+  function charge() {
+    if (outcome !== 'playing' || heart.current) return
+    const taking = rewards.takeHeart()
+    heart.current = taking
+    void taking.then((taken) => {
+      if (heart.current !== taking) return
+      setCharged(taken)
+      if (taken) return
+      heart.current = null
+      setOutcome(null)   // 다른 탭에서 하트를 다 쓴 경우
+    })
+  }
+
   function finish(completed: boolean) {
     if (outcome !== 'playing' || isPending.current) return
     setOutcome(completed ? 'success' : 'fail')
     if (!completed) return
-    void rewards.returnHeart()
+    const taking = heart.current
+    void taking?.then(async (taken) => {
+      if (taken) await rewards.returnHeart()
+      if (heart.current === taking) setCharged(false)
+    })
     void rewards.saveGameLevel(id, Math.min(level + 1, maxGameLevel))   // 성공하고 여기서 나가도 다음 레벨부터 이어 함
     setShowResult(true)
   }
 
   function reveal() {
+    charge()
     setRevealed(true)
     if (outcome === 'playing') setOutcome('fail')
   }
@@ -191,14 +237,20 @@ function GameScreen({ game, rewards }: { game: (typeof games)[number]; rewards: 
     setRound((previous) => previous + 1)
   }
 
-  const play = (nextLevel: number) => void pay(() => rewards.takeHeart(() => isMounted.current), () => startRound(nextLevel))
+  /** 새 판. 하트는 판을 누를 때 새로 뺌 */
+  function play(nextLevel: number) {
+    heart.current = null
+    setCharged(false)
+    startRound(nextLevel)
+  }
+  // 건너뛰면 이번 판에 뺀 하트를 다음 판에서 이어 씀
   const skip = () => void pay(() => rewards.spendDrop(levelSkipCost, () => isMounted.current), () => startRound(level + 1))
 
   const refill = (
     <div className="games-choices">
       <p role="status">오늘 하트를 다 썼어요. 밤 12시에 {dailyHearts}개로 채워져요.</p>
       <button className="ui-btn ui-btn--primary ui-btn--full" type="button" disabled={pending || balance < 1}
-        onClick={() => void pay(rewards.refillHeart)}>하트 1개 채우기 (물방울 1개)</button>
+        onClick={() => void pay(rewards.refillHeart, () => play(level))}>하트 1개 채우기 (물방울 1개)</button>
       {balance < 1 && <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/garden">물방울 받으러 가기</Link>}
     </div>
   )
@@ -208,33 +260,30 @@ function GameScreen({ game, rewards }: { game: (typeof games)[number]; rewards: 
       <TopBar title={title} onBack={() => goBack(navigate, hasHistory, '/games')} />
       <div className="games-content">
         <div className="games-bar">
-          {outcome && <strong>레벨 {level}</strong>}
-          <Hearts left={shownHearts} />
-          <span aria-label={`남은 물방울 ${balance}개`}><DropIcon size={18} className="ui-icon--inline" /> {balance}개</span>
+          <div><span>레벨</span><strong>{level}</strong></div>
+          <div><span>오늘 하트</span><Hearts left={shownHearts} size={22} /></div>
+          <div><span>내 물방울</span><strong><DropIcon size={22} /> {balance}개</strong></div>
         </div>
-        {!outcome ? <>
-          <p>{rule}</p>
-          {rewards.hearts === 0 ? refill : (
-            <div className="games-choices">
-              <button className="ui-btn ui-btn--primary ui-btn--full" type="button" disabled={pending}
-                onClick={() => play(savedLevel)}>{savedLevel > 1 ? `레벨 ${savedLevel}부터 이어 하기` : '게임 시작'}</button>
-              {savedLevel > 1 && (
-                <button className="ui-btn ui-btn--secondary ui-btn--full" type="button" disabled={pending}
-                  onClick={() => play(1)}>레벨 1부터 하기</button>
-              )}
-            </div>
-          )}
-          <h2 className="games-rules-title">하트 규칙</h2>
-          <HeartRules failRule={failRule} />
-        </> : <>
-          {outcome === 'playing' && <p className="games-note">{failRule} 하트가 1개 줄어요.</p>}
-          <div inert={pending}><Board key={round} round={round} level={level} revealed={revealed} onFinish={finish} /></div>
+        <p className="games-note">{rule} {failRule} 하트가 1개 줄어요.</p>
+        {!outcome ? (rewards.hearts === 0 ? refill : (
+          <button className="ui-btn ui-btn--primary ui-btn--full" type="button" onClick={() => play(level)}>게임 시작</button>
+        )) : <>
+          <div inert={pending} onClickCapture={charge}
+            onKeyDownCapture={(event: KeyboardEvent) => { if (/^[1-4]$/.test(event.key)) charge() }}>
+            <Board key={round} round={round} level={level} revealed={revealed} onFinish={finish} />
+          </div>
           {outcome === 'playing' && (
             <div className="games-tools">
-              <button type="button" disabled={pending} onClick={reveal}>정답 보기<small>하트 1개 줄어요</small></button>
-              <button type="button" disabled={pending || rewards.hearts === 0} onClick={() => play(level)}>다시 하기<small>하트 1개 줄어요</small></button>
+              <button type="button" disabled={pending} onClick={reveal}>
+                <BulbIcon size={24} /><span>정답 보기</span><Cost kind="heart" amount={1} />
+              </button>
+              <button type="button" disabled={pending || !charged || rewards.hearts === 0} onClick={() => play(level)}>
+                <RetryIcon size={24} /><span>다시 하기</span><Cost kind="heart" amount={1} />
+              </button>
               {level < maxGameLevel && (
-                <button type="button" disabled={pending || balance < levelSkipCost} onClick={skip}>건너뛰기<small>물방울 {levelSkipCost}개 써요</small></button>
+                <button type="button" disabled={pending || balance < levelSkipCost} onClick={skip}>
+                  <SkipIcon size={24} /><span>건너뛰기</span><Cost kind="drop" amount={levelSkipCost} />
+                </button>
               )}
             </div>
           )}
@@ -250,6 +299,9 @@ function GameScreen({ game, rewards }: { game: (typeof games)[number]; rewards: 
           {outcome === 'success' && (
             <button className="ui-btn ui-btn--primary ui-btn--full" type="button"
               onClick={() => setShowResult(true)}>성공 결과 보기</button>
+          )}
+          {level > 1 && (outcome === 'fail' ? rewards.hearts > 0 : outcome === 'playing' && !charged) && (
+            <button className="games-restart" type="button" disabled={pending} onClick={() => play(1)}>레벨 1부터 하기</button>
           )}
           {showResult && (
             <dialog className="games-success-dialog" ref={dialog} aria-labelledby="games-success-title"
@@ -277,6 +329,7 @@ function GameScreen({ game, rewards }: { game: (typeof games)[number]; rewards: 
             </dialog>
           )}
         </>}
+        <RulesFold failRule={failRule} />
       </div>
     </div>
   )

@@ -64,20 +64,40 @@
 .games-cats button[data-result="wrong"] { background: #f8e2df; border-color: #cf8e84; color: #a63838; }
 .games-cats button[data-result="missed"] { border: 2px dashed #aa7845; background: #fff2ca; }
 .games-cat-check { position: absolute; right: 3px; top: 1px; font-size: 13px; font-weight: 800; color: #225b3d; }
-.games-content .games-cat-action { margin: 0 8px 8px 0; padding: 0 16px; background: var(--color-primary); color: white; }
+.games-content .games-cat-action { width: 100%; margin: 0 0 12px; font-weight: 600; background: var(--color-primary); color: white; }
 
-.games-bar { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; color: var(--color-primary); font-weight: 700; }
-.games-bar > :last-child { margin-left: auto; }
+.games-bar { display: grid; grid-template-columns: auto 1fr 1fr; margin-bottom: 12px; padding: 12px 0; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-surface); }
+.games-bar > div { padding: 0 16px; }
+.games-bar > div + div { border-left: 1px solid var(--color-line); }
+.games-bar > div > span:first-child:not(.games-hearts) { display: block; margin-bottom: 4px; font-size: 13px; color: var(--color-muted); }
+.games-bar strong { display: flex; align-items: center; gap: 4px; font-size: 18px; line-height: 24px; color: var(--color-primary); }
+.games-bar .games-hearts { display: flex; height: 24px; align-items: center; }
 .games-hearts { display: inline-flex; gap: 3px; color: #d9365b; }
 .games-hearts > span { display: inline-flex; opacity: .35; }
 .games-hearts > [data-full="true"] { opacity: 1; }
 .games-hearts > [data-full="true"] svg { fill: currentColor; }
-.games-content .games-note { margin-bottom: 8px; font-size: 14px; }
+.games-content .games-note { margin-bottom: 12px; font-size: 14px; word-break: keep-all; }
 .games-tools { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
-.games-tools small { display: block; color: var(--color-muted); }
-.games-rules-title { margin: 24px 0 8px; font-size: 17px; }
-.games-rules { margin: 0 0 16px; padding-left: 20px; color: var(--color-muted); line-height: 1.6; word-break: keep-all; }
-.games-rewards summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; color: var(--color-primary); }
+.games-content .games-tools button {
+  display: grid; justify-items: center; gap: 4px; padding: 12px 4px 10px; border-radius: 14px;
+  font-size: 14px; font-weight: 600; transition: background-color .15s, border-color .15s;
+}
+.games-tools button > svg { color: var(--color-primary); }
+.games-content .games-tools button:not(:disabled):hover { border-color: var(--color-primary); }
+.games-content .games-tools button:not(:disabled):active { background: #edf2ff; }
+.games-cost { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; font-weight: 600; color: var(--color-primary); }
+.games-cost[data-kind="heart"] { color: #c22b4f; }
+.games-cost[data-kind="heart"] svg { fill: currentColor; }
+.games-content .games-restart { display: block; margin: 8px auto 0; padding: 0 12px; border-color: transparent; background: transparent; color: var(--color-primary); font-size: 14px; font-weight: 600; }
+.games-content .games-rules p { margin: 0 0 4px; font-size: 14px; word-break: keep-all; }
+.games-rules ul { margin: 0; padding: 0; list-style: none; }
+.games-rules li {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  padding: 10px 0; font-size: 14px; line-height: 1.45; word-break: keep-all;
+}
+.games-rules li + li { border-top: 1px solid var(--color-line); }
+.games-rules strong { display: inline-flex; align-items: center; gap: 4px; flex: none; font-weight: 600; color: var(--color-muted); }
+.games-rules .games-cost { font-size: inherit; }
 .games-content > .ui-btn { margin-top: 12px; } /* 게임 판 아래 주요 버튼 */
 .games-success-dialog {
   width: min(340px, calc(100% - 36px)); max-width: none; box-sizing: border-box;
@@ -314,10 +334,26 @@
 }
 
 .games-rewards {
-  padding: 13px; margin-bottom: 14px; border: 1px solid #d6dffc; border-radius: 14px;
-  background: #edf2ff;
+  margin-bottom: 14px; border: 1px solid var(--color-line); border-radius: 14px;
+  background: var(--color-surface);
 }
-.games-wallet { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.games-wallet h2 { font-size: 16px; margin: 0; }
-.games-wallet strong { color: var(--color-primary); }
-.games-rewards > p { margin: 5px 0 10px; font-size: 13px; }
+.games-wallet { display: grid; grid-template-columns: 1fr 1fr; padding: 16px 0; }
+.games-wallet > div { padding: 0 16px; }
+.games-wallet > div + div { border-left: 1px solid var(--color-line); }
+.games-wallet h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--color-muted); }
+.games-wallet strong { display: flex; align-items: center; gap: 6px; font-size: 22px; line-height: 28px; color: var(--color-primary); }
+.games-wallet .games-hearts { display: flex; gap: 6px; }
+.games-earn { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 0 16px; border-top: 1px solid var(--color-line); }
+.games-content .games-earn p { margin: 8px 0; line-height: 1.45; font-size: 14px; word-break: keep-all; }
+.games-earn a { display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: 44px; font-size: 14px; font-weight: 600; color: var(--color-primary); text-decoration: none; }
+.games-fold { padding: 0 16px; border-top: 1px solid var(--color-line); }
+.games-fold summary {
+  display: flex; justify-content: space-between; align-items: center; min-height: 44px;
+  font-size: 14px; font-weight: 600; cursor: pointer; list-style: none;
+}
+.games-fold summary::-webkit-details-marker { display: none; }
+.games-fold summary > span { font-size: 18px; color: var(--color-muted); transform: rotate(90deg); }
+.games-fold[open] summary > span { transform: rotate(-90deg); }
+.games-fold summary:focus-visible { outline: 3px solid var(--color-primary); outline-offset: -3px; border-radius: 14px; }
+.games-fold .games-rules { padding-bottom: 6px; }
+.games-content > .games-fold { margin-top: 16px; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-surface); }
