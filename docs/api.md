@@ -2572,7 +2572,8 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 ```
 - 버전, 에러 내용, 호스트 이름은 넣지 않음 (멘토링 : 서버 정보를 밖에 보이지 않게). 무엇이 왜 안 됐는지는 서버 로그에 종류만 남김
 - AI 워커는 보지 않음 (워커가 멈춰도 API는 됨. 워커 상태는 작업 상태 표와 로그로 봄, 아래 "나중에")
-- 나중에 (이번 범위 밖, 배포 담당과 정함) : Docker `healthcheck`와 장애 알림이 이 주소를 보게 하기
+- Docker `healthcheck` : fastapi 컨테이너가 30초마다 이 주소를 부르고 3번 연달아 실패하면 `unhealthy` (12/23 #613, `docker-compose.yml`, `infra/docker/docker-compose.prod.yml`, operations.md 5장). unhealthy여도 다시 켜지지 않음
+- 나중에 (이번 범위 밖) : 장애 알림. 서버 밖(GitHub Actions)에서 이 주소를 불러 디스코드로 알리기로 정함 (12/23 배포 담당과)
 
 ---
 
