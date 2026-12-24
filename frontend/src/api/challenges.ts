@@ -38,7 +38,7 @@ export interface ChallengeTemplate {
   default_times_per_week: number
 }
 
-/** 8-7 만들기 요청. 짝꿍 1명과 하면 PAIR + 그 짝꿍 user_id (1:N GROUP은 아직 안 씀) */
+/** 8-7 만들기 요청. 짝꿍 1명과 하면 PAIR, 2~3명과 하면 GROUP */
 export interface ChallengeCreateBody {
   challenge_template_id: number | null
   title?: string

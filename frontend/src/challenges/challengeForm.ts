@@ -5,6 +5,9 @@ import type { Challenge, ChallengeCreateBody, ChallengeTemplate, PastChallenge }
 export const MIN_TIMES_PER_WEEK = 1
 export const MAX_TIMES_PER_WEEK = 7
 export const MAX_TITLE_LENGTH = 100
+/** 나 포함 4명까지 (8-7 GROUP) */
+export const MAX_PARTNERS = 3
+export const TOO_MANY_PARTNERS = `짝꿍은 ${MAX_PARTNERS}명까지 함께할 수 있어요.`
 
 export interface ChallengeForm {
   templateId: number | null
@@ -17,15 +20,21 @@ export interface ChallengeForm {
   startsOn: string
   /** '' = 기한 없음 */
   endsOn: string
-  /** 누구와 할지. 없으면 혼자 (SOLO) */
-  mode?: 'SOLO' | 'PAIR'
-  /** PAIR일 때 함께할 짝꿍 (8-5 partner.user_id) */
-  partnerUserId?: number | null
+  /** 함께할 짝꿍들 (8-5 partner.user_id). 없으면 혼자(SOLO), 1명이면 PAIR, 2~3명이면 GROUP */
+  partnerUserIds?: number[]
   /** 물 마시기 습관일 때만 : 하루 잔 수. 혼자 할 때 이름에만 넣고, 짝꿍과 하면 보내지 않음 (잔 수로 몸무게를 짐작할 수 있음) */
   waterCups?: number | null
 }
 
 export type ChallengeFormErrors = Partial<Record<'template' | 'title' | 'startsOn' | 'endsOn' | 'partner', string>>
+
+const partnerIdsOf = (form: ChallengeForm) => form.partnerUserIds ?? []
+
+/** 누르면 고르고 다시 누르면 풀림. 이미 3명이면 더 고르지 않고 그대로 (같은 배열) */
+export function togglePartner(ids: number[], userId: number): number[] {
+  if (ids.includes(userId)) return ids.filter((id) => id !== userId)
+  return ids.length >= MAX_PARTNERS ? ids : [...ids, userId]
+}
 
 export function clampTimesPerWeek(value: number): number {
   return Math.min(MAX_TIMES_PER_WEEK, Math.max(MIN_TIMES_PER_WEEK, Math.round(value)))
@@ -39,23 +48,23 @@ export function formErrors(form: ChallengeForm, today: string): ChallengeFormErr
   if (form.title.trim().length > MAX_TITLE_LENGTH) errors.title = `제목은 ${MAX_TITLE_LENGTH}자까지 쓸 수 있어요.`
   if (!form.startsOn || form.startsOn < today) errors.startsOn = '시작 날짜는 오늘 이후로 선택해 주세요.' // 서버(8-7) 문구와 같게 (#258 현지 리뷰)
   if (form.endsOn && form.startsOn && form.endsOn < form.startsOn) errors.endsOn = '종료 날짜는 시작 날짜보다 빠를 수 없어요.'
-  if (form.mode === 'PAIR' && form.partnerUserId == null) errors.partner = '함께할 짝꿍을 골라 주세요.'
   return errors
 }
 
 /** 이름을 비웠을 때 쓰는 이름. 물 마시기는 혼자면 "물 9잔 마시기", 짝꿍과 함께면 잔 수 없이 "물 마시기" */
 export function defaultTitle(form: ChallengeForm): string {
   if (form.waterCups == null) return form.templateTitle
-  return form.mode === 'PAIR' ? '물 마시기' : `물 ${form.waterCups}잔 마시기`
+  return partnerIdsOf(form).length > 0 ? '물 마시기' : `물 ${form.waterCups}잔 마시기`
 }
 
 /** 이름에 넣을 잔 수를 아직 모름 : 권하는 잔 수를 불러오는 중(undefined)이고, 직접 고르지도 이름을 쓰지도 않았고, 혼자일 때 */
 export function isWaitingForCups(form: ChallengeForm, chosen: number | null, recommended: number | null | undefined): boolean {
-  return recommended === undefined && chosen === null && form.mode !== 'PAIR' && !form.title.trim()
+  return recommended === undefined && chosen === null && partnerIdsOf(form).length === 0 && !form.title.trim()
 }
 
-/** 8-7 요청. 짝꿍과 하면 PAIR + 그 짝꿍 한 명, 아니면 혼자(SOLO, 초대 없음) */
+/** 8-7 요청. 짝꿍 1명이면 PAIR, 2~3명이면 GROUP, 없으면 혼자(SOLO, 초대 없음) */
 export function toCreateRequest(form: ChallengeForm): ChallengeCreateBody {
+  const partnerIds = partnerIdsOf(form)
   const title = form.title.trim() || (form.waterCups == null ? '' : defaultTitle(form))
   return {
     challenge_template_id: form.templateId,
@@ -63,9 +72,8 @@ export function toCreateRequest(form: ChallengeForm): ChallengeCreateBody {
     times_per_week: clampTimesPerWeek(form.timesPerWeek),
     starts_on: form.startsOn,
     ends_on: form.endsOn || null,
-    ...(form.mode === 'PAIR' && form.partnerUserId != null
-      ? { mode: 'PAIR' as const, invite_user_ids: [form.partnerUserId] }
-      : { mode: 'SOLO' as const, invite_user_ids: [] }),
+    mode: partnerIds.length === 0 ? 'SOLO' : partnerIds.length === 1 ? 'PAIR' : 'GROUP',
+    invite_user_ids: partnerIds,
   }
 }
 
@@ -132,11 +140,11 @@ export function applyTodayCheck(items: Challenge[], id: number, checked: boolean
  * 시작 버튼 위 한 줄 요약 (화면 개선안 M06, 12/15) : 무엇을, 언제부터 언제까지, 주 몇 회 + 누구와
  * 날짜가 비었으면(아직 안 고름) 기간은 빼고, 종료일이 없으면 "끝나는 날 없음"
  */
-export function formSummary(form: ChallengeForm, partnerName: string | null): { what: string; who: string } {
+export function formSummary(form: ChallengeForm, partnerNames: string[]): { what: string; who: string } {
   const name = form.title.trim() || defaultTitle(form)
   const period = form.startsOn ? `${monthDay(form.startsOn)} ~ ${form.endsOn ? monthDay(form.endsOn) : '끝나는 날 없음'}` : null
   return {
     what: [name, period, `주 ${form.timesPerWeek}회`].filter(Boolean).join(', '),
-    who: partnerName ? `짝꿍 ${partnerName}님과 함께해요` : '혼자 시작해요',
+    who: partnerNames.length > 0 ? `짝꿍 ${partnerNames.map((name) => `${name}님`).join(', ')}과 함께해요` : '혼자 시작해요',
   }
 }

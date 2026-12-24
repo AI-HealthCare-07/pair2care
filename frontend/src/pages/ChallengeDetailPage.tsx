@@ -289,7 +289,7 @@ export default function ChallengeDetailPage() {
                   ))}
                 </span>
                 {progress.members.length > 1 ? (
-                  // 둘의 요일 칸을 위아래로 맞춰 둠. 둘 다 체크한 날만 진하게 (12/23 현영 의견)
+                  // 모두의 요일 칸을 위아래로 맞춰 둠. 모두 체크한 날만 진하게 (12/23 현영 의견)
                   <span className="pair-week" aria-hidden="true">
                     {WEEKDAYS.map((day) => (
                       <span key={day} className={`pair-week__day${together.includes(day) ? ' is-together' : member.checked_days.includes(day) ? ' is-checked' : ''}`}>
@@ -307,9 +307,9 @@ export default function ChallengeDetailPage() {
             {progress.members.length > 1 && (
               <>
                 <p className={together.length > 0 ? 'pair-week__together' : 'challenge-muted'}>
-                  {together.length > 0 ? `이번 주 ${together.length}일을 함께 해냈어요 (${together.map((day) => WEEKDAY_LABEL[day]).join(', ')})` : '둘 다 체크한 날은 진하게 칠해져요.'}
+                  {together.length > 0 ? `이번 주 ${together.length}일을 함께 해냈어요 (${together.map((day) => WEEKDAY_LABEL[day]).join(', ')})` : `${progress.members.length > 2 ? '모두' : '둘 다'} 체크한 날은 진하게 칠해져요.`}
                 </p>
-                <p className="challenge-muted">짝꿍에게는 닉네임, 챌린지 이름, 주간 목표 횟수, 날짜별 완료 여부가 보여요. 건강 수치는 보이지 않아요.</p>
+                <p className="challenge-muted">함께하는 사람에게는 닉네임, 챌린지 이름, 주간 목표 횟수, 날짜별 완료 여부가 보여요. 건강 수치는 보이지 않아요.</p>
               </>
             )}
           </section>
