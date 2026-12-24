@@ -37,10 +37,16 @@ describe('profileSummary (마이 내 건강 정보)', () => {
   })
 
   it('진단, 가족력이 없으면 빈 목록, 가족력은 여러 명이면 같이', () => {
-    const none = profileSummary({ ...base, is_diabetes_diagnosed: false, father_diabetes_history: 0 })
+    const none = profileSummary({ ...base, is_diabetes_diagnosed: false, father_diabetes_history: 0, father_hypertension_history: 0 })
     expect([none.diagnosed, none.family]).toEqual([[], []])
     const both = profileSummary({ ...base, mother_diabetes_history: 1, father_hypertension_history: 1 })
     expect(both.family).toEqual(['아버지, 어머니 당뇨', '아버지 고혈압'])
+  })
+
+  it('가족력에 있다는 답 없이 모름이 있으면 "없음"이 아니라 "모름"', () => {
+    expect(profileSummary({ ...base, father_diabetes_history: 0 }).family).toEqual(['모름'])
+    const allUnknown = Object.fromEntries(Object.keys(base).filter((key) => key.endsWith('_history')).map((key) => [key, 9]))
+    expect(profileSummary({ ...base, ...allUnknown }).family).toEqual(['모름'])
   })
 
   it('흡연 : 궐련형 전자담배를 지금 쓰면 같이 보여 줌 (v3), 안 쓰거나 과거면 일반담배 답만', () => {

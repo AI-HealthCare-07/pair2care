@@ -15,6 +15,7 @@ export interface ProfileRow {
 const NOT_APPLICABLE = 8 // 건너뛴 보기 문항 (보기에 없으면)
 const NOT_APPLICABLE_NUMBER = 888 // 건너뛴 숫자 문항
 const YES = 1
+const UNKNOWN = 9 // 가족력 "모름"
 const CURRENT_USE = [1, 2] // 매일, 가끔 (서버 features.py CURRENT_USE_CODES)
 
 const question = (field: string) => SURVEY_DEFINITION_ONBOARDING.questions.find((q) => q.field === field)
@@ -52,7 +53,7 @@ export interface ProfileSummary {
   weight: string
   bmi: string | null
   diagnosed: string[] // 진단받은 병 ("당뇨")
-  family: string[] // 가족력, 누가인지 같이 ("아버지, 어머니 당뇨")
+  family: string[] // 가족력, 누가인지 같이 ("아버지, 어머니 당뇨"). 모르면 "모름"
   smoking: string
   drinking: string
 }
@@ -71,6 +72,9 @@ export function profileSummary(profile: HealthProfile): ProfileSummary {
     const who = WHO.filter(([key]) => profile[`${key}_${disease}_history`] === YES).map(([, name]) => name)
     return who.length ? [`${who.join(', ')} ${disease === 'diabetes' ? '당뇨' : '고혈압'}`] : []
   })
+  // 있다고 답한 사람이 없고 모름이 하나라도 있으면 "없음"이 아니라 "모름" (12/24 성은)
+  if (!family.length && WHO.some(([key]) => [`${key}_diabetes_history`, `${key}_hypertension_history`].some((field) => profile[field] === UNKNOWN)))
+    family.push('모름')
   return {
     height: text(profile, 'height_cm'),
     weight: text(profile, 'weight_kg'),
