@@ -476,6 +476,7 @@ Table gardens {
   stage smallint [not null] // 0 새싹 ~ 4 열매
   pet smallint // 나무 옆에 둔 펫 번호 0~9, 없으면 null
   has_grown boolean [not null, default: false] // 한 번이라도 다 자랐는지, 열린 열매가 다시 안 닫히게
+  created_at datetime [not null]
   updated_at datetime [not null]
 
   Note: 'REQ-PAIR-003, GAME-001 · 짝꿍에게 보이는 나무 단계와 펫만'
@@ -489,6 +490,7 @@ Table garden_fruits {
   requester_penalty smallint
   partner_gift smallint
   partner_penalty smallint
+  created_at datetime [not null]
   updated_at datetime [not null]
 
   Note: 'REQ-PAIR-003, GAME-001, 나무가 다 자라면 짝꿍에게 보임'

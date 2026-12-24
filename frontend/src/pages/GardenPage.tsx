@@ -19,7 +19,7 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
   const [refresh, setRefresh] = useState(0)
   const loadedWalk = useGardenWalk(updateGarden, refresh)
   const { gardens: partnerGardens, hasFailed: hasPartnerFailed, reload: reloadPartners, showFruit } = usePartnerGardens()
-  useShareGarden(userId, garden, reloadPartners)
+  const { hasFailed: hasShareFailed, retry: retryShare } = useShareGarden(userId, garden, reloadPartners)
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState<{ place: 'tree' | 'shop'; text: string } | null>(null)
   const [region, setRegion] = useState<GardenRegion | ''>(() => gardenRegions.find((item) => item === defaultRegion) ?? '')
@@ -106,6 +106,10 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
                 onClick={() => void act({ type: 'water' }, '나무에 물을 줬어요.')}>물 주기 (1개)</button>
             </div>
             <p className="garden-status" role="status">{message?.place === 'tree' && message.text}</p>
+            {hasShareFailed && <>
+              <p role="alert">나무를 저장하지 못했어요.<br />다시 저장해야 짝꿍에게 보여요.</p>
+              <div className="garden-actions"><button type="button" onClick={retryShare}>다시 저장</button></div>
+            </>}
             <small>{gardenStages.map(({ name }) => name).join(' → ')}</small>
           </div>
         </section>

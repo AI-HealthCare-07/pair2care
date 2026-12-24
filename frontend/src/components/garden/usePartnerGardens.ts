@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { listPartnerGardens, type GardenFruit, type PartnerGarden } from '../../api/gardens'
 import { isPairEnabled } from '../../api/pairs'
 
@@ -7,13 +7,14 @@ export function usePartnerGardens() {
   const [gardens, setGardens] = useState<PartnerGarden[] | null>(null)
   const [hasFailed, setHasFailed] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
+  const loading = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (!isPairEnabled) return
-    let controller = new AbortController()
     const load = () => {
-      controller.abort()
-      controller = new AbortController()
+      loading.current?.abort()
+      const controller = new AbortController()
+      loading.current = controller
       const { signal } = controller
       listPartnerGardens(signal).then(
         (items) => {
@@ -32,7 +33,7 @@ export function usePartnerGardens() {
     load()
     document.addEventListener('visibilitychange', onVisible)
     return () => {
-      controller.abort()
+      loading.current?.abort()
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [reloadKey])
@@ -40,6 +41,7 @@ export function usePartnerGardens() {
   const reload = () => setReloadKey((key) => key + 1)
   /** 저장한 열매를 바로 보여 주고, 짝꿍이 바꾼 것도 맞추려고 다시 불러옴 */
   function showFruit(partnerId: number, fruit: GardenFruit) {
+    loading.current?.abort() // 저장 전에 보낸 요청이 늦게 와서 옛 열매로 되돌리지 않게
     setGardens((items) => items && items.map((item) => (item.user_id === partnerId ? { ...item, fruit } : item)))
     reload()
   }

@@ -7,7 +7,7 @@ const latest = new Map<number, SharedGarden>() // 짝꿍에게 보여 줄 가장
 const saved = new Map<number, string>() // 이번 접속에서 서버에 저장한 값. 화면을 옮겨 다녀도 같은 값을 또 보내지 않게
 const sending = new Map<number, Promise<boolean>>() // 보내는 중이면 다른 화면도 같은 결과를 기다림
 
-/** 한 번에 하나씩 보내서, 늦게 끝난 옛 저장이 최근 값을 덮어쓰지 않게 함. 새로 저장한 것이 있으면 true */
+/** 한 번에 하나씩 보내서, 늦게 끝난 옛 저장이 최근 값을 덮어쓰지 않게 함. 새로 저장한 것이 있으면 true, 가장 최근 값을 못 보냈으면 오류 */
 export function shareGarden(userId: number, stage: number, pet: number | null): Promise<boolean> {
   latest.set(userId, { stage, pet, login: getAuthGeneration() })
   const running = sending.get(userId)
@@ -28,9 +28,9 @@ async function sendLatest(userId: number): Promise<boolean> {
       await saveMyGarden(next.stage, next.pet)
       saved.set(userId, value)
       hasSaved = true
-    } catch {
+    } catch (problem) {
       saved.delete(userId) // 서버에 어느 값이 남았는지 모름
-      if (latest.get(userId) === next) return hasSaved // 다음에 화면을 열 때 다시 보냄
+      if (latest.get(userId) === next) throw problem // 다시 저장을 누르거나 화면을 열 때 다시 보냄
     }
   }
 }

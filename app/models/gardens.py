@@ -13,6 +13,7 @@ class Garden(models.Model):
     has_grown = fields.BooleanField(
         default=False
     )  # 한 번이라도 다 자랐는지. 다른 기기가 낮은 단계를 저장해도 열린 열매가 안 닫히게
+    created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)
 
     user_id: int  # 외래키 id 칸 (Tortoise가 만들어 줌, 타입 검사용 선언만)
@@ -36,6 +37,7 @@ class GardenFruit(models.Model):
     requester_penalty = fields.SmallIntField(null=True)
     partner_gift = fields.SmallIntField(null=True)
     partner_penalty = fields.SmallIntField(null=True)
+    created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)
 
     pair_id: int  # 외래키 id 칸 (타입 검사용 선언만)

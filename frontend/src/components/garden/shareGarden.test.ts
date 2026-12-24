@@ -27,11 +27,11 @@ it('앞선 저장이 끝난 뒤에 가장 최근 값만 이어서 보냄', async
   expect(save).toHaveBeenCalledTimes(2)
 })
 
-it('저장에 실패하면 멈추고, 다시 부르면 같은 값을 또 보냄', async () => {
+it('저장에 실패하면 알리고, 다시 부르면 같은 값을 또 보냄', async () => {
   save.mockRejectedValueOnce(new Error('끊김')).mockResolvedValue()
-  await shareGarden(2, 1, null)
+  await expect(shareGarden(2, 1, null)).rejects.toThrow('끊김')
   expect(save).toHaveBeenCalledTimes(1)
-  await shareGarden(2, 1, null)
+  expect(await shareGarden(2, 1, null)).toBe(true)
   expect(save).toHaveBeenCalledTimes(2)
 })
 
