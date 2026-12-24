@@ -7,7 +7,7 @@
 import asyncio
 import re
 import time
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any, Final
 
@@ -22,6 +22,7 @@ from ai_worker.chatbot.answer_check import (
     is_bad_shape,
     unknown_number_units,
 )
+from ai_worker.chatbot.ask_back import DECLINED_ANSWER, next_question, reply_to_offer
 from ai_worker.chatbot.disease_guess import (
     CONSULT_LINES,
     TREATED_AS_DIAGNOSED,
@@ -238,10 +239,32 @@ async def _pick_tools(
     return calls, None
 
 
+async def _choose_tools(
+    question: str, history: list[dict[str, str]], llm: ChatLLM, out: ChatAnswer, lap: Callable[[str], None]
+) -> tuple[list[ToolCall], HoldReason | None]:
+    # 1, 2, 3. 위기, 공격 (이번 질문만 멈춤), 의도 분류
+    reason = await _input_gate(question, llm, out, has_history=bool(history))
+    lap("intent")
+    if reason is not None:
+        return [], reason
+    # 4. 툴 콜링 (LLM 1회차). 안 고르면 범위 밖
+    picked = await _pick_tools(question, history, llm, out)
+    lap("pick_tools")
+    return picked
+
+
 async def answer_question(ctx: ToolContext, question: str, history: list[dict[str, str]], llm: ChatLLM) -> ChatAnswer:
     out = ChatAnswer(answer="")
+    history = clean_history(history)
+    # 앞 답의 되묻기에 "응"이면 그 질문을 한 것으로 보고, "아니"면 여기서 끝 (ask_back.py)
+    reply, offered = reply_to_offer(question, history) or (None, None)
+    if reply == "no":
+        out.answer = out.history_answer = DECLINED_ANSWER
+        return out
+    if offered:
+        question = offered.question
     try:
-        return await _answer(ctx, question, history, llm, out)
+        return await _answer(ctx, question, history, llm, out, offered.call if offered else None)
     except Exception as exc:
         # Tool, LLM 2회차가 터져도 앞서 쓴 사용량은 기록되게 예외에 실어 보냄 (워커가 재시도 전에 저장, #380 CodeRabbit)
         exc.add_note(USAGES_NOTE)
@@ -250,7 +273,12 @@ async def answer_question(ctx: ToolContext, question: str, history: list[dict[st
 
 
 async def _answer(
-    ctx: ToolContext, question: str, history: list[dict[str, str]], llm: ChatLLM, out: ChatAnswer
+    ctx: ToolContext,
+    question: str,
+    history: list[dict[str, str]],
+    llm: ChatLLM,
+    out: ChatAnswer,
+    offered: ToolCall | None,
 ) -> ChatAnswer:
     started = time.perf_counter()
     # 이번 질문이 병을 짐작만 했으면 답 맨 끝에 붙일 상담 문장. history_answer에는 안 넣음
@@ -268,17 +296,9 @@ async def _answer(
         lap("total")
         return out
 
-    # 1, 2, 3. 위기, 공격 (이번 질문만 멈춤), 의도 분류
-    history = clean_history(history)
-    reason = await _input_gate(question, llm, out, has_history=bool(history))
-    lap("intent")
+    # 1~4. 되묻기에 "응"이면 서버가 물은 것이라 건너뛰고 정해 둔 Tool로
+    calls, reason = ([offered], None) if offered else await _choose_tools(question, history, llm, out, lap)
     if reason is not None:
-        return hold(reason)
-
-    # 4. 툴 콜링 (LLM 1회차). 안 고르면 범위 밖
-    calls, reason = await _pick_tools(question, history, llm, out)
-    lap("pick_tools")
-    if reason:
         return hold(reason)
 
     # 5, 6. 인자 검증 (IN-4) 뒤 실행. 사용자, 날짜는 ctx로만 들어감
@@ -318,8 +338,10 @@ async def _answer(
         return hold("answer_check_failed", _join(fallback, not_counted_lines(" ".join(fallback), ok), empty_lines))
 
     # 통과 : 빠진 기록 문장, no_data 쪽 고정 문장을 뒤에 한 줄씩
-    out.answer = _join(answer, not_counted_lines(answer, ok), empty_lines, consult)
-    # history엔 LLM이 쓴 답만 : 뒤에 붙은 not_counted 문장, no_data Tool 문장(설문 SERVER_ONLY 글 포함)은 빼고 (#498)
-    out.history_answer = answer
+    # 되묻기는 맨 끝 한 줄. 상담 문장이 붙는 답은 그 문장으로 끝나야 해서 안 물음
+    ask = [] if consult else next_question(ok, out.tools, out.log_type, history)
+    out.answer = _join(answer, not_counted_lines(answer, ok), empty_lines, consult, ask)
+    # history엔 LLM이 쓴 답과 되묻기(다음 "응"을 알아보게)만 : 뒤에 붙은 not_counted 문장, no_data Tool 문장(설문 SERVER_ONLY 글 포함)은 빼고 (#498)
+    out.history_answer = "\n".join([answer, *ask])
     lap("total")
     return out

@@ -9,13 +9,17 @@ vi.mock('./events', () => ({ waitForTask: vi.fn() }))
 const turn = (question: string, holdReason: ChatTurn['holdReason'] = null): ChatTurn => ({ question, answer: question + ' 답', holdReason, historyAnswer: question + ' 답' })
 
 describe('historyOf (13-1 최근 3턴)', () => {
-  it('최근 3턴만 오래된 것부터, 위기, 공격, 답을 못 만든 턴은 뺌', () => {
-    const turns = [turn('1'), turn('2'), turn('위기', 'crisis'), turn('응급', 'emergency'), turn('3'), turn('공격', 'prompt_attack'), turn('실패', 'llm_error'), turn('4')]
+  it('최근 3턴만 오래된 것부터, 공격, 답을 못 만든 턴은 뺌', () => {
+    const turns = [turn('1'), turn('2'), turn('3'), turn('공격', 'prompt_attack'), turn('실패', 'llm_error'), turn('4')]
     expect(historyOf(turns)).toEqual([
       { question: '2', answer: '2 답' },
       { question: '3', answer: '3 답' },
       { question: '4', answer: '4 답' },
     ])
+  })
+  it('109, 119 안내 앞의 대화는 안 보냄 (안내 뒤 "응"이 옛 되묻기의 답이 되지 않게)', () => {
+    expect(historyOf([turn('1'), turn('위기', 'crisis')])).toEqual([])
+    expect(historyOf([turn('1'), turn('응급', 'emergency'), turn('2')])).toEqual([{ question: '2', answer: '2 답' }])
   })
   it('500자 넘는 답(답 확인 실패 때 Tool 문장)은 보낼 때만 잘라서 422가 나지 않음', () => {
     const long: ChatTurn = { question: 'q', answer: '가'.repeat(513), holdReason: null, historyAnswer: '가'.repeat(513) }

@@ -284,7 +284,7 @@ class FoodFactsToolTests(IsolatedAsyncioTestCase):
 
             assert result.hold_reason == hold_reason
             assert result.answer is not None
-            assert result.answer.split("\n")[-2:] == lines
+            assert [line for line in result.answer.split("\n") if line in lines] == lines
             assert result.answer.count("사진으로 알아보는") == 1
 
     async def test_values_finds_food_without_model_label(self) -> None:
