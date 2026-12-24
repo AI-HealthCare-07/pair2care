@@ -16,10 +16,12 @@ from app.dtos.challenges import (
     CheerRequest,
 )
 from app.models.challenges import ChallengeStatus
+from app.models.usage_counts import UsageStep
 from app.models.users import User
 from app.services.challenge_notifications import notify_after_check, notify_cheer, notify_invites
 from app.services.challenges import ChallengeService
 from app.services.pair_today import PairTodayService
+from app.services.usage import UsageService
 
 challenge_router = APIRouter(
     prefix="/challenges",
@@ -38,6 +40,7 @@ async def create_challenge(
     created = await service.create(user, data)
     if data.mode == "PAIR":  # 1:1 초대받은 짝꿍에게 푸시 (12-0 PARTNER_ACTIVITY), 응답 뒤에 보냄
         background_tasks.add_task(notify_invites, user.nickname, created["id"], data.invite_user_ids)
+    background_tasks.add_task(UsageService().record, user.id, UsageStep.CHALLENGE_CREATED)  # 횟수만 (2-10)
     return created
 
 

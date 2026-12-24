@@ -30,7 +30,13 @@ class TestConsentApis(TestCase):
             response = await client.get(URL, headers=headers)
         assert response.status_code == status.HTTP_200_OK
         body = response.json()
-        assert [i["agreement"] for i in body["items"]] == ["TERMS", "PRIVACY", "SENSITIVE_HEALTH", "MODEL_IMPROVEMENT"]
+        assert [i["agreement"] for i in body["items"]] == [
+            "TERMS",
+            "PRIVACY",
+            "SENSITIVE_HEALTH",
+            "MODEL_IMPROVEMENT",
+            "USAGE_ANALYTICS",
+        ]
         assert body["items"][3] == {
             "agreement": "MODEL_IMPROVEMENT",
             "version": None,

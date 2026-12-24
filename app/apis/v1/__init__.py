@@ -21,6 +21,7 @@ from app.apis.v1.pair_routers import pair_router
 from app.apis.v1.push_subscription_routers import push_subscription_router
 from app.apis.v1.recommendation_routers import recommendation_router
 from app.apis.v1.risk_prediction_routers import risk_prediction_router
+from app.apis.v1.usage_routers import usage_router
 from app.apis.v1.user_routers import user_router
 
 v1_routers = APIRouter(prefix="/api/v1")
@@ -46,3 +47,4 @@ v1_routers.include_router(notification_setting_router)
 v1_routers.include_router(health_router)
 v1_routers.include_router(garden_router)
 v1_routers.include_router(game_router)
+v1_routers.include_router(usage_router)

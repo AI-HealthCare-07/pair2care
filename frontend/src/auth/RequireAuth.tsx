@@ -1,4 +1,6 @@
+import { useEffect } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
+import { hasPickedHabit, openedEvent, sendUsage } from '../api/usage'
 import Button from '../components/common/Button'
 import ReconsentPage from '../pages/ReconsentPage'
 import { invitePathFrom, savePendingInvite } from './pendingInvite'
@@ -45,5 +47,24 @@ export default function RequireAuth() {
   if (state.status === 'guest')
     return <Navigate to="/login" replace state={state.loggedOut ? undefined : { from: pathname + search + hash }} />
   if (redirectTo) return <Navigate to={redirectTo} replace /> // 설문 안 한 사람 → 설문, 설문 끝낸 사람이 설문 화면 → 예측 화면
-  return <Outlet /> // 로그인+설문 했음
+  return (
+    <>
+      <UsageTracker />
+      <Outlet />
+    </>
+  ) // 로그인+설문 했음
+}
+
+/** 정해 둔 화면을 열면 이름만 보냄 (api.md 2-10). 재동의나 이동 중에는 그려지지 않아 세지 않음 */
+function UsageTracker() {
+  const { pathname, search } = useLocation()
+  const event = openedEvent(pathname)
+  const isHabitPicked = hasPickedHabit(pathname, search)
+  useEffect(() => {
+    if (event) sendUsage(event)
+  }, [event])
+  useEffect(() => {
+    if (isHabitPicked) sendUsage('CHALLENGE_HABIT_PICKED')
+  }, [isHabitPicked])
+  return null
 }

@@ -1,5 +1,5 @@
 // frontend/src/components/auth/TermsAgree.tsx
-// 약관 4종 체크 묶음 + "보기" 전문 모달. 가입(S-03)과 재동의 화면이 같이 씀
+// 약관 5종 체크 묶음 + "보기" 전문 모달. 가입(S-03)과 재동의 화면이 같이 씀
 
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { Agreement } from '../../api/auth'

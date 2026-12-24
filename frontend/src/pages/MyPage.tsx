@@ -5,7 +5,6 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { getLatestCheckup, type CheckupRecord } from '../api/checkups'
 import { ApiError } from '../api/client'
-import { getConsents, saveConsent } from '../api/consents'
 import type { HealthProfile } from '../api/healthProfiles'
 import { healthProfilesApi } from '../api/healthProfilesApi'
 import { termsPath } from '../auth/termsRoute'
@@ -13,6 +12,7 @@ import { TERMS_TEXT } from '../auth/termsText'
 import { useAuth } from '../auth/useAuth'
 import { useLogout } from '../auth/useLogout'
 import AccountDeletionRequest from '../components/common/AccountDeletionRequest'
+import DataConsents from '../components/my/DataConsents'
 import Button from '../components/common/Button'
 import HomeScreenGuide from '../components/common/HomeScreenGuide'
 import Switch from '../components/common/Switch'
@@ -38,10 +38,6 @@ export default function MyPage() {
   const { state } = useAuth()
   const { loggingOut, handleLogout } = useLogout()
   const me = state.status === 'authed' ? state.me : null
-  const [modelImprovement, setModelImprovement] = useState<boolean | null>(null) // null = 불러오는 중·실패
-  const [consentSaving, setConsentSaving] = useState(false)
-  const [consentError, setConsentError] = useState<string | null>(null)
-  const [consentSaved, setConsentSaved] = useState<boolean | null>(null) // 방금 저장한 값 (켬·끔 확인 문구용, 다시 누르면 지움)
   const [pushNotice, setPushNotice] = useState<PushNotice | null>(null)
   const [isPushOn, setIsPushOn] = useState(false) // 이 기기에서 알림을 받고 있으면 켬
   const [pushBusy, setPushBusy] = useState(false)
@@ -98,37 +94,6 @@ export default function MyPage() {
       alive = false
     }
   }, [])
-
-  useEffect(() => {
-    let alive = true
-    getConsents()
-      .then((items) => {
-        if (alive) setModelImprovement(items.find((i) => i.agreement === 'MODEL_IMPROVEMENT')?.is_agreed ?? false)
-      })
-      .catch(() => {
-        if (alive) setConsentError('동의 상태를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.')
-      })
-    return () => {
-      alive = false
-    }
-  }, [])
-
-  async function toggleModelImprovement() {
-    if (modelImprovement === null) return
-    const next = !modelImprovement
-    setConsentSaving(true)
-    setConsentError(null)
-    setConsentSaved(null)
-    try {
-      const saved = await saveConsent('MODEL_IMPROVEMENT', next)
-      setModelImprovement(saved.is_agreed)
-      setConsentSaved(saved.is_agreed)
-    } catch (err) {
-      setConsentError(err instanceof ApiError ? err.message : '저장하지 못했어요. 다시 시도해 주세요.')
-    } finally {
-      setConsentSaving(false)
-    }
-  }
 
   async function handlePushChange() {
     if (needsHomeScreenHere()) return setPushNotice('guide') // 아이폰 사파리 탭은 홈 화면 앱에서만 받음 (C-03)
@@ -293,25 +258,7 @@ export default function MyPage() {
         <h2 id="my-data-title" className="home-section-title">
           데이터 활용
         </h2>
-        <Switch
-          checked={modelImprovement === true}
-          disabled={modelImprovement === null || consentSaving}
-          onChange={() => void toggleModelImprovement()}
-        >
-          예측 모델과 식단 사진 분류 개선에 내 데이터 활용
-        </Switch>
-        <p className="home-muted">
-          동의한 뒤의 설문, 검진, 식단 사진만 이름 없이 학습에 사용해요. 끄면 다음 학습부터 사용하지 않아요.
-        </p>
-        {/* status 문단은 항상 두고 글자만 바꿈: 문단이 글자와 같이 새로 생기면 VoiceOver가 안 읽을 때가 있음 (#193 현지 리뷰) */}
-        <p className="home-muted home-live" role="status">
-          {consentSaved === null ? '' : `✓ ${consentSaved ? '저장했어요. 이제부터 학습에 사용해요.' : '저장했어요. 다음 학습부터 사용하지 않아요.'}`}
-        </p>
-        {consentError && (
-          <p className="ui-field__note is-error" role="alert">
-            {consentError}
-          </p>
-        )}
+        <DataConsents />
       </section>
       {/* 가입 때 동의한 약관 전문을 다시 보기 (12/17) */}
       <section className="home-card" aria-labelledby="my-terms-title">
@@ -319,7 +266,7 @@ export default function MyPage() {
           약관
         </h2>
         <ul className="my-terms">
-          {(['TERMS', 'PRIVACY', 'SENSITIVE_HEALTH', 'MODEL_IMPROVEMENT'] as const).map((agreement) => (
+          {(['TERMS', 'PRIVACY', 'SENSITIVE_HEALTH', 'MODEL_IMPROVEMENT', 'USAGE_ANALYTICS'] as const).map((agreement) => (
             <li key={agreement}>
               <Link to={termsPath(agreement)}>
                 {TERMS_TEXT[agreement].title}

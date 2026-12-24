@@ -27,6 +27,7 @@ from app.services.admin_managers import AdminManagerService
 from app.services.admin_meals import AdminMealService
 from app.services.admin_members import AdminMemberService
 from app.services.admin_roles import AdminRoleService
+from app.services.usage import UsageService
 
 
 class AdminRoute(APIRoute):
@@ -71,6 +72,7 @@ async def get_summary(
     deletions: Annotated[AccountDeletionService, Depends(AccountDeletionService)],
     members: Annotated[AdminMemberService, Depends(AdminMemberService)],
     managers: Annotated[AdminManagerService, Depends(AdminManagerService)],
+    usage: Annotated[UsageService, Depends(UsageService)],
 ) -> dict[str, Any]:
     """14-0 대시보드 숫자. 개수만이라 조회 관리자도 봄. 관리자 인원과 메일 확인 건수는 총괄에게만 줌."""
     summary: dict[str, Any] = {
@@ -78,6 +80,7 @@ async def get_summary(
         **await foods.summary(),
         **await deletions.summary(),
         **await members.summary(),
+        **await usage.summary(),
     }
     if admin.admin_role == AdminRole.SUPER_ADMIN:
         summary["mail_check_count"] = await deletions.mail_check_count()

@@ -80,7 +80,8 @@ S-02, S-03 · REQ-USER-001·005 · 로그인 필요 없음
     { "agreement": "TERMS", "version": "v1.3", "is_agreed": true },
     { "agreement": "PRIVACY", "version": "v1.3", "is_agreed": true },
     { "agreement": "SENSITIVE_HEALTH", "version": "v1.3", "is_agreed": true },
-    { "agreement": "MODEL_IMPROVEMENT", "version": "v1.3", "is_agreed": false }
+    { "agreement": "MODEL_IMPROVEMENT", "version": "v1.3", "is_agreed": false },
+    { "agreement": "USAGE_ANALYTICS", "version": "v1.3", "is_agreed": false }
   ]
 }
 ```
@@ -173,20 +174,22 @@ S-27 "동의 내역" · REQ-USER-005
     { "agreement": "TERMS", "version": "v1.3", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.3" },
     { "agreement": "PRIVACY", "version": "v1.3", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.3" },
     { "agreement": "SENSITIVE_HEALTH", "version": "v1.3", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.3" },
-    { "agreement": "MODEL_IMPROVEMENT", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.3" }
+    { "agreement": "MODEL_IMPROVEMENT", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.3" },
+    { "agreement": "USAGE_ANALYTICS", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.3" }
   ],
   "needs_reconsent": false
 }
 ```
-- 4종 항상 이 순서로 줌. 한 번도 답하지 않은 선택 동의는 `version`·`agreed_at`이 `null`, `is_agreed: false`
+- 5종 항상 이 순서로 줌. 한 번도 답하지 않은 선택 동의는 `version`·`agreed_at`이 `null`, `is_agreed: false`
 - `agreed_at`: 그 최신 행의 `created_at` (철회 행이면 철회한 시각)
 - `needs_reconsent`: **필수 3종** 중 하나라도 최신 행이 현재 버전이 아니면 true → 프론트가 동의 화면을 띄움 (선택 동의는 안 셈)
 - **재동의 화면에서는 선택 동의도 다시 물음** (12/22, 기본 체크 해제, 안 해도 넘어감). v1.2에서 `MODEL_IMPROVEMENT`에 식단 사진이 더해져, v1.1에서 켠 사람은 식단 사진에 동의한 것이 아님. 식단 사진은 v1.2 이후 동의만 인정함 (`docs/operations.md` 1-3)
-- **재동의 화면** (12/23): 로그인이 필요한 화면을 열 때 `needs_reconsent`가 true면 그 화면 대신 보여 줌 (주소는 그대로, 동의하면 이어서 열림). POST는 선택 동의 → 필수 3종 순서로 4번. 필수가 먼저 끝나면 `needs_reconsent`가 꺼져, 실패한 선택 동의를 다시 물을 수 없어서. 이 GET이 실패하면 막지 않고 들여보내고 다음에 앱을 열 때 다시 확인함
+- **재동의 화면** (12/23): 로그인이 필요한 화면을 열 때 `needs_reconsent`가 true면 그 화면 대신 보여 줌 (주소는 그대로, 동의하면 이어서 열림). POST는 선택 동의 → 필수 3종 순서로 5번. 필수가 먼저 끝나면 `needs_reconsent`가 꺼져, 실패한 선택 동의를 다시 물을 수 없어서. 이 GET이 실패하면 막지 않고 들여보내고 다음에 앱을 열 때 다시 확인함
 **POST** (재동의·선택 동의 켜기·끄기) `{ "agreement": "MODEL_IMPROVEMENT", "version": "v1.3", "is_agreed": false }` → 201, 응답은 GET `items`의 그 종류 한 줄
 - 새 행을 쌓음 (기존 행은 안 고침)
 - 필수 3종은 철회(`is_agreed: false`)를 받지 않고 탈퇴(2-8)로 안내 → 422 `"필수 동의는 철회할 수 없어요. 탈퇴로 진행해 주세요."` → 정할 것 22번
 - **선택 `MODEL_IMPROVEMENT`는 켜기·끄기 둘 다 받음** (마이 S-27 토글). 끄면 다음 재학습부터 빠짐 (`docs/feedback-loop.md` ①, 뽑을 때 최신 행 확인)
+- **선택 `USAGE_ANALYTICS`**(서비스 개선을 위한 이용 기록, 12/24)도 가입, 재동의, 마이에서 켜고 끔. 약관 버전은 v1.3 그대로임 : 이미 받은 동의의 글은 안 바뀌고 선택 항목만 늘어서 전체 재동의를 띄우지 않음 (#643 현영 리뷰). 이미 v1.3에 동의한 회원은 행이 없어 꺼진 상태이고, 마이에서 켜기 전에는 세지 않음. **끄면 쌓인 `usage_counts`를 같은 트랜잭션에서 지움** (2-10)
 - `version`이 현재 버전이 아니면 409 `"약관 버전이 바뀌었어요. 새로고침해 주세요."` + `code: TERMS_VERSION_MISMATCH`
 - 약관 문구는 정적 페이지, 버전은 서버 상수
 
@@ -215,7 +218,7 @@ S-27 · REQ-USER-003
 - 비밀번호 확인 (틀리면 403)
 - **처리 (한 트랜잭션)**
   1. 짝꿍 관계는 8-6 "끊기"와 같이 처리 (모든 짝꿍 ENDED, 1:1 챌린지는 상대가 "종료 / 혼자 계속" 고르기, 1:N은 LEFT + 호스트 넘기기)
-  2. 건강 정보(`health_profiles`·`checkup_records`·`risk_predictions`·`health_logs`·`meals`·`recommendations`·`chat_messages`), 본인이 쓴 응원(`cheers.from_user_id`, 직접 쓴 글이라 지움, 12/23), 정원(`gardens`), 미니게임 레벨(`game_levels`), 짝꿍과의 비밀 열매(`garden_fruits`), 알림·푸시 구독·리마인더, 물방울 원장(`drop_transactions` 전체, 12/23 팀장 확정, 8-16) **즉시 삭제**
+  2. 건강 정보(`health_profiles`·`checkup_records`·`risk_predictions`·`health_logs`·`meals`·`recommendations`·`chat_messages`), 본인이 쓴 응원(`cheers.from_user_id`, 직접 쓴 글이라 지움, 12/23), 정원(`gardens`), 미니게임 레벨(`game_levels`), 이용 기록(`usage_counts`), 짝꿍과의 비밀 열매(`garden_fruits`), 알림·푸시 구독·리마인더, 물방울 원장(`drop_transactions` 전체, 12/23 팀장 확정, 8-16) **즉시 삭제**
   3. `users`는 `is_active = false`, 이메일·닉네임을 지워서(예: `deleted_3@invalid`, "탈퇴한 사용자") 같은 이메일로 다시 가입 가능하게 함. 비밀번호와 생년월일은 알아볼 수 없는 값으로 바꾸고 성별, 지역, 방해 금지 시간은 비움 (성별은 12/22 추가, 약관 v1.2와 맞춤). 상대에게 남는 체크 기록은 "탈퇴한 사용자"로 보임. 상대가 써 준 응원은 상대 것이라 남음
 - **식단 사진**: 트랜잭션 커밋 뒤 `meal_storage.delete_user(user_id)`로 `meals/{user_id}/` 아래 사진을 모두 지울 예정 (R2는 DB 트랜잭션 밖이라 커밋 뒤에. 실패하면 경고 로그만, 응답은 204). **연동은 14-6에서 함 (12/22)**, 실패하면 완료 처리하지 않고 다시 누르게 함
 - **업로드와 겹칠 때**: 탈퇴 트랜잭션은 맨 앞에서 `users` 행을 `SELECT … FOR UPDATE`로 잠금. 10-1도 `meals` 저장 트랜잭션에서 같은 행을 잠그고 `is_active`를 확인함 → 두 흐름이 한 줄로 서서, 탈퇴가 커밋된 뒤에는 새 `meals` 행이 생기지 않음. 사진은 위 "식단 사진"처럼 남을 수 있음 (10-1 "사진 저장소" 참고)
@@ -228,6 +231,19 @@ S-27 · REQ-USER-003
 S-27, 재동의 화면 · REQ-USER-003 · 본문 없음
 - 계정을 바로 지우거나 막지 않음. 요청을 `account_deletion_requests`에 저장하고(한 사람에 한 행), 지우는 일은 총괄 관리자가 14-6으로 함
 - 처음 요청일 때만 응답을 보낸 뒤 팀 Gmail로 `user_id`만 적은 알림 메일을 보냄. 다시 눌러도 204이고 메일은 더 안 감. 메일이 실패해도 요청은 목록(14-5)에 남음
+
+### 2-10. 이용 기록 `POST /api/v1/usage-events` → 204
+화면 공통 (RequireAuth) · REQ-ADMIN-009 (12/24, 6주차 멘토링 "사용자가 무엇을 누르는지 알 방법이 없음")
+```json
+{ "step": "CHAT_OPENED" }
+```
+- 화면이 보내는 `step` 5개 : `CHALLENGE_TAB_OPENED`(챌린지 탭), `CHALLENGE_OPENED`(만들기 화면), `CHALLENGE_HABIT_PICKED`(습관을 골라 다음 단계로), `CHAT_OPENED`, `SURVEY_OPENED`(가입 설문). 그 밖의 이름은 422
+  - 챌린지 탭에서 습관을 누르면 `/challenges/new?template=`으로 바로 가서 `CHALLENGE_OPENED`와 `CHALLENGE_HABIT_PICKED`가 같이 세어짐. 그래서 탭을 연 것을 첫 단계로 두고 비율을 계산함 (#643 성은 리뷰)
+- 나머지 3개는 서버가 저장에 성공한 뒤 직접 셈 : `CHALLENGE_CREATED`(8-7), `CHAT_ASKED`(13-1, 횟수만), `SURVEY_COMPLETED`(3-1 `ONBOARDING`)
+- **선택 동의 `USAGE_ANALYTICS`를 켠 회원만 저장함.** 안 켰어도 204라 화면은 구분하지 않음. 화면은 실패해도 알리지 않음
+- 저장 : `usage_counts`에 회원, `step`, 한국 날짜마다 한 행, 횟수만 더함. 누른 시각, 고른 습관, 챌린지 이름, 질문 내용, 건강 정보, 이메일은 담지 않음
+- 90일이 지나면 워커가 새벽에 지움 (13-3과 같은 때). 동의를 끄거나 계정을 삭제하면 바로 지움
+- 밖으로 보내는 분석 도구(GA4, Clarity)는 쓰지 않음 (국외 이전 고지가 필요하고 건강 화면이 나갈 수 있음)
 
 ---
 
@@ -2470,7 +2486,9 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 ```json
 { "unlabeled_meals": 12, "mismatch_meals": 3, "labeled_meals": 40, "food_candidates": 5, "candidates_without_nutrition": 2, "deletion_requests": 1,
   "member_count": 120, "joined_today_count": 3,
-  "mail_check_count": 0, "manager_counts": { "SUPER_ADMIN": 1, "ADMIN": 2, "VIEWER": 1 } }
+  "mail_check_count": 0, "manager_counts": { "SUPER_ADMIN": 1, "ADMIN": 2, "VIEWER": 1 },
+  "usage": { "since": "2026-12-18", "agreed_count": 24,
+    "steps": { "CHALLENGE_TAB_OPENED": { "member_count": 22, "use_count": 96 }, "CHALLENGE_OPENED": { "member_count": 20, "use_count": 34 }, "CHALLENGE_HABIT_PICKED": { "member_count": 14, "use_count": 21 } } } }
 ```
 - `unlabeled_meals`, `labeled_meals` : 14-1과 같은 대상(팀 테스트 계정의 분석 끝난 식단)에서 라벨 없는 것, 있는 것
 - `mismatch_meals` : 라벨 없는 것 중 사용자가 고른 음식이 모델 답과 다른 것 (14-1 `mismatch`와 같은 기준, 먼저 볼 사진)
@@ -2479,6 +2497,10 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - `member_count` : 활성 일반 회원 수. 관리자와 팀 테스트 계정(`@example.com`)은 뺌. 삭제를 접수만 한 회원은 셈 (14-7 기본 목록과 같은 대상)
 - `joined_today_count` : 그중 한국 시간 오늘 가입한 회원. 가입한 날 탈퇴하거나 관리자가 되면 줄어듦
 - `mail_check_count`, `manager_counts` : **총괄에게만 줌** (다른 역할은 칸 자체가 없음). `mail_check_count`는 14-5의 `MAIL_CHECK` 수이고 `deletion_requests`에 이미 들어 있어서 더하지 않음. `manager_counts`는 활성 관리자의 역할별 인원
+- `usage` (REQ-ADMIN-009, 12/24) : 오늘을 포함한 최근 7일의 이용 현황. 대상은 `member_count`와 같은 일반 회원 중 이용 기록(2-10)에 동의한 사람
+  - `agreed_count` : 지금 동의를 켜 둔 회원 수. 동의하지 않은 회원의 행동은 숫자에 없음
+  - `steps` : 2-10의 8개를 0이어도 모두 줌 (위 예시는 3개만 적음). `member_count`는 한 사람을 한 번만 센 인원, `use_count`는 횟수 합
+  - 뒤 단계를 한 사람은 앞 단계 인원에도 넣음 (화면이 보낸 기록이 빠지거나 7일 경계에 걸려도 비율이 100%를 넘지 않게). 횟수에는 더하지 않음
 
 ### 14-1. 라벨링할 사진 목록 `GET /api/v1/admin/meals?labeled=unlabeled&before_id=` → 200 / 403
 

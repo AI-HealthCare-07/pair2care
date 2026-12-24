@@ -24,6 +24,7 @@ def test_main_loop_purges_once_per_day() -> None:
     redis = MagicMock()
     redis.xreadgroup = AsyncMock(side_effect=[[], StopLoopError()])  # 두 바퀴 돈 뒤 멈춤
     purge = AsyncMock(return_value=0)
+    usage_purge = AsyncMock(return_value=0)
     drops = AsyncMock()
     with (
         patch.object(worker, "Redis", return_value=redis),
@@ -32,6 +33,7 @@ def test_main_loop_purges_once_per_day() -> None:
         patch.object(worker, "recover_own_pending", AsyncMock()),
         patch.object(worker, "datetime", FixedDatetime),
         patch("ai_worker.tasks.chatbot_runner.purge_old_messages", purge),
+        patch("app.services.usage.purge_old_usage", usage_purge),
         patch(
             "ai_worker.tasks.reminder_runner.send_due_reminders", AsyncMock(return_value=0)
         ),  # 리마인더는 따로 테스트
@@ -42,4 +44,5 @@ def test_main_loop_purges_once_per_day() -> None:
     ):
         asyncio.run(worker.main())
     purge.assert_awaited_once()
+    usage_purge.assert_awaited_once()
     drops.assert_awaited_once()  # 두 바퀴가 같은 10분 슬롯이라 한 번만

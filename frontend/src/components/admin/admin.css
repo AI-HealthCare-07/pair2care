@@ -486,6 +486,59 @@ a.admin-number:focus-visible {
   gap: 0 16px;
 }
 
+/* 대시보드 : 이용 현황. 넓은 화면은 흐름 3개를 나란히 */
+.admin-usage {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 20px 24px;
+  margin: 12px 0;
+}
+
+.admin-usage__title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.admin-usage__steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-usage__steps li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  font-size: 13px;
+}
+
+.admin-usage__value {
+  color: var(--color-muted);
+}
+
+.admin-usage__value b {
+  color: var(--color-text);
+}
+
+.admin-usage__track {
+  flex: 0 0 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--color-line);
+}
+
+.admin-usage__track span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--color-primary);
+}
+
 /* 계정 삭제 요청 한 줄. 넓은 화면은 버튼이 오른쪽 */
 .admin-deletion {
   display: grid;

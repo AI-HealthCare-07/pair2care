@@ -3,6 +3,7 @@
 // 화면은 이 파일을 직접 부르지 않고 adminApi.ts를 씀 (가짜 모드 전환).
 import { ApiError, apiFetch, toApiError } from './client'
 import { request, type MealStatus, type ServingUnit } from './meals'
+import type { UsageEvent } from './usage'
 import type { AdminRole } from './users'
 
 export type LabeledFilter = 'unlabeled' | 'labeled' | 'all'
@@ -95,6 +96,17 @@ export interface AdminSummary {
   /** 아래 둘은 총괄에게만 옴. deletion_requests의 일부라 더하지 않음 */
   mail_check_count?: number
   manager_counts?: ManagerCounts
+  usage: UsageSummary
+}
+
+export type UsageStep = UsageEvent | 'CHALLENGE_CREATED' | 'CHAT_ASKED' | 'SURVEY_COMPLETED'
+
+/** 최근 7일 이용 현황. 이용 기록에 동의한 회원만 (2-10) */
+export interface UsageSummary {
+  /** 세기 시작한 날 (YYYY-MM-DD) */
+  since: string
+  agreed_count: number
+  steps: Record<UsageStep, { member_count: number; use_count: number }>
 }
 
 export async function getAdminSummary(): Promise<AdminSummary> {

@@ -18,7 +18,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const agreed = { TERMS: true, PRIVACY: true, SENSITIVE_HEALTH: true, MODEL_IMPROVEMENT: false }
+const agreed = { TERMS: true, PRIVACY: true, SENSITIVE_HEALTH: true, MODEL_IMPROVEMENT: false, USAGE_ANALYTICS: false }
 
 it('서버가 준 needs_reconsent를 그대로 봄', async () => {
   const { readNeedsReconsent } = await import('./consents')
@@ -30,6 +30,7 @@ it('선택 동의를 먼저, 안 고른 것도 꺼짐으로 보냄 (전에 켠 �
   await saveReconsent(agreed)
   expect(sent.map((item) => [item.agreement, item.is_agreed])).toEqual([
     ['MODEL_IMPROVEMENT', false],
+    ['USAGE_ANALYTICS', false],
     ['TERMS', true],
     ['PRIVACY', true],
     ['SENSITIVE_HEALTH', true],

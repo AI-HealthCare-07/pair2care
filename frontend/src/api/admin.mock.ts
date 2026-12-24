@@ -140,6 +140,20 @@ export async function getAdminSummary(): Promise<AdminSummary> {
       mail_check_count: deletions.filter((row) => row.status === 'MAIL_CHECK').length,
       manager_counts: managerCounts(),
     }),
+    usage: {
+      since: dateInSeoul(-6),
+      agreed_count: 24,
+      steps: {
+        CHALLENGE_TAB_OPENED: { member_count: 22, use_count: 96 },
+        CHALLENGE_OPENED: { member_count: 20, use_count: 34 },
+        CHALLENGE_HABIT_PICKED: { member_count: 14, use_count: 21 },
+        CHALLENGE_CREATED: { member_count: 9, use_count: 12 },
+        CHAT_OPENED: { member_count: 15, use_count: 40 },
+        CHAT_ASKED: { member_count: 9, use_count: 52 },
+        SURVEY_OPENED: { member_count: 10, use_count: 13 },
+        SURVEY_COMPLETED: { member_count: 8, use_count: 8 },
+      },
+    },
   }
 }
 

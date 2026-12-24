@@ -2,13 +2,15 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 from fastapi.responses import ORJSONResponse
 
 from app.dependencies.security import get_request_user
 from app.dtos.chat import ChatQuestionRequest
+from app.models.usage_counts import UsageStep
 from app.models.users import User
 from app.services.chat import ChatService
+from app.services.usage import UsageService
 
 chat_router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -18,8 +20,10 @@ async def post_question(
     data: ChatQuestionRequest,
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[ChatService, Depends(ChatService)],
+    background_tasks: BackgroundTasks,
 ) -> ORJSONResponse:
     code, body = await service.ask(user.id, data)  # 202 큐 등록, 200 위기 안내
+    background_tasks.add_task(UsageService().record, user.id, UsageStep.CHAT_ASKED)  # 횟수만 (2-10)
     return ORJSONResponse(body, status_code=code)
 
 

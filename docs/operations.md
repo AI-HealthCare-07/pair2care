@@ -30,7 +30,7 @@
 | 0 | `users` 행 잠그기 | `SELECT ... FROM users WHERE id = {user_id} FOR UPDATE` (api.md 2-8과 같음, 지우는 사이에 올라온 식단 기록이 남지 않게) |
 | 1 | 연결만 끊기 (`meals`를 지우기 전에) | `llm_usage_logs` : `user_id`가 이 사람이거나 `meal_id`가 이 사람 식단인 행의 `user_id`, `recommendation_id`, `meal_id`를 비움 (사용량과 비용은 집계용으로 남김) |
 | 2 | 건강 정보 지우기 | `health_profiles`, `checkup_records`, `risk_predictions`, `health_logs`, `meals`, `recommendations`, `recommendation_feedbacks`, `chat_messages`(#447 머지 뒤) |
-| 3 | 동의 기록, 알림 정보, 쓴 응원 지우기 | `user_consents`, `push_subscriptions`(알림 받을 브라우저, 약관 문구와 같게), `notification_settings` (#526 리뷰), 본인이 쓴 응원 `cheers`(이 표만 `user_id`가 아니라 `from_user_id`로 찾음, 12/23), 짝꿍에게 보이는 정원 `gardens`, 짝꿍과의 비밀 열매 `garden_fruits`(`pair_id`로 찾음), 미니게임 레벨 `game_levels`, 물방울 원장 `drop_transactions` 전체(가입·챌린지 보상과 쓰기, 12/23 팀장 확정) |
+| 3 | 동의 기록, 알림 정보, 쓴 응원 지우기 | `user_consents`, `push_subscriptions`(알림 받을 브라우저, 약관 문구와 같게), `notification_settings` (#526 리뷰), 본인이 쓴 응원 `cheers`(이 표만 `user_id`가 아니라 `from_user_id`로 찾음, 12/23), 짝꿍에게 보이는 정원 `gardens`, 짝꿍과의 비밀 열매 `garden_fruits`(`pair_id`로 찾음), 미니게임 레벨 `game_levels`, 이용 기록 `usage_counts`, 물방울 원장 `drop_transactions` 전체(가입·챌린지 보상과 쓰기, 12/23 팀장 확정) |
 | 4 | 삭제 요청에 적고 계정 가리기 | 먼저 아래 "삭제 요청 행"의 첫 문장을 실행한 뒤 `users` : `is_active = false`, 이메일을 `deleted_{user_id}@invalid`, 닉네임을 "탈퇴한 사용자"로, 비밀번호 해시를 어떤 비밀번호로도 맞지 않는 값(`!`)으로, 생일을 `1900-01-01`로, 성별, 지역, 방해 금지 시간 비우기 |
 | 5 | 그대로 둠 | 상대에게 남는 `challenge_checks`, 상대가 써 준 `cheers` |
 
@@ -248,6 +248,11 @@ WHERE pet IS NOT NULL AND NOT JSON_CONTAINS(COALESCE(pets, JSON_ARRAY()), CAST(p
 #### 29번이 중간에 실패했을 때
 - 27번과 같은 이유로 앞에서 만든 칸이 남고, 다시 `aerich upgrade`를 돌리면 `Duplicate column name 'water'`로 실패함 (테스트 DB에서 재현함)
 - 복구 (테스트 DB에서 확인함) : 앱을 옛 이미지로 둔 채 마지막 마이그레이션이 `28_20261224114909_game_levels.py`인지 확인하고(29번 기록이 있으면 실패가 아니므로 멈춤), **있는 칸만** 지운 뒤 다시 `aerich upgrade`. `ALTER TABLE gardens DROP COLUMN water;`, `ALTER TABLE gardens DROP COLUMN pets;` (새 앱이 뜨기 전이라 지워도 잃는 값이 없음)
+
+### 3-5. 이용 기록 (마이그레이션 31번)
+- 앱 이미지만 옛 버전으로 되돌리면, 옛 앱은 새 동의 종류 `USAGE_ANALYTICS`를 몰라서 그 동의에 답한 회원의 동의 조회(api.md 2-6)가 오류가 남. 되돌린 직후 운영 DB에서 `DELETE FROM user_consents WHERE agreement = 'USAGE_ANALYTICS';`를 실행 (선택 동의라 다시 올린 뒤 회원이 다시 켜면 됨)
+- 되돌린 동안에는 백오피스에서 계정 삭제를 처리하지 않음. 옛 앱은 `usage_counts`를 지우지 않고 완료로 끝냄
+- 31번 downgrade는 위 동의 행과 `usage_counts`를 모두 지움
 
 ## 4. 서비스 종료와 기록 보관 (운영 계획, 담당 : 김지연)
 
