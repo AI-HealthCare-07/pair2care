@@ -20,6 +20,7 @@ from app.models.challenges import Challenge, ChallengeStatus
 from app.models.chat_messages import ChatMessage
 from app.models.checkup_records import CheckupRecord
 from app.models.cheers import Cheer
+from app.models.drop_transactions import DropTransaction
 from app.models.gardens import Garden, GardenFruit
 from app.models.health_logs import HealthLog
 from app.models.health_profiles import HealthProfile
@@ -69,6 +70,7 @@ ERASED_MODELS: Final = (
     HealthLog,
     Meal,
     ChatMessage,
+    DropTransaction,  # 물방울 원장 전체 (가입·챌린지 보상, 쓰기. 12/23 팀장 확정, api.md 8-16)
     UserConsent,
     PushSubscription,
     NotificationSetting,
@@ -83,7 +85,7 @@ DONE_MAIL_BODY: Final = """안녕하세요, Pair n Care예요.
 지운 것
 - 이메일, 닉네임, 비밀번호, 성별, 생년월일, 지역, 방해 금지 시간 (알아볼 수 없는 값으로 바꾼 것 포함)
 - 설문, 검진 수치, 관리 지수, 건강 기록, 식단 기록과 사진, 추천, 챗봇 대화, 짝꿍에게 보낸 응원, 정원, 비밀 열매
-- 동의 기록, 알림 설정, 알림을 받을 브라우저 정보
+- 동의 기록, 알림 설정, 알림을 받을 브라우저 정보, 물방울 기록
 
 남는 것
 - 챌린지 제목과 체크 기록 (이름은 "탈퇴한 사용자"로 보여요)
