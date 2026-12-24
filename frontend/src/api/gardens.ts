@@ -1,6 +1,42 @@
-// 내 정원 저장, 짝꿍 정원(api.md 8-14), 비밀 열매(8-15). 숨긴 선물과 벌칙은 열린 뒤에만 서버가 보내 줌 (REQ-PAIR-003)
+// 내 정원, 물 주기와 펫, 짝꿍 정원(api.md 8-14), 비밀 열매(8-15). 숨긴 선물과 벌칙은 열린 뒤에만 서버가 보내 줌 (REQ-PAIR-003)
 import { isChallengeDemo } from './challenges'
 import { apiFetch, toApiError } from './client'
+import { postSpend } from './drops'
+
+export interface MyGarden {
+  balance: number // 물방울 잔액
+  water: number // 물 준 횟수
+  stage: number // 서버가 water로 계산
+  pets: number[] // 산 펫 번호
+  pet: number | null // 나무 옆에 둔 펫
+}
+
+const loadMock = () => import('./gardens.mock')
+
+export async function readMyGarden(signal: AbortSignal): Promise<MyGarden> {
+  if (isChallengeDemo) return (await loadMock()).demoGarden
+  const response = await apiFetch('/garden/me', { signal })
+  if (!response.ok) throw await toApiError(response)
+  return (await response.json()) as MyGarden
+}
+
+export async function waterTree(): Promise<MyGarden> {
+  if (isChallengeDemo) return (await loadMock()).waterDemo()
+  return postSpend<MyGarden>('/garden/water')
+}
+
+export async function buyPet(pet: number): Promise<MyGarden> {
+  if (isChallengeDemo) return (await loadMock()).buyDemoPet(pet)
+  return postSpend<MyGarden>(`/garden/pets/${pet}`)
+}
+
+/** 산 펫을 나무 옆에 둠. null이면 뺌 */
+export async function placePet(pet: number | null): Promise<MyGarden> {
+  if (isChallengeDemo) return (await loadMock()).placeDemoPet(pet)
+  const response = await apiFetch('/garden/me', { method: 'PUT', body: JSON.stringify({ pet }) })
+  if (!response.ok) throw await toApiError(response)
+  return (await response.json()) as MyGarden
+}
 
 export type FruitMode = 'GIFT' | 'PENALTY'
 
@@ -31,12 +67,6 @@ export async function listPartnerGardens(signal: AbortSignal): Promise<PartnerGa
   const response = await apiFetch('/garden/partners', { signal })
   if (!response.ok) throw await toApiError(response)
   return ((await response.json()) as { items: PartnerGarden[] }).items
-}
-
-export async function saveMyGarden(stage: number, pet: number | null): Promise<void> {
-  if (isChallengeDemo) return
-  const response = await apiFetch('/garden/me', { method: 'PUT', body: JSON.stringify({ stage, pet }) })
-  if (!response.ok) throw await toApiError(response)
 }
 
 /** choice를 빼면 방식만 바꿈 */

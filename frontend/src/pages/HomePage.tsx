@@ -62,7 +62,7 @@ export default function HomePage() {
           </Link>
         )}
       </header>
-      {state.status === 'authed' && <HomeGardenCard key={state.me.id} userId={state.me.id} refreshKey={checks} />}
+      {state.status === 'authed' && <HomeGardenCard key={state.me.id} refreshKey={checks} />}
       {isPairEnabled && <PairCard key={today} refreshKey={checks} hasInvite={invites.length > 0} />}
       <DailyActionCard />
       <PendingInviteCard links={invites} />

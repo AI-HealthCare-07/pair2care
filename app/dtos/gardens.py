@@ -1,13 +1,26 @@
-from pydantic import BaseModel, Field
+from pydantic import UUID4, BaseModel, Field
 
 from app.models.gardens import FruitMode
 
 
-class GardenSaveRequest(BaseModel):
-    """8-14 내 정원. 짝꿍에게 보이는 값만 받음 (물방울, 날씨 지역은 받지 않음)."""
+class GardenSpendRequest(BaseModel):
+    """8-14 물 주기, 펫 사기. 같은 request_id를 다시 보내면 물방울을 또 빼지 않음."""
 
-    stage: int = Field(ge=0, le=4)
-    pet: int | None = Field(ge=0, le=9)  # 화면 gardenPets에 펫을 더하면 같이 늘림
+    request_id: UUID4
+
+
+class GardenPetRequest(BaseModel):
+    """8-14 나무 옆에 둘 펫. null이면 뺌."""
+
+    pet: int | None = Field(ge=0, le=9)
+
+
+class MyGardenResponse(BaseModel):
+    balance: int  # 물방울 잔액 (8-16과 같은 합)
+    water: int
+    stage: int
+    pets: list[int]
+    pet: int | None
 
 
 class FruitSaveRequest(BaseModel):

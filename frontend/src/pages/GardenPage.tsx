@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
+import { hasServerDetail } from '../api/client'
 import { checkChallenge } from '../api/challenges'
+import { buyPet, placePet, readMyGarden, waterTree, type MyGarden } from '../api/gardens'
 import { fetchGardenWeather, gardenRegions, gardenWeatherLabels, type GardenRegion, type GardenWeatherScene } from '../api/gardenWeather'
 import TopBar from '../components/common/TopBar'
 import { DropIcon } from '../components/common/UiIcons'
@@ -9,17 +11,15 @@ import GardenTree from '../components/garden/GardenTree'
 import PartnerGardenCard from '../components/garden/PartnerGardenCard'
 import { useGardenWalk } from '../components/garden/useGardenWalk'
 import { usePartnerGardens } from '../components/garden/usePartnerGardens'
-import { useShareGarden } from '../components/garden/useShareGarden'
-import { gardenPets, gardenStages, gardenStageIndex, type GardenAction } from '../components/games/gardenRewards'
-import { usePreviewRewards } from '../components/games/previewRewards'
+import { useServerValue } from '../components/garden/useServerValue'
+import { gardenPets, gardenStages } from '../components/games/gardenRewards'
 import './garden.css'
 
-function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion: string | null }) {
-  const { balance, garden, updateGarden } = usePreviewRewards(userId)
+function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
+  const { value: garden, hasFailed: hasGardenFailed, reload: reloadGarden, show: showGarden } = useServerValue(readMyGarden)
   const [refresh, setRefresh] = useState(0)
-  const loadedWalk = useGardenWalk(updateGarden, refresh)
+  const loadedWalk = useGardenWalk(refresh)
   const { gardens: partnerGardens, hasFailed: hasPartnerFailed, reload: reloadPartners, showFruit } = usePartnerGardens()
-  const { hasFailed: hasShareFailed, retry: retryShare } = useShareGarden(userId, garden, reloadPartners)
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState<{ place: 'tree' | 'shop'; text: string } | null>(null)
   const [region, setRegion] = useState<GardenRegion | ''>(() => gardenRegions.find((item) => item === defaultRegion) ?? '')
@@ -36,11 +36,7 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
     return () => controller.abort()
   }, [region])
 
-  const stage = gardenStageIndex(garden.water)
-  const activePet = garden.activePet ?? undefined
   const challenge = loadedWalk === 'loading' || loadedWalk === 'error' ? null : loadedWalk
-  // 취소했다 다시 체크하면 물방울을 또 받지 않음
-  const willEarnDrop = challenge !== null && Math.min(challenge.this_week.checked + 1, challenge.this_week.target) > garden.walks
 
   async function checkWalk(challengeId: number) {
     if (pending) return
@@ -56,12 +52,18 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
     }
   }
 
-  async function act(action: GardenAction, success: string) {
+  async function act(place: 'tree' | 'shop', send: () => Promise<MyGarden>, success: string) {
     if (pending) return
     setPending(true)
     try {
-      const text = await updateGarden(action) ? success : '지갑이 바뀌었어요. 잔액과 진행 상태를 확인해 주세요.'
-      setMessage({ place: action.type === 'pet' ? 'shop' : 'tree', text })
+      const next = await send()
+      showGarden(next)
+      if (next.stage !== garden?.stage) reloadPartners() // 다 자라면 비밀 열매가 열림
+      setMessage({ place, text: success })
+    } catch (problem) {
+      setMessage({ place, text: hasServerDetail(problem) ? problem.message : '결과를 받지 못했어요. 나무와 물방울을 확인해 주세요.' })
+      reloadGarden() // 다른 기기에서 먼저 썼거나, 저장은 됐는데 응답만 끊긴 경우
+      reloadPartners()
     } finally {
       setPending(false)
     }
@@ -70,8 +72,8 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
   return (
     <main className="garden-page">
       <div className="garden-intro">
-        <div><h1>우리 정원</h1><p>챌린지를 실천하면 물방울을 받아요.<br />물방울로 나무를 키우고 미니게임도 할 수 있어요.</p></div>
-        <span className="garden-wallet" aria-live="polite"><DropIcon size={18} /> 내 물방울 <strong>{balance}개</strong></span>
+        <div><h1>우리 정원</h1><p>챌린지를 완료하면 이틀 뒤에 물방울을 받아요.<br />물방울로 나무를 키우고 미니게임도 할 수 있어요.</p></div>
+        <span className="garden-wallet" aria-live="polite"><DropIcon size={18} /> 내 물방울 <strong>{garden ? `${garden.balance}개` : hasGardenFailed ? '못 불러옴' : '확인 중'}</strong></span>
       </div>
       <div className="garden-toolbar">
         <Link to="/games">미니게임 열기</Link>
@@ -90,8 +92,12 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
       <div className="garden-grid">
         <section className="garden-card" aria-labelledby="garden-mine">
           <h2 id="garden-mine">내 나무</h2>
-          <GardenTree stage={stage} pet={activePet} scene={scene} />
+          {garden && <GardenTree stage={garden.stage} pet={garden.pet ?? undefined} scene={scene} />}
           <div className="garden-card-body">
+            {!garden && (hasGardenFailed ? <>
+              <p role="alert">내 정원을 불러오지 못했어요.</p>
+              <div className="garden-actions"><button type="button" onClick={reloadGarden}>다시 불러오기</button></div>
+            </> : <p role="status">내 정원을 불러오고 있어요.</p>)}
             {challenge ? <p>이번 주 걷기 <strong>{challenge.this_week.checked} / {challenge.this_week.target}회</strong></p>
               : <p>{loadedWalk === 'loading' ? '걷기 기록을 불러오고 있어요.'
                 : loadedWalk === 'error' ? '걷기 기록을 불러오지 못했어요.'
@@ -99,17 +105,13 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
             <div className="garden-actions">
               {challenge && <button type="button" disabled={pending || challenge.checked_today || challenge.decision_required}
                 onClick={() => void checkWalk(challenge.id)}>
-                {challenge.checked_today ? '오늘 걷기 완료' : willEarnDrop ? '오늘 걷기 체크 (+1개)' : '오늘 걷기 체크'}
+                {challenge.checked_today ? '오늘 걷기 완료' : '오늘 걷기 체크'}
               </button>}
               {loadedWalk === null && <Link className="garden-start" to="/challenges/new">챌린지 만들기</Link>}
-              <button type="button" disabled={pending || balance < 1 || stage === gardenStages.length - 1}
-                onClick={() => void act({ type: 'water' }, '나무에 물을 줬어요.')}>물 주기 (1개)</button>
+              <button type="button" disabled={pending || !garden || garden.balance < 1 || garden.stage === gardenStages.length - 1}
+                onClick={() => void act('tree', waterTree, '나무에 물을 줬어요.')}>물 주기 (1개)</button>
             </div>
             <p className="garden-status" role="status">{message?.place === 'tree' && message.text}</p>
-            {hasShareFailed && <>
-              <p role="alert">나무를 저장하지 못했어요.<br />다시 저장해야 짝꿍에게 보여요.</p>
-              <div className="garden-actions"><button type="button" onClick={retryShare}>다시 저장</button></div>
-            </>}
             <small>{gardenStages.map(({ name }) => name).join(' → ')}</small>
           </div>
         </section>
@@ -141,11 +143,11 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
         <p className="garden-status" role="status">{message?.place === 'shop' && message.text}</p>
         <div className="garden-pets">
           {gardenPets.map(({ name, cost }, index) => {
-            const owned = garden.pets.includes(index)
-            const active = garden.activePet === index
-            return <button key={name} type="button" disabled={pending || (!owned && balance < cost)}
+            const owned = garden?.pets.includes(index) ?? false
+            const active = garden?.pet === index
+            return <button key={name} type="button" disabled={pending || !garden || (!owned && garden.balance < cost)}
               aria-pressed={owned ? active : undefined}
-              onClick={() => void act({ type: 'pet', pet: index, isPurchase: !owned },
+              onClick={() => void act('shop', () => owned ? placePet(active ? null : index) : buyPet(index),
                 owned ? (active ? `${name} 펫을 정원에서 뺐어요.` : `${name} 펫을 나무 옆에 뒀어요.`) : `${name} 펫을 구매했어요.`)}>
               <span className="garden-pet-picture" style={{ backgroundPositionX: `${index / (gardenPets.length - 1) * 100}%` }} aria-hidden="true" />
               <strong>{name}</strong><small>{active ? '함께 있는 중' : owned ? '나무 옆에 두기' : `물방울 ${cost}개`}</small>
@@ -165,7 +167,7 @@ export default function GardenPage() {
   return (
     <div className="garden-screen">
       <TopBar title="정원" onBack={() => key === 'default' ? navigate('/home', { replace: true }) : navigate(-1)} />
-      {state.status === 'authed' && <GardenWallet key={state.me.id} userId={state.me.id} defaultRegion={state.me.region} />}
+      {state.status === 'authed' && <GardenWallet key={state.me.id} defaultRegion={state.me.region} />}
     </div>
   )
 }
