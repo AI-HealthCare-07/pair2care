@@ -1,5 +1,7 @@
 """챗봇 응급 증상 표현 (가상 문장)."""
 
+import time
+
 import pytest
 
 from app.services.emergency_notice import (
@@ -201,6 +203,7 @@ def test_usual_numbers_get_no_notice(text: str) -> None:
         ("혈당 50인데 손이 떨리고 어지러워", "glucose_low"),
         ("혈당 60 나왔는데 저혈당인가?", "glucose_low"),
         ("혈당 320인데 어지러워", "glucose_high"),
+        ("혈당 45인데 물은 잘 삼키지만 배가 고파", "glucose_low"),
         ("혈압 190/120인데 어지러워", "blood_pressure"),
         ("요즘 정신이 없어서 못 쟀는데 혈압 190/120이야", "blood_pressure"),  # "정신이 없어"는 혈당 숫자일 때만 119
     ],
@@ -285,6 +288,11 @@ def test_number_notices_start_with_119_part() -> None:
         "약을 한 줌 삼켰어",
         "해열제 한 병 다 마셨어",
         "수면제 한 통 먹고 누웠어",
+        # #658 CodeRabbit
+        "약 20개 먹었어",
+        "방금 약 20개 먹었어",
+        "약을 어제 평소보다 너무 많이 먹었어",
+        "약을 많이 먹었으면 어떻게 돼?",  # 걱정해서 묻는 말일 수 있어 안내함
     ],
 )
 def test_overdose_is_found(text: str) -> None:
@@ -328,10 +336,23 @@ def test_overdose_is_found(text: str) -> None:
         "약을 많이 먹고 사는데 괜찮아?",
         "약 먹고 물 많이 마셨어",
         "견과류 한 줌 먹었어",
+        # #658 CodeRabbit
+        "약을 09알 먹었어",
+        "0.25정 약을 먹었어",
+        "약을 많이 먹은 건 아니야",
+        "약 많이 먹은 거 아니야",
     ],
 )
 def test_usual_medicine_and_food_words_are_not_overdose(text: str) -> None:
     assert not has_overdose_expression(text)
+
+
+def test_repeated_words_do_not_stall_the_server() -> None:
+    """300자까지 받는 질문이라, 같은 말을 되풀이해도 금방 끝나야 함 (#658 CodeRabbit)."""
+    started = time.perf_counter()
+    for text in ("약" + "보다" * 149, "약" + "가나보다" * 74, "약" + "너무" * 149, "약많이" + "한꺼번에" * 74):
+        assert not has_overdose_expression(text)
+    assert time.perf_counter() - started < 1
 
 
 def test_overdose_message_has_119_first_and_109() -> None:
