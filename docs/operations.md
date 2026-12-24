@@ -222,7 +222,7 @@ downgrade 뒤 20번이 있는 버전을 다시 배포하면 배포가 `aerich up
 - MySQL은 DDL(`CREATE TABLE`, `ALTER TABLE`) 앞뒤로 자동 커밋함. 그래서 27번이 `RUN_IN_TRANSACTION = True`여도 한 덩어리로 되돌아가지 않음. 세 문장(표 만들기 → 칸 추가 → 가입 보상 INSERT) 중 뒤에서 실패하면 **앞에서 만든 표·칸은 남고 `aerich` 표에는 27번 기록이 없음**
 - 이 상태에서 `aerich upgrade`를 다시 돌리면 `Duplicate column name 'reward_mode'`(1060)로 다시 실패함 (테스트 DB에서 재현함). 그대로 여러 번 돌려도 풀리지 않음
 - 복구 (테스트 DB에서 확인함) : 앱을 옛 이미지로 둔 채 아래 조건을 **모두** 확인한 뒤에만 지우고 다시 `aerich upgrade`
-  1. `SELECT version FROM aerich WHERE app = 'models' ORDER BY id DESC LIMIT 1`이 27번(정원) (27번 기록이 있으면 실패가 아니므로 멈춤)
+  1. `SELECT version FROM aerich WHERE app = 'models' ORDER BY id DESC LIMIT 1`이 `26_20261224095501_gardens`(26번 정원) (27번 기록이 있으면 실패가 아니므로 멈춤)
   2. `SELECT COUNT(*) FROM drop_transactions`이 0 (가입 보상 INSERT는 한 문장이라 실패하면 0개. 0이 아니면 멈추고 팀과 상의)
   3. 있는 것만 지움 : `DROP TABLE drop_transactions;` (표가 있을 때), `ALTER TABLE challenge_checks DROP COLUMN reward_mode;` (칸이 있을 때)
 - 가입 보상 INSERT만 실패한 경우에도 위와 같이 지우고 다시 적용함. 손으로 INSERT만 다시 넣고 `aerich` 표에 기록을 직접 넣는 방법은 쓰지 않음 (기록과 실제 상태가 어긋나기 쉬움)
