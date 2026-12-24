@@ -206,7 +206,7 @@
 .my-account__menu { display: grid; margin-top: -12px; } /* 위 이메일 줄의 구분선에 바로 이어지게 (카드 간격 12px) */
 .my-account__row,
 .my-account__menu .my-deletion__button { display: flex; align-items: center; justify-content: space-between; box-sizing: border-box; width: 100%; min-height: 48px; padding: 0; border: 0; border-bottom: 1px solid var(--color-line); background: none; color: var(--color-text); font: inherit; font-size: 15px; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; }
-.my-account__menu .my-deletion__button { border-bottom: 0; }
+.my-account__menu .my-deletion__button { border-bottom: 0; color: var(--color-muted); } /* 자주 누를 일이 없어 한 단계 흐리게 */
 .my-account__row:hover,
 .my-account__menu .my-deletion__button:hover { color: var(--color-primary); }
 .my-account__row:disabled { cursor: default; opacity: .6; }
