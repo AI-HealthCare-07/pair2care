@@ -232,7 +232,7 @@ erDiagram
 - 계정 삭제 : 14-6은 users 행을 남기는 방식이라 CASCADE가 돌지 않음 → 삭제 처리에서 본인 원장 **전체**를 직접 지움(가입·챌린지·쓰기). `user_id` FK는 CASCADE
 - 가입 보상 10개 (12/23 팀장 확정, 하루 한도에 안 셈) : 새 가입은 가입 트랜잭션 안에서, **기존 활성 계정은 26번 마이그레이션**(12/23 이지희 추가 결정)이 표를 만든 뒤 `INSERT … SELECT … FROM users WHERE is_active … ON DUPLICATE KEY UPDATE id = id`로 한 번. 삭제를 마친 계정(`is_active` false) 제외. 배포 중 옛 앱으로 가입한 사람은 AI 워커가 10분마다 같은 키로 채움. 어느 길이든 `signup` 키 유니크라 한 사람에 한 행. 브라우저 잔액은 옮기지 않음
   - `created_at` : 앱은 KST 시각(naive)을 저장하므로 마이그레이션도 `UTC_TIMESTAMP(6) + INTERVAL 9 HOUR`로 넣음 (MySQL 서버 시간대에 기대지 않음)
-  - 26번 downgrade는 표를 지워 지급 이력이 사라짐 → 운영에서는 이미지 롤백만 하고 26번 downgrade는 따로 승인 (operations.md 3-1과 같은 원칙)
+  - 26번 downgrade는 표를 지워 지급 이력이 사라짐 → 운영에서는 이미지 롤백만 하고 26번 downgrade는 따로 승인 (operations.md 3-3)
 - 챌린지 삭제 : `challenge_id`는 **null 허용 + ON DELETE SET NULL** (12/23 지희 결정). 이미 정당하게 준 물방울은 챌린지가 지워져도 이력과 잔액을 남김 (물방울 사용·나무 성장으로 넓힐 때 잔액이 줄거나 음수가 되지 않게)
   - 지금은 챌린지를 지우는 API가 없고, 명세 초안(api.md 8-8 `DELETE`)도 체크 0개일 때만이라 실제로 null이 되는 일은 없음. 기록 있는 챌린지 삭제를 허용하는 경우를 미리 막아 둔 것
   - 유니크 (user_id, challenge_id, reward_date)에 주는 영향 : MySQL 유니크는 NULL끼리 겹친다고 보지 않아서 지워진 챌린지의 행은 서로 막지 않음. 챌린지를 지우면 그 체크 행도 CASCADE로 같이 지워져 다시 줄 대상이 없고, `idempotency_key`가 그대로 남아 있어 중복 지급은 생기지 않음
