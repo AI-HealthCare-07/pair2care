@@ -2,6 +2,7 @@
 // S-21(기록 > 식단 탭)에서 쓰는 끼니 구분·날짜·행 요약 유틸
 
 import type { MealListItem } from '../../api/meals'
+import { extraFoodNames } from './mealExtras'
 import { foodName } from './mealFormat'
 
 /** 하루 기준 열량 (api.md 10-9: 2,000kcal 기준, 모두 같은 값) */
@@ -90,6 +91,8 @@ export function mealRoute(item: MealListItem): string {
 
 export interface RowSummary {
   title: string
+  /** 같이 먹은 밥과 반찬 이름. 없으면 null */
+  extras: string | null
   /** 음식을 고른 행만 true. kcal이 null이면 "정보 없음" 표시 */
   picked: boolean
   kcal: number | null
@@ -99,15 +102,16 @@ export function rowSummary(item: MealListItem): RowSummary {
   if (item.food) {
     return {
       title: `${foodName(item.food)} ${item.portion}인분`,
+      extras: extraFoodNames(item.extra_foods),
       picked: true,
       kcal: item.nutrients?.kcal ?? null,
     }
   }
   if (item.status === 'PENDING' || item.status === 'PROCESSING') {
-    return { title: '사진을 분석하고 있어요', picked: false, kcal: null }
+    return { title: '사진을 분석하고 있어요', extras: null, picked: false, kcal: null }
   }
   if (item.status === 'FAILED') {
-    return { title: '분석하지 못했어요. 직접 골라 주세요', picked: false, kcal: null }
+    return { title: '분석하지 못했어요. 직접 골라 주세요', extras: null, picked: false, kcal: null }
   }
-  return { title: '음식을 골라 주세요', picked: false, kcal: null }
+  return { title: '음식을 골라 주세요', extras: null, picked: false, kcal: null }
 }

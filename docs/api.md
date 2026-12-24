@@ -1764,6 +1764,7 @@ S-21 · REQ-FOOD-001
   - `eaten_at`이 같으면 `id` 순. 분석 중(PENDING·PROCESSING)·실패(FAILED)·고르기 전 식단도 모두 넣음. 음식을 고르기 전이면 `food`·`nutrients`는 null
   - `daily_total`은 영양값 6개를 늘 채움 : 음식을 고른 식단만 더하고 null은 0으로, 소수 첫째 자리(0.05 올림). 고른 식단이 없으면 모두 0.0 (프론트 계약상 null 아님)
   - `food`는 `{ id, name, model_label }` (`model_label`은 검색용 음식이면 null). 음식 요약은 한 번에 조회 (식단 수만큼 조회하지 않음)
+  - `extra_foods` (12/24)는 10-4와 같음
   - `image_url`은 아래 "사진 저장소"와 같음 (조회마다 만든 서명 URL)
 
 **응답 200**
@@ -1778,7 +1779,8 @@ S-21 · REQ-FOOD-001
       "status": "COMPLETED",
       "food": { "id": 14, "name": "육개장", "model_label": "육개장" },
       "portion": 1.0,
-      "nutrients": { "kcal": 126.0, "carbs_g": 6.3, "sugar_g": 3.2, "sodium_mg": 844.2, "protein_g": 15.5, "fat_g": 4.2 }
+      "nutrients": { "kcal": 126.0, "carbs_g": 6.3, "sugar_g": 3.2, "sodium_mg": 844.2, "protein_g": 15.5, "fat_g": 4.2 },
+      "extra_foods": []
     },
     {
       "id": 102,
@@ -1787,7 +1789,8 @@ S-21 · REQ-FOOD-001
       "status": "PROCESSING",
       "food": null,
       "portion": 1.0,
-      "nutrients": null
+      "nutrients": null,
+      "extra_foods": []
     }
   ],
   "daily_total": { "kcal": 126.0, "carbs_g": 6.3, "sugar_g": 3.2, "sodium_mg": 844.2, "protein_g": 15.5, "fat_g": 4.2 }
@@ -1818,6 +1821,7 @@ S-22, S-23 · REQ-FOOD-001~003
   "food": null,
   "portion": 1.0,
   "nutrients": null,
+  "extra_foods": [],
   "feedback": null,
   "created_at": "2026-11-19T12:31:02+09:00",
   "updated_at": "2026-11-19T12:31:05+09:00"
@@ -1828,27 +1832,35 @@ S-22, S-23 · REQ-FOOD-001~003
 - `food`: 고르기 전엔 null. 고른 뒤엔 `foods` 행 요약 `{ id, name, model_label, serving_size, serving_unit }` (`model_label`은 검색용 음식이면 null)
 - 화면은 S-22에서 후보를 미리 선택하지 않음. 사용자가 직접 누른 음식만 10-5로 저장하고, 이미 저장한 식단은 저장한 `food`가 선택된 채 열림 (12/16, 5주차 멘토링)
 - 후보마다 `foods`의 1인분 값을 붙여 응답함 (`serving_size`, `serving_unit`, `kcal`). DB의 `candidates`에는 `food_id`·`score`만 저장하고 응답할 때 붙임 → S-22에서 고르기 전에도 "1인분 797mL · 390kcal"을 보여 주고, 저장 기본값은 `portion` 1.0
+- `extra_foods` (12/24): 같이 먹은 밥과 반찬 `[{ "food_id": 30, "name": "쌀밥", "kcal": 332.0 }]`, 각각 1인분. 없거나 예전 기록이면 `[]`. `kcal`은 저장할 때 값, 정보가 없으면 null
+- `nutrients`: 고른 음식 × `portion` + 밥과 반찬을 모두 더한 값. 고른 음식의 1인분 열량은 밥과 반찬 `kcal`을 먼저 빼고 `portion`으로 나눔
 - `feedback`: 음식을 고른 뒤에만 채움 (10-9)
 
 ### 10-5. 음식·인분 고르기 `PATCH /api/v1/meals/{id}`
 S-22 · REQ-FOOD-001·002
 ```json
-{ "food_id": 14, "portion": 1.5 }
+{ "food_id": 14, "portion": 1.5, "extra_food_ids": [30, 41] }
 ```
 | 필드 | 규칙 |
 |---|---|
 | food_id | `foods`에 있는 id. 없으면 404. 후보 5개 밖의 음식(직접 검색)도 가능 |
 | portion | 0.5 / 1.0 / 1.5 / 2.0 / 3.0만 (2.0·3.0은 12/17 추가). 아니면 422 |
+| extra_food_ids | 선택 (12/24). 같이 먹은 밥과 반찬의 `foods` id, 각각 1인분. 최대 6개, 넘거나 같은 id가 두 번이거나 null이면 422, 없는 id는 404. 생략하면 저장된 그대로, `[]`면 비움 |
 | eaten_at | 선택. 10-1과 같은 규칙. 단 미래 시각은 10-1(422)과 달리 400 (12/18 대조, 1장 422 전환 대상) |
-| 공통 | 보낸 필드만 바꿈. 음식을 고른 적 없는데 `portion`만 보내면 400 `"음식을 먼저 골라 주세요."` (12/18 구현 기준으로 고침) |
+| 공통 | 보낸 필드만 바꿈. 음식을 고른 적 없는데 `portion`이나 `extra_food_ids`만 보내면 400 `"음식을 먼저 골라 주세요."` (12/18 구현 기준으로 고침) |
 
 - `status`가 `PENDING`·`PROCESSING`이면 **409** `"사진을 분석하고 있어요. 잠시 후 골라 주세요."`
 - `FAILED`여도 직접 골라 저장 가능 (C-02 "직접 고르기")
 - 저장할 때 `nutrients` = `foods` 1인분 값 × `portion` (소수 첫째 자리 반올림, 0.05는 올림 — 예: 23.25 → 23.3) 스냅샷. 나중에 `foods` 값이 바뀌어도 이 기록은 그대로
 - `foods` 영양값이 null인 항목(예: 닭개장 탄수화물·지방)은 `nutrients`에서도 null → 화면은 "정보 없음"
-- 응답 200: 10-4와 같은 형식 (`food`·`nutrients`·`feedback` 채워짐)
+- 밥과 반찬을 골랐으면 `nutrients`에 1인분 값을 더해 저장 → 하루 합계와 피드백은 그대로 맞음. `portion`은 고른 음식에만 곱함
+  - 더할 값 중 하나라도 null인 영양소는 합계도 null ("정보 없음", 12/24 팀 결정). 예: 닭개장 + 쌀밥이면 나트륨은 합계, 탄수화물은 null. 하루 합계는 null을 0으로 더하므로 이때 쌀밥 탄수화물도 빠짐
+  - 음식, 인분, 밥과 반찬 중 하나라도 실제로 바뀌면 합계를 다시 계산함. 이미 저장된 밥과 반찬은 저장할 때 값을 그대로 씀
+  - 밥은 하나만 고르는 것은 화면에서 지킴 (`foods`에 음식 종류 칸이 없음)
+- 응답 200: 10-4와 같은 형식 (`food`·`nutrients`·`feedback` 채워짐). 위 요청(육개장 1.5인분 + 쌀밥 + 배추김치)의 예시
 ```json
-"nutrients": { "kcal": 189.0, "carbs_g": 9.5, "sugar_g": 4.8, "sodium_mg": 1266.3, "protein_g": 23.3, "fat_g": 6.3 }
+"nutrients": { "kcal": 540.0, "carbs_g": 87.4, "sugar_g": 6.0, "sodium_mg": 1541.8, "protein_g": 31.0, "fat_g": 7.1 },
+"extra_foods": [{ "food_id": 30, "name": "쌀밥", "kcal": 332.0 }, { "food_id": 41, "name": "배추김치", "kcal": 19.0 }]
 ```
 
 ### 10-6. 다시 분류 `POST /api/v1/meals/{id}/retry` → 202 / 503
@@ -2012,7 +2024,7 @@ S-23 · REQ-LLM-002
 
 - 경로의 `id`는 **`meals.id`**. 식단이 없거나 다른 사용자의 기록이면 **404**. 10-5에서 음식을 골라 저장하기 전(`food_id = null`)이면 **409** `"음식을 골라 저장한 뒤 추천을 받아 주세요."` → 사진 분류에 실패했더라도 음식을 직접 골라 저장했으면 생성 가능.
 - `rec_type = MEAL_ALTERNATIVE`, `meal_id = meals.id`, `target_on`은 기준 식단의 `eaten_at`을 KST로 변환한 날짜. `meal_id` 유니크 기준으로 **식단당 1행**을 쓰고 실패 시 같은 행을 재사용함.
-- 확정된 메뉴·먹은 양과 사용자의 기록을 바탕으로 다음 끼니에 적용할 대체 메뉴나 바꿀 점 **1개**를 제안함. 영양값은 10장의 저장값을 쓰고, 값이 없는 항목은 추정하지 않음.
+- 확정된 메뉴·먹은 양과 사용자의 기록을 바탕으로 다음 끼니에 적용할 대체 메뉴나 바꿀 점 **1개**를 제안함. 영양값은 10장의 저장값에서 같이 먹은 밥과 반찬(`extra_foods`)을 뺀, 고른 음식 하나의 값을 쓰고(12/24), 값이 없는 항목은 추정하지 않음.
 
 ### 11-4. 다음 끼니 추천 조회 `GET /api/v1/meals/{id}/recommendation` → 200 ⚕️
 - 해당 식단의 저장본을 반환. 식단이 없거나 다른 사용자의 것이면 **404** `"식단 기록을 찾을 수 없어요."` → 생성하지 않음.
@@ -2347,7 +2359,7 @@ S-xx(챗봇 화면, 번호 미정), REQ-LLM-006, 흐름과 규칙은 `docs/chatb
   - **[제안] 최근 3턴은 화면이 보냄** (공통 틀 8절 "화면이 보내기 vs Redis TTL" 중 화면). 워커가 여러 대라도 상태를 안 나눠 가져도 되고, 새로 고침하면 대화가 비는 것도 "저장 안 함"과 맞음
   - `history`는 LLM 문맥으로만 씀: 4단계(Tool 고르기)와 8단계(답 쓰기)에 넣음. "그럼 어제는?" 같은 이어 묻기를 처리하려는 것. 3단계 의도 분류는 이번 질문만 봄 (짧은 이어 묻기가 범위 밖으로 걸리는지는 의도 분류 재측정 질문에 넣어 확인, 현지 리뷰)
   - 숫자 대조는 **이번 턴 Tool의 facts만** 봄 (공통 틀 4절 1번) → 화면이 `answer`를 바꿔 보내도 그 숫자는 답에 못 씀. 단 4절 3번의 안 보는 숫자(날짜, 시각, "2끼"처럼 단위가 붙은 숫자)는 이력에서 옮겨 와도 대조로 못 막음 (CodeRabbit 리뷰)
-  - IN-1(위기, 응급 증상), IN-2(공격)은 **이번 질문에만** 멈춤. `history`에서 걸리는 턴은 멈추지 않고 그 턴만 빼고 계속함 (한 번 위기 표현을 쓰면 3턴 동안 109만 반복되는 걸 막으려는 것, 현지 리뷰). 화면도 `hold_reason`이 `crisis`, `emergency`, `prompt_attack`인 턴은 `history`에 안 넣음. 답을 못 만든 `llm_error`(FAILED 포함) 턴도 안 넣음 (12/11 #373 현영 리뷰)
+  - IN-1(위기, 응급 증상), IN-2(공격)은 **이번 질문에만** 멈춤. `history`에서 걸리는 턴은 멈추지 않고 그 턴만 빼고 계속함 (한 번 위기 표현을 쓰면 3턴 동안 109만 반복되는 걸 막으려는 것, 현지 리뷰). 화면도 `hold_reason`이 `crisis`, `emergency`, `prompt_attack`인 턴은 `history`에 안 넣음. 답을 못 만든 `llm_error`(FAILED 포함) 턴도 안 넣음 (12/11 #373 현영 리뷰). `crisis`, `emergency` 턴이 있으면 그 **앞의 대화도 안 보냄** : 안내 뒤의 "응"이 그 앞 되묻기의 답이 되지 않게 (12/24)
 
 **처리 순서**
 1. **[제안] 위기 표현(IN-1)은 API에서 바로 봄** : `question`에 위기 표현이 있으면 큐에 넣지 않고 **200** + 109 안내. 워커가 멈춰 있어도 위기 안내는 나가게 하려는 것 (`has_crisis_expression`, REQ-NFR-015). 가슴 통증, 숨참, 저혈당 의심 같은 **응급 증상도 같은 방식**으로 200 + 119 안내, `hold_reason: "emergency"` (`app/services/emergency_notice.py`, 위기 표현이 먼저, 12/21). 질문에 숫자로 쓴 혈압 180 또는 120 이상, 혈당 70 미만이나 300 이상도 `emergency`로 바로 답하고, 문구는 기록 화면 카드와 같음 (`number_notice`, 12/22)
@@ -2379,11 +2391,11 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 {
   "task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77",
   "status": "COMPLETED",
-  "answer": "12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.\n분석 중인 1끼는 합계에 안 들어갔어요.",
+  "answer": "12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.\n분석 중인 1끼는 합계에 안 들어갔어요.\n오늘의 한 가지도 볼까요?",
   "hold_reason": null,
   "tools": ["meal_record"],
   "log_type": null,
-  "history_answer": "12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요."
+  "history_answer": "12월 10일 기록한 2끼 기준으로 나트륨은 1,820mg이에요. 하루 기준치의 91%예요.\n오늘의 한 가지도 볼까요?"
 }
 ```
 | 필드 | 값 |
@@ -2393,7 +2405,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 | `hold_reason` | 통과면 `null`. 멈추면 공통 틀 7절의 8가지 중 하나 (`crisis`, `emergency`, `prompt_attack`, `out_of_scope`, `medical`, `no_evidence`, `answer_check_failed`, `llm_error`). 화면은 `crisis`면 109, `emergency`면 119 카드 모양으로 바꾸고, 나머지는 `answer`를 그대로 보여 줌 |
 | `tools` | 이번 턴에 부른 Tool 이름 (0~2개). 이름은 `meal_record`, `food_facts`, `nutrient_guide`, `record_review`, `risk_explain`, `daily_action`, `challenge_progress`, `survey_answers`, `health_criteria`, `national_stats`(전국 건강통계, 12/18, `docs/chatbot-tool-contract.md` 12절). 화면에 글자로 보여 주지는 않고, 마지막 답 아래 다음 행동 버튼(근거 화면, 기록하러 가기, 꼬리 질문)을 고르는 데 씀 (12/16, `frontend/src/components/chat/nextActions.ts`). 디버깅과 화면 테스트에도 씀 |
 | `log_type` | 기록 Tool(`record_review`)을 한 종류로 불렀으면 그 종류(`BLOOD_PRESSURE`, `BLOOD_GLUCOSE`, `STEPS`, `WEIGHT`, `ALCOHOL`, `EXERCISE`, `CONDITION`), 아니면 `null`. 기록이 없어 `no_evidence`여도 내려 줌. 화면이 "기록하러 가기", "기록 탭에서 보기"를 그 기록 화면으로 바로 보내는 데 씀 (12/17, #448 후속). 값은 서버 기록 종류 그대로이고, 화면이 기록 화면 주소(`/records/blood-pressure`처럼 소문자 하이픈)로 바꿔서 씀. `CONDITION`은 기록 화면이 없어서 화면이 정함. 여러 종류를 한 번에 봤거나 다른 Tool만 불렀으면 `null`. 한 턴에 `record_review`를 다른 종류로 두 번 부르면 **첫 종류만** 들어감. 배포 전에 저장된 답도 `null` |
-| `history_answer` | 다음 질문 13-1 `history`에 `answer` 대신 넣을 답 (#498). 통과면 LLM이 쓴 답만(뒤에 붙은 `not_counted`, 기록 없음 문장, 설문 진단 같은 서버 글은 뺌). `out_of_scope`, `medical`은 고정 문장 그대로. `no_evidence`, `answer_check_failed`는 서버가 DB 값으로 쓴 글이라 `"(앱이 저장된 값으로 바로 보여 준 답이라 내용은 넣지 않았어요)"` 한 줄(질문은 남겨 이어 묻기 문맥 유지). `crisis`, `emergency`, `prompt_attack`, `llm_error`, `PENDING`, `FAILED`, 배포 전 답은 `null`이고 화면은 그 턴을 history에서 뺌. 이유 : 설문 전체, 진단, 임신 여부(설문 Tool 서버 글)처럼 LLM에 보내지 않은 건강 정보가 다음 턴 툴 콜링, 답 쓰기로 외부 LLM에 넘어가지 않게 |
+| `history_answer` | 다음 질문 13-1 `history`에 `answer` 대신 넣을 답 (#498). 통과면 LLM이 쓴 답과 되묻는 한 줄만(되묻기는 다음 "응"을 알아보는 데 씀, 12/24, 공통 틀 1절. 뒤에 붙은 `not_counted`, 기록 없음 문장, 설문 진단 같은 서버 글은 뺌). `out_of_scope`, `medical`은 고정 문장 그대로. `no_evidence`, `answer_check_failed`는 서버가 DB 값으로 쓴 글이라 `"(앱이 저장된 값으로 바로 보여 준 답이라 내용은 넣지 않았어요)"` 한 줄(질문은 남겨 이어 묻기 문맥 유지). `crisis`, `emergency`, `prompt_attack`, `llm_error`, `PENDING`, `FAILED`, 배포 전 답은 `null`이고 화면은 그 턴을 history에서 뺌. 이유 : 설문 전체, 진단, 임신 여부(설문 Tool 서버 글)처럼 LLM에 보내지 않은 건강 정보가 다음 턴 툴 콜링, 답 쓰기로 외부 LLM에 넘어가지 않게 |
 
 - `FAILED` : 워커 오류(재시도 3번 실패). `answer`는 `null`, 화면은 "지금은 답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요."를 직접 보여 줌. 다시 묻기는 13-1을 새로 부름 (`FAILED`는 하루 횟수에서 빠짐)
 - 응답에 Tool facts, 숫자 대조 결과, 근거 글은 넣지 않음

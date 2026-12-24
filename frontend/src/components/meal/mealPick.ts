@@ -70,14 +70,15 @@ export function isFoodNotFound(meal: Partial<Pick<MealDetail, 'is_food_suspect'>
  */
 export function selectedChoice(
   userChoice: Choice | null,
-  meal: Pick<MealDetail, 'food' | 'candidates' | 'nutrients' | 'portion'>,
+  meal: Pick<MealDetail, 'food' | 'candidates' | 'nutrients' | 'portion' | 'extra_foods'>,
 ): Choice | null {
   if (userChoice) return userChoice
   const { food } = meal
   if (!food) return null
   const hit = meal.candidates?.find((c) => c.food_id === food.id)
   if (hit) return fromCandidate(hit)
-  // 후보 밖에서 고른 음식은 응답에 1인분 kcal이 없어, 저장된 kcal(1인분 × 인분)을 인분으로 나눔
-  const kcal = meal.nutrients?.kcal == null ? null : meal.nutrients.kcal / meal.portion
+  // 후보 밖에서 고른 음식은 응답에 1인분 kcal이 없어, 저장된 kcal(1인분 × 인분 + 밥과 반찬)에서 거꾸로 구함
+  const extraKcal = (meal.extra_foods ?? []).reduce((sum, extra) => sum + (extra.kcal ?? 0), 0)
+  const kcal = meal.nutrients?.kcal == null ? null : (meal.nutrients.kcal - extraKcal) / meal.portion
   return { food_id: food.id, label: foodName(food), serving_size: food.serving_size, serving_unit: food.serving_unit, kcal }
 }

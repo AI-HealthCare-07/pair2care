@@ -55,8 +55,10 @@ class Meal(models.Model):
     candidates: fields.JSONField[list[dict[str, Any]] | None] = fields.JSONField(null=True)
     # 0.5 / 1.0 / 1.5 / 2.0 / 3.0 (app/dtos/meals.py PORTIONS)
     portion = fields.DecimalField(max_digits=2, decimal_places=1, default=Decimal("1.0"))
-    # foods 1인분 값 × portion 스냅샷, 키는 foods 컬럼명 (값이 없으면 null)
+    # foods 1인분 값 × portion 스냅샷 + extra_foods, 키는 foods 컬럼명 (값이 없으면 null)
     nutrients: fields.JSONField[dict[str, Any] | None] = fields.JSONField(null=True)
+    # 같이 먹은 밥과 반찬 [{"food_id": 30, "name": "쌀밥", "nutrients": {...}}, ...] 각각 1인분. 없으면 null (10-5)
+    extra_foods: fields.JSONField[list[dict[str, Any]] | None] = fields.JSONField(null=True)
     created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)
 

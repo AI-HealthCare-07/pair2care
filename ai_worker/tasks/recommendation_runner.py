@@ -26,6 +26,7 @@ from app.models.llm_usage_logs import LlmUsageLog
 from app.models.recommendations import GenerationStatus, Recommendation, RecommendationType
 from app.repositories.recommendation_repository import RecommendationFeedbackRepository
 from app.services.llm_usage import save_usage_log
+from app.services.meal_feedback_rules import chosen_food_nutrients
 from shared.tasks import KST, TaskMessage
 
 
@@ -50,6 +51,11 @@ def _estimated_cost(result: RecommendationResult) -> Decimal | None:
     return None
 
 
+def _json_value(value: Any) -> Any:
+    """raw SQL로 읽은 JSON 칸은 문자열일 수 있음."""
+    return json.loads(value) if isinstance(value, str) else value
+
+
 async def _gather_facts(rec: Recommendation) -> dict[str, Any]:
     if rec.rec_type == RecommendationType.DAILY_ACTION:
         return await gather_daily_action_facts(rec.user_id, rec.target_on)
@@ -57,7 +63,7 @@ async def _gather_facts(rec: Recommendation) -> dict[str, Any]:
     db = Recommendation._meta.db
     try:
         rows = await db.execute_query_dict(
-            """SELECT f.model_label, m.category, m.portion, m.nutrients
+            """SELECT f.model_label, m.category, m.portion, m.nutrients, m.extra_foods
                FROM meals m JOIN foods f ON f.id=m.food_id
                WHERE m.id=%s AND m.user_id=%s LIMIT 1""",
             [rec.meal_id, rec.user_id],
@@ -71,12 +77,14 @@ async def _gather_facts(rec: Recommendation) -> dict[str, Any]:
     if not rows:
         return {}
     row = rows[0]
-    nutrients = row["nutrients"]
-    if isinstance(nutrients, str):
-        nutrients = json.loads(nutrients)
-    facts = (
-        {key: nutrients.get(key) for key in ("sodium_mg", "sugar_g", "carbs_g")} if isinstance(nutrients, dict) else {}
-    )
+    nutrients, extra_foods = _json_value(row["nutrients"]), _json_value(row["extra_foods"])
+    facts: dict[str, Any] = {}
+    if isinstance(nutrients, dict):
+        # nutrients는 밥과 반찬을 더한 값 → 고른 음식 하나의 값만 (밥, 반찬의 나트륨으로 국물 이야기를 하지 않게, 12/24)
+        chosen = chosen_food_nutrients(nutrients, extra_foods)
+        for key in ("sodium_mg", "sugar_g", "carbs_g"):
+            value = chosen.get(key)
+            facts[key] = None if value is None else float(value)
     facts["is_drink"] = row["category"] == "DRINK"
     facts["is_broth_dish"] = is_broth_model_label(row["model_label"])
     facts["is_non_broth_dish"] = is_non_broth_model_label(row["model_label"])

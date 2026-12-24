@@ -88,7 +88,7 @@ def test_food_display_name_prefers_model_label() -> None:
 
 def test_meal_nullable_fields_match_erd() -> None:
     nullable = {name for name in Meal._meta.db_fields if _nullable(Meal, name)}
-    assert nullable == {"food_id", "task_id", "model_version", "candidates", "nutrients"}
+    assert nullable == {"food_id", "task_id", "model_version", "candidates", "nutrients", "extra_foods"}
 
 
 def test_meal_portion_precision_and_index() -> None:

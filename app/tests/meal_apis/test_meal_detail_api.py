@@ -168,6 +168,7 @@ class TestMealDetailAPI(TestCase):
             "food": None,
             "portion": 1.0,
             "nutrients": None,
+            "extra_foods": [],
             "feedback": None,
             "created_at": as_kst(saved.created_at).isoformat(),
             "updated_at": as_kst(saved.updated_at).isoformat(),

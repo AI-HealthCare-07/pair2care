@@ -249,10 +249,10 @@ WHERE pet IS NOT NULL AND NOT JSON_CONTAINS(COALESCE(pets, JSON_ARRAY()), CAST(p
 - 27번과 같은 이유로 앞에서 만든 칸이 남고, 다시 `aerich upgrade`를 돌리면 `Duplicate column name 'water'`로 실패함 (테스트 DB에서 재현함)
 - 복구 (테스트 DB에서 확인함) : 앱을 옛 이미지로 둔 채 마지막 마이그레이션이 `28_20261224114909_game_levels.py`인지 확인하고(29번 기록이 있으면 실패가 아니므로 멈춤), **있는 칸만** 지운 뒤 다시 `aerich upgrade`. `ALTER TABLE gardens DROP COLUMN water;`, `ALTER TABLE gardens DROP COLUMN pets;` (새 앱이 뜨기 전이라 지워도 잃는 값이 없음)
 
-### 3-5. 이용 기록 (마이그레이션 30번)
+### 3-5. 이용 기록 (마이그레이션 31번)
 - 앱 이미지만 옛 버전으로 되돌리면, 옛 앱은 새 동의 종류 `USAGE_ANALYTICS`를 몰라서 그 동의에 답한 회원의 동의 조회(api.md 2-6)가 오류가 남. 되돌린 직후 운영 DB에서 `DELETE FROM user_consents WHERE agreement = 'USAGE_ANALYTICS';`를 실행 (선택 동의라 다시 올린 뒤 회원이 다시 켜면 됨)
 - 되돌린 동안에는 백오피스에서 계정 삭제를 처리하지 않음. 옛 앱은 `usage_counts`를 지우지 않고 완료로 끝냄
-- 30번 downgrade는 위 동의 행과 `usage_counts`를 모두 지움
+- 31번 downgrade는 위 동의 행과 `usage_counts`를 모두 지움
 
 ## 4. 서비스 종료와 기록 보관 (운영 계획, 담당 : 김지연)
 

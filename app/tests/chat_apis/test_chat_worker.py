@@ -89,11 +89,12 @@ class TestChatWorker(TruncationTestCase):
         assert answer == {
             "task_id": task_id,
             "status": "COMPLETED",
-            "answer": "오늘 나트륨은 1,820mg이에요.\n분석 중인 1끼는 합계에 안 들어갔어요.",
+            "answer": "오늘 나트륨은 1,820mg이에요.\n분석 중인 1끼는 합계에 안 들어갔어요.\n오늘의 한 가지도 볼까요?",
             "hold_reason": None,
             "tools": ["meal_record"],
             "log_type": None,
-            "history_answer": "오늘 나트륨은 1,820mg이에요.",  # 뒤에 붙은 서버 문장은 다음 턴 history에 안 감 (#498)
+            # 뒤에 붙은 서버 문장은 다음 턴 history에 안 감 (#498). 되묻기는 다음 "응"을 알아보게 남김
+            "history_answer": "오늘 나트륨은 1,820mg이에요.\n오늘의 한 가지도 볼까요?",
         }
         assert await self.redis.exists(question_key(task_id)) == 0  # 끝나면 질문은 지움
         logs = await LlmUsageLog.filter(user_id=self.user.id).order_by("id")

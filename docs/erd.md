@@ -63,7 +63,7 @@
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
 |---|---|---|---|
 | `foods` | 식약처 영양 DB에서 가져온 음식. 사진 분류 한식 27종(`model_label` 있음, 12/18 `food-cls-v3`) + 검색으로만 고르는 음식(`model_label` null, 12/17). 값은 미리 넣어 둠 (API 매번 호출 안 함) | name, serving_size, serving_unit(G/ML), kcal, carbs_g, sugar_g, sodium_mg, protein_g, fat_g(영양값은 null 허용), mfds_code(출처, not null·unique), model_label(모델 클래스명, null 허용·unique) | FOOD-002 |
-| `meals` | 식단 사진 기록. 분류는 워커가 비동기로 채움 | user_id, image_url, eaten_at, category, status, retry_count, task_id(UUID, null 가능, 현재 Redis 작업 ID), candidates(JSON), food_id(사용자 선택, null 가능), portion, nutrients(JSON), model_version | FOOD-001~003 |
+| `meals` | 식단 사진 기록. 분류는 워커가 비동기로 채움 | user_id, image_url, eaten_at, category, status, retry_count, task_id(UUID, null 가능, 현재 Redis 작업 ID), candidates(JSON), food_id(사용자 선택, null 가능), portion, nutrients(JSON), extra_foods(JSON, null 가능), model_version | FOOD-001~003 |
 | `meal_labels` | 백오피스 식단 사진 정답 라벨 (12/17, api.md 14장). 모델이 틀린 사진에 관리자가 정답을 달아 평가, 재학습에 씀. 지금은 팀 테스트 계정 사진만 받음 | meal_id(FK, 유니크, 식단 삭제 시 함께 삭제), name(50자, 분류 음식 밖 음식도), food_id(FK, null 가능, 음식 삭제 시 null), labeled_by_id(FK users, null 가능), created_at, updated_at | ADMIN-001 |
 | `food_candidates` | 새 음식 후보 (12/17, api.md 14-3, 14-4). 분류 음식 밖 라벨 이름마다 식약처 식품코드와 1인분 영양값을 한 번. 서비스 화면에는 안 씀, 재학습 때 foods로 옮김 | name(50자, 유니크), mfds_code(필수, 출처), serving_size, serving_unit, kcal, carbs_g, sugar_g, sodium_mg, protein_g, fat_g(없으면 null), updated_by_id(FK users, null 가능), created_at, updated_at | ADMIN-002 |
 
@@ -78,7 +78,8 @@
 > - `meals.candidates`: `[{"food_id": 3, "score": 0.82}, ...]` softmax 확률 내림차순 상위 5개. 음식 사진이 아닌 것 같으면 `[]` (12/23)  
 > - `meals.task_id`: 지금 걸려 있는 Redis 작업 ID (`recommendations.task_id`와 같은 방식, `CHAR(36)`, 12/10 여현지 승인). 10-1·10-6이 커밋 전에 채우고, 큐 등록 실패면 null. 워커가 실패로 끝내도 그대로 둠. 워커가 이 값으로 지난 메시지를 거르는 규칙은 후속 작업
 > - `meals.portion`: `decimal(2,1)`, 0.5 / 1.0 / 1.5 / 2.0 / 3.0 (2.0·3.0은 12/17 추가), 기본값 1.0  
-> - `meals.nutrients`: `foods` 기준값 × `portion` 스냅샷. 키는 `foods` 컬럼명과 같게 (나중에 `foods`가 바뀌어도 과거 기록 유지)
+> - `meals.nutrients`: `foods` 기준값 × `portion` 스냅샷. 키는 `foods` 컬럼명과 같게 (나중에 `foods`가 바뀌어도 과거 기록 유지). 밥과 반찬을 같이 골랐으면 그 값도 더한 합계
+> - `meals.extra_foods`: 같이 먹은 밥과 반찬 `[{"food_id": 30, "name": "쌀밥", "nutrients": {...}}, ...]`, 각각 1인분, 없으면 null (12/24 여현지 제안, 김지연, 이지희 동의). 저장할 때 이름과 영양값을 같이 남겨서, 고른 음식 하나의 값 = `nutrients` - 이 값들로 다시 구함 (어느 하나라도 null인 영양소는 구할 수 없어 null)
 > - `foods` 영양값 출처 (11/19 여현지): 식약처 식품영양성분DB OpenAPI `FoodNtrCpntDbInfo03`. `kcal`=AMT_NUM1, `protein_g`=AMT_NUM3, `fat_g`=AMT_NUM4, `carbs_g`=AMT_NUM6, `sugar_g`=AMT_NUM7, `sodium_mg`=AMT_NUM13, 1인분 중량=Z10500, 기준량=SERVING_SIZE. `foods`에는 1인분으로 환산한 값을 넣음 (기준량당 값 × 1인분 중량 ÷ 기준량)
 > - 18종 ↔ 식약처 행 매칭: 이름이 정확히 같은 음식(D) 행, 여러 개면 식품기원 우선순위(외식 분석 → 외식 → 가정식 → 산업체 → 중고등 → 초등). 점심 외식 사진 기준이라 한 음식에 한 행만 둠. 이름이 다른 4종은 대체 행 사용 — 간장게장→`게장_간장`, 닭개장→`육개장_간편조리세트_닭개장`, 냉면→`냉면_물냉면`(외식 재료량), 순두부찌개→`김치순두부_해물`(외식 재료량, `순두부찌개_해물`은 초등급식 행뿐). 외식 행이 없는 설렁탕은 산업체급식 행(성인 1인분, 간한 값). 결과 18행으로 `model_label`과 1:1, `mfds_code` 중복 없음
 > - `foods.serving_size`·`serving_unit`: 1인분 양과 단위(`G`/`ML`). 식약처 기준량 단위를 그대로 따라서 18행 중 10행(갈비탕·감자탕·냉면·삼계탕·설렁탕·순두부찌개·잔치국수·짬뽕·칼국수·콩나물국)은 `ML`. S-22에 "1인분 797mL"처럼 표시. 1인분 근거(11/20): 식약처 통합식품영양성분DB(음식) '식품중량'(API `Z10500`). 영양값 행이 외식(식품기원 2·3·4)이면 그 행의 값, 가정식·급식 행이거나 값이 없으면 같은 음식(이름이 같거나 `이름_`으로 시작) 외식 행들의 중앙값(간편조리세트 제외). 음식별 근거는 시드 생성 때 `serving_source`로 남김. 국물 요리의 단위 근사는 1mL≈1g
