@@ -10,7 +10,7 @@ from tortoise.contrib.test import TestCase
 from ai_worker.tasks.meal_candidates import MODEL_VERSION
 from app.core import default_logger
 from app.core.config import Env
-from app.models.challenge_checks import ChallengeCheck
+from app.models.challenge_checks import ChallengeCheck, RewardMode
 from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
 from app.models.challenge_templates import ChallengeTemplate
 from app.models.challenges import Challenge
@@ -109,6 +109,19 @@ class TestSeedDemo(TestCase):
 
         custom = await Challenge.get(created_by_id=summary.user_id, challenge_template_id=None, pair_id=None)
         assert custom.title and await ChallengeParticipant.filter(challenge_id=custom.id).count() == 1
+
+    async def test_seed_checks_carry_reward_mode_so_demo_gets_challenge_drops(self) -> None:
+        # 물방울 원장(#629) 뒤 : 보상 유형이 빈 체크는 정산에서 빠져서 데모 계정에 챌린지 물방울이 안 생김.
+        # 정산 자체는 app/tests/drop_settlement가 봄 → 여기선 실제 체크와 같은 유형이 들어갔는지만
+        summary = await seed(NOW, "Demo1234!")
+        demo = await User.get(email=DEMO_EMAIL)
+        pair = await Pair.get(requester_id=demo.id)
+        together = await Challenge.get(pair_id=pair.id)
+
+        checks = await ChallengeCheck.filter(challenge__created_by_id=summary.user_id)
+        assert checks and all(check.reward_mode is not None for check in checks)
+        assert {c.reward_mode for c in checks if c.challenge_id == together.id} == {RewardMode.PAIR}  # type: ignore[attr-defined]
+        assert {c.reward_mode for c in checks if c.challenge_id != together.id} == {RewardMode.SOLO}  # type: ignore[attr-defined]
 
     async def test_meals_need_foods_and_stay_in_the_past(self) -> None:
         # 음식(foods)은 seed_foods로 따로 넣음. 없으면 식단만 건너뜀 (시드 전체는 그대로)
