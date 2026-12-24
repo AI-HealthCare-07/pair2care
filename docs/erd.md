@@ -224,6 +224,7 @@ erDiagram
   - GARDEN·GAME : 화면이 만든 요청 id (예 `garden:{uuid}`) → 같은 요청을 다시 보내도 한 번만 빠짐 (김지연 쓰기 API)
   - 챌린지 행은 (user_id, challenge_id, reward_date) 유니크도 그대로 둠 (구조로도 막음. 다른 source는 challenge_id가 null이라 서로 막지 않음)
 - **하루 한도** : 같은 사용자·`reward_date`의 CHALLENGE `amount` 합 ≤ 5. 체크 id 순으로 채우고 남은 만큼만 줌, 다 찼으면 `amount = 0` 행. 0 행도 키가 있어 한 번만 생기고, 정산 대상에서 빠짐. 칸 추가 없음
+  - DB 제약이 아니라 정산 코드가 지킴. 현재 구현은 **워커 1대가 순차로 정산하는 환경을 전제**로 이 한도를 보장함. 워커를 여러 대로 늘리면 같은 사용자의 정산이 겹쳐 한도를 넘을 수 있다는 분석(코드를 따라간 것, 실제 MySQL에서 재현하지 않음)이 있어, 사용자별 정산 직렬화와 동시성 검증이 먼저 필요함 (api.md 8-16)
 - **잠금 규칙** (api.md 8-16) : 원장에 쓰기 전에 그 사용자의 `users` 행을 먼저 잠금. 쓰기(잔액 판단)는 `FOR UPDATE`, 정산은 `FOR SHARE`(체크 API와 교착 피함), 가입은 새 행이라 잠금 없음. 계정 삭제도 `users` 행을 `FOR UPDATE`로 잠가 순서가 정해짐
 - 지급 단위 = `challenge_checks` 행 1개(개인의 하루 완료)
 - `challenge_checks.reward_mode`는 **보상 금액을 정하려고 체크할 때 한 번 기록**하는 값. 새로 만든 체크에만 채우고 이미 있는 행은 다시 체크해도 그대로
