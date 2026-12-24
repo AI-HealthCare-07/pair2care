@@ -209,6 +209,21 @@ async def recover_own_pending(redis: Redis) -> None:
             await handle_claimed(redis, message_id, fields)
 
 
+async def purge_old_rows(now: datetime) -> None:
+    """보관 기간이 지난 행 지우기. 하나가 실패해도 나머지는 지움."""
+    from ai_worker.tasks.chatbot_runner import purge_old_messages
+    from app.services.usage import purge_old_usage
+
+    for name, purge in (
+        ("30일 지난 대화", purge_old_messages),
+        ("90일 지난 이용 기록", purge_old_usage),  # DB 연결은 앞의 purge_old_messages가 열어 둠
+    ):
+        try:
+            logger.info("%s 지움: %d행", name, await purge(now))
+        except Exception:
+            logger.exception("%s 지우기 실패", name)
+
+
 async def main() -> None:
     redis = Redis(host=config.REDIS_HOST, port=config.REDIS_PORT, decode_responses=True)
     await ensure_group(redis)
@@ -223,7 +238,7 @@ async def main() -> None:
 
     loop = asyncio.get_running_loop()
     last_claim = loop.time()  # 마지막으로 멈춘 메시지를 확인한 시각 (초)
-    from ai_worker.tasks.chatbot_runner import purge_due, purge_old_messages
+    from ai_worker.tasks.chatbot_runner import purge_due
     from ai_worker.tasks.drop_runner import run_if_new_slot as run_drops_if_new_slot
     from ai_worker.tasks.reminder_runner import run_if_new_slot
 
@@ -231,14 +246,11 @@ async def main() -> None:
     last_reminder_slot: datetime | None = None  # 마지막으로 리마인더를 확인한 10분 슬롯
     last_drop_slot: datetime | None = None  # 마지막으로 물방울을 정산한 10분 슬롯 (None이라 켜지자마자 한 번)
     while True:
-        # C. 하루 1번 30일 지난 챗봇 대화 지우기 (api.md 13-3). 실패해도 작업 처리는 계속, 다음 날 다시
+        # C. 하루 1번 30일 지난 챗봇 대화(api.md 13-3)와 90일 지난 이용 기록(2-10) 지우기. 실패해도 작업 처리는 계속, 다음 날 다시
         now = datetime.now(KST)
         if purge_due(now, last_purged_on):
             last_purged_on = now.date()
-            try:
-                logger.info("30일 지난 대화 지움: %d행", await purge_old_messages(now))
-            except Exception:
-                logger.exception("30일 지난 대화 지우기 실패")
+            await purge_old_rows(now)
         # D. 10분 슬롯이 바뀌면 정한 시각 챌린지 리마인더 (api.md 12-3, 정할 것 28번). 실패해도 작업 처리는 계속
         last_reminder_slot = await run_if_new_slot(redis, now, last_reminder_slot)
         # E. 10분 슬롯이 바뀌면 물방울 정산 (api.md 8-16 : 빠진 가입 보상 → 챌린지 보상). 실패해도 작업 처리는 계속

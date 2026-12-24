@@ -3,6 +3,7 @@
 // 화면은 이 파일을 직접 부르지 않고 adminApi.ts를 씀 (가짜 모드 전환).
 import { ApiError, apiFetch, toApiError } from './client'
 import { request, type MealStatus, type ServingUnit } from './meals'
+import type { UsageEvent } from './usage'
 import type { AdminRole } from './users'
 
 export type LabeledFilter = 'unlabeled' | 'labeled' | 'all'
@@ -95,10 +96,33 @@ export interface AdminSummary {
   /** 아래 둘은 총괄에게만 옴. deletion_requests의 일부라 더하지 않음 */
   mail_check_count?: number
   manager_counts?: ManagerCounts
+  usage: UsageSummary
+}
+
+export type UsageStep = UsageEvent | 'CHALLENGE_CREATED' | 'CHAT_ASKED' | 'SURVEY_COMPLETED'
+
+/** 최근 7일 이용 현황. 이용 기록에 동의한 회원만 (2-10) */
+export interface UsageSummary {
+  /** 세기 시작한 날 (YYYY-MM-DD) */
+  since: string
+  agreed_count: number
+  steps: Record<UsageStep, { member_count: number; use_count: number }>
 }
 
 export async function getAdminSummary(): Promise<AdminSummary> {
   return request<AdminSummary>('/admin/summary')
+}
+
+export type UsagePeriod = 7 | 30 | 90
+
+/** 14-15 고른 기간 전체와 날짜별 숫자 */
+export interface UsageDetail extends UsageSummary {
+  /** 오래된 날부터 오늘까지. 기록이 없는 날도 0으로 있음 */
+  daily: { date: string; steps: UsageSummary['steps'] }[]
+}
+
+export async function getAdminUsage(days: UsagePeriod): Promise<UsageDetail> {
+  return request<UsageDetail>(`/admin/usage?days=${days}`)
 }
 
 /** 14-3 18종 밖 라벨 이름마다 사진 수와 영양 정보 (사진 많은 순) */
@@ -292,6 +316,7 @@ export async function listRoleEvents(cursor?: number | null): Promise<RoleEventL
 /** 서버 AdminAction과 같은 이름 (app/models/admin_access_logs.py) */
 export type AdminAction =
   | 'GET_SUMMARY'
+  | 'GET_USAGE'
   | 'LIST_MEALS'
   | 'PUT_MEAL_LABEL'
   | 'LIST_FOOD_CANDIDATES'

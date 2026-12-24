@@ -8,6 +8,7 @@ const SLUGS: Record<Agreement, string> = {
   PRIVACY: 'privacy',
   SENSITIVE_HEALTH: 'health-data',
   MODEL_IMPROVEMENT: 'model-improvement',
+  USAGE_ANALYTICS: 'usage-analytics',
 }
 
 export const termsPath = (agreement: Agreement) => `/terms/${SLUGS[agreement]}`

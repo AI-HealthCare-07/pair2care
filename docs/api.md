@@ -80,7 +80,8 @@ S-02, S-03 · REQ-USER-001·005 · 로그인 필요 없음
     { "agreement": "TERMS", "version": "v1.3", "is_agreed": true },
     { "agreement": "PRIVACY", "version": "v1.3", "is_agreed": true },
     { "agreement": "SENSITIVE_HEALTH", "version": "v1.3", "is_agreed": true },
-    { "agreement": "MODEL_IMPROVEMENT", "version": "v1.3", "is_agreed": false }
+    { "agreement": "MODEL_IMPROVEMENT", "version": "v1.3", "is_agreed": false },
+    { "agreement": "USAGE_ANALYTICS", "version": "v1.3", "is_agreed": false }
   ]
 }
 ```
@@ -173,20 +174,22 @@ S-27 "동의 내역" · REQ-USER-005
     { "agreement": "TERMS", "version": "v1.3", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.3" },
     { "agreement": "PRIVACY", "version": "v1.3", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.3" },
     { "agreement": "SENSITIVE_HEALTH", "version": "v1.3", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.3" },
-    { "agreement": "MODEL_IMPROVEMENT", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.3" }
+    { "agreement": "MODEL_IMPROVEMENT", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.3" },
+    { "agreement": "USAGE_ANALYTICS", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.3" }
   ],
   "needs_reconsent": false
 }
 ```
-- 4종 항상 이 순서로 줌. 한 번도 답하지 않은 선택 동의는 `version`·`agreed_at`이 `null`, `is_agreed: false`
+- 5종 항상 이 순서로 줌. 한 번도 답하지 않은 선택 동의는 `version`·`agreed_at`이 `null`, `is_agreed: false`
 - `agreed_at`: 그 최신 행의 `created_at` (철회 행이면 철회한 시각)
 - `needs_reconsent`: **필수 3종** 중 하나라도 최신 행이 현재 버전이 아니면 true → 프론트가 동의 화면을 띄움 (선택 동의는 안 셈)
 - **재동의 화면에서는 선택 동의도 다시 물음** (12/22, 기본 체크 해제, 안 해도 넘어감). v1.2에서 `MODEL_IMPROVEMENT`에 식단 사진이 더해져, v1.1에서 켠 사람은 식단 사진에 동의한 것이 아님. 식단 사진은 v1.2 이후 동의만 인정함 (`docs/operations.md` 1-3)
-- **재동의 화면** (12/23): 로그인이 필요한 화면을 열 때 `needs_reconsent`가 true면 그 화면 대신 보여 줌 (주소는 그대로, 동의하면 이어서 열림). POST는 선택 동의 → 필수 3종 순서로 4번. 필수가 먼저 끝나면 `needs_reconsent`가 꺼져, 실패한 선택 동의를 다시 물을 수 없어서. 이 GET이 실패하면 막지 않고 들여보내고 다음에 앱을 열 때 다시 확인함
+- **재동의 화면** (12/23): 로그인이 필요한 화면을 열 때 `needs_reconsent`가 true면 그 화면 대신 보여 줌 (주소는 그대로, 동의하면 이어서 열림). POST는 선택 동의 → 필수 3종 순서로 5번. 필수가 먼저 끝나면 `needs_reconsent`가 꺼져, 실패한 선택 동의를 다시 물을 수 없어서. 이 GET이 실패하면 막지 않고 들여보내고 다음에 앱을 열 때 다시 확인함
 **POST** (재동의·선택 동의 켜기·끄기) `{ "agreement": "MODEL_IMPROVEMENT", "version": "v1.3", "is_agreed": false }` → 201, 응답은 GET `items`의 그 종류 한 줄
 - 새 행을 쌓음 (기존 행은 안 고침)
 - 필수 3종은 철회(`is_agreed: false`)를 받지 않고 탈퇴(2-8)로 안내 → 422 `"필수 동의는 철회할 수 없어요. 탈퇴로 진행해 주세요."` → 정할 것 22번
 - **선택 `MODEL_IMPROVEMENT`는 켜기·끄기 둘 다 받음** (마이 S-27 토글). 끄면 다음 재학습부터 빠짐 (`docs/feedback-loop.md` ①, 뽑을 때 최신 행 확인)
+- **선택 `USAGE_ANALYTICS`**(서비스 개선을 위한 이용 기록, 12/24)도 가입, 재동의, 마이에서 켜고 끔. 약관 버전은 v1.3 그대로임 : 이미 받은 동의의 글은 안 바뀌고 선택 항목만 늘어서 전체 재동의를 띄우지 않음 (#643 현영 리뷰). 이미 v1.3에 동의한 회원은 행이 없어 꺼진 상태이고, 마이에서 켜기 전에는 세지 않음. **끄면 쌓인 `usage_counts`를 같은 트랜잭션에서 지움** (2-10)
 - `version`이 현재 버전이 아니면 409 `"약관 버전이 바뀌었어요. 새로고침해 주세요."` + `code: TERMS_VERSION_MISMATCH`
 - 약관 문구는 정적 페이지, 버전은 서버 상수
 
@@ -215,7 +218,7 @@ S-27 · REQ-USER-003
 - 비밀번호 확인 (틀리면 403)
 - **처리 (한 트랜잭션)**
   1. 짝꿍 관계는 8-6 "끊기"와 같이 처리 (모든 짝꿍 ENDED, 1:1 챌린지는 상대가 "종료 / 혼자 계속" 고르기, 1:N은 LEFT + 호스트 넘기기)
-  2. 건강 정보(`health_profiles`·`checkup_records`·`risk_predictions`·`health_logs`·`meals`·`recommendations`·`chat_messages`), 본인이 쓴 응원(`cheers.from_user_id`, 직접 쓴 글이라 지움, 12/23), 정원(`gardens`), 미니게임 레벨(`game_levels`), 짝꿍과의 비밀 열매(`garden_fruits`), 알림·푸시 구독·리마인더, 물방울 원장(`drop_transactions` 전체, 12/23 팀장 확정, 8-16) **즉시 삭제**
+  2. 건강 정보(`health_profiles`·`checkup_records`·`risk_predictions`·`health_logs`·`meals`·`recommendations`·`chat_messages`), 본인이 쓴 응원(`cheers.from_user_id`, 직접 쓴 글이라 지움, 12/23), 정원(`gardens`), 미니게임 레벨(`game_levels`), 이용 기록(`usage_counts`), 짝꿍과의 비밀 열매(`garden_fruits`), 알림·푸시 구독·리마인더, 물방울 원장(`drop_transactions` 전체, 12/23 팀장 확정, 8-16) **즉시 삭제**
   3. `users`는 `is_active = false`, 이메일·닉네임을 지워서(예: `deleted_3@invalid`, "탈퇴한 사용자") 같은 이메일로 다시 가입 가능하게 함. 비밀번호와 생년월일은 알아볼 수 없는 값으로 바꾸고 성별, 지역, 방해 금지 시간은 비움 (성별은 12/22 추가, 약관 v1.2와 맞춤). 상대에게 남는 체크 기록은 "탈퇴한 사용자"로 보임. 상대가 써 준 응원은 상대 것이라 남음
 - **식단 사진**: 트랜잭션 커밋 뒤 `meal_storage.delete_user(user_id)`로 `meals/{user_id}/` 아래 사진을 모두 지울 예정 (R2는 DB 트랜잭션 밖이라 커밋 뒤에. 실패하면 경고 로그만, 응답은 204). **연동은 14-6에서 함 (12/22)**, 실패하면 완료 처리하지 않고 다시 누르게 함
 - **업로드와 겹칠 때**: 탈퇴 트랜잭션은 맨 앞에서 `users` 행을 `SELECT … FOR UPDATE`로 잠금. 10-1도 `meals` 저장 트랜잭션에서 같은 행을 잠그고 `is_active`를 확인함 → 두 흐름이 한 줄로 서서, 탈퇴가 커밋된 뒤에는 새 `meals` 행이 생기지 않음. 사진은 위 "식단 사진"처럼 남을 수 있음 (10-1 "사진 저장소" 참고)
@@ -228,6 +231,19 @@ S-27 · REQ-USER-003
 S-27, 재동의 화면 · REQ-USER-003 · 본문 없음
 - 계정을 바로 지우거나 막지 않음. 요청을 `account_deletion_requests`에 저장하고(한 사람에 한 행), 지우는 일은 총괄 관리자가 14-6으로 함
 - 처음 요청일 때만 응답을 보낸 뒤 팀 Gmail로 `user_id`만 적은 알림 메일을 보냄. 다시 눌러도 204이고 메일은 더 안 감. 메일이 실패해도 요청은 목록(14-5)에 남음
+
+### 2-10. 이용 기록 `POST /api/v1/usage-events` → 204
+화면 공통 (RequireAuth) · REQ-ADMIN-009 (12/24, 6주차 멘토링 "사용자가 무엇을 누르는지 알 방법이 없음")
+```json
+{ "step": "CHAT_OPENED" }
+```
+- 화면이 보내는 `step` 5개 : `CHALLENGE_TAB_OPENED`(챌린지 탭), `CHALLENGE_OPENED`(만들기 화면), `CHALLENGE_HABIT_PICKED`(습관을 골라 다음 단계로), `CHAT_OPENED`, `SURVEY_OPENED`(가입 설문). 그 밖의 이름은 422
+  - 챌린지 탭에서 습관을 누르면 `/challenges/new?template=`으로 바로 가서 `CHALLENGE_OPENED`와 `CHALLENGE_HABIT_PICKED`가 같이 세어짐. 그래서 탭을 연 것을 첫 단계로 두고 비율을 계산함 (#643 성은 리뷰)
+- 나머지 3개는 서버가 저장에 성공한 뒤 직접 셈 : `CHALLENGE_CREATED`(8-7), `CHAT_ASKED`(13-1, 횟수만), `SURVEY_COMPLETED`(3-1 `ONBOARDING`)
+- **선택 동의 `USAGE_ANALYTICS`를 켠 회원만 저장함.** 안 켰어도 204라 화면은 구분하지 않음. 화면은 실패해도 알리지 않음
+- 저장 : `usage_counts`에 회원, `step`, 한국 날짜마다 한 행, 횟수만 더함. 누른 시각, 고른 습관, 챌린지 이름, 질문 내용, 건강 정보, 이메일은 담지 않음
+- 90일이 지나면 워커가 새벽에 지움 (13-3과 같은 때). 동의를 끄거나 계정을 삭제하면 바로 지움
+- 밖으로 보내는 분석 도구(GA4, Clarity)는 쓰지 않음 (국외 이전 고지가 필요하고 건강 화면이 나갈 수 있음)
 
 ---
 
@@ -1139,12 +1155,18 @@ S-12, REQ-PAIR-003, REQ-PAIR-004. 카드 하나에 필요한 것을 한 번에 �
 - 행을 잠근 뒤 판단해서, 같은 초대에 수락과 취소(`expected_status: PENDING`)가 동시에 와도 한쪽만 반영됨: 취소가 먼저면 최종 ENDED·`pair_key` null이고 수락은 409 `"이미 사용된 초대예요."`, 수락이 먼저면 최종 ACCEPTED(수락 값 그대로)이고 취소는 409 `PAIR_STATUS_CHANGED` (#306). `expected_status` 없이 보낸 취소는 수락이 먼저면 그 관계를 끊음 (옛 동작)
 - 끊긴 초대의 코드로는 다시 수락할 수 없음 (8-4 409) → 같은 두 사람은 **새 초대**로 다시 짝꿍 (새 `pair_id`, 같은 `pair_key`)
 - 진행 중인 1:1 챌린지: 끊은 사람은 LEFT, 남은 사람은 **"종료 / 혼자 계속"을 직접 고름** (자동으로 계속하지 않음) → 8-8
-- 1:N 챌린지: 끊은 사람만 LEFT, 나머지는 계속 (11/19 확정)
+- 1:N 챌린지: 끊은 사람만 LEFT, 나머지는 계속 (11/19 확정). **세부 규칙 (12/24 팀장 확정)** : 끊긴 두 사람이 **둘 다 참여 행이 남아 있는(INVITED·JOINED) 진행 중 1:N 챌린지**마다 (호스트가 아닌 참여자끼리 끊어도 같음)
+  - 둘 다 JOINED : 끊은 사람만 LEFT, 나머지는 계속. 끊은 사람이 호스트면 남은 JOINED 중 **먼저 들어온 사람**(8-8 "호스트 넘기기"의 기본값과 같은 순서)에게 호스트를 넘김
+  - 한쪽이 아직 INVITED(수락 전) : 끊은 사람이 누구든 **그 초대만 LEFT**, JOINED인 사람은 그대로 (호스트가 초대한 짝꿍과 끊어도 호스트는 남음, 초대받은 사람이 수락 전에 끊으면 그 사람의 초대가 닫힘)
+  - 둘 다 INVITED : 정해지지 않아 참여 행을 바꾸지 않음 (수락은 아래 8-8 "현재 호스트와의 짝꿍" 검사로 판단). 정책이 정해지면 반영
+  - 체크 기록·참여 행은 지우지 않음. 종료일이 지났거나 ENDED인 챌린지는 그대로 (1:1과 같음)
+  - 계정 삭제(2-8, 14-6)는 이 연동을 쓰지 않고 지금 동작 그대로 (1:N에서 삭제한 사람이 나가고 호스트면 먼저 들어온 사람에게 넘김, 남은 JOINED가 없으면 끝냄)
 - **구현 상태 (12/15)**: 8-7이 PAIR·GROUP도 만들면서 1:1 연동을 같이 구현함
   - 구현함 : ACCEPTED를 끊으면 같은 트랜잭션에서 **진행 중**(ACTIVE, 종료일 안 지남)인 그 관계의 1:1 챌린지(`pair_id`)에서 끊은 사람을 LEFT로 (INVITED여도 LEFT). 참여 행·체크·`pair_id`는 남김. 남은 사람은 8-8 "남은 사람이 고르기"(`decision_required`, 종료, `continue-solo`). 종료일이 지났거나 ENDED인 챌린지는 그대로 (지난 목록은 JOINED만 보여서 기록이 사라지지 않게)
-  - 잠금 순서 : `pairs` 행 → 그 챌린지 행들(id 순 `FOR UPDATE`) → 참여 행(`FOR UPDATE`, 그사이 커밋된 수락도 봄). 챌린지 쪽 흐름(체크, join, end, continue-solo)은 챌린지 행만 잠그고 짝꿍 상태는 읽기만 해서 거꾸로 잡는 순서가 없음
+  - 잠금 순서 : `pairs` 행 → 그 챌린지 행들(id 순 `FOR UPDATE`) → 참여 행(`FOR UPDATE`, 그사이 커밋된 수락도 봄). 챌린지 쪽 흐름(체크, join, end, continue-solo, leave)은 챌린지 행만 잠그고 짝꿍 상태는 읽기만 해서 거꾸로 잡는 순서가 없음
   - 자정 경계 (#434 CodeRabbit) : 챌린지 행 잠금을 기다리는 동안 자정을 넘을 수 있어서, **잠금을 얻은 뒤 KST 시각을 다시 읽어** 챌린지마다 진행 중인지 다시 봄. 그사이 종료일이 지났으면 참여 상태·기록을 바꾸지 않음 (짝꿍 관계는 끊김). LEFT로 바꾼 시각도 이 시각
-  - **아직 아님 (정책 확인 중)** : 1:1에서 호스트가 끊었는데 상대가 아직 INVITED라 남은 JOINED가 0명이 되는 경우(참여 행을 바꾸지 않고 자동 종료도 안 함. 상대는 수락 409, 거절만 가능), **1:N 챌린지 연동 전체**(위 "끊은 사람만 LEFT"와 호스트 넘기기, 1:N 수락 검사), 2-8 탈퇴 연동(같은 함수를 쓰도록 만들어 둠)
+  - **1:N 연동 (12/24 구현)** : 위 세부 규칙. 같은 트랜잭션에서 1:1 처리 뒤에 두 사람이 함께 있는 진행 중 1:N 챌린지 행들을 id 순 `FOR UPDATE`로 잠그고, 참여 행을 `FOR UPDATE`로 다시 읽어 판단 (그사이 커밋된 수락·나가기·호스트 넘기기도 봄). 호스트인지는 잠근 챌린지 행의 `created_by`로 봄. 자정 경계도 1:1과 같이 잠금 뒤 시각으로 다시 봄
+  - **아직 아님 (정책 확인 중)** : 1:1에서 호스트가 끊었는데 상대가 아직 INVITED라 남은 JOINED가 0명이 되는 경우(참여 행을 바꾸지 않고 자동 종료도 안 함. 상대는 수락 409, 거절만 가능. 1:1 동작은 바꾸지 않음), 1:N에서 끊긴 두 사람이 둘 다 INVITED인 경우(위)
 
 ### 8-7. 챌린지 만들기 `POST /api/v1/challenges` → 201
 S-14, S-10 "이걸로 챌린지 만들기"
@@ -1198,9 +1220,9 @@ S-14, S-10 "이걸로 챌린지 만들기"
 ### 8-8. 챌린지 초대 수락·거절·나가기·종료 (11/19 확정)
 | API | 누가 | 바뀌는 상태 | 규칙 |
 |---|---|---|---|
-| `POST /api/v1/challenges/{id}/join` | 초대받은 사람 | INVITED → JOINED, `joined_at = 지금` | `times_per_week`(개인 목표)를 같이 보낼 수 있음, 안 보내면 챌린지 기본값. **12/15 구현** : 본문 `{ "times_per_week": 1~7 }`(생략 가능, 범위 밖 422. 12/16부터 strict 정수라 `true`·`false`·숫자 문자열도 422) → 200 + 8-9 상세. 초대받지 않았거나 이미 거절·나감 404 `"챌린지를 찾을 수 없어요."`, 이미 JOINED 409 `"이미 참여 중인 챌린지예요."`, ENDED이거나 `ends_on`이 지남 409 `"이미 끝난 챌린지예요."` (end와 같은 경계, 종료일 당일은 수락 가능). end·체크와 같은 챌린지 행 잠금을 먼저 잡아 end와 한 줄로 섬 |
+| `POST /api/v1/challenges/{id}/join` | 초대받은 사람 | INVITED → JOINED, `joined_at = 지금` | `times_per_week`(개인 목표)를 같이 보낼 수 있음, 안 보내면 챌린지 기본값. **12/15 구현** : 본문 `{ "times_per_week": 1~7 }`(생략 가능, 범위 밖 422. 12/16부터 strict 정수라 `true`·`false`·숫자 문자열도 422) → 200 + 8-9 상세. 초대받지 않았거나 이미 거절·나감 404 `"챌린지를 찾을 수 없어요."`, 이미 JOINED 409 `"이미 참여 중인 챌린지예요."`, ENDED이거나 `ends_on`이 지남 409 `"이미 끝난 챌린지예요."` (end와 같은 경계, 종료일 당일은 수락 가능). end·체크와 같은 챌린지 행 잠금을 먼저 잡아 end와 한 줄로 섬. 짝꿍 관계 검사는 아래 "짝꿍 관계가 끝난 챌린지의 초대" |
 | `POST /api/v1/challenges/{id}/decline` | 초대받은 사람 | INVITED → LEFT | **12/15 구현** : 204. 404·409는 join과 같음 (끝난 챌린지의 초대는 거절 가능). 거절하면 내 목록·상세에서 사라지고, 다른 참여자의 상세에는 `LEFT`로 남음 |
-| `POST /api/v1/challenges/{id}/leave` | 참여자 | JOINED → LEFT | 체크 기록은 남김. 1:N 호스트면 아래 "호스트 넘기기", 1:1이면 남은 사람이 고르기 |
+| `POST /api/v1/challenges/{id}/leave` | 참여자 | JOINED → LEFT | 체크 기록은 남김. 1:N 호스트면 아래 "호스트 넘기기", 1:1이면 남은 사람이 고르기. **12/24 구현** : 본문 `{ "new_owner_user_id": 7 }`(생략 가능, 1:N 호스트만 씀, strict 정수라 정수가 아니면 422) → **204** (12/24 팀장 확정, decline과 같음. 호스트가 바뀌었는지는 화면이 8-9 상세를 다시 조회해 `is_owner`로 봄). 검사 순서 : 참여자가 아니거나 이미 거절·나감 404 `"챌린지를 찾을 수 없어요."`(두 번 눌러도 두 번째는 404, join·decline과 같음) → 아직 수락 전(INVITED) 409 `"아직 수락하지 않은 초대예요. 거절하기를 써 주세요."`(구현 제안 : 명세에 없어서 상태가 맞지 않는 요청은 join의 "이미 참여 중"처럼 409, 문구는 decline으로 안내) → ENDED이거나 `ends_on`이 지남 409 `"이미 끝난 챌린지예요."`(12/24 팀장 확정, end·join과 같은 경계) → 나 말고 JOINED가 없음 409 `"함께하는 분이 없어서 나갈 수 없어요. 챌린지 끝내기를 써 주세요."` → 1:N 호스트가 고른 `new_owner_user_id`가 후보가 아님 409 `"새 호스트는 함께 참여 중인 분 중에서 골라 주세요."`(12/24 팀장 확정). 409이면 DB는 그대로. 체크·end·join과 같은 챌린지 행 잠금을 먼저 잡고 참여 행을 `FOR UPDATE`로 다시 읽어 판단 |
 | `PATCH /api/v1/challenges/{id}/me` | 참여자 | 개인 목표 변경 | 1~7, 다음 주 월요일부터 적용 (이번 주 칸 수가 바뀌지 않게) |
 | `PATCH /api/v1/challenges/{id}` | **호스트만** | 제목·기간·기본 횟수 수정 | 그 외 403 `"호스트만 바꿀 수 있어요."` |
 | `POST /api/v1/challenges/{id}/invites` | **호스트만** | 짝꿍 추가 초대 (INVITED) | 1:N만, 8-7과 같은 검사 (짝꿍만, 총 4명까지) |
@@ -1217,7 +1239,12 @@ POST /api/v1/challenges/{id}/leave
 - 넘긴 뒤 나는 LEFT, `challenges.created_by`를 새 사람으로 바꿈 (`created_by` = 현재 호스트, 11/19 ERD 확정)
 - 화면: 1:N은 "이제 ○○님이 호스트예요" 안내 / **1:1은 호스트를 화면에 표시하지 않음**
 - 1:1에서 호스트가 나가면 넘기기 없이 아래 "남은 사람이 고르기"로 감 (`new_owner_user_id`를 보내도 무시)
-- 남은 JOINED가 없으면 나가기 대신 `end`로 안내 (409)
+- 남은 JOINED가 없으면 나가기 대신 `end`로 안내 (409). 1:1에서 상대가 아직 INVITED인 경우도 같음 (12/24 팀장 확정)
+- **12/24 구현 (팀장 확정)**
+  - 후보 = 나 말고 남은 JOINED (INVITED·LEFT·참여자가 아닌 사람·나 자신은 후보가 아님 → 409, 바꾸지 않음). 기본값은 `joined_at`이 가장 빠른 사람, 같으면 참여 행 id가 작은 사람, `joined_at`이 빈 옛 행은 맨 뒤 (계정 삭제의 호스트 넘기기와 같은 순서, `challenge_rules.default_next_host`)
+  - 호스트가 아닌 참여자가 `new_owner_user_id`를 보내면 무시 (넘길 호스트 권한이 없음, 1:1에서 무시하는 것과 같게. 구현 제안)
+  - 호스트 넘김 안내는 별도 푸시 없이 화면에서 (12/24 팀장 확정). 화면은 8-9 상세의 `is_owner`, 참여자 목록으로 보여 줌
+  - 나간 사람의 체크는 그대로 남아 물방울 정산(8-16)도 체크할 때 남긴 `reward_mode`대로 들어감. 남은 사람의 새 체크 보상 유형은 지금 규칙대로 그때 JOINED 수로 정함 (나 혼자 남으면 SOLO 1개)
 
 **1:1에서 짝꿍이 끊거나 나갔을 때 — 남은 사람이 고르기**
 - 조건: `pair_id`가 있는 챌린지에서 상대가 LEFT이거나 짝꿍이 ENDED → 목록·상세 응답에 `"decision_required": true`
@@ -1234,8 +1261,9 @@ POST /api/v1/challenges/{id}/leave
 | 종료 | `POST /api/v1/challenges/{id}/end` | ACTIVE → ENDED (이 경우는 남은 사람이 호스트가 아니어도 허용). **12/15 구현** : 골라야 하는 상태가 아닐 때 호스트가 아닌 사람은 그대로 403 |
 
 - 컬럼 추가 없이 "`pair_id`가 남아 있고 상대가 빠졌는지"로 판단
-- 짝꿍 관계가 끝난 1:1 챌린지의 초대는 수락할 수 없음 → join 409 `"짝꿍 관계가 끝나서 참여할 수 없어요."` (12/15, 검사 순서 이미 JOINED → 끝남 → 짝꿍 끝남. 거절은 됨). 1:N 수락 검사는 정책 확인 중
-- 고르기, 체크, join, end, continue-solo는 모두 같은 챌린지 행 잠금을 먼저 잡음 → 8-6 끊기와 한 줄로 섬 (8-6 "구현 상태")
+- 짝꿍 관계가 끝난 1:1 챌린지의 초대는 수락할 수 없음 → join 409 `"짝꿍 관계가 끝나서 참여할 수 없어요."` (12/15, 검사 순서 이미 JOINED → 끝남 → 짝꿍 끝남. 거절은 됨)
+  - **1:N도 같음 (12/24 팀장 확정)** : 초대받은 사람과 **현재 호스트**(`challenges.created_by`, 처음 초대한 사람이 아님) 사이에 ACCEPTED 짝꿍 관계가 없으면 join 409 같은 문구. 호스트가 넘어간 뒤에는 새 호스트와 짝꿍이면 수락할 수 있고 아니면 409. 거절은 그대로 됨. 짝꿍 행은 1:1처럼 잠그지 않고 챌린지 행 잠금 뒤에 읽기만 (8-6 끊기와 동시에 오면 : 끊기가 먼저 커밋되면 초대가 이미 LEFT라 404이거나 관계가 끝나 409, join이 먼저 커밋되면 끊기가 참여 행을 다시 읽어 둘 다 JOINED 규칙으로 처리)
+- 고르기, 체크, join, end, continue-solo, leave는 모두 같은 챌린지 행 잠금을 먼저 잡음 → 8-6 끊기와 한 줄로 섬 (8-6 "구현 상태")
 
 ### 8-9. 챌린지 목록·상세
 `GET /api/v1/challenges?status=ACTIVE` (S-13, 홈 S-12) — 내가 INVITED·JOINED인 것
@@ -2459,7 +2487,9 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 ```json
 { "unlabeled_meals": 12, "mismatch_meals": 3, "labeled_meals": 40, "food_candidates": 5, "candidates_without_nutrition": 2, "deletion_requests": 1,
   "member_count": 120, "joined_today_count": 3,
-  "mail_check_count": 0, "manager_counts": { "SUPER_ADMIN": 1, "ADMIN": 2, "VIEWER": 1 } }
+  "mail_check_count": 0, "manager_counts": { "SUPER_ADMIN": 1, "ADMIN": 2, "VIEWER": 1 },
+  "usage": { "since": "2026-12-18", "agreed_count": 24,
+    "steps": { "CHALLENGE_TAB_OPENED": { "member_count": 22, "use_count": 96 }, "CHALLENGE_OPENED": { "member_count": 20, "use_count": 34 }, "CHALLENGE_HABIT_PICKED": { "member_count": 14, "use_count": 21 } } } }
 ```
 - `unlabeled_meals`, `labeled_meals` : 14-1과 같은 대상(팀 테스트 계정의 분석 끝난 식단)에서 라벨 없는 것, 있는 것
 - `mismatch_meals` : 라벨 없는 것 중 사용자가 고른 음식이 모델 답과 다른 것 (14-1 `mismatch`와 같은 기준, 먼저 볼 사진)
@@ -2468,6 +2498,10 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - `member_count` : 활성 일반 회원 수. 관리자와 팀 테스트 계정(`@example.com`)은 뺌. 삭제를 접수만 한 회원은 셈 (14-7 기본 목록과 같은 대상)
 - `joined_today_count` : 그중 한국 시간 오늘 가입한 회원. 가입한 날 탈퇴하거나 관리자가 되면 줄어듦
 - `mail_check_count`, `manager_counts` : **총괄에게만 줌** (다른 역할은 칸 자체가 없음). `mail_check_count`는 14-5의 `MAIL_CHECK` 수이고 `deletion_requests`에 이미 들어 있어서 더하지 않음. `manager_counts`는 활성 관리자의 역할별 인원
+- `usage` (REQ-ADMIN-009, 12/24) : 오늘을 포함한 최근 7일의 이용 현황. 대상은 `member_count`와 같은 일반 회원 중 이용 기록(2-10)에 동의한 사람
+  - `agreed_count` : 지금 동의를 켜 둔 회원 수. 동의하지 않은 회원의 행동은 숫자에 없음
+  - `steps` : 2-10의 8개를 0이어도 모두 줌 (위 예시는 3개만 적음). `member_count`는 한 사람을 한 번만 센 인원, `use_count`는 횟수 합
+  - 뒤 단계를 한 사람은 앞 단계 인원에도 넣음 (화면이 보낸 기록이 빠지거나 7일 경계에 걸려도 비율이 100%를 넘지 않게). 횟수에는 더하지 않음
 
 ### 14-1. 라벨링할 사진 목록 `GET /api/v1/admin/meals?labeled=unlabeled&before_id=` → 200 / 403
 
@@ -2679,7 +2713,7 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - 언제 남나 : 14장 API를 부를 때마다 한 줄. 권한이 없어 403이 된 시도도 남음. 누구인지 모르는 401과, 본문이 JSON이 아니어서 권한 확인 전에 끝난 422는 안 남음
 - `user_id` : 요청한 사람. 일반 회원이 주소를 직접 불러 403이 되면 그 회원의 번호와 IP도 남음
 - `target_id` : 대상 회원 한 명이 정해진 요청만 (14-6, 14-9, 14-11, 14-14). 목록과 검색은 null이라 어떤 회원이 보였는지는 남지 않음
-- `action` : 정해진 이름 15개 (`AdminAction`, `app/models/admin_access_logs.py`)
+- `action` : 정해진 이름 16개 (`AdminAction`, `app/models/admin_access_logs.py`)
 - `ip` : nginx가 넣는 `X-Real-IP`. `X-Forwarded-For`는 사용자가 값을 붙일 수 있어 쓰지 않음
 - `status_code` : 응답 상태 코드. null이면 결과를 모름 (처리 중 서버가 꺼졌거나 결과 저장만 실패)
 - 남기지 않는 것 : 이메일, 닉네임, 검색어(회원 번호로 찾은 것도), 건강 수치, 요청과 응답 본문
@@ -2700,7 +2734,24 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
 - 응답은 14-5의 한 줄과 같은 모양
 - 두 사람이 다르게 골라도 먼저 누른 것만 됨. `MAIL_CHECK`가 아니면 409 `"메일을 확인할 요청이 아니에요. 목록을 다시 확인해 주세요."`, 이미 끝났으면 409 `"이미 처리한 요청이에요."`
 
-### 14-15. 나중에 (이번 범위 밖)
+### 14-15. 이용 현황 상세 `GET /api/v1/admin/usage?days=30` → 200 / 403 / 422
+
+이용 현황 상세(`/admin/usage`), 대시보드 카드에서 들어감, REQ-ADMIN-009 (12/24). 합친 숫자만이라 세 역할 모두 볼 수 있음. `usage_counts`를 읽기만 함
+
+- `days` : 오늘을 포함한 날 수. `7`, `30`, `90`만 (필수, 그 밖은 422). 기록을 90일만 보관해서 더 긴 기간은 없음
+
+```json
+{ "since": "2026-11-25", "agreed_count": 24,
+  "steps": { "CHAT_OPENED": { "member_count": 15, "use_count": 40 }, "CHAT_ASKED": { "member_count": 9, "use_count": 52 } },
+  "daily": [ { "date": "2026-11-25", "steps": { "CHAT_OPENED": { "member_count": 2, "use_count": 3 }, "CHAT_ASKED": { "member_count": 1, "use_count": 4 } } } ] }
+```
+- `since`, `agreed_count`, `steps` : 14-0 `usage`와 같은 대상과 규칙으로 고른 기간을 셈 (`steps`는 8개를 모두 줌, 위 예시는 2개만)
+- `daily` : 오래된 날부터 오늘까지 `days`개. 기록이 없는 날도 0으로 있음. 날짜는 한국 날짜
+  - 하루 안에서 한 사람을 한 번만 셈 → **날짜별 `member_count`를 더해도 기간 전체 인원이 아님** (여러 날 한 사람이 날마다 들어감). `use_count`는 더하면 기간 전체와 같음
+  - 뒤 단계를 한 사람을 앞 단계 인원에도 넣는 규칙은 하루 단위로 적용
+- 누가 했는지와 시간대는 없음 (약관의 "누가 했는지는 보이지 않아요", 누른 시각은 저장하지 않음)
+
+### 14-16. 나중에 (이번 범위 밖)
 
 - 이메일 초대와 수락(24시간 일회용 링크), 총괄 이전 화면 (12/17 권한 개편안)
 

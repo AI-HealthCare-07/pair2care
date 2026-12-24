@@ -29,11 +29,15 @@ from app.services.challenge_rules import (
     challenge_view,
     continue_solo_rejection,
     decision_required,
+    default_next_host,
     end_rejection,
     invite_rejection,
+    is_next_host_candidate,
     join_rejection,
     kst_iso,
+    leave_rejection,
     my_started_on,
+    next_host_candidates,
     past_end_type,
     past_sort_key,
     past_week_counts,
@@ -505,17 +509,21 @@ class ChallengeService:
         async with in_transaction() as conn:
             challenge, membership = await self._lock_invitation(repo, challenge_id, user.id, conn)
             now = datetime.now(KST)
-            # 1:1만 짝꿍 관계를 다시 봄 (GROUP 수락 검사는 정책 확인 전). 짝꿍 행은 잠그지 않고 읽기만
-            pair_statuses = await repo.get_pair_statuses(
-                [challenge.pair_id] if challenge.pair_id is not None else [], conn
-            )
+            # 짝꿍 관계를 다시 봄 (짝꿍 행은 잠그지 않고 읽기만). 1:1은 그 챌린지의 짝꿍 관계,
+            # 1:N은 처음 초대한 사람이 아니라 현재 호스트(created_by)와의 ACCEPTED 관계 (8-8, 12/24 팀장 확정)
+            if challenge.pair_id is not None:
+                pair_statuses = await repo.get_pair_statuses([challenge.pair_id], conn)
+                is_pair_ended = pair_statuses.get(challenge.pair_id) != PairStatus.ACCEPTED
+            else:
+                is_pair_ended = challenge.created_by_id != user.id and not await repo.has_accepted_pair(
+                    make_pair_key(user.id, challenge.created_by_id), conn
+                )
             rejection = join_rejection(
                 participant_status=membership.status,
                 challenge_status=challenge.status,
                 ends_on=challenge.ends_on,
                 today=now.date(),
-                is_pair_ended=challenge.pair_id is not None
-                and pair_statuses.get(challenge.pair_id) != PairStatus.ACCEPTED,
+                is_pair_ended=is_pair_ended,
             )
             if rejection is not None:
                 status_code, detail = rejection
@@ -529,6 +537,39 @@ class ChallengeService:
         async with in_transaction() as conn:
             _, membership = await self._lock_invitation(repo, challenge_id, user.id, conn)
             await repo.decline_invite(membership.id, datetime.now(KST), conn)
+
+    async def leave(self, user: User, challenge_id: int, new_owner_user_id: int | None) -> None:
+        """8-8 leave : JOINED → LEFT (체크 기록은 남김). 1:N 호스트면 새 호스트에게 넘김, 1:1이면 남은 사람이 고름.
+
+        잠금 순서는 다른 챌린지 쓰기와 같이 챌린지 행 → 참여 행 FOR UPDATE (그사이 커밋된 나가기·수락·호스트 넘기기를
+        다시 읽고 판단). new_owner_user_id는 1:N 호스트만 씀 (1:1·호스트가 아닌 사람은 무시). 거절이면 DB는 그대로
+        """
+        repo = ChallengeRepository()
+        async with in_transaction() as conn:
+            challenge, _ = await self._lock_with_membership(repo, challenge_id, user.id, conn)
+            now = datetime.now(KST)  # 잠금을 얻은 뒤의 시각 (끝난 챌린지 판단과 LEFT 시각)
+            participants = await repo.lock_participants(challenge_id, conn)
+            mine = next(p for p in participants if p.user_id == user.id)
+            candidates = next_host_candidates(participants, user.id)
+            hands_over = challenge.pair_id is None and challenge.created_by_id == user.id
+            rejection = leave_rejection(
+                my_status=mine.status,
+                challenge_status=challenge.status,
+                ends_on=challenge.ends_on,
+                today=now.date(),
+                has_candidates=bool(candidates),
+                is_new_owner_invalid=hands_over
+                and new_owner_user_id is not None
+                and not is_next_host_candidate(new_owner_user_id, candidates),
+            )
+            if rejection is not None:
+                status_code, detail = rejection
+                raise HTTPException(status_code=status_code, detail=detail)
+            await repo.mark_left(mine.id, now, conn)
+            if hands_over:
+                heir_id = new_owner_user_id if new_owner_user_id is not None else default_next_host(candidates)
+                if heir_id is not None:  # 후보가 있어야 여기까지 옴
+                    await repo.transfer_owner(challenge_id, heir_id, now, conn)
 
     async def continue_solo(self, user: User, challenge_id: int) -> dict:
         """8-8 continue-solo : 1:1에서 짝꿍이 빠진 뒤 남은 사람이 "혼자 계속"을 고름 → pair_id = null (SOLO로 보임).

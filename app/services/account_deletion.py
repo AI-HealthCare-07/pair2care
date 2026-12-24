@@ -33,6 +33,7 @@ from app.models.push_subscriptions import PushSubscription
 from app.models.recommendation_feedbacks import RecommendationFeedback
 from app.models.recommendations import Recommendation
 from app.models.risk_predictions import RiskPrediction
+from app.models.usage_counts import UsageCount
 from app.models.user_consents import UserConsent
 from app.models.users import User
 from app.repositories.challenge_repository import ChallengeRepository
@@ -78,6 +79,7 @@ ERASED_MODELS: Final = (
     NotificationSetting,
     Garden,
     GameLevel,
+    UsageCount,
 )
 
 DONE_MAIL_SUBJECT: Final = "[Pair n Care] 계정 삭제를 마쳤어요"
@@ -88,7 +90,7 @@ DONE_MAIL_BODY: Final = """안녕하세요, Pair n Care예요.
 지운 것
 - 이메일, 닉네임, 비밀번호, 성별, 생년월일, 지역, 방해 금지 시간 (알아볼 수 없는 값으로 바꾼 것 포함)
 - 설문, 검진 수치, 관리 지수, 건강 기록, 식단 기록과 사진, 추천, 챗봇 대화, 짝꿍에게 보낸 응원, 정원, 비밀 열매, 미니게임 레벨
-- 동의 기록, 알림 설정, 알림을 받을 브라우저 정보, 물방울 기록
+- 동의 기록, 알림 설정, 알림을 받을 브라우저 정보, 물방울 기록, 이용 기록
 
 남는 것
 - 챌린지 제목과 체크 기록 (이름은 "탈퇴한 사용자"로 보여요)

@@ -276,7 +276,9 @@ class TestAdminMealAPI(TestCase):
             normal = await client.get("/api/v1/admin/summary")
 
         assert viewer.status_code == status.HTTP_200_OK
-        assert viewer.json() == {
+        summary = viewer.json()
+        assert "usage" in summary  # 이용 현황 숫자는 test_usage_api.py에서 봄
+        assert {key: value for key, value in summary.items() if key != "usage"} == {
             "unlabeled_meals": 2,
             "mismatch_meals": 1,
             "labeled_meals": 1,

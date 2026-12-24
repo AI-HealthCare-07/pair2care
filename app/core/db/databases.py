@@ -34,6 +34,7 @@ TORTOISE_APP_MODELS = [
     "app.models.chat_messages",
     "app.models.push_subscriptions",
     "app.models.notification_settings",
+    "app.models.usage_counts",
 ]
 
 TORTOISE_ORM = {

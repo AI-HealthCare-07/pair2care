@@ -347,6 +347,7 @@ class TestJoinEndConcurrency(TruncationTestCase):
     async def make_invited_challenge(self, prefix: str) -> tuple[User, User, int]:
         host = await make_user(f"{prefix}-host@example.com")
         guest = await make_user(f"{prefix}-guest@example.com")
+        await make_pair(host, guest)  # 1:N 수락은 현재 호스트와 짝꿍이어야 함 (8-8, 12/24 팀장 확정)
         today = datetime.now(KST).date()
         challenge = await Challenge.create(
             created_by=host, title="걷기", times_per_week=2, starts_on=today, status=ChallengeStatus.ACTIVE

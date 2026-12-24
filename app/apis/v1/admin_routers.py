@@ -1,4 +1,4 @@
-"""14장 백오피스 API (api.md 14-0~14-14). 14-0 요약은 세 역할 모두, 삭제 요청과 회원, 관리자 현황은 총괄만, 나머지는 총괄, 운영 관리자만 (일반 회원은 403)."""
+"""14장 백오피스 API (api.md 14-0~14-15). 14-0 요약과 14-15 이용 현황은 세 역할 모두, 삭제 요청과 회원, 관리자 현황은 총괄만, 나머지는 총괄, 운영 관리자만 (일반 회원은 403)."""
 
 from collections.abc import Callable, Coroutine
 from typing import Annotated, Any
@@ -19,6 +19,7 @@ from app.dtos.admin import (
     RoleChangeRequest,
     RoleEventQuery,
 )
+from app.dtos.usage import UsagePeriod
 from app.models.users import AdminRole, User
 from app.services.account_deletion import AccountDeletionService
 from app.services.admin_access import AdminAccessService, finish_access
@@ -27,6 +28,7 @@ from app.services.admin_managers import AdminManagerService
 from app.services.admin_meals import AdminMealService
 from app.services.admin_members import AdminMemberService
 from app.services.admin_roles import AdminRoleService
+from app.services.usage import UsageService
 
 
 class AdminRoute(APIRoute):
@@ -71,6 +73,7 @@ async def get_summary(
     deletions: Annotated[AccountDeletionService, Depends(AccountDeletionService)],
     members: Annotated[AdminMemberService, Depends(AdminMemberService)],
     managers: Annotated[AdminManagerService, Depends(AdminManagerService)],
+    usage: Annotated[UsageService, Depends(UsageService)],
 ) -> dict[str, Any]:
     """14-0 대시보드 숫자. 개수만이라 조회 관리자도 봄. 관리자 인원과 메일 확인 건수는 총괄에게만 줌."""
     summary: dict[str, Any] = {
@@ -78,11 +81,22 @@ async def get_summary(
         **await foods.summary(),
         **await deletions.summary(),
         **await members.summary(),
+        **await usage.summary(),
     }
     if admin.admin_role == AdminRole.SUPER_ADMIN:
         summary["mail_check_count"] = await deletions.mail_check_count()
         summary["manager_counts"] = await managers.role_counts()
     return summary
+
+
+@admin_router.get("/usage")
+async def get_usage(
+    _admin: Annotated[User, Depends(get_any_admin)],
+    service: Annotated[UsageService, Depends(UsageService)],
+    days: Annotated[UsagePeriod, Query()],
+) -> dict[str, Any]:
+    """14-15 이용 현황 상세. 기간 전체와 날짜별 숫자. 합친 숫자만이라 조회 관리자도 봄."""
+    return await service.detail(days)
 
 
 @admin_router.get("/meals")

@@ -1,5 +1,5 @@
 // frontend/src/api/consents.ts
-// 2-6 동의 내역. 마이에서 선택 동의 MODEL_IMPROVEMENT 켜기·끄기, 약관이 바뀐 뒤 재동의에 씀
+// 2-6 동의 내역. 마이에서 선택 동의 켜기·끄기, 약관이 바뀐 뒤 재동의에 씀
 
 import { apiFetch, toApiError } from './client'
 import { TERMS_VERSION, type Agreement } from './auth'
@@ -14,7 +14,7 @@ export interface ConsentStatus {
   current_version: string
 }
 
-/** 2-6 GET: 4종 현재 상태 */
+/** 2-6 GET: 5종 현재 상태 */
 export async function getConsents(): Promise<ConsentStatus[]> {
   if (useMock) return []
   const res = await apiFetch('/users/me/consents')
@@ -47,7 +47,7 @@ export async function readNeedsReconsent(): Promise<boolean> {
  * 실패하면 처음부터 다시 보내도 됨 (행을 쌓고 최신 것만 봄)
  */
 export async function saveReconsent(agreed: Record<Agreement, boolean>): Promise<void> {
-  for (const agreement of ['MODEL_IMPROVEMENT', 'TERMS', 'PRIVACY', 'SENSITIVE_HEALTH'] as const) {
+  for (const agreement of ['MODEL_IMPROVEMENT', 'USAGE_ANALYTICS', 'TERMS', 'PRIVACY', 'SENSITIVE_HEALTH'] as const) {
     await saveConsent(agreement, agreed[agreement])
   }
   isMockReconsented = true

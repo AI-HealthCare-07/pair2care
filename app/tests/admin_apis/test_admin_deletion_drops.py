@@ -88,3 +88,4 @@ class TestDeletionErasesDropLedger(TestCase):
         erased_part = DONE_MAIL_BODY.split("남는 것")[0]
         assert "물방울 기록" in erased_part
         assert "물방울 기록" in deletion_html("2026년 12월 24일").split("남는 것")[0]
+        assert "이용 기록" in deletion_html("2026년 12월 24일").split("남는 것")[0]
