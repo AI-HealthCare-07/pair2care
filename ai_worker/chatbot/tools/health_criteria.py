@@ -99,7 +99,7 @@ class HealthCriteriaTool:
         facts = result.facts
         bands = ", ".join(f"{b['band']} {b['range']}" for b in facts["bands"])
         return (
-            f"{facts['measure']} 기준({facts['unit']})은 {bands}예요. "
+            f"{facts['measure']} 기준({facts['unit']})은 {bands}이에요. "  # 마지막 구간이 모두 "이상"으로 끝남
             f"{facts['note']}. {facts['visit_advice']}. {facts['not_counted'][0]}"
         )
 
