@@ -66,7 +66,18 @@
 .games-cat-check { position: absolute; right: 3px; top: 1px; font-size: 13px; font-weight: 800; color: #225b3d; }
 .games-content .games-cat-action { margin: 0 8px 8px 0; padding: 0 16px; background: var(--color-primary); color: white; }
 
-.games-content .games-level { color: var(--color-primary); font-weight: 700; margin-bottom: 6px; }
+.games-bar { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; color: var(--color-primary); font-weight: 700; }
+.games-bar > :last-child { margin-left: auto; }
+.games-hearts { display: inline-flex; gap: 3px; color: #d9365b; }
+.games-hearts > span { display: inline-flex; opacity: .35; }
+.games-hearts > [data-full="true"] { opacity: 1; }
+.games-hearts > [data-full="true"] svg { fill: currentColor; }
+.games-content .games-note { margin-bottom: 8px; font-size: 14px; }
+.games-tools { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.games-tools small { display: block; color: var(--color-muted); }
+.games-rules-title { margin: 24px 0 8px; font-size: 17px; }
+.games-rules { margin: 0 0 16px; padding-left: 20px; color: var(--color-muted); line-height: 1.6; word-break: keep-all; }
+.games-rewards summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; color: var(--color-primary); }
 .games-content > .ui-btn { margin-top: 12px; } /* 게임 판 아래 주요 버튼 */
 .games-success-dialog {
   width: min(340px, calc(100% - 36px)); max-width: none; box-sizing: border-box;
@@ -258,9 +269,6 @@
   .games-scene-viewport[data-zoomed="true"] .games-scenes { min-width: 520px; }
 }
 
-.games-answer-controls { margin-bottom: 12px; }
-.games-answer-controls button { padding: 0 12px; color: var(--color-primary); }
-.games-answer-controls p { margin: 0; }
 .games-memory button[data-answer="true"],
 .games-sudoku button[data-answer="true"] { background: #fff1cf; color: #674a15; }
 .games-scene .games-spot[data-answer="true"] {
@@ -313,6 +321,3 @@
 .games-wallet h2 { font-size: 16px; margin: 0; }
 .games-wallet strong { color: var(--color-primary); }
 .games-rewards > p { margin: 5px 0 10px; font-size: 13px; }
-.games-content .games-balance { color: var(--color-primary); margin-bottom: 8px; font-weight: 700; }
-.games-no-drops a { color: var(--color-primary); }
-.games-success-panel .games-no-drops { margin: 10px 0 0; }

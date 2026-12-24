@@ -71,6 +71,34 @@ describe('미리보기 물방울 지갑', () => {
     expect(usePreviewRewards(42).balance).toBe(6)
   })
 
+  it('하트는 하루 3개이고, 다 쓰면 물방울 1개로 1개를 채움', async () => {
+    const rewards = usePreviewRewards(42)
+    expect(rewards.hearts).toBe(3)
+    expect(await rewards.refillHeart()).toBe(false)
+    for (let count = 0; count < 3; count += 1) expect(await rewards.takeHeart()).toBe(true)
+    expect(await rewards.takeHeart()).toBe(false)
+    expect(await rewards.refillHeart()).toBe(true)
+    expect(usePreviewRewards(42).hearts).toBe(1)
+    expect(usePreviewRewards(42).balance).toBe(9)
+  })
+
+  it('성공하면 하트를 돌려주되 3개를 넘지 않음', async () => {
+    const rewards = usePreviewRewards(42)
+    await rewards.takeHeart()
+    expect(usePreviewRewards(42).hearts).toBe(2)
+    await rewards.returnHeart()
+    expect(await rewards.returnHeart()).toBe(false)
+    expect(usePreviewRewards(42).hearts).toBe(3)
+  })
+
+  it('날짜가 바뀌면 하트가 다시 3개이고, 물방울이 없으면 못 채움', async () => {
+    saved.set(walletKey, JSON.stringify({ balance: 0, hearts: { day: '2000-01-01', left: 0 } }))
+    const rewards = usePreviewRewards(42)
+    expect(rewards.hearts).toBe(3)
+    for (let count = 0; count < 3; count += 1) await rewards.takeHeart()
+    expect(await rewards.refillHeart()).toBe(false)
+  })
+
   it('게임마다 열린 가장 높은 레벨을 저장하고, 물방울과 정원을 써도 남음', async () => {
     const rewards = usePreviewRewards(42)
     expect(rewards.gameLevel('sudoku')).toBe(1)
