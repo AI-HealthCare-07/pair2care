@@ -6,10 +6,11 @@
 
 import re
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 from ai_worker.chatbot.llm import ToolCall
 from ai_worker.chatbot.tool_base import ToolResult
+from ai_worker.chatbot.tools.nutrient_guide import NUTRIENT_NAMES
 from app.services.meal_feedback_rules import DAILY_OVER_PERCENT
 from app.services.prediction.display_text import BLOOD_PRESSURE_BAND_TEXT
 
@@ -35,7 +36,7 @@ EATEN_TODAY: Final[dict[str, Offer]] = {
     name: Offer(
         "meal", f"오늘 드신 {name}도 볼까요?", f"오늘 {name} 얼마나 먹었어?", ToolCall("meal_record", {"day": "today"})
     )
-    for name in ("나트륨", "당류", "탄수화물")
+    for name, _ in NUTRIENT_NAMES.values()
 }
 CRITERIA: Final[dict[str, Offer]] = {
     "BLOOD_PRESSURE": Offer(
@@ -83,12 +84,21 @@ _NO: Final = re.compile(
 )
 
 
+def _asked_nutrient(facts: dict[str, Any]) -> str:
+    """답이 다룬 영양소 이름. 건강 정보는 이름("당류"), 순위는 key("sugar_g"), 음식 값은 items의 key로 옴. 여러 개면 나트륨."""
+    nutrient = facts.get("nutrient")
+    if nutrient is None:
+        keys = {item["key"] for food in facts.get("foods", []) for item in food.get("items", [])}
+        nutrient = keys.pop() if len(keys) == 1 else "sodium_mg"
+    return NUTRIENT_NAMES[nutrient][0] if nutrient in NUTRIENT_NAMES else str(nutrient)
+
+
 def _offer_after(result: ToolResult, log_type: str | None) -> Offer | None:
     if result.tool == "meal_record":
         over = {item["key"] for item in result.facts.get("items", []) if item.get("percent", 0) > DAILY_OVER_PERCENT}
         return next((offer for key, offer in REDUCE.items() if key in over), None)
     if result.tool in ("food_facts", "nutrient_guide"):
-        return EATEN_TODAY.get(str(result.facts.get("nutrient")), EATEN_TODAY["나트륨"])
+        return EATEN_TODAY.get(_asked_nutrient(result.facts), EATEN_TODAY["나트륨"])
     if result.tool == "record_review":
         return CRITERIA.get(log_type or "")
     if result.tool == "health_criteria":
