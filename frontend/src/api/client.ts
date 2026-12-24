@@ -99,6 +99,7 @@ function refreshAccessToken(): Promise<boolean> {
 
 async function requestRefresh(generation: number): Promise<boolean> {
   const noticeSeq = otherTabNotice.seq
+  const previousToken = accessToken
   const res = await fetchWithTimeout(
     `${API_BASE}/auth/token/refresh`,
     {
@@ -113,6 +114,9 @@ async function requestRefresh(generation: number): Promise<boolean> {
   if (generation !== authGeneration) return false
   // 갱신하는 사이 다른 탭이 로그인, 로그아웃했으면 받은 토큰이 그 계정일 때만 씀 (옛 쿠키로 받은 남의 토큰은 버림)
   if (otherTabNotice.seq !== noticeSeq && accountOf(data.access_token) !== otherTabNotice.account) return false
+  // 다른 탭의 로그인 알림보다 이 탭의 401이 먼저면 바뀐 쿠키로 새 계정 토큰을 받음 → 안 쓰고 세션을 끝냄
+  // (옛 계정 화면의 요청이 새 계정 기록에 저장되지 않게, CodeRabbit #628) 토큰이 없던 첫 갱신은 비교할 계정이 없음
+  if (previousToken && accountOf(data.access_token) !== accountOf(previousToken)) return false
   accessToken = data.access_token      // 응답에서 새 access 토큰이 들어 있는 키 이름
   return true
 }
