@@ -79,7 +79,9 @@ class TestDeletionErasesDropLedger(TestCase):
         assert await DropTransaction.filter(user_id=target.id).count() == 0
         # 완료 메일의 "지운 것"에 물방울 기록이 들어감
         self.mail.assert_awaited_once()
-        assert "물방울 기록" in self.mail.await_args.args[2]
+        mail_call = self.mail.await_args
+        assert mail_call is not None
+        assert "물방울 기록" in mail_call.args[2]
 
     def test_ledger_is_in_erased_models_and_mail_lists_it(self) -> None:
         assert DropTransaction in ERASED_MODELS
