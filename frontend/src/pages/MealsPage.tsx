@@ -20,7 +20,7 @@ import {
 } from '../components/meal/mealSlots'
 import { IMAGE_TYPES, photoFilesError } from '../components/meal/mealPhotoFile'
 import PhotoCropModal from '../components/meal/PhotoCropModal'
-import { afterUpload, uploadMeals, uploadNotice } from '../components/meal/uploadMeals'
+import { afterUpload, isUploadMissing, uploadMeals, uploadNotice } from '../components/meal/uploadMeals'
 import '../components/meal/meal.css'
 import { CameraIcon } from '../components/common/UiIcons'
 import Skeleton from '../components/common/Skeleton'
@@ -155,6 +155,7 @@ export default function MealsPage() {
 
   async function uploadAll(files: File[]) {
     const target = slotRef.current
+    const uploadDay = target?.date ?? mealToday() // 사진이 저장되는 날짜 (올리기 시작한 날)
     setUploading(true)
     setUploadFailure(null)
     const uploaded = await uploadMeals(files, {
@@ -170,11 +171,12 @@ export default function MealsPage() {
       navigate(`/records/meals/${next.openId}`, { state: { day: target?.date, ...next.state } })
       return
     }
-    if (uploaded.failures.some((failure) => failure.status === 404)) {
+    if (isUploadMissing(uploaded)) {
       setUnavailable(true)
       return
     }
     setUploadFailure(uploadNotice(uploaded))
+    setToday(uploadDay) // 자정을 넘겨 켜 둔 화면이면 옛 날짜 대신 올라간 사진이 있는 날의 목록을 보여 줌
     setReloadKey((key) => key + 1) // 올라간 사진이 있을 수 있어 목록을 다시 불러옴
   }
 

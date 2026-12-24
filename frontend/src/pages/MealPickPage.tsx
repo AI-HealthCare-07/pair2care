@@ -199,7 +199,9 @@ function MealPick({ id }: { id: string | undefined }) {
   )
 
   // ───── 불러오기 전·실패 ─────
-  if (!Number.isInteger(mealId) || loadError || !meal) {
+  // 지우거나 사진을 바꾸는 중에 예비 조회가 404여도 오류 화면으로 바꾸지 않음 → 버튼이 사라지면 끝난 뒤 다음으로 못 넘어감
+  const hasLoadError = loadError !== null && !replacing && !deleting
+  if (!Number.isInteger(mealId) || hasLoadError || !meal) {
     return (
       <div className="meal-screen">
         <TopBar title="음식 고르기" onBack={goBack} />

@@ -32,8 +32,8 @@ export interface UploadResult {
   stop: { reason: 'UNSURE' | 'ERROR' | 'LEFT'; photo: number } | null
 }
 
-/** 한 장을 보내는 시간(제한 30초)보다 넉넉한 값 */
-const SEND_MARGIN_MS = 60_000
+/** 한 장을 보내는 시간보다 넉넉한 값. 401이면 보내기 30초, 토큰 갱신 10초, 다시 보내기 30초까지 걸림 (api/client.ts) */
+const SEND_MARGIN_MS = 120_000
 
 /** 서버가 저장하지 않았다고 확실히 알 수 있는 오류. 500대와 409는 저장됐을 수도 있음 (api.md 10-1) */
 const isNotSaved = (status: number) => status === 503 || (status < 500 && status !== 409)
@@ -73,10 +73,15 @@ export function uploadNotice({ total, notStarted, failures, stop }: UploadResult
   const untried = stop ? total - stop.photo : 0
   const lines: string[] = []
   if (failures.length > 0) {
-    const missed = failures.map((failure) => failure.photo)
-    if (stop?.reason === 'ERROR') for (let photo = stop.photo + 1; photo <= total; photo++) missed.push(photo)
-    const reasons = [...new Set(failures.map((failure) => failure.message))]
-    lines.push(`사진 ${total}장 중 ${missed.join(', ')}번째를 올리지 못했어요.`, ...reasons)
+    const photosByReason = new Map<string, number[]>()
+    for (const { photo, message } of failures) photosByReason.set(message, [...(photosByReason.get(message) ?? []), photo])
+    // 오류로 멈췄으면 남은 사진도 마지막 실패와 같은 이유로 못 올린 것
+    if (stop?.reason === 'ERROR') {
+      const photos = photosByReason.get(failures[failures.length - 1].message)
+      for (let photo = stop.photo + 1; photo <= total; photo++) photos?.push(photo)
+    }
+    const reasons = [...photosByReason].map(([message, photos]) => `${photos.join(', ')}번째를 올리지 못했어요. ${message}`)
+    lines.push(`사진 ${total}장 중 ${reasons.join(' ')}`)
   }
   if (notStarted > 0) lines.push(`${notStarted}장은 올렸지만 분석을 시작하지 못했어요. 다시 분석하거나 직접 골라 주세요.`)
   if (stop?.reason === 'UNSURE') {
@@ -84,6 +89,11 @@ export function uploadNotice({ total, notStarted, failures, stop }: UploadResult
     if (untried > 0) lines.push(`남은 ${untried}장은 올리지 않았어요.`)
   }
   return lines.length > 0 ? lines.join(' ') : null
+}
+
+/** 식단 API가 아직 없어서(404) 한 장도 못 올렸는지. 앞 사진이 올라갔으면 준비 중 안내로 덮지 않고 목록과 안내를 보여 줌 */
+export function isUploadMissing({ mealIds, failures }: UploadResult): boolean {
+  return mealIds.length === 0 && failures.some((failure) => failure.status === 404)
 }
 
 /**
