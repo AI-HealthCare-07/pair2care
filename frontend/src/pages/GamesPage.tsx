@@ -22,6 +22,8 @@ const games = [
 
 type GameId = (typeof games)[number]['id']
 
+const levelSkipCost = 2
+
 const confettiColors = ['#fa6687', '#ffc83f', '#6e78ff', '#43d4a4', '#ff8a48', '#43b8fa']
 const confetti = Array.from({ length: 36 }, (_, index) => {
   const angle = index * 2.399963
@@ -63,7 +65,6 @@ export default function GamesPage() {
   const hasHistory = useHasHistory()
   const { state } = useAuth()
   const rewards = usePreviewRewards(state.status === 'authed' ? state.me.id : 0)   // RequireAuth 안이라 늘 authed
-  const [rewardMessage, setRewardMessage] = useState('')
   const game = games.find(({ id }) => id === gameId)
 
   if (game) return <GameScreen key={game.id} game={game} balance={rewards.balance} spendDrop={rewards.spendDrop} />
@@ -78,14 +79,8 @@ export default function GamesPage() {
             <h2 id="games-rewards-title">내 물방울</h2>
             <strong><DropIcon size={18} className="ui-icon--inline" /> {rewards.balance}개</strong>
           </div>
-          <p>게임에 다시 들어와 시작할 때 물방울 1개를 써요. 이어서 플레이하는 동안은 무료예요.</p>
-          <div className="games-reward-actions">
-            <button className="ui-btn ui-btn--secondary ui-btn--full" type="button" disabled={rewards.checkedIn}
-              onClick={() => { if (rewards.checkIn()) setRewardMessage('출석으로 물방울 1개를 받았어요.') }}>
-              {rewards.checkedIn ? '오늘 출석 완료' : '오늘 출석하기 (+1)'}
-            </button>
-          </div>
-          {rewardMessage && <p className="games-reward-status" role="status">{rewardMessage}</p>}
+          <p>물방울은 걷기 챌린지를 체크하면 받아요. 게임에 다시 들어와 시작할 때 1개를 쓰고, 성공하면 무료로 다음 레벨에 가요. 플레이 중에는 물방울 {levelSkipCost}개로 건너뛸 수 있어요.</p>
+          <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/garden">정원 열기</Link>
         </section>
         <ul className="games-list">
           {games.map(({ id, title, rule }) => (
@@ -106,20 +101,28 @@ export default function GamesPage() {
 function GameScreen({ game, balance, spendDrop }: {
   game: (typeof games)[number]
   balance: number
-  spendDrop: () => boolean
+  spendDrop: (amount?: number, canSave?: () => boolean) => Promise<boolean>
 }) {
   const navigate = useNavigate()
   const hasHistory = useHasHistory()
   const [round, setRound] = useState(0)
   const [started, setStarted] = useState(false)
   const [noDrops, setNoDrops] = useState(false)
+  const [skipMessage, setSkipMessage] = useState('')
   const [level, setLevel] = useState(1)
   const [success, setSuccess] = useState(false)
   const [showResult, setShowResult] = useState(false)
   const [revealed, setRevealed] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
-  const sessionPaid = useRef(false)
+  const paymentPending = useRef(false)
+  const isMounted = useRef(false)
+  const [paying, setPaying] = useState(false)
   const { Board, title, rule } = game
+
+  useEffect(() => {
+    isMounted.current = true
+    return () => { isMounted.current = false }
+  }, [])
 
   useEffect(() => {
     const layer = dialog.current
@@ -127,27 +130,40 @@ function GameScreen({ game, balance, spendDrop }: {
   }, [showResult])
 
   function finish(completed: boolean) {
-    if (!completed) return
+    if (!completed || paymentPending.current) return
     setSuccess(true)
     setShowResult(true)
   }
 
   function startRound(nextLevel: number) {
-    if (!started) {
-      if (sessionPaid.current) return
-      if (!spendDrop()) {
-        setNoDrops(true)
-        return
-      }
-      sessionPaid.current = true
-      setStarted(true)
-      setNoDrops(false)
-    }
+    setStarted(true)
+    setNoDrops(false)
+    setSkipMessage('')
     setLevel(nextLevel)
     setSuccess(false)
     setRevealed(false)
     setShowResult(false)
     setRound((previous) => previous + 1)
+  }
+
+  async function payAndStartRound(nextLevel: number, cost: number) {
+    if (paymentPending.current) return
+    paymentPending.current = true
+    setPaying(true)
+    try {
+      const paid = await spendDrop(cost, () => isMounted.current)
+      if (!isMounted.current) return
+      if (!paid) {
+        if (started) setSkipMessage('물방울이 부족해 레벨을 건너뛸 수 없어요.')
+        else setNoDrops(true)
+        return
+      }
+      startRound(nextLevel)
+      if (started) setSkipMessage(`물방울 ${cost}개를 쓰고 다음 레벨을 시작했어요.`)
+    } finally {
+      paymentPending.current = false
+      if (isMounted.current) setPaying(false)
+    }
   }
 
   return (
@@ -159,27 +175,36 @@ function GameScreen({ game, balance, spendDrop }: {
         {balance === 0 && !started && (
           <p className="games-no-drops" role="status">
             {noDrops ? '물방울이 부족해 게임을 시작할 수 없어요. ' : ''}
-            <Link to="/games" replace>물방울 받으러 가기</Link>
+            <Link to="/garden">물방울 받으러 가기</Link>
           </p>
         )}
         {!started ? (
           <button className="ui-btn ui-btn--primary ui-btn--full" type="button"
-            disabled={balance === 0} onClick={() => startRound(level)}>게임 시작 (물방울 1개)</button>
+            disabled={paying || balance === 0} onClick={() => void payAndStartRound(level, 1)}>게임 시작 (물방울 1개)</button>
         ) : <>
           <p className="games-level">레벨 {level}</p>
+          {skipMessage && <p role="status">{skipMessage}</p>}
           {!success && (
             <div className="games-answer-controls">
               {revealed ? <p role="status">정답을 표시했어요.</p> : (
-                <button type="button" onClick={() => setRevealed(true)}>정답 보기</button>
+                <button type="button" disabled={paying} onClick={() => setRevealed(true)}>정답 보기</button>
               )}
             </div>
           )}
-          <Board key={round} round={round} level={level} revealed={revealed} onFinish={finish} />
+          <div inert={paying}><Board key={round} round={round} level={level} revealed={revealed} onFinish={finish} /></div>
           {success ? (
             <button className="ui-btn ui-btn--primary ui-btn--full" type="button"
               onClick={() => setShowResult(true)}>성공 결과 보기</button>
           ) : (
-            <button className="ui-btn ui-btn--secondary ui-btn--full" type="button" onClick={() => startRound(level)}>같은 레벨 다시 하기</button>
+            <div className="games-choices">
+              <button className="ui-btn ui-btn--secondary ui-btn--full" type="button" disabled={paying} onClick={() => startRound(level)}>같은 레벨 다시 하기</button>
+              {level < maxGameLevel && (
+                <button className="ui-btn ui-btn--secondary ui-btn--full" type="button"
+                  disabled={paying || balance < levelSkipCost} onClick={() => void payAndStartRound(level + 1, levelSkipCost)}>
+                  다음 레벨로 건너뛰기 (물방울 {levelSkipCost}개)
+                </button>
+              )}
+            </div>
           )}
           {showResult && (
             <dialog className="games-success-dialog" ref={dialog} aria-labelledby="games-success-title"

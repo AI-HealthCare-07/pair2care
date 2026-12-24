@@ -48,6 +48,8 @@
 | `challenge_checks` | 날짜별 완료 체크. 연속 달성·달성률 계산 | challenge_id, user_id, checked_on (challenge_id+user_id+checked_on 유니크) | CHAL-002~003, PAIR-003 |
 | `pairs` | 짝꿍 관계 | requester_id, partner_id(null 가능), invite_code, pair_key(작은 id:큰 id, unique), status(PENDING/ACCEPTED/ENDED), accepted_at, 이메일 초대용 invitee_user_id·token_hash(SHA-256, unique)·is_email_invite (모두 null 가능, 12/18) | PAIR-001 |
 | `cheers` | 짝꿍 응원, 챌린지마다 하루 1번 (12/22) | from_user_id, to_user_id, challenge_id, message, sent_on(보낸 날짜 KST) (challenge_id+from_user_id+sent_on 유니크) | PAIR-004 |
+| `gardens` | 짝꿍에게 보여 줄 내 정원, 사용자당 1행 (12/23) | user_id(유니크), stage(나무 0~4단계), pet(펫 번호 0~9, null 가능), has_grown(한 번이라도 다 자랐는지), created_at, updated_at | PAIR-003, GAME-001 |
+| `garden_fruits` | 짝꿍 한 쌍의 비밀 열매, 관계당 1행 (12/23) | pair_id(유니크), mode(GIFT/PENALTY, 둘이 같이 씀), requester_gift, requester_penalty, partner_gift, partner_penalty(숨긴 번호 0~2, null 가능), created_at, updated_at | PAIR-003, GAME-001 |
 
 ### 건강 기록 — 이지희
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
@@ -115,7 +117,7 @@
 | `custom_reminders` | 사용자가 직접 만든 리마인더 (영양제·혈압 재기 등). 약 정보는 저장 안 함, `title`은 짝꿍에게 비공개 | user_id, title, days(쉼표 구분 문자열, API는 배열), remind_at, is_enabled | NOTI-009 |
 | `notifications` | 보낸 알림 기록 (앱 안 알림 목록·읽음 표시) | user_id, noti_type, title, body, link(바로 이동할 화면), is_read, read_at, is_push_sent, created_at(보낸 시각) | NOTI-002, NOTI-004~007 |
 
-> 총 25개 (김지연 16 · 이지희 9, 11/27 `recommendation_feedbacks` 추가, 12/16 `chat_messages` 추가, 12/17 `meal_labels`, `food_candidates` 추가, 12/22 `account_deletion_requests` 추가, 김지연은 공통 규칙·합치기 추가). 비동기 작업 상태는 별도 테이블 없이 `meals.status`, `recommendations.status`로 관리하는 안
+> 총 29개 (김지연 16 · 이지희 13, 11/27 `recommendation_feedbacks` 추가, 12/16 `chat_messages` 추가, 12/17 `meal_labels`, `food_candidates` 추가, 12/22 `account_deletion_requests` 추가, 12/23 빠져 있던 표와 `gardens`, `garden_fruits`까지 다시 셈, 김지연은 공통 규칙·합치기 추가). 비동기 작업 상태는 별도 테이블 없이 `meals.status`, `recommendations.status`로 관리하는 안
 
 ## 3. 관계 한눈에 보기
 
@@ -139,6 +141,8 @@ erDiagram
   users ||--o{ cheers : "보낸 응원"
   users ||--o{ cheers : "받은 응원"
   challenges ||--o{ cheers : "응원한 챌린지"
+  users ||--o| gardens : "정원"
+  pairs ||--o| garden_fruits : "비밀 열매"
   users ||--o{ health_logs : "기록"
   users ||--o{ meals : "식단"
   foods |o--o{ meals : "선택한 음식"

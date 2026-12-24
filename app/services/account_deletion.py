@@ -20,6 +20,7 @@ from app.models.challenges import Challenge, ChallengeStatus
 from app.models.chat_messages import ChatMessage
 from app.models.checkup_records import CheckupRecord
 from app.models.cheers import Cheer
+from app.models.gardens import Garden, GardenFruit
 from app.models.health_logs import HealthLog
 from app.models.health_profiles import HealthProfile
 from app.models.llm_usage_logs import LlmUsageLog
@@ -71,6 +72,7 @@ ERASED_MODELS: Final = (
     UserConsent,
     PushSubscription,
     NotificationSetting,
+    Garden,
 )
 
 DONE_MAIL_SUBJECT: Final = "[Pair n Care] 계정 삭제를 마쳤어요"
@@ -80,7 +82,7 @@ DONE_MAIL_BODY: Final = """안녕하세요, Pair n Care예요.
 
 지운 것
 - 이메일, 닉네임, 비밀번호, 성별, 생년월일, 지역, 방해 금지 시간 (알아볼 수 없는 값으로 바꾼 것 포함)
-- 설문, 검진 수치, 관리 지수, 건강 기록, 식단 기록과 사진, 추천, 챗봇 대화, 짝꿍에게 보낸 응원
+- 설문, 검진 수치, 관리 지수, 건강 기록, 식단 기록과 사진, 추천, 챗봇 대화, 짝꿍에게 보낸 응원, 정원, 비밀 열매
 - 동의 기록, 알림 설정, 알림을 받을 브라우저 정보
 
 남는 것
@@ -268,6 +270,11 @@ async def erase_rows(user_id: int, now: datetime, conn: BaseDBAsyncClient) -> No
         await model.filter(user_id=user_id).using_db(conn).delete()
     # 본인이 쓴 응원만. 받은 응원은 짝꿍이 쓴 것이라 남김 (12/23 지연)
     await Cheer.filter(from_user_id=user_id).using_db(conn).delete()
+    # 짝꿍과 한 행에 있어서 짝꿍이 숨긴 것도 같이 지워짐 (짝꿍이 끊겨 더는 안 보임)
+    pair_ids = (
+        await Pair.filter(Q(requester_id=user_id) | Q(partner_id=user_id)).using_db(conn).values_list("id", flat=True)
+    )
+    await GardenFruit.filter(pair_id__in=list(pair_ids)).using_db(conn).delete()
     await (
         User.filter(id=user_id)
         .using_db(conn)

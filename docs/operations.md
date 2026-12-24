@@ -30,7 +30,7 @@
 | 0 | `users` 행 잠그기 | `SELECT ... FROM users WHERE id = {user_id} FOR UPDATE` (api.md 2-8과 같음, 지우는 사이에 올라온 식단 기록이 남지 않게) |
 | 1 | 연결만 끊기 (`meals`를 지우기 전에) | `llm_usage_logs` : `user_id`가 이 사람이거나 `meal_id`가 이 사람 식단인 행의 `user_id`, `recommendation_id`, `meal_id`를 비움 (사용량과 비용은 집계용으로 남김) |
 | 2 | 건강 정보 지우기 | `health_profiles`, `checkup_records`, `risk_predictions`, `health_logs`, `meals`, `recommendations`, `recommendation_feedbacks`, `chat_messages`(#447 머지 뒤) |
-| 3 | 동의 기록, 알림 정보, 쓴 응원 지우기 | `user_consents`, `push_subscriptions`(알림 받을 브라우저, 약관 문구와 같게), `notification_settings` (#526 리뷰), 본인이 쓴 응원 `cheers`(이 표만 `user_id`가 아니라 `from_user_id`로 찾음, 12/23) |
+| 3 | 동의 기록, 알림 정보, 쓴 응원 지우기 | `user_consents`, `push_subscriptions`(알림 받을 브라우저, 약관 문구와 같게), `notification_settings` (#526 리뷰), 본인이 쓴 응원 `cheers`(이 표만 `user_id`가 아니라 `from_user_id`로 찾음, 12/23), 짝꿍에게 보이는 정원 `gardens`, 짝꿍과의 비밀 열매 `garden_fruits`(`pair_id`로 찾음) |
 | 4 | 삭제 요청에 적고 계정 가리기 | 먼저 아래 "삭제 요청 행"의 첫 문장을 실행한 뒤 `users` : `is_active = false`, 이메일을 `deleted_{user_id}@invalid`, 닉네임을 "탈퇴한 사용자"로, 비밀번호 해시를 어떤 비밀번호로도 맞지 않는 값(`!`)으로, 생일을 `1900-01-01`로, 성별, 지역, 방해 금지 시간 비우기 |
 | 5 | 그대로 둠 | 상대에게 남는 `challenge_checks`, 상대가 써 준 `cheers` |
 

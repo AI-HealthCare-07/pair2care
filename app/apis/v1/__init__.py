@@ -9,6 +9,7 @@ from app.apis.v1.checkup_record_routers import checkup_record_router
 from app.apis.v1.dashboard_routers import dashboard_router
 from app.apis.v1.event_routers import event_router
 from app.apis.v1.food_routers import food_router
+from app.apis.v1.garden_routers import garden_router
 from app.apis.v1.health_log_routers import health_log_router
 from app.apis.v1.health_profile_routers import health_profile_router
 from app.apis.v1.health_routers import health_router
@@ -40,3 +41,4 @@ v1_routers.include_router(admin_router)
 v1_routers.include_router(push_subscription_router)
 v1_routers.include_router(notification_setting_router)
 v1_routers.include_router(health_router)
+v1_routers.include_router(garden_router)

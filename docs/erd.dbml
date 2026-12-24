@@ -452,7 +452,7 @@ Table challenge_checks {
     (challenge_id, user_id, checked_on) [unique]
   }
 
-  Note: 'REQ-CHAL-002~003, PAIR-003 · 짝꿍에게 보이는 유일한 정보'
+  Note: 'REQ-CHAL-002~003, PAIR-003 · 짝꿍에게는 날짜별 완료 여부만'
 }
 
 Table cheers {
@@ -468,6 +468,32 @@ Table cheers {
     (challenge_id, from_user_id, sent_on) [unique] // 챌린지마다 하루 1번
   }
   Note: 'REQ-PAIR-004'
+}
+
+Table gardens {
+  id bigint [pk, increment]
+  user_id bigint [not null, unique, ref: - users.id]
+  stage smallint [not null] // 0 새싹 ~ 4 열매
+  pet smallint // 나무 옆에 둔 펫 번호 0~9, 없으면 null
+  has_grown boolean [not null, default: false] // 한 번이라도 다 자랐는지, 열린 열매가 다시 안 닫히게
+  created_at datetime [not null]
+  updated_at datetime [not null]
+
+  Note: 'REQ-PAIR-003, GAME-001 · 짝꿍에게 보이는 나무 단계와 펫만'
+}
+
+Table garden_fruits {
+  id bigint [pk, increment]
+  pair_id bigint [not null, unique, ref: - pairs.id]
+  mode varchar(7) [not null, default: 'GIFT'] // GIFT, PENALTY. 둘이 같이 씀
+  requester_gift smallint // 숨긴 번호 0~2, 안 골랐으면 null
+  requester_penalty smallint
+  partner_gift smallint
+  partner_penalty smallint
+  created_at datetime [not null]
+  updated_at datetime [not null]
+
+  Note: 'REQ-PAIR-003, GAME-001, 나무가 다 자라면 짝꿍에게 보임'
 }
 
 Enum health_log_type {
@@ -679,6 +705,8 @@ TableGroup challenge_pair {  // 챌린지·짝꿍
   challenge_checks
   pairs
   cheers
+  gardens
+  garden_fruits
 }
 
 TableGroup health_record {  // 집에서 잰 기록

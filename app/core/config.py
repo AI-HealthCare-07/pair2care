@@ -120,6 +120,8 @@ class Config(BaseSettings):
     DB_CONNECT_TIMEOUT: int = 5
     DB_CONNECTION_POOL_MAXSIZE: int = 10
 
+    DATA_GO_KR_SERVICE_KEY: SecretStr = SecretStr("")
+
     REDIS_HOST: str = "localhost"  # compose 컨테이너 안에서는 environment로 redis를 넣어줌
     REDIS_PORT: int = 6379
 
