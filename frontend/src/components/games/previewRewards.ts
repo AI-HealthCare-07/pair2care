@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { weekStartOf } from '../../challenges/progress'
+import { maxGameLevel } from './GameRound'
 import { applyGardenAction, gardenForWeek, type Garden, type GardenAction } from './gardenRewards'
 
 // shortcut: 데모까지는 브라우저 localStorage에만 저장함 (기기를 바꾸면 처음 10개로 돌아감). 서버 저장은 데모 뒤에 정함
@@ -16,6 +17,7 @@ type Wallet = {
   balance: number
   attendanceDays?: string[]   // 이제 안 씀. 배포 전부터 열어 둔 화면은 이 칸이 없으면 지갑을 처음 값으로 덮어써서 빈 채로 남김
   garden?: Garden
+  levels?: Record<string, number>   // 게임마다 열린 가장 높은 레벨
 }
 
 const startingWallet: Wallet = { balance: startingBalance, attendanceDays: [] }
@@ -118,6 +120,15 @@ export function usePreviewRewards(userId: number) {
 
   return {
     balance: wallet.balance,
+    /** 이어 할 레벨. 저장한 적 없거나 값이 이상하면 1 */
+    gameLevel: (gameId: string) => {
+      const level = wallet.levels?.[gameId] ?? 1
+      return Number.isInteger(level) && level >= 1 && level <= maxGameLevel ? level : 1
+    },
+    /** 낮은 레벨을 다시 해도 열린 레벨은 내려가지 않음 */
+    saveGameLevel: (gameId: string, level: number) => update((current) =>
+      level <= (current.levels?.[gameId] ?? 1) ? current : { ...current, levels: { ...current.levels, [gameId]: level } },
+    ),
     garden: gardenForWeek(wallet.garden, weekStartOf(today)),
     updateGarden: (action: GardenAction) => update((current) =>
       applyGardenAction(current, weekStartOf(dayFormat.format(new Date())), action),

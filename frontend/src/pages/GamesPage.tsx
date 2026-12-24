@@ -67,7 +67,8 @@ export default function GamesPage() {
   const rewards = usePreviewRewards(state.status === 'authed' ? state.me.id : 0)   // RequireAuth 안이라 늘 authed
   const game = games.find(({ id }) => id === gameId)
 
-  if (game) return <GameScreen key={game.id} game={game} balance={rewards.balance} spendDrop={rewards.spendDrop} />
+  if (game) return <GameScreen key={game.id} game={game} balance={rewards.balance} spendDrop={rewards.spendDrop}
+    savedLevel={rewards.gameLevel(game.id)} saveLevel={(level) => void rewards.saveGameLevel(game.id, level)} />
 
   return (
     <div className="games-screen">
@@ -98,10 +99,12 @@ export default function GamesPage() {
   )
 }
 
-function GameScreen({ game, balance, spendDrop }: {
+function GameScreen({ game, balance, spendDrop, savedLevel, saveLevel }: {
   game: (typeof games)[number]
   balance: number
   spendDrop: (amount?: number, canSave?: () => boolean) => Promise<boolean>
+  savedLevel: number
+  saveLevel: (level: number) => void
 }) {
   const navigate = useNavigate()
   const hasHistory = useHasHistory()
@@ -131,6 +134,7 @@ function GameScreen({ game, balance, spendDrop }: {
 
   function finish(completed: boolean) {
     if (!completed || paymentPending.current) return
+    saveLevel(Math.min(level + 1, maxGameLevel))   // 성공하면 다음 레벨이 무료라, 여기서 나가도 다음 레벨부터 이어 함
     setSuccess(true)
     setShowResult(true)
   }
@@ -140,6 +144,7 @@ function GameScreen({ game, balance, spendDrop }: {
     setNoDrops(false)
     setSkipMessage('')
     setLevel(nextLevel)
+    saveLevel(nextLevel)
     setSuccess(false)
     setRevealed(false)
     setShowResult(false)
@@ -179,8 +184,16 @@ function GameScreen({ game, balance, spendDrop }: {
           </p>
         )}
         {!started ? (
-          <button className="ui-btn ui-btn--primary ui-btn--full" type="button"
-            disabled={paying || balance === 0} onClick={() => void payAndStartRound(level, 1)}>게임 시작 (물방울 1개)</button>
+          <div className="games-choices">
+            <button className="ui-btn ui-btn--primary ui-btn--full" type="button"
+              disabled={paying || balance === 0} onClick={() => void payAndStartRound(savedLevel, 1)}>
+              {savedLevel > 1 ? `레벨 ${savedLevel}부터 이어 하기` : '게임 시작'} (물방울 1개)
+            </button>
+            {savedLevel > 1 && (
+              <button className="ui-btn ui-btn--secondary ui-btn--full" type="button"
+                disabled={paying || balance === 0} onClick={() => void payAndStartRound(1, 1)}>레벨 1부터 하기 (물방울 1개)</button>
+            )}
+          </div>
         ) : <>
           <p className="games-level">레벨 {level}</p>
           {skipMessage && <p role="status">{skipMessage}</p>}

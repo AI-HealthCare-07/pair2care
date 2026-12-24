@@ -71,6 +71,23 @@ describe('미리보기 물방울 지갑', () => {
     expect(usePreviewRewards(42).balance).toBe(6)
   })
 
+  it('게임마다 열린 가장 높은 레벨을 저장하고, 물방울과 정원을 써도 남음', async () => {
+    const rewards = usePreviewRewards(42)
+    expect(rewards.gameLevel('sudoku')).toBe(1)
+    await rewards.saveGameLevel('sudoku', 3)
+    await rewards.saveGameLevel('sudoku', 1)
+    await rewards.spendDrop()
+    await rewards.updateGarden({ type: 'water' })
+    expect(usePreviewRewards(42).gameLevel('sudoku')).toBe(3)
+    expect(usePreviewRewards(42).gameLevel('cats')).toBe(1)
+    expect(usePreviewRewards(43).gameLevel('sudoku')).toBe(1)
+  })
+
+  it.each([0, 6, 2.5, '3', null])('저장된 레벨이 이상하면(%s) 1부터 시작함', (level) => {
+    saved.set(walletKey, JSON.stringify({ balance: 5, levels: { sudoku: level } }))
+    expect(usePreviewRewards(42).gameLevel('sudoku')).toBe(1)
+  })
+
   it('잔액 부족이나 잘못된 비용에서는 저장된 지갑을 유지함', async () => {
     const existing = JSON.stringify({ balance: 1 })
     saved.set(walletKey, existing)
