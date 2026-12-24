@@ -22,6 +22,7 @@ from app.repositories.cheer_repository import CheerRepository
 from app.repositories.pair_repository import PairRepository
 from app.services.challenge_progress import week_progress
 from app.services.challenge_rules import ALREADY_ENDED_DETAIL, challenge_view
+from app.services.challenge_title_rules import title_for
 from app.services.cheer_texts import cheer_options
 from app.services.crisis_notice import crisis_notice_for
 from app.services.dashboard_rules import monday_of
@@ -93,7 +94,7 @@ class PairTodayService:
             return card(
                 "TOGETHER",
                 partner=partners[best.challenge.pair_id],
-                challenge=challenge_item(best.challenge, best.filled, best.total),
+                challenge=challenge_item(best.challenge, user.id, best.filled, best.total),
                 i_checked_today=best.i_checked,
                 partner_checked_today=best.partner_checked,
                 cheer_options=best.options,
@@ -106,7 +107,7 @@ class PairTodayService:
             return card(
                 "INVITED" if invited else "WAITING",
                 partner=partners[only[0].pair_id],
-                challenge=challenge_item(only[0]),
+                challenge=challenge_item(only[0], user.id),
             )
         return card("NO_CHALLENGE", partner=partners[pairs[0]["id"]])  # 최근에 맺은 짝꿍
 
@@ -224,8 +225,10 @@ def cheer_rejection(
     return None if is_pair and others == [ParticipantStatus.JOINED] else PARTNER_NOT_JOINED_DETAIL
 
 
-def challenge_item(challenge: Challenge, filled: int | None = None, total: int | None = None) -> dict[str, Any]:
-    return {"id": challenge.id, "title": challenge.title, "filled": filled, "total": total}
+def challenge_item(
+    challenge: Challenge, user_id: int, filled: int | None = None, total: int | None = None
+) -> dict[str, Any]:
+    return {"id": challenge.id, "title": title_for(challenge, user_id), "filled": filled, "total": total}
 
 
 def card(state: str, **values: Any) -> dict[str, Any]:

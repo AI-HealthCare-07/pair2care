@@ -38,7 +38,7 @@ from app.services.challenge_rules import (
     past_sort_key,
     past_week_counts,
 )
-from app.services.challenge_title_rules import is_harmful_goal
+from app.services.challenge_title_rules import is_harmful_goal, title_for
 from app.services.crisis_notice import crisis_notice_for
 from app.services.drop_reward_rules import reward_mode_of
 from app.services.pairs import make_pair_key
@@ -279,7 +279,7 @@ class ChallengeService:
 
         return {
             "id": challenge.id,
-            "title": challenge.title,
+            "title": title_for(challenge, user.id),
             # 끝난 챌린지 "다시 도전하기"가 같은 습관으로 만들기 화면을 열 때 씀 (#354 명세, 12/11)
             "challenge_template_id": challenge.challenge_template_id,
             "mode": mode,
@@ -364,7 +364,7 @@ class ChallengeService:
 
             item: dict[str, Any] = {
                 "id": challenge.id,
-                "title": challenge.title,
+                "title": title_for(challenge, user.id),
                 # 어느 기본 습관(8-1)으로 만들었는지. S-13이 진행 중인 습관을 "해 볼 수 있는 챌린지"에서 뺄 때 씀 (12/4)
                 "challenge_template_id": challenge.challenge_template_id,
                 "mode": challenge_mode(challenge, participants),
@@ -554,7 +554,8 @@ class ChallengeService:
             for participant in await repo.lock_participants(challenge_id, conn):
                 if participant.status == ParticipantStatus.INVITED:
                     await repo.mark_left(participant.id, now, conn)
-            await repo.continue_solo(challenge_id, user.id, now, conn)
+            await challenge.fetch_related("challenge_template", using_db=conn)
+            await repo.continue_solo(challenge_id, user.id, title_for(challenge, user.id), now, conn)
         return await self.get_detail(user, challenge_id)
 
     async def check(

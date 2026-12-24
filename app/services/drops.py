@@ -5,6 +5,7 @@ from tortoise.transactions import in_transaction
 from app.dtos.drops import DropHistoryItem, DropsResponse
 from app.models.users import User
 from app.repositories.drop_transaction_repository import DropTransactionRepository
+from app.services.challenge_title_rules import title_for
 
 
 class DropService:
@@ -23,7 +24,7 @@ class DropService:
                 amount=row.amount,
                 reward_date=row.reward_date,
                 challenge_id=row.challenge_id,
-                challenge_title=row.challenge.title if row.challenge else None,
+                challenge_title=title_for(row.challenge, user.id) if row.challenge else None,
                 reward_mode=row.reward_mode,
                 created_at=row.created_at,
             )

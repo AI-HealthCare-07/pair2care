@@ -22,7 +22,7 @@ import HabitIcon from '../components/challenge/HabitIcon'
 import PastChallengeRow from '../components/challenge/PastChallengeRow'
 import WeekMeter from '../components/challenge/WeekMeter'
 import '../components/challenge/challenge.css'
-import { applyTodayCheck, availableTemplates, challengeSubText } from '../challenges/challengeForm'
+import { applyTodayCheck, availableTemplates, challengeSubText, templateLabel } from '../challenges/challengeForm'
 import { useSeoulToday } from '../challenges/seoulToday'
 import Skeleton from '../components/common/Skeleton'
 
@@ -245,7 +245,7 @@ export default function ChallengesPage() {
               <li key={template.id}>
                 <Link className="habit-tile" to={`/challenges/new?template=${template.id}`}>
                   <HabitIcon category={template.category} />
-                  <span>{template.title}</span>
+                  <span>{templateLabel(template)}</span>
                   <span className="habit-tile__sub">기본 주 {template.default_times_per_week}회</span>
                 </Link>
               </li>
