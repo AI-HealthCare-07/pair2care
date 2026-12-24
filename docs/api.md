@@ -77,11 +77,11 @@ S-02, S-03 · REQ-USER-001·005 · 로그인 필요 없음
   "gender": "MALE",
   "birthday": "1972-03-15",
   "consents": [
-    { "agreement": "TERMS", "version": "v1.4", "is_agreed": true },
-    { "agreement": "PRIVACY", "version": "v1.4", "is_agreed": true },
-    { "agreement": "SENSITIVE_HEALTH", "version": "v1.4", "is_agreed": true },
-    { "agreement": "MODEL_IMPROVEMENT", "version": "v1.4", "is_agreed": false },
-    { "agreement": "USAGE_ANALYTICS", "version": "v1.4", "is_agreed": false }
+    { "agreement": "TERMS", "version": "v1.3", "is_agreed": true },
+    { "agreement": "PRIVACY", "version": "v1.3", "is_agreed": true },
+    { "agreement": "SENSITIVE_HEALTH", "version": "v1.3", "is_agreed": true },
+    { "agreement": "MODEL_IMPROVEMENT", "version": "v1.3", "is_agreed": false },
+    { "agreement": "USAGE_ANALYTICS", "version": "v1.3", "is_agreed": false }
   ]
 }
 ```
@@ -171,11 +171,11 @@ S-27 "동의 내역" · REQ-USER-005
 ```json
 {
   "items": [
-    { "agreement": "TERMS", "version": "v1.4", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.4" },
-    { "agreement": "PRIVACY", "version": "v1.4", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.4" },
-    { "agreement": "SENSITIVE_HEALTH", "version": "v1.4", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.4" },
-    { "agreement": "MODEL_IMPROVEMENT", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.4" },
-    { "agreement": "USAGE_ANALYTICS", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.4" }
+    { "agreement": "TERMS", "version": "v1.3", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.3" },
+    { "agreement": "PRIVACY", "version": "v1.3", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.3" },
+    { "agreement": "SENSITIVE_HEALTH", "version": "v1.3", "is_agreed": true, "agreed_at": "2026-11-19T10:00:00+09:00", "current_version": "v1.3" },
+    { "agreement": "MODEL_IMPROVEMENT", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.3" },
+    { "agreement": "USAGE_ANALYTICS", "version": null, "is_agreed": false, "agreed_at": null, "current_version": "v1.3" }
   ],
   "needs_reconsent": false
 }
@@ -185,11 +185,11 @@ S-27 "동의 내역" · REQ-USER-005
 - `needs_reconsent`: **필수 3종** 중 하나라도 최신 행이 현재 버전이 아니면 true → 프론트가 동의 화면을 띄움 (선택 동의는 안 셈)
 - **재동의 화면에서는 선택 동의도 다시 물음** (12/22, 기본 체크 해제, 안 해도 넘어감). v1.2에서 `MODEL_IMPROVEMENT`에 식단 사진이 더해져, v1.1에서 켠 사람은 식단 사진에 동의한 것이 아님. 식단 사진은 v1.2 이후 동의만 인정함 (`docs/operations.md` 1-3)
 - **재동의 화면** (12/23): 로그인이 필요한 화면을 열 때 `needs_reconsent`가 true면 그 화면 대신 보여 줌 (주소는 그대로, 동의하면 이어서 열림). POST는 선택 동의 → 필수 3종 순서로 5번. 필수가 먼저 끝나면 `needs_reconsent`가 꺼져, 실패한 선택 동의를 다시 물을 수 없어서. 이 GET이 실패하면 막지 않고 들여보내고 다음에 앱을 열 때 다시 확인함
-**POST** (재동의·선택 동의 켜기·끄기) `{ "agreement": "MODEL_IMPROVEMENT", "version": "v1.4", "is_agreed": false }` → 201, 응답은 GET `items`의 그 종류 한 줄
+**POST** (재동의·선택 동의 켜기·끄기) `{ "agreement": "MODEL_IMPROVEMENT", "version": "v1.3", "is_agreed": false }` → 201, 응답은 GET `items`의 그 종류 한 줄
 - 새 행을 쌓음 (기존 행은 안 고침)
 - 필수 3종은 철회(`is_agreed: false`)를 받지 않고 탈퇴(2-8)로 안내 → 422 `"필수 동의는 철회할 수 없어요. 탈퇴로 진행해 주세요."` → 정할 것 22번
 - **선택 `MODEL_IMPROVEMENT`는 켜기·끄기 둘 다 받음** (마이 S-27 토글). 끄면 다음 재학습부터 빠짐 (`docs/feedback-loop.md` ①, 뽑을 때 최신 행 확인)
-- **선택 `USAGE_ANALYTICS`**(서비스 개선을 위한 이용 기록, 약관 v1.4, 12/24)도 가입, 재동의, 마이에서 켜고 끔. **끄면 쌓인 `usage_counts`를 같은 트랜잭션에서 지움** (2-10)
+- **선택 `USAGE_ANALYTICS`**(서비스 개선을 위한 이용 기록, 12/24)도 가입, 재동의, 마이에서 켜고 끔. 약관 버전은 v1.3 그대로임 : 이미 받은 동의의 글은 안 바뀌고 선택 항목만 늘어서 전체 재동의를 띄우지 않음 (#643 현영 리뷰). 이미 v1.3에 동의한 회원은 행이 없어 꺼진 상태이고, 마이에서 켜기 전에는 세지 않음. **끄면 쌓인 `usage_counts`를 같은 트랜잭션에서 지움** (2-10)
 - `version`이 현재 버전이 아니면 409 `"약관 버전이 바뀌었어요. 새로고침해 주세요."` + `code: TERMS_VERSION_MISMATCH`
 - 약관 문구는 정적 페이지, 버전은 서버 상수
 
