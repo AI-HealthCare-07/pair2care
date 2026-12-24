@@ -4,7 +4,29 @@
 막 만든 users 행에 넣는 가입 보상만 잠그지 않음.
 """
 
+from datetime import date, datetime
+
+from tortoise.backends.base.client import BaseDBAsyncClient
+
+from app.models.challenge_checks import RewardMode
 from app.models.drop_transactions import DropSource, DropTransaction
+
+# 활성인데 그 키의 행이 없는 계정 (잠금 없는 읽기. 넣기 전에 사용자마다 잠그고 다시 확인)
+MISSING_KEY_USER_IDS_SQL = """
+SELECT u.`id` FROM `users` u
+WHERE u.`is_active` = 1
+  AND NOT EXISTS (SELECT 1 FROM `drop_transactions` d WHERE d.`user_id` = u.`id` AND d.`idempotency_key` = %s)
+ORDER BY u.`id`
+"""
+# 공유 잠금 : 계정 삭제(FOR UPDATE)와 순서를 정하고, 체크 API(챌린지 행 잠금 → users 공유 잠금)와 교착하지 않음
+LOCK_USER_SHARE_SQL = "SELECT `is_active` FROM `users` WHERE `id` = %s FOR SHARE"
+# 같은 키(또는 같은 사용자·챌린지·날짜) 행이 이미 있으면 아무것도 바꾸지 않음 → 영향 행 수 1 = 새로 넣음, 0 = 이미 있음
+INSERT_IGNORE_SQL = """
+INSERT INTO `drop_transactions`
+  (`user_id`, `source`, `amount`, `idempotency_key`, `challenge_id`, `reward_date`, `reward_mode`, `created_at`)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+ON DUPLICATE KEY UPDATE `drop_transactions`.`id` = `drop_transactions`.`id`
+"""
 
 
 class DropTransactionRepository:
@@ -14,3 +36,41 @@ class DropTransactionRepository:
     async def add(self, *, user_id: int, source: DropSource, amount: int, idempotency_key: str) -> DropTransaction:
         """챌린지 칸이 없는 행 하나 (가입 보상, 쓰기). 같은 키가 이미 있으면 IntegrityError (유니크)."""
         return await self._model.create(user_id=user_id, source=source, amount=amount, idempotency_key=idempotency_key)
+
+    async def list_missing_signup_user_ids(self, key: str) -> list[int]:
+        rows = await self._model._meta.db.execute_query_dict(MISSING_KEY_USER_IDS_SQL, [key])
+        return [int(row["id"]) for row in rows]
+
+    async def lock_user_if_active(self, user_id: int, conn: BaseDBAsyncClient) -> bool:
+        """users 행을 공유 잠금으로 읽고 활성인지 (삭제 처리가 먼저 커밋했으면 False). 트랜잭션 안에서 부를 것."""
+        rows = await conn.execute_query_dict(LOCK_USER_SHARE_SQL, [user_id])
+        return bool(rows) and bool(rows[0]["is_active"])
+
+    async def insert_ignore(
+        self,
+        conn: BaseDBAsyncClient,
+        *,
+        user_id: int,
+        source: DropSource,
+        amount: int,
+        idempotency_key: str,
+        created_at: datetime,
+        challenge_id: int | None = None,
+        reward_date: date | None = None,
+        reward_mode: RewardMode | None = None,
+    ) -> bool:
+        """행 하나를 넣고 새로 넣었으면 True. 이미 있으면 그대로 두고 False (유니크 두 개 중 어느 쪽이든)."""
+        affected, _ = await conn.execute_query(
+            INSERT_IGNORE_SQL,
+            [
+                user_id,
+                source.value,
+                amount,
+                idempotency_key,
+                challenge_id,
+                reward_date,
+                reward_mode.value if reward_mode else None,
+                created_at,
+            ],
+        )
+        return affected == 1
