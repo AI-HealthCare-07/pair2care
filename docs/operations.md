@@ -216,7 +216,7 @@ downgrade 뒤 20번이 있는 버전을 다시 배포하면 배포가 `aerich up
 #### 배포
 - 배포 스크립트의 `aerich upgrade`가 27번을 적용함. 따로 할 일 없음
 - 마이그레이션과 컨테이너 교체 사이에 옛 앱으로 가입한 사람은 가입 보상이 빠지지만, 워커가 10분 안에 채움 (같은 키 `signup`이라 두 번 들어가지 않음)
-- 배포 뒤 확인 : `SELECT COUNT(*) FROM drop_transactions WHERE source = 'SIGNUP'`이 `SELECT COUNT(*) FROM users WHERE is_active = 1`과 같은지 (배포 뒤 삭제를 마친 계정이 있으면 그만큼 적음)
+- 배포 뒤 확인 : `SELECT COUNT(*) FROM drop_transactions WHERE source = 'SIGNUP'`이 `SELECT COUNT(*) FROM users WHERE is_active = 1`과 같은지
 
 #### 27번이 중간에 실패했을 때
 - MySQL은 DDL(`CREATE TABLE`, `ALTER TABLE`) 앞뒤로 자동 커밋함. 그래서 27번이 `RUN_IN_TRANSACTION = True`여도 한 덩어리로 되돌아가지 않음. 세 문장(표 만들기 → 칸 추가 → 가입 보상 INSERT) 중 뒤에서 실패하면 **앞에서 만든 표·칸은 남고 `aerich` 표에는 27번 기록이 없음**
