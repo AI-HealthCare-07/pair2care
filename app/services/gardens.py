@@ -1,24 +1,35 @@
-"""내 정원 저장, 짝꿍 정원 보기, 비밀 열매 (api.md 8-14, 8-15)."""
+"""내 정원, 물 주기와 펫, 짝꿍 정원 보기, 비밀 열매 (api.md 8-14, 8-15)."""
 
+from bisect import bisect_right
 from typing import Final
+from uuid import UUID
 
 from fastapi import HTTPException, status
+from tortoise import BaseDBAsyncClient
 from tortoise.transactions import in_transaction
 
 from app.dtos.gardens import (
     FruitResponse,
     FruitSaveRequest,
-    GardenSaveRequest,
+    MyGardenResponse,
     PartnerGarden,
     PartnerGardensResponse,
 )
+from app.models.drop_transactions import DropSource
 from app.models.gardens import FruitMode, Garden, GardenFruit
 from app.models.users import User
+from app.repositories.drop_transaction_repository import DropTransactionRepository
 from app.repositories.garden_repository import GardenRepository
 from app.repositories.pair_repository import PairRepository
 from app.services.active_user import lock_active_user
+from app.services.drop_spending import KEY_REUSED_DETAIL, DropSpending, run_locked
 
-FULL_STAGE: Final = 4  # 나무가 다 자란 단계 (열매)
+STAGE_WATERS: Final = (0, 4, 8, 14, 20)  # 단계마다 필요한 물 준 횟수 (화면 gardenStages와 같게). 마지막이 다 자란 나무
+WATER_COST: Final = 1
+PET_COSTS: Final = (2, 3, 3, 2, 2, 1, 3, 3, 3, 3)  # 펫 번호 순서 (화면 gardenPets와 같게, 새 펫은 맨 뒤에만)
+FULL_TREE_DETAIL: Final = "나무가 이미 다 자랐어요."
+PET_OWNED_DETAIL: Final = "이미 산 펫이에요."
+PET_NOT_OWNED_DETAIL: Final = "아직 사지 않은 펫이에요."
 NOT_PARTNER_DETAIL: Final = "짝꿍을 찾을 수 없어요."
 MODE_LOCKED_DETAIL: Final = "이미 열린 열매가 있어서 방식을 바꿀 수 없어요."
 CHOICE_LOCKED_DETAIL: Final = "이미 열린 열매는 바꿀 수 없어요."
@@ -68,12 +79,67 @@ class GardenService:
     def __init__(self) -> None:
         self._gardens = GardenRepository()
         self._pairs = PairRepository()
+        self._drops = DropTransactionRepository()
 
-    # shortcut: 물방울이 데모까지 브라우저에 있어서 화면이 보낸 단계를 그대로 믿음. 물방울을 서버로 옮기면 서버가 계산
-    async def save(self, user: User, data: GardenSaveRequest) -> None:
-        async with in_transaction() as conn:
-            await lock_active_user(user.id, conn)  # 계정 삭제가 끝난 뒤 정원이 다시 남지 않게
-            await self._gardens.save(user.id, data.stage, data.pet, is_full=data.stage == FULL_STAGE, using_db=conn)
+    async def read(self, user: User) -> MyGardenResponse:
+        async with in_transaction() as conn:  # 잔액과 정원을 같은 시점으로 읽음 (잠금 없음)
+            return await self._response(await self._gardens.get_or_new(user.id, conn), conn)
+
+    async def water(self, user: User, request_id: UUID) -> MyGardenResponse:
+        async def work(conn: BaseDBAsyncClient) -> MyGardenResponse:
+            spending = DropSpending(user.id, DropSource.GARDEN, WATER_COST, request_id, conn)
+            is_done = await spending.is_done()
+            garden = await self._gardens.get_or_new(user.id, conn)
+            if not is_done:
+                if garden.water >= STAGE_WATERS[-1]:
+                    raise HTTPException(status.HTTP_409_CONFLICT, FULL_TREE_DETAIL)
+                await spending.pay()
+                garden.water += 1
+                garden.stage = bisect_right(STAGE_WATERS, garden.water) - 1
+                garden.has_grown = garden.has_grown or garden.water >= STAGE_WATERS[-1]
+                await self._gardens.save(garden, conn)
+            return await self._response(garden, conn)
+
+        return await run_locked(user.id, work)
+
+    async def buy_pet(self, user: User, pet: int, request_id: UUID) -> MyGardenResponse:
+        async def work(conn: BaseDBAsyncClient) -> MyGardenResponse:
+            spending = DropSpending(user.id, DropSource.GARDEN, PET_COSTS[pet], request_id, conn)
+            is_done = await spending.is_done()
+            garden = await self._gardens.get_or_new(user.id, conn)
+            pets = garden.pets or []
+            if is_done and pet not in pets:  # 값이 같은 다른 펫이나 물 주기에 쓴 번호
+                raise HTTPException(status.HTTP_409_CONFLICT, KEY_REUSED_DETAIL)
+            if not is_done:
+                if pet in pets:
+                    raise HTTPException(status.HTTP_409_CONFLICT, PET_OWNED_DETAIL)
+                await spending.pay()
+                garden.pets = [*pets, pet]
+                await self._gardens.save(garden, conn)
+            return await self._response(garden, conn)
+
+        return await run_locked(user.id, work)
+
+    async def place_pet(self, user: User, pet: int | None) -> MyGardenResponse:
+        async def work(conn: BaseDBAsyncClient) -> MyGardenResponse:
+            garden = await self._gardens.get_or_new(user.id, conn)
+            if pet is not None and pet not in (garden.pets or []):
+                raise HTTPException(status.HTTP_409_CONFLICT, PET_NOT_OWNED_DETAIL)
+            if garden.pet != pet:
+                garden.pet = pet  # type: ignore[assignment]
+                await self._gardens.save(garden, conn)
+            return await self._response(garden, conn)
+
+        return await run_locked(user.id, work)
+
+    async def _response(self, garden: Garden, conn: BaseDBAsyncClient) -> MyGardenResponse:
+        return MyGardenResponse(
+            balance=await self._drops.balance_of(garden.user_id, conn),
+            water=garden.water,
+            stage=garden.stage,
+            pets=garden.pets or [],
+            pet=garden.pet,
+        )
 
     async def list_partners(self, user: User) -> PartnerGardensResponse:
         """지금 맺어진(ACCEPTED) 짝꿍만, 최근에 맺은 짝꿍 먼저."""

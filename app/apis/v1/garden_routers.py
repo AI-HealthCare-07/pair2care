@@ -1,13 +1,20 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Path
 
 from app.dependencies.security import get_request_user
 from app.dtos.garden_weather import GardenWeatherResponse
-from app.dtos.gardens import FruitResponse, FruitSaveRequest, GardenSaveRequest, PartnerGardensResponse
+from app.dtos.gardens import (
+    FruitResponse,
+    FruitSaveRequest,
+    GardenPetRequest,
+    GardenSpendRequest,
+    MyGardenResponse,
+    PartnerGardensResponse,
+)
 from app.models.users import Region, User
 from app.services.garden_weather import GardenWeatherService
-from app.services.gardens import GardenService
+from app.services.gardens import PET_COSTS, GardenService
 
 garden_router = APIRouter(prefix="/garden", tags=["garden"], dependencies=[Depends(get_request_user)])
 
@@ -19,14 +26,44 @@ async def get_garden_weather(
     return await service.read(region)
 
 
-@garden_router.put("/me", status_code=status.HTTP_204_NO_CONTENT)
-async def save_my_garden(
-    data: GardenSaveRequest,
+@garden_router.get("/me")
+async def read_my_garden(
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[GardenService, Depends(GardenService)],
-) -> None:
-    """8-14 짝꿍에게 보여 줄 내 나무 단계와 펫."""
-    await service.save(user, data)
+) -> MyGardenResponse:
+    """8-14 내 정원과 물방울 잔액."""
+    return await service.read(user)
+
+
+@garden_router.post("/water")
+async def water_my_tree(
+    data: GardenSpendRequest,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[GardenService, Depends(GardenService)],
+) -> MyGardenResponse:
+    """8-14 물방울 1개로 나무에 물 주기."""
+    return await service.water(user, data.request_id)
+
+
+@garden_router.post("/pets/{pet}")
+async def buy_garden_pet(
+    pet: Annotated[int, Path(ge=0, lt=len(PET_COSTS))],
+    data: GardenSpendRequest,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[GardenService, Depends(GardenService)],
+) -> MyGardenResponse:
+    """8-14 물방울로 펫 사기."""
+    return await service.buy_pet(user, pet, data.request_id)
+
+
+@garden_router.put("/me")
+async def place_garden_pet(
+    data: GardenPetRequest,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[GardenService, Depends(GardenService)],
+) -> MyGardenResponse:
+    """8-14 산 펫을 나무 옆에 두거나 빼기."""
+    return await service.place_pet(user, data.pet)
 
 
 @garden_router.get("/partners")

@@ -49,7 +49,7 @@
 | `drop_transactions` | 물방울 원장 (받고 쓴 것 전부, 12/23 팀장 확정). 잔액 = 본인 행 `amount` 합 | user_id, source(SIGNUP/CHALLENGE/GARDEN/GAME), amount(받음 0 이상, 씀 음수), idempotency_key(사용자 안에서 유니크, 같은 요청 두 번 막기), challenge_id·reward_date·reward_mode(CHALLENGE만, 나머지 null. challenge_id는 챌린지를 지우면 null), created_at (user_id+idempotency_key 유니크, user_id+challenge_id+reward_date 유니크) | CHAL-005, GAME-001 |
 | `pairs` | 짝꿍 관계 | requester_id, partner_id(null 가능), invite_code, pair_key(작은 id:큰 id, unique), status(PENDING/ACCEPTED/ENDED), accepted_at, 이메일 초대용 invitee_user_id·token_hash(SHA-256, unique)·is_email_invite (모두 null 가능, 12/18) | PAIR-001 |
 | `cheers` | 짝꿍 응원, 챌린지마다 하루 1번 (12/22) | from_user_id, to_user_id, challenge_id, message, sent_on(보낸 날짜 KST) (challenge_id+from_user_id+sent_on 유니크) | PAIR-004 |
-| `gardens` | 짝꿍에게 보여 줄 내 정원, 사용자당 1행 (12/23) | user_id(유니크), stage(나무 0~4단계), pet(펫 번호 0~9, null 가능), has_grown(한 번이라도 다 자랐는지), created_at, updated_at | PAIR-003, GAME-001 |
+| `gardens` | 내 정원, 사용자당 1행 (12/23) | user_id(유니크), water(물 준 횟수 0~20, 12/24), stage(나무 0~4단계, 서버가 water로 계산), pets(산 펫 번호 목록 JSON, null 가능, 12/24), pet(나무 옆에 둔 펫 번호 0~9, null 가능), has_grown(한 번이라도 다 자랐는지), created_at, updated_at | PAIR-003, GAME-001 |
 | `garden_fruits` | 짝꿍 한 쌍의 비밀 열매, 관계당 1행 (12/23) | pair_id(유니크), mode(GIFT/PENALTY, 둘이 같이 씀), requester_gift, requester_penalty, partner_gift, partner_penalty(숨긴 번호 0~2, null 가능), created_at, updated_at | PAIR-003, GAME-001 |
 | `game_levels` | 미니게임에서 열린 레벨, 사용자와 게임마다 1행 (12/24) | user_id, game(cats/memory/differences/sudoku), level(열린 가장 높은 레벨 1~5), created_at, updated_at (user_id+game 유니크) | GAME-001 |
 
