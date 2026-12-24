@@ -253,6 +253,7 @@ WHERE pet IS NOT NULL AND NOT JSON_CONTAINS(COALESCE(pets, JSON_ARRAY()), CAST(p
 - 앱 이미지만 옛 버전으로 되돌리면, 옛 앱은 새 동의 종류 `USAGE_ANALYTICS`를 몰라서 그 동의에 답한 회원의 동의 조회(api.md 2-6)가 오류가 남. 되돌린 직후 운영 DB에서 `DELETE FROM user_consents WHERE agreement = 'USAGE_ANALYTICS';`를 실행 (선택 동의라 다시 올린 뒤 회원이 다시 켜면 됨)
 - 되돌린 동안에는 백오피스에서 계정 삭제를 처리하지 않음. 옛 앱은 `usage_counts`를 지우지 않고 완료로 끝냄
 - 31번 downgrade는 위 동의 행과 `usage_counts`를 모두 지움
+- 이용 현황 상세(마이그레이션 32번) 이전 버전으로 되돌리면, 옛 앱은 접속기록 이름 `GET_USAGE`를 몰라서 접속기록 목록(api.md 14-13)이 오류가 남. 되돌린 직후 운영 DB에서 `UPDATE admin_access_logs SET action = 'GET_SUMMARY' WHERE action = 'GET_USAGE';`를 실행 (접속기록이라 지우지 않고 "대시보드 조회"로 바꿈. 32번 downgrade에도 들어 있음)
 
 ## 4. 서비스 종료와 기록 보관 (운영 계획, 담당 : 김지연)
 

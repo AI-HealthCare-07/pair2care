@@ -113,6 +113,18 @@ export async function getAdminSummary(): Promise<AdminSummary> {
   return request<AdminSummary>('/admin/summary')
 }
 
+export type UsagePeriod = 7 | 30 | 90
+
+/** 14-15 고른 기간 전체와 날짜별 숫자 */
+export interface UsageDetail extends UsageSummary {
+  /** 오래된 날부터 오늘까지. 기록이 없는 날도 0으로 있음 */
+  daily: { date: string; steps: UsageSummary['steps'] }[]
+}
+
+export async function getAdminUsage(days: UsagePeriod): Promise<UsageDetail> {
+  return request<UsageDetail>(`/admin/usage?days=${days}`)
+}
+
 /** 14-3 18종 밖 라벨 이름마다 사진 수와 영양 정보 (사진 많은 순) */
 export async function listFoodCandidates(): Promise<FoodCandidateItem[]> {
   const data = await request<{ items: FoodCandidateItem[] }>('/admin/food-candidates')
@@ -304,6 +316,7 @@ export async function listRoleEvents(cursor?: number | null): Promise<RoleEventL
 /** 서버 AdminAction과 같은 이름 (app/models/admin_access_logs.py) */
 export type AdminAction =
   | 'GET_SUMMARY'
+  | 'GET_USAGE'
   | 'LIST_MEALS'
   | 'PUT_MEAL_LABEL'
   | 'LIST_FOOD_CANDIDATES'

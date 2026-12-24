@@ -13,9 +13,9 @@ class UsageCountRepository:
         row, _ = await UsageCount.get_or_create(user_id=user_id, step=step, used_on=used_on, using_db=using_db)
         await UsageCount.filter(id=row.id).using_db(using_db).update(use_count=F("use_count") + 1)
 
-    async def list_since(self, since: date, user_ids: Iterable[int]) -> list[tuple[UsageStep, int, int]]:
+    async def list_since(self, since: date, user_ids: Iterable[int]) -> list[tuple[UsageStep, int, date, int]]:
         rows = UsageCount.filter(used_on__gte=since, user_id__in=list(user_ids))
-        return await rows.values_list("step", "user_id", "use_count")
+        return await rows.values_list("step", "user_id", "used_on", "use_count")
 
     async def delete_of(self, user_id: int, using_db: BaseDBAsyncClient) -> None:
         await UsageCount.filter(user_id=user_id).using_db(using_db).delete()

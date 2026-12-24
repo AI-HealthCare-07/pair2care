@@ -3,6 +3,7 @@ import type { AccessLogQuery, AdminAction } from '../../api/admin'
 
 export const ACTION_TEXT: Record<AdminAction, string> = {
   GET_SUMMARY: '대시보드 조회',
+  GET_USAGE: '이용 현황 조회',
   LIST_MEALS: '라벨링 사진 조회',
   PUT_MEAL_LABEL: '사진 정답 저장',
   LIST_FOOD_CANDIDATES: '새 음식 후보 조회',
