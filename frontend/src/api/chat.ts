@@ -107,7 +107,7 @@ export async function waitAnswer(taskId: string, signal?: AbortSignal): Promise<
 
 /** 13-1로 묻고 답을 기다림. 위기 표현이면 13-1이 바로 200으로 답함 */
 export async function askQuestion(question: string, turns: ChatTurn[], signal?: AbortSignal): Promise<ChatAnswer> {
-  if (isChallengeDemo) return (await import('./chat.mock')).askQuestion(question)
+  if (isChallengeDemo) return (await import('./chat.mock')).askQuestion(question, turns.at(-1)?.answer)
   const response = await apiFetch('/chat/questions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -120,7 +120,7 @@ export async function askQuestion(question: string, turns: ChatTurn[], signal?: 
   return waitAnswer(body.task_id, signal)
 }
 
-/** 지난 대화 한 턴 (13-4). 이어 묻기 history에는 안 넣음 : DB의 답에는 서버가 쓴 설문 글이 섞일 수 있어서 (#498) */
+/** 지난 대화 한 턴 (13-4). 이어 묻기에는 오늘 것만, 답 내용은 빼고 씀 (pastChat.ts todayTurns) */
 export interface PastTurn {
   id: number
   question: string
