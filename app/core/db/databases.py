@@ -26,6 +26,7 @@ TORTOISE_APP_MODELS = [
     "app.models.drop_transactions",
     "app.models.cheers",
     "app.models.gardens",
+    "app.models.game_levels",
     "app.models.foods",
     "app.models.meals",
     "app.models.meal_labels",
