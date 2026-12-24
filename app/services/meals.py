@@ -21,6 +21,7 @@ from app.services.meal_feedback_rules import (
     FEEDBACK_BASIS,
     NUTRIENT_KEYS,
     ONE_DECIMAL,
+    add_extra_foods,
     as_kst,
     day_totals,
     feedback_items,
@@ -67,6 +68,7 @@ class MealService:
                     else {"id": food.id, "name": food.name, "model_label": food.model_label},
                     "portion": to_number(meal.portion),
                     "nutrients": meal.nutrients if meal.food_id is not None else None,
+                    "extra_foods": extra_food_summaries(meal),
                 }
             )
         chosen = [meal.nutrients for meal in meals if meal.food_id is not None and meal.nutrients is not None]
@@ -89,6 +91,7 @@ class MealService:
             "food": None if food is None else {"id": food.id, **food_summary(food)},
             "portion": to_number(meal.portion),
             "nutrients": meal.nutrients,
+            "extra_foods": extra_food_summaries(meal),
             "feedback": await self._feedback(meal),
             "created_at": as_kst(meal.created_at).isoformat(),
             "updated_at": as_kst(meal.updated_at).isoformat(),
@@ -98,24 +101,37 @@ class MealService:
         """10-5 음식·인분 고르기. 분석 중(PENDING·PROCESSING)이면 409. FAILED에서도 직접 고를 수 있음.
 
         status·retry_count·model_version은 그대로 둠 (직접 고른 FAILED 식단도 FAILED 유지).
-        보낸 필드만 바꿈: 보내지 않은 food_id·portion은 기존 값. 음식·인분이 실제로 바뀔 때만
-        현재 foods 값으로 스냅샷을 다시 계산하고, eaten_at만 바꾸면 스냅샷은 그대로.
+        보낸 필드만 바꿈: 보내지 않은 food_id·portion·extra_food_ids는 기존 값. 음식·인분·밥과 반찬이 실제로
+        바뀔 때만 스냅샷을 다시 계산하고, eaten_at만 바꾸면 스냅샷은 그대로.
+        계산에 쓴 값은 늘 같이 저장 → 동시에 온 요청 둘이 한 행에 섞여 합계와 밥, 반찬이 어긋나지 않게
         """
         if meal.status not in SELECTABLE_STATUSES:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MEAL_ANALYZING_DETAIL)
         eaten_at = requested_eaten_at(data)
         food_id = meal.food_id if data.food_id is None else data.food_id
-        if food_id is None and data.portion is not None:
+        if food_id is None and (data.portion is not None or data.extra_food_ids is not None):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=FOOD_FIRST_DETAIL)
         portion = meal.portion if data.portion is None else data.portion.quantize(ONE_DECIMAL)  # 1.50 → 1.5
+        saved_extra_foods = meal.extra_foods or []
+        is_extra_changed = data.extra_food_ids is not None and set(data.extra_food_ids) != {
+            extra["food_id"] for extra in saved_extra_foods
+        }
         changes: dict[str, Any] = {}
-        if food_id is not None and (food_id != meal.food_id or portion != meal.portion):
+        if food_id is not None and (food_id != meal.food_id or portion != meal.portion or is_extra_changed):
             food = await self._foods.get(food_id)
             if food is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=FOOD_NOT_FOUND_DETAIL)
             food_values = {key: getattr(food, key) for key in NUTRIENT_KEYS}
-            snapshot = nutrient_snapshot(food_values, portion)
-            changes = {"food_id": food.id, "portion": portion, "nutrients": json_numbers(snapshot)}
+            extra_foods = saved_extra_foods
+            if is_extra_changed:
+                extra_foods = await self._extra_foods(data.extra_food_ids or [], saved_extra_foods)
+            total = add_extra_foods(nutrient_snapshot(food_values, portion), extra_foods)
+            changes = {
+                "food_id": food.id,
+                "portion": portion,
+                "nutrients": json_numbers(total),
+                "extra_foods": extra_foods or None,
+            }
         if eaten_at is not None:
             changes["eaten_at"] = eaten_at  # KST로 맞춰 저장 (DB 드라이버가 시간대를 버림)
         if changes and not await self._meals.update_if_selectable(meal.id, meal.user_id, changes):
@@ -124,6 +140,21 @@ class MealService:
         if updated is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MEAL_NOT_FOUND_DETAIL)
         return await self.get_detail(updated)
+
+    async def _extra_foods(self, food_ids: list[int], saved: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """같이 먹은 밥과 반찬을 저장할 모양으로 (각각 1인분, 보낸 순서). 없는 음식이 있으면 404.
+
+        이미 저장된 음식은 저장할 때 값을 그대로 쓰고, 새로 고른 음식만 foods에서 읽음.
+        """
+        extra_by_id = {extra["food_id"]: extra for extra in saved}
+        new_ids = [food_id for food_id in food_ids if food_id not in extra_by_id]
+        foods = await self._foods.get_many(new_ids)
+        if len(foods) != len(new_ids):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=FOOD_NOT_FOUND_DETAIL)
+        for food in foods.values():
+            values = nutrient_snapshot({key: getattr(food, key) for key in NUTRIENT_KEYS}, Decimal(1))
+            extra_by_id[food.id] = {"food_id": food.id, "name": food.display_name, "nutrients": json_numbers(values)}
+        return [extra_by_id[food_id] for food_id in food_ids]
 
     async def delete(self, meal: Meal) -> None:
         """10-7 지우기. 분석 중에도 됨 (워커는 행이 없으면 건너뜀). 사진은 행을 지운 뒤에, 실패하면 경고 로그만."""
@@ -193,6 +224,14 @@ def requested_eaten_at(data: MealUpdateRequest) -> datetime | None:
     if eaten_at > datetime.now(KST):  # 10-1과 같은 규칙, 여유 시간 없음
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=FUTURE_EATEN_AT_DETAIL)
     return eaten_at
+
+
+def extra_food_summaries(meal: Meal) -> list[dict[str, Any]]:
+    """10-3·10-4 응답의 밥과 반찬. 저장할 때 이름과 열량을 그대로 (foods를 다시 조회하지 않음)."""
+    return [
+        {"food_id": extra["food_id"], "name": extra["name"], "kcal": extra["nutrients"]["kcal"]}
+        for extra in meal.extra_foods or []
+    ]
 
 
 def food_summary(food: Food) -> dict[str, Any]:

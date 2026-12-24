@@ -8,11 +8,11 @@ from tortoise import fields, models
 class Garden(models.Model):
     id = fields.BigIntField(primary_key=True)
     user = fields.OneToOneField("models.User", related_name="garden", on_delete=fields.CASCADE)
-    stage = fields.SmallIntField()  # 0 새싹, 1 묘목, 2 작은 나무, 3 큰 나무, 4 열매
+    water = fields.SmallIntField(default=0)  # 물 준 횟수 0~20
+    stage = fields.SmallIntField()  # 0 새싹, 1 묘목, 2 작은 나무, 3 큰 나무, 4 열매. 서버가 water로 계산
+    pets: list[int] | None = fields.JSONField(null=True)  # type: ignore[assignment]  # 산 펫 번호, 산 순서
     pet = fields.SmallIntField(null=True)  # 나무 옆에 둔 펫 번호 (0~9, 화면 gardenPets 순서). 없으면 null
-    has_grown = fields.BooleanField(
-        default=False
-    )  # 한 번이라도 다 자랐는지. 다른 기기가 낮은 단계를 저장해도 열린 열매가 안 닫히게
+    has_grown = fields.BooleanField(default=False)  # 한 번이라도 다 자랐는지. 열린 열매가 다시 안 닫히게
     created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)
 

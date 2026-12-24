@@ -172,6 +172,16 @@
   overflow-wrap: anywhere;
 }
 
+/* 같이 먹은 밥과 반찬 이름 */
+.meal-row__extras,
+.meal-result__extras {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
 .meal-row__side {
   display: flex;
   align-items: baseline;
@@ -688,6 +698,24 @@
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   margin-top: 12px;
+}
+
+/* 같이 먹은 밥과 반찬 */
+.meal-extras {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+}
+.meal-extras__name {
+  flex: 0 0 28px;
+  padding-top: 12px;
+  font-size: 14px;
+  color: var(--color-muted);
+}
+.meal-extras__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 /* 큰 버튼 */

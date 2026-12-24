@@ -82,6 +82,12 @@ describe('selectedChoice', () => {
     expect(selectedChoice(null, { food: food(9, '짬뽕'), candidates, nutrients, portion: 2 })).toMatchObject({ kcal: 548 })
   })
 
+  it('밥과 반찬이 있으면 그 kcal을 뺀, 고른 음식의 1인분 kcal을 보여 줌', () => {
+    const nutrients = { kcal: 1447 } as MealDetail['nutrients']
+    const extra_foods = [{ food_id: 30, name: '쌀밥', kcal: 332 }, { food_id: 41, name: '배추김치', kcal: 19 }]
+    expect(selectedChoice(null, { food: food(9, '짬뽕'), candidates, nutrients, portion: 2, extra_foods })).toMatchObject({ kcal: 548 })
+  })
+
   it('저장한 검색용 음식(model_label이 null)을 다시 열어도 이름이 나옴', () => {
     const pizza = { id: 19, name: '콤비네이션피자', model_label: null, serving_size: 200, serving_unit: 'G' } as MealDetail['food']
     expect(selectedChoice(null, { food: pizza, candidates, ...unsaved })).toMatchObject({ food_id: 19, label: '콤비네이션피자' })

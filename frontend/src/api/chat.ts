@@ -1,5 +1,5 @@
 // frontend/src/api/chat.ts
-// 건강 도우미 챗봇 질문과 답 (api.md 13장, REQ-LLM-006). 답은 서버에 30일 저장 (13-3). 이어 묻기용 최근 3턴은 화면이 보냄 (13-1 history)
+// 챗봇 토닥의 질문과 답 (api.md 13장, REQ-LLM-006). 답은 서버에 30일 저장 (13-3). 이어 묻기용 최근 3턴은 화면이 보냄 (13-1 history)
 import { apiFetch, toApiError } from './client'
 import { isChallengeDemo } from './challenges'
 import { waitForTask } from './events'
@@ -43,7 +43,10 @@ const SKIP_IN_HISTORY: ReadonlySet<HoldReason | null> = new Set(['crisis', 'emer
 
 /** 13-1 history : 최근 3턴, 오래된 것부터. 답은 화면 글(answer)이 아니라 history_answer (#498) */
 export function historyOf(turns: ChatTurn[]): { question: string; answer: string }[] {
+  // 109, 119 안내 앞의 대화는 안 보냄 : 안내 뒤의 "응"이 그 앞에서 챗봇이 되물은 말에 대한 답으로 읽히지 않게 (12/24)
+  const lastNotice = turns.findLastIndex(({ holdReason }) => holdReason === 'crisis' || holdReason === 'emergency')
   return turns
+    .slice(lastNotice + 1)
     .filter((turn) => !SKIP_IN_HISTORY.has(turn.holdReason) && !turn.lateTaskId) // 아직 답이 없는 턴도 뺌
     .flatMap(({ question, historyAnswer }) => (historyAnswer ? [{ question, answer: historyAnswer.slice(0, MAX_HISTORY_ANSWER) }] : [])) // 없으면 뺌 (배포 전 답 포함)
     .slice(-MAX_HISTORY_TURNS)
@@ -104,7 +107,7 @@ export async function waitAnswer(taskId: string, signal?: AbortSignal): Promise<
 
 /** 13-1로 묻고 답을 기다림. 위기 표현이면 13-1이 바로 200으로 답함 */
 export async function askQuestion(question: string, turns: ChatTurn[], signal?: AbortSignal): Promise<ChatAnswer> {
-  if (isChallengeDemo) return (await import('./chat.mock')).askQuestion(question)
+  if (isChallengeDemo) return (await import('./chat.mock')).askQuestion(question, turns.at(-1)?.answer)
   const response = await apiFetch('/chat/questions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -117,7 +120,7 @@ export async function askQuestion(question: string, turns: ChatTurn[], signal?: 
   return waitAnswer(body.task_id, signal)
 }
 
-/** 지난 대화 한 턴 (13-4). 이어 묻기 history에는 안 넣음 : DB의 답에는 서버가 쓴 설문 글이 섞일 수 있어서 (#498) */
+/** 지난 대화 한 턴 (13-4). 이어 묻기에는 오늘 것만, 답 내용은 빼고 씀 (pastChat.ts todayTurns) */
 export interface PastTurn {
   id: number
   question: string

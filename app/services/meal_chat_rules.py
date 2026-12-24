@@ -135,6 +135,9 @@ class ChatMeal(Protocol):
     @property
     def portion(self) -> Decimal: ...
 
+    @property
+    def extra_foods(self) -> list[dict[str, Any]] | None: ...
+
 
 @dataclass(frozen=True)
 class ChatFacts:
@@ -256,13 +259,19 @@ def korean_date(day: date) -> str:
 
 
 def meal_entry(meal: ChatMeal, food_names: Mapping[int, str]) -> dict[str, Any]:
-    """끼니 하나는 시간, 음식 이름, 양만. 사진 주소, 메모는 넣지 않음 (#318 4장 5번)."""
+    """끼니 하나는 시간, 음식 이름, 양만. 사진 주소, 메모는 넣지 않음 (#318 4장 5번).
+
+    밥과 반찬을 같이 골랐을 때만 extra_foods를 넣음 (영양값이 모두 더한 값이라 이름을 같이 말하게, 12/24).
+    """
     food_id = meal.food_id
-    return {
+    entry: dict[str, Any] = {
         "time": as_kst(meal.eaten_at).strftime("%H:%M"),
         "food": food_names[food_id] if food_id is not None else None,
         "portion": float(meal.portion),
     }
+    if meal.extra_foods:
+        entry["extra_foods"] = [{"food": extra["name"], "portion": 1.0} for extra in meal.extra_foods]
+    return entry
 
 
 def last_meal_item(item: FeedbackItem) -> dict[str, Any]:
@@ -536,7 +545,8 @@ def meal_record_fallback(result: FactsResult) -> str:
         return NO_DATA_TEXTS[str(result.reason)]
     if len(facts["meals"]) == 1 and "counted_meals" not in facts:
         meal = facts["meals"][0]
-        head = f"{facts['date']} {meal['time']} {meal['food']} 한 끼는"
+        names = ", ".join([meal["food"], *(extra["food"] for extra in meal.get("extra_foods", []))])
+        head = f"{facts['date']} {meal['time']} {names} 한 끼는"
         value_key = "meal_value"
     else:
         head = f"{facts['date']} 기록한 {facts['counted_meals']} 기준으로"

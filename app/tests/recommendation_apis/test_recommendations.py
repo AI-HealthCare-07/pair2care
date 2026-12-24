@@ -21,8 +21,9 @@ from ai_worker.tasks.llm_recommendation import (
     ClaudeCallError,
     RecommendationResult,
     load_guides,
+    retrieve_guides,
 )
-from ai_worker.tasks.recommendation_runner import run_recommendation
+from ai_worker.tasks.recommendation_runner import _gather_facts, run_recommendation
 from app.main import app
 from app.models.foods import Food
 from app.models.health_logs import HealthLog, HealthLogType
@@ -360,3 +361,27 @@ class TestRecommendations(TruncationTestCase):
         assert "간장게장" not in prompt
         assert "is_non_broth_dish" not in prompt
         assert json.loads(prompt)["meal_facts"] == {"sodium_mg": 665, "portion": 1.0}
+
+    async def test_meal_facts_use_only_the_chosen_food(self) -> None:
+        """밥과 반찬을 더한 나트륨을 국 하나의 값으로 보지 않음 (12/24 지연 님)."""
+        user = await User.get(email=EMAIL)
+        food = await Food.create(name="콩나물국", mfds_code="FAKE-KONG", model_label="콩나물국")
+        kimchi = {"food_id": 41, "name": "배추김치", "nutrients": {"sodium_mg": 275.5, "sugar_g": 1.2, "carbs_g": 3.2}}
+        total = {"sodium_mg": 875.5, "sugar_g": 1.4, "carbs_g": None}
+        for extra_foods, expected in (
+            ([kimchi], {"sodium_mg": 600.0, "sugar_g": 0.2, "carbs_g": None}),
+            (None, total),  # 예전 기록
+        ):
+            meal = await Meal.create(
+                user=user,
+                food=food,
+                image_url="meals/1/fake.jpg",
+                eaten_at=datetime(2026, 11, 20, 9, 0, tzinfo=KST),
+                nutrients=total,
+                extra_foods=extra_foods,
+            )
+            rec = Recommendation(user_id=user.id, rec_type=RecommendationType.MEAL_ALTERNATIVE, meal_id=meal.id)
+            facts = await _gather_facts(rec)
+            assert {key: facts[key] for key in expected} == expected
+            guide_ids = {guide.id for guide in retrieve_guides("MEAL_ALTERNATIVE", facts, load_guides())}
+            assert ("htn_less_salt" in guide_ids) is (extra_foods is None)

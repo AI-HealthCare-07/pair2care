@@ -216,7 +216,7 @@ downgrade 뒤 20번이 있는 버전을 다시 배포하면 배포가 `aerich up
 #### 배포
 - 배포 스크립트의 `aerich upgrade`가 27번을 적용함. 따로 할 일 없음
 - 마이그레이션과 컨테이너 교체 사이에 옛 앱으로 가입한 사람은 가입 보상이 빠지지만, 워커가 10분 안에 채움 (같은 키 `signup`이라 두 번 들어가지 않음)
-- 배포 뒤 확인 : `SELECT COUNT(*) FROM drop_transactions WHERE source = 'SIGNUP'`이 `SELECT COUNT(*) FROM users WHERE is_active = 1`과 같은지 (배포 뒤 삭제를 마친 계정이 있으면 그만큼 적음)
+- 배포 뒤 확인 : `SELECT COUNT(*) FROM drop_transactions WHERE source = 'SIGNUP'`이 `SELECT COUNT(*) FROM users WHERE is_active = 1`과 같은지
 
 #### 27번이 중간에 실패했을 때
 - MySQL은 DDL(`CREATE TABLE`, `ALTER TABLE`) 앞뒤로 자동 커밋함. 그래서 27번이 `RUN_IN_TRANSACTION = True`여도 한 덩어리로 되돌아가지 않음. 세 문장(표 만들기 → 칸 추가 → 가입 보상 INSERT) 중 뒤에서 실패하면 **앞에서 만든 표·칸은 남고 `aerich` 표에는 27번 기록이 없음**
@@ -230,6 +230,24 @@ downgrade 뒤 20번이 있는 버전을 다시 배포하면 배포가 `aerich up
 #### 되돌리기
 - 기본은 **앱 이미지만** 옛 버전으로 (`cd-deploy.md` 롤백). 옛 앱은 새 표·칸을 모르고, `reward_mode`는 null 허용이라 체크가 그대로 됨. 이 사이에 만든 체크는 `reward_mode`가 null이라 다시 새 버전을 올려도 보상하지 않음 (배포 전 체크와 같음)
 - **27번 downgrade는 원장 표를 통째로 지움** → 가입 보상·챌린지 보상·쓴 기록이 모두 사라지고, 다시 올리면 그때 활성 계정에 가입 보상만 다시 10개 들어감 (챌린지 보상은 되살아나지 않음). `challenge_checks.reward_mode` 칸도 지워져, 배포 뒤 만든 체크는 다시 올려도 유형이 null이라 보상 대상에서 영구히 빠짐. 팀 승인 없이 하지 않음
+
+### 3-4. 서버 정원 (마이그레이션 29번)
+- `gardens`에 물 준 횟수(`water`)와 산 펫(`pets`)을 더하고, 이미 있던 정원은 나무 단계만큼 물 준 횟수를 채움. 브라우저에 있던 물방울 잔액과 나무 옆에 두지 않은 펫은 서버가 몰라서 옮기지 못함
+- 되돌리기는 **앱 이미지만** 옛 버전으로. 29번 downgrade는 물 준 횟수와 산 펫을 지움. 옛 앱이 단계나 펫을 고치면 `water`, `pets`와 어긋날 수 있음 → 새 버전을 다시 올린 뒤 아래 "맞추기"를 한 번 실행
+- 처음 배포할 때도 마이그레이션과 컨테이너 교체 사이에 옛 앱이 저장한 정원이 있을 수 있어, 배포 뒤 "맞추기"를 한 번 실행. 여러 번 실행해도 결과가 같음 (테스트 DB에서 확인함)
+
+#### 맞추기 (단계와 물 준 횟수 중 높은 쪽으로, 둔 펫은 산 펫에 넣기)
+`CAST`를 빼면 글자로 비교해서(`"8"`이 `"20"`보다 큼) 물 준 횟수가 줄어듦
+```sql
+UPDATE gardens SET water = GREATEST(water, CAST(ELT(stage + 1, 0, 4, 8, 14, 20) AS SIGNED));
+UPDATE gardens SET stage = (water >= 4) + (water >= 8) + (water >= 14) + (water >= 20);
+UPDATE gardens SET pets = JSON_ARRAY_APPEND(COALESCE(pets, JSON_ARRAY()), '$', pet)
+WHERE pet IS NOT NULL AND NOT JSON_CONTAINS(COALESCE(pets, JSON_ARRAY()), CAST(pet AS JSON));
+```
+
+#### 29번이 중간에 실패했을 때
+- 27번과 같은 이유로 앞에서 만든 칸이 남고, 다시 `aerich upgrade`를 돌리면 `Duplicate column name 'water'`로 실패함 (테스트 DB에서 재현함)
+- 복구 (테스트 DB에서 확인함) : 앱을 옛 이미지로 둔 채 마지막 마이그레이션이 `28_20261224114909_game_levels.py`인지 확인하고(29번 기록이 있으면 실패가 아니므로 멈춤), **있는 칸만** 지운 뒤 다시 `aerich upgrade`. `ALTER TABLE gardens DROP COLUMN water;`, `ALTER TABLE gardens DROP COLUMN pets;` (새 앱이 뜨기 전이라 지워도 잃는 값이 없음)
 
 ## 4. 서비스 종료와 기록 보관 (운영 계획, 담당 : 김지연)
 

@@ -11,6 +11,7 @@ from app.dtos.challenges import (
     ChallengeCheckRequest,
     ChallengeCreateRequest,
     ChallengeJoinRequest,
+    ChallengeLeaveRequest,
     ChallengeView,
     CheerRequest,
 )
@@ -112,6 +113,18 @@ async def decline_challenge(
 ) -> Response:
     """8-8. 초대 거절 (초대받은 사람) INVITED → LEFT. 204. 404·409"""
     await service.decline(user, challenge_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@challenge_router.post("/{challenge_id}/leave", status_code=status.HTTP_204_NO_CONTENT)
+async def leave_challenge(
+    challenge_id: int,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[ChallengeService, Depends(ChallengeService)],
+    data: ChallengeLeaveRequest | None = None,
+) -> Response:
+    """8-8. 나가기 (참여자) JOINED → LEFT. 1:N 호스트는 new_owner_user_id(생략하면 먼저 들어온 사람)에게 넘김. 204. 404·409·422"""
+    await service.leave(user, challenge_id, data.new_owner_user_id if data is not None else None)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

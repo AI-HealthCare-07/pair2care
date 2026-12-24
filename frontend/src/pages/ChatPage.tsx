@@ -1,8 +1,8 @@
 // frontend/src/pages/ChatPage.tsx
-// 건강 도우미 챗봇 (S-xx 번호 미정, REQ-LLM-006, api.md 13장). 탭 화면 오른쪽 아래 버튼으로 들어옴
-//  - 들어오면 최근 30일 대화를 위에 보여 줌 (13-4). 이어 묻기에는 이 화면에서 나눈 최근 3턴만 보냄 (13-1)
+// 챗봇 토닥 (S-xx 번호 미정, REQ-LLM-006, api.md 13장). 탭 화면 오른쪽 아래 버튼으로 들어옴
+//  - 들어오면 최근 30일 대화를 위에 보여 줌 (13-4). 이어 묻기에는 오늘 나눈 최근 3턴을 보냄 (13-1)
 //  - 위기 표현은 109 카드, 나머지 멈춤 답은 받은 문장 그대로 (13-2 hold_reason)
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { dateInSeoul } from '../api/challenges'
 import { askQuestion, clearPastTurns, getPastTurns, isChatBusy, isChatEnabled, waitAnswer, withRecheckedAnswer, type ChatTurn, type PastTurn } from '../api/chat'
@@ -14,7 +14,7 @@ import { MEDICAL_NOTICE_LINES } from '../components/common/medicalNoticeText'
 import TopBar from '../components/common/TopBar'
 import { useConfirm } from '../components/common/useConfirm'
 import { nextActions } from '../components/chat/nextActions'
-import { withDayLabels, withoutShown } from '../components/chat/pastChat'
+import { rememberNotice, todayTurns, withDayLabels, withoutShown } from '../components/chat/pastChat'
 import { CHAT_WAIT_STEPS } from '../components/chat/waitSteps'
 import { hasPreviousEntry } from '../navigation/historyState'
 import { INDEX_NAME } from '../prediction/labels'
@@ -89,9 +89,12 @@ export default function ChatPage() {
     return () => timers.forEach(clearTimeout)
   }, [pending])
 
+  // 지난 대화를 처음 불러오는 동안은 기다림 : 먼저 보내면 "응"이 무엇에 대한 답인지 못 보냄. 못 불러오면 그냥 물을 수 있음
+  const isLoadingFirst = pastState === 'loading' && past.length === 0
+
   async function ask(text: string) {
     const question = text.trim()
-    if (!question || clearing || isChatBusy(pending, rechecking)) return // 다시 확인하는 중엔 새 질문을 막음 (취소가 엉키지 않게)
+    if (!question || clearing || isLoadingFirst || isChatBusy(pending, rechecking)) return // 다시 확인하는 중엔 새 질문을 막음 (취소가 엉키지 않게)
     setDraft('')
     setError(null)
     setWaitStep(0)
@@ -99,7 +102,8 @@ export default function ChatPage() {
     const current = new AbortController() // 끝날 때 ref가 아니라 이 요청의 신호를 봄 (#381 CodeRabbit)
     controller.current = current
     try {
-      const answer = await askQuestion(question, turns, current.signal)
+      const answer = await askQuestion(question, [...todayTurns(past, dateInSeoul()), ...turns], current.signal)
+      if (answer.holdReason === 'crisis' || answer.holdReason === 'emergency') rememberNotice()
       setTurns((prev) => [...prev, { question, ...answer }])
     } catch (problem) {
       if (current.signal.aborted) return
@@ -156,7 +160,7 @@ export default function ChatPage() {
   return (
     <div className="chat-page">
       <TopBar
-        title="건강 도우미"
+        title="토닥"
         onBack={() => (hasPreviousEntry(window.history.state) ? navigate(-1) : navigate('/home'))}
         right={
           (past.length > 0 || turns.length > 0) && (
@@ -191,6 +195,10 @@ export default function ChatPage() {
         />
         {turns.length === 0 && !pending && past.length === 0 && pastState !== 'loading' && (
           <>
+            <div className="chat-welcome">
+              <img src="/todak.svg" alt="" width="104" height="95" />
+              <strong>안녕하세요, 토닥이에요!</strong>
+            </div>
             <p className="chat-intro">
               내 건강 기록, 식단, 챌린지, {INDEX_NAME} 결과를 물어보세요.
               <br />
@@ -211,7 +219,9 @@ export default function ChatPage() {
             {turn.holdReason === 'crisis' || turn.holdReason === 'emergency' ? (
               <CrisisNoticeCard notice={{ ...(turn.holdReason === 'crisis' ? CRISIS_CARD : EMERGENCY_CARD), message: turn.answer }} />
             ) : (
-              <p className="chat-bubble chat-bubble--bot">{turn.answer}</p>
+              <BotRow>
+                <p className="chat-bubble chat-bubble--bot">{turn.answer}</p>
+              </BotRow>
             )}
             {index === turns.length - 1 && !pending && <NextActionRow turn={turn} onAsk={(text) => void ask(text)} />}
             {turn.lateTaskId && (
@@ -230,22 +240,24 @@ export default function ChatPage() {
         {pending && (
           <>
             <p className="chat-bubble chat-bubble--me">{pending}</p>
-            <div className="chat-bubble chat-bubble--bot chat-wait">
-              <span className="chat-dots" aria-hidden="true">
-                <span />
-                <span />
-                <span />
-              </span>
-              {/* 모든 문구를 한 칸에 겹쳐 가장 긴 문구 너비를 잡아 둠 (안 보이고 안 읽힘). 읽히는 건 role="status" 하나 */}
-              <span className="chat-wait__text">
-                {CHAT_WAIT_STEPS.map((step) => (
-                  <span key={step.text} className="chat-wait__ghost" aria-hidden="true">
-                    {step.text}
-                  </span>
-                ))}
-                <span role="status">{CHAT_WAIT_STEPS[waitStep].text}</span>
-              </span>
-            </div>
+            <BotRow>
+              <div className="chat-bubble chat-bubble--bot chat-wait">
+                <span className="chat-dots" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                {/* 모든 문구를 한 칸에 겹쳐 가장 긴 문구 너비를 잡아 둠 (안 보이고 안 읽힘). 읽히는 건 role="status" 하나 */}
+                <span className="chat-wait__text">
+                  {CHAT_WAIT_STEPS.map((step) => (
+                    <span key={step.text} className="chat-wait__ghost" aria-hidden="true">
+                      {step.text}
+                    </span>
+                  ))}
+                  <span role="status">{CHAT_WAIT_STEPS[waitStep].text}</span>
+                </span>
+              </div>
+            </BotRow>
           </>
         )}
         {error && (
@@ -265,7 +277,7 @@ export default function ChatPage() {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
         />
-        <Button type="submit" className="chat-form__send" aria-label="보내기" loading={pending !== null} disabled={!draft.trim() || rechecking !== null || clearing}>
+        <Button type="submit" className="chat-form__send" aria-label="보내기" loading={pending !== null} disabled={!draft.trim() || rechecking !== null || clearing || isLoadingFirst}>
           {/* 종이비행기 (12/11 지연) */}
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M22 2 11 13" />
@@ -286,7 +298,8 @@ interface PastChatProps {
 
 /** 지난 대화 (13-4) : 오래된 것부터, 날짜가 바뀌면 구분선. 들어올 때 한꺼번에 읽히지 않게 aria-live를 끔 */
 function PastChat({ turns, state, hasMore, onLoad }: PastChatProps) {
-  const labeled = withDayLabels(turns, dateInSeoul())
+  const today = dateInSeoul()
+  const labeled = withDayLabels(turns, today)
   return (
     <>
       {state === 'error' && (
@@ -306,19 +319,35 @@ function PastChat({ turns, state, hasMore, onLoad }: PastChatProps) {
             <div key={turn.id} className="chat-turn">
               {turn.label && <p className="chat-day">{turn.label}</p>}
               <p className="chat-bubble chat-bubble--me">{turn.question}</p>
-              <p className="chat-bubble chat-bubble--bot">{turn.answer}</p>
+              <BotRow>
+                <p className="chat-bubble chat-bubble--bot">{turn.answer}</p>
+              </BotRow>
             </div>
           ))}
-          {/* 지난 대화는 이어 묻기(history)에 안 들어가서, 어디부터 이어지는지 알려 줌 (12/22 지연) */}
-          <p className="chat-day">새 대화</p>
-          <p className="chat-note">
-            위 대화에 이어서 묻기는 아직 안 돼요.
-            <br />
-            “어제 나트륨 얼마나 먹었어?”처럼 풀어서 물어봐 주세요.
-          </p>
+          {/* 오늘 대화가 있으면 그대로 이어지고, 없으면 여기부터 새 대화라고 알려 줌 (12/24 지연) */}
+          {todayTurns(turns, today).length === 0 && (
+            <>
+              <p className="chat-day">새 대화</p>
+              <p className="chat-note">
+                오늘 나눈 대화만 이어서 물을 수 있어요.
+                <br />
+                “어제 나트륨 얼마나 먹었어?”처럼 풀어서 물어봐 주세요.
+              </p>
+            </>
+          )}
         </div>
       )}
     </>
+  )
+}
+
+/** 토닥이 하는 말 한 줄 : 얼굴과 말풍선. 위기, 응급 카드에는 웃는 얼굴을 안 붙임 (12/24) */
+function BotRow({ children }: { children: ReactNode }) {
+  return (
+    <div className="chat-reply">
+      <img src="/todak-icon.svg" alt="" width="34" height="34" />
+      {children}
+    </div>
   )
 }
 

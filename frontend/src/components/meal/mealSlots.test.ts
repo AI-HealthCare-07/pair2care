@@ -1,7 +1,7 @@
 // frontend/src/components/meal/mealSlots.test.ts
 import { describe, expect, it } from 'vitest'
 import type { MealListItem } from '../../api/meals'
-import { mealRoute, slotOf, slotUpload, type Slot } from './mealSlots'
+import { mealRoute, rowSummary, slotOf, slotUpload, type Slot } from './mealSlots'
 
 const row = (over: Partial<MealListItem>): MealListItem =>
   ({ id: 7, image_url: '', eaten_at: '2026-11-30T12:30:00+09:00', status: 'COMPLETED', food: null, portion: 1, nutrients: null, ...over }) as MealListItem
@@ -69,5 +69,13 @@ describe('slotUpload ("+ 기록" 칸으로 올릴 때 보낼 먹은 시각)', ()
   it('자정 직후는 그날 아침으로 봄', () => {
     expect(slotUpload(TODAY, '아침', kst(TODAY, '00:30'))).toEqual({})
     expect(slotUpload(TODAY, '저녁', kst(TODAY, '00:30'))).toHaveProperty('blocked')
+  })
+})
+
+describe('rowSummary (목록 행)', () => {
+  it('같이 먹은 밥과 반찬 이름을 따로 주고, 없으면 null', () => {
+    const extra_foods = [{ food_id: 30, name: '쌀밥', kcal: 332 }, { food_id: 41, name: '배추김치', kcal: 19 }]
+    expect(rowSummary(row({ food: FOOD, extra_foods }))).toMatchObject({ title: '육개장 1인분', extras: '쌀밥, 배추김치' })
+    expect(rowSummary(row({ food: FOOD })).extras).toBeNull()
   })
 })

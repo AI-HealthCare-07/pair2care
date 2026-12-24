@@ -24,6 +24,7 @@ import {
   sortedItems,
 } from '../components/meal/mealFeedback'
 import { dayFromState, mealListPath, mealToday } from '../components/meal/mealDays'
+import { extraFoodNames } from '../components/meal/mealExtras'
 import { foodName } from '../components/meal/mealFormat'
 import '../components/meal/meal.css'
 
@@ -82,6 +83,7 @@ export default function MealResultPage() {
 
   const { feedback, nutrients } = meal
   const cards = highlights(feedback)
+  const extras = extraFoodNames(meal.extra_foods)
   const kcal = nutrients?.kcal
   const protein = nutrients?.protein_g
 
@@ -99,6 +101,7 @@ export default function MealResultPage() {
             </>
           )}
         </p>
+        {extras && <p className="meal-result__extras">{extras}도 1인분씩 더한 값이에요.</p>}
 
         {feedback.notice && (
           <p className="meal-notice" role="note">

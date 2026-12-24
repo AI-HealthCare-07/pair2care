@@ -227,6 +227,7 @@ a.my-account__row::after { content: ''; width: 8px; height: 8px; margin-right: 4
 }
 .home-garden__header h2 { margin: 0; font-size: 19px; }
 .home-garden__footer p { margin: 0; font-size: 14px; }
+.home-garden__wait { margin: 0; padding: 24px 12px; font-size: 14px; text-align: center; }
 .home-garden__balance {
   display: inline-flex;
   align-items: center;
