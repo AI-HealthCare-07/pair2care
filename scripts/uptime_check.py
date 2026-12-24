@@ -12,6 +12,7 @@
 
 import http.client
 import json
+import logging
 import os
 import sys
 import time
@@ -33,6 +34,9 @@ SEND_RETRY_SECONDS: Final = 5
 NETWORK_ERRORS: Final = (OSError, http.client.HTTPException)
 
 State = Literal["up", "down"]
+
+# 러너에서는 이 파일만 받아 돌려서 app.core.logger를 못 씀 → 표준 logging (AGENTS.md 4: print 대신 logger)
+logger = logging.getLogger("uptime_check")
 
 
 @dataclass(frozen=True)
@@ -113,7 +117,7 @@ def read_previous_state() -> State | None:
     try:
         body = github_get(f"/repos/{repo}/actions/workflows/{WORKFLOW_FILE}/runs?per_page=10")
     except (*NETWORK_ERRORS, KeyError, ValueError) as error:  # ValueError : 깨진 JSON (JSONDecodeError)
-        print(f"앞 실행을 읽지 못함 : {type(error).__name__}")
+        logger.warning("앞 실행을 읽지 못함 : %s", type(error).__name__)
         return None
     return previous_state(body["workflow_runs"], current_run_id=int(os.environ["GITHUB_RUN_ID"]))
 
@@ -130,7 +134,9 @@ def post_discord(message: str, *, sleep: Callable[[float], None] = time.sleep) -
             with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS):  # noqa: S310
                 return True
         except NETWORK_ERRORS as error:
-            print(f"디스코드 알림 실패 {attempt}/{SEND_TRIES} : {type(error).__name__}")  # 웹훅 주소는 찍지 않음
+            logger.warning(
+                "디스코드 알림 실패 %d/%d : %s", attempt, SEND_TRIES, type(error).__name__
+            )  # 웹훅 주소는 찍지 않음
         if attempt < SEND_TRIES:
             sleep(SEND_RETRY_SECONDS)
     return False
@@ -139,7 +145,7 @@ def post_discord(message: str, *, sleep: Callable[[float], None] = time.sleep) -
 def main() -> int:
     result = check_twice(os.environ["HEALTH_URL"])
     previous = read_previous_state()
-    print(f"앞 상태 : {previous or '모름'} · 지금 : {'정상' if result.is_up else f'멈춤 ({result.reason})'}")
+    logger.info("앞 상태 : %s · 지금 : %s", previous or "모름", "정상" if result.is_up else f"멈춤 ({result.reason})")
     message = alert_message(previous, result, now=(datetime.now(UTC) + KST).strftime("%m-%d %H:%M"))
     is_sent = post_discord(message) if message else True
     if not result.is_up:
@@ -149,4 +155,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     sys.exit(main())
