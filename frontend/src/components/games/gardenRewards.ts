@@ -1,16 +1,16 @@
 // 가격과 단계는 서버가 정함 (api.md 8-14, app/services/gardens.py). 여기는 보여 주기용이라 같이 고침
 export const gardenPets = [
-  { name: '다람쥐', cost: 2 },
-  { name: '고양이', cost: 3 },
-  { name: '강아지', cost: 3 },
-  { name: '새', cost: 2 },
-  { name: '나비', cost: 2 },
-  { name: '애벌레', cost: 1 },
+  { name: '다람쥐', cost: 25 },
+  { name: '고양이', cost: 40 },
+  { name: '강아지', cost: 40 },
+  { name: '새', cost: 15 },
+  { name: '나비', cost: 15 },
+  { name: '애벌레', cost: 5 },
   // 저장된 구매 번호가 순서라서 새 펫은 맨 뒤에만 더함
-  { name: '회색 태비', cost: 3 },
-  { name: '샴 고양이', cost: 3 },
-  { name: '비숑', cost: 3 },
-  { name: '웰시코기', cost: 3 },
+  { name: '회색 태비', cost: 60 },
+  { name: '샴 고양이', cost: 60 },
+  { name: '비숑', cost: 60 },
+  { name: '웰시코기', cost: 60 },
 ] as const
 
 export const gardenStages = [
