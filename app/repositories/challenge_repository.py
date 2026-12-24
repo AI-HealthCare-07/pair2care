@@ -401,6 +401,47 @@ class ChallengeRepository:
             .update(pair_id=None, created_by_id=owner_id, updated_at=updated_at)
         )
 
+    async def transfer_owner(
+        self, challenge_id: int, owner_id: int, updated_at: datetime, using_db: BaseDBAsyncClient
+    ) -> None:
+        """8-8 1:N 호스트 넘기기 : created_by(현재 호스트)만 바꿈. 챌린지 행을 잠근 트랜잭션에서 부름."""
+        await Challenge.filter(id=challenge_id).using_db(using_db).update(created_by_id=owner_id, updated_at=updated_at)
+
+    async def lock_running_shared_group_challenges(
+        self, user_id: int, other_user_id: int, today: date, using_db: BaseDBAsyncClient
+    ) -> list[Challenge]:
+        """8-6 끊기 1:N 연동 : 두 사람 모두 참여 행이 남아 있는(INVITED·JOINED) 진행 중 1:N 챌린지 행을 id 순으로 잠금.
+
+        짝꿍 행과 1:1 챌린지 행을 잠근 뒤 부름 (잠금 순서 pairs → challenges → 참여 행). 후보는 잠금 없이 고르고,
+        부르는 쪽이 잠근 뒤 참여 행을 FOR UPDATE로 다시 읽고 잠금 뒤 날짜로 진행 중인지 다시 봄
+        """
+        visible = (ParticipantStatus.INVITED, ParticipantStatus.JOINED)
+        mine = set(
+            await ChallengeParticipant.filter(user_id=user_id, status__in=visible)
+            .using_db(using_db)
+            .values_list("challenge_id", flat=True)
+        )
+        theirs = set(
+            await ChallengeParticipant.filter(user_id=other_user_id, status__in=visible)
+            .using_db(using_db)
+            .values_list("challenge_id", flat=True)
+        )
+        shared_ids = mine & theirs
+        if not shared_ids:
+            return []
+        challenges = (
+            await Challenge.filter(id__in=list(shared_ids), pair_id__isnull=True, status=ChallengeStatus.ACTIVE)
+            .filter(Q(ends_on__isnull=True) | Q(ends_on__gte=today))
+            .using_db(using_db)
+            .select_for_update()
+            .order_by("id")
+        )
+        return list(challenges)
+
+    async def has_accepted_pair(self, pair_key: str, using_db: BaseDBAsyncClient) -> bool:
+        """8-8 1:N join : 두 사람 사이에 ACCEPTED 짝꿍 관계가 있는지. 잠그지 않는 일반 조회 (get_pair_statuses와 같은 이유)."""
+        return await Pair.filter(pair_key=pair_key, status=PairStatus.ACCEPTED).using_db(using_db).exists()
+
     async def list_active_joined(self, user_id: int) -> list[tuple[Challenge, ChallengeParticipant]]:
         """7-3 요약 카드: 내가 JOINED인 ACTIVE 챌린지와 내 참여 행 (개인 목표를 보려고 같이)."""
         memberships = await ChallengeParticipant.filter(user_id=user_id, status=ParticipantStatus.JOINED)

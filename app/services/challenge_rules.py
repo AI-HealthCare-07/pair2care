@@ -4,7 +4,9 @@ DB·I/O·await 없는 순수 계산만 (docs/system-design.md "Put pure logic in
 → 테스트가 이 모듈만 불러와도 저장소 의존성이 따라오지 않음. 서비스(app/services/challenges.py)가 가져다 씀.
 """
 
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta
+from typing import Protocol
 
 from app.dtos.challenges import ChallengeView
 from app.models.challenge_participants import ParticipantStatus
@@ -88,7 +90,7 @@ def join_rejection(
     """8-8 join을 거절할 이유. 수락할 수 있으면 None.
 
     순서 : 이미 JOINED 409 → 끝남(ENDED·종료일 지남, end와 같은 경계) 409 → PAIR의 짝꿍 관계가 끝남 409.
-    is_pair_ended는 1:1(pair_id 있음)만 봄. GROUP 수락 검사는 정책 확인 전이라 넘기지 않음
+    is_pair_ended : 1:1은 그 챌린지의 짝꿍 관계, 1:N은 현재 호스트와의 짝꿍 관계가 ACCEPTED가 아님 (12/24 팀장 확정)
     """
     if participant_status == ParticipantStatus.JOINED:
         return 409, ALREADY_JOINED_DETAIL
@@ -138,6 +140,90 @@ def continue_solo_rejection(
         return 409, ALREADY_ENDED_DETAIL
     if not is_deciding:
         return 409, NOT_DECIDING_DETAIL
+    return None
+
+
+class HostCandidate(Protocol):
+    """호스트 넘기기에 쓰는 참여 행 칸 (ChallengeParticipant가 그대로 맞음). 읽기만 해서 property로 둠."""
+
+    @property
+    def id(self) -> int: ...
+    @property
+    def user_id(self) -> int: ...
+    @property
+    def status(self) -> ParticipantStatus: ...
+    @property
+    def joined_at(self) -> datetime | None: ...
+
+
+def next_host_candidates[P: HostCandidate](participants: Sequence[P], leaver_id: int) -> list[P]:
+    """8-8 1:N 호스트 넘기기 : 넘겨받을 수 있는 사람 = 나가는 사람 말고 남은 JOINED (INVITED·LEFT 제외). 행 순서 그대로."""
+    return [p for p in participants if p.user_id != leaver_id and p.status == ParticipantStatus.JOINED]
+
+
+def default_next_host(candidates: Sequence[HostCandidate]) -> int | None:
+    """8-8 `new_owner_user_id`를 안 보냈을 때 : 먼저 들어온 사람(`joined_at`이 가장 빠른 JOINED)의 user_id. 없으면 None.
+
+    같은 시각이면 참여 행 id가 작은 사람, 수락 시각이 빈 옛 행은 맨 뒤 (계정 삭제의 호스트 넘기기와 같은 순서)
+    """
+    if not candidates:
+        return None
+    # 시각이 빈 행끼리만 두 번째 값을 비교하므로 그 자리는 아무 시각이나 같으면 됨
+    heir = min(candidates, key=lambda p: (p.joined_at is None, p.joined_at or datetime.min, p.id))
+    return heir.user_id
+
+
+def is_next_host_candidate(user_id: int, candidates: Sequence[HostCandidate]) -> bool:
+    """고른 사람(`new_owner_user_id`)이 넘겨받을 수 있는 사람인지 (아니면 leave_rejection이 409)."""
+    return any(p.user_id == user_id for p in candidates)
+
+
+# 8-8 leave (12/24 팀장 확정 : 끝남 409, 잘못 고른 새 호스트 409. 나머지 문구는 같은 말투로, 구현 제안)
+NOT_YET_JOINED_LEAVE_DETAIL = "아직 수락하지 않은 초대예요. 거절하기를 써 주세요."
+ALONE_CANNOT_LEAVE_DETAIL = "함께하는 분이 없어서 나갈 수 없어요. 챌린지 끝내기를 써 주세요."
+INVALID_NEW_OWNER_DETAIL = "새 호스트는 함께 참여 중인 분 중에서 골라 주세요."
+
+
+def leave_rejection(
+    *,
+    my_status: ParticipantStatus,
+    challenge_status: ChallengeStatus,
+    ends_on: date | None,
+    today: date,
+    has_candidates: bool,
+    is_new_owner_invalid: bool,
+) -> tuple[int, str] | None:
+    """8-8 leave를 거절할 이유 (상태 코드, 문구). 나갈 수 있으면 None. 참여자가 아닌 404는 부르는 쪽이 먼저 봄.
+
+    순서 : 수락 전(INVITED) 409 → 끝남(ENDED·종료일 지남, end·join과 같은 경계) 409 → 나 말고 JOINED 없음 409
+    → 1:N 호스트가 고른 새 호스트가 후보가 아님 409. has_candidates = 나 말고 남은 JOINED가 있는지
+    """
+    if my_status != ParticipantStatus.JOINED:
+        return 409, NOT_YET_JOINED_LEAVE_DETAIL
+    if challenge_status != ChallengeStatus.ACTIVE or (ends_on is not None and ends_on < today):
+        return 409, ALREADY_ENDED_DETAIL
+    if not has_candidates:
+        return 409, ALONE_CANNOT_LEAVE_DETAIL
+    if is_new_owner_invalid:
+        return 409, INVALID_NEW_OWNER_DETAIL
+    return None
+
+
+def group_leaver_on_pair_end(
+    requester_id: int, requester_status: ParticipantStatus, other_id: int, other_status: ParticipantStatus
+) -> int | None:
+    """8-6 짝꿍 끊기 → 두 사람이 함께 있는 진행 중 1:N 챌린지에서 LEFT가 될 사람 (12/24 팀장 확정). 없으면 None.
+
+    둘 다 JOINED면 끊은 사람, 한쪽만 INVITED면 끊은 사람이 누구든 그 초대(INVITED인 사람).
+    둘 다 INVITED이거나 한쪽이 이미 LEFT면 바꾸지 않음 (둘 다 INVITED는 정책 확인 전)
+    """
+    joined, invited = ParticipantStatus.JOINED, ParticipantStatus.INVITED
+    if requester_status == joined and other_status == joined:
+        return requester_id
+    if requester_status == invited and other_status == joined:
+        return requester_id
+    if requester_status == joined and other_status == invited:
+        return other_id
     return None
 
 
