@@ -74,7 +74,7 @@ class AuthService:
                 # users 저장의 유니크 위반만 이메일 중복. 아래 동의·원장 오류는 숨기지 않고 서버 오류로 (트랜잭션은 롤백)
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="이미 가입된 이메일이에요.") from None
             await self.consent_repo.create_many(user_id=user.id, consents=data.consents)
-            # 가입 축하 물방울 10개 (api.md 2-1·8-15). 같은 트랜잭션이라 가입이 실패하면 같이 안 생김.
+            # 가입 축하 물방울 10개 (api.md 2-1·8-16). 같은 트랜잭션이라 가입이 실패하면 같이 안 생김.
             # 막 만든 사용자라 키 `signup`이 겹칠 일이 없음 (유니크는 워커 채우기·마이그레이션과의 중복을 막음)
             await self.drop_repo.add(
                 user_id=user.id, source=DropSource.SIGNUP, amount=SIGNUP_BONUS, idempotency_key=SIGNUP_KEY

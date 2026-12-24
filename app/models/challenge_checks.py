@@ -6,7 +6,7 @@ from tortoise import fields, models
 
 
 class RewardMode(StrEnum):
-    """체크할 때 정하는 물방울 보상 유형 (api.md 8-15). 화면용 mode(8-9)와 판정 규칙이 다름."""
+    """체크할 때 정하는 물방울 보상 유형 (api.md 8-16). 화면용 mode(8-9)와 판정 규칙이 다름."""
 
     SOLO = "SOLO"
     PAIR = "PAIR"
@@ -29,7 +29,7 @@ class ChallengeCheck(models.Model):
     )
 
     checked_on = fields.DateField()
-    # 체크를 새로 만들 때의 보상 유형 (api.md 8-10·8-15, 12/23 확정). 배포 전 행은 null → 물방울 지급 안 함
+    # 체크를 새로 만들 때의 보상 유형 (api.md 8-10·8-16, 12/23 확정). 배포 전 행은 null → 물방울 지급 안 함
     reward_mode = fields.CharEnumField(enum_type=RewardMode, max_length=5, null=True)
     created_at = fields.DatetimeField(auto_now_add=True)
 

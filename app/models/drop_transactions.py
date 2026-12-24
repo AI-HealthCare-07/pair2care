@@ -1,7 +1,7 @@
-"""물방울 통합 원장 모델 (docs/erd.dbml, api.md 8-15, REQ-CHAL-005).
+"""물방울 통합 원장 모델 (docs/erd.dbml, api.md 8-16, REQ-CHAL-005).
 
 가입 보상, 챌린지 보상, 쓰기(음수)를 모두 이 표 하나에 남김. 잔액 칸은 두지 않고 본인 행의 amount 합이 잔액
-(erd.md "물방울 원장 결정"). 원장에 쓰는 코드는 먼저 그 사용자의 users 행을 잠금 (api.md 8-15 "잠금 규칙").
+(erd.md "물방울 원장 결정"). 원장에 쓰는 코드는 먼저 그 사용자의 users 행을 잠금 (api.md 8-16 "잠금 규칙").
 """
 
 from enum import StrEnum

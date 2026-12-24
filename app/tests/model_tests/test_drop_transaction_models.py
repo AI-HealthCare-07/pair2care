@@ -1,6 +1,6 @@
 """물방울 원장 모델(drop_transactions, challenge_checks.reward_mode)이 ERD(docs/erd.dbml)와 같고 DB 제약이 실제로 동작하는지 확인.
 
-api.md 8-15, erd.md "물방울 원장 결정". 테스트 전용 DB(pair2care_test)에서만 돔. 모든 데이터는 가상 값.
+api.md 8-16, erd.md "물방울 원장 결정". 테스트 전용 DB(pair2care_test)에서만 돔. 모든 데이터는 가상 값.
 """
 
 from datetime import date, datetime

@@ -212,7 +212,7 @@ erDiagram
 - [x] 이미지 저장 위치 — S3 제공 안 됨 → 운영 Cloudflare R2, 로컬 디스크. `meals.image_url` 칸에 저장 키를 넣고 응답에서 서명 URL로 바꿈 (칸 이름 그대로, 마이그레이션 없음, 12/4, api.md 10-1 "사진 저장소")
 - [x] `PROCESSING`에서 멈춘 작업(`meals`·`recommendations`) 다시 시도 (11/19 AI 워커 #44) — 워커가 처리 중 죽으면 다시 켜질 때 재처리, 5분 넘게 멈춘 작업은 다른 워커가 XAUTOCLAIM으로 가져감, 배달 3번 넘으면 dead-letter + `FAILED`
 
-### 물방울 원장 결정 (12/23 팀장 최종 확정, 이지희 · REQ-CHAL-005 · api.md 8-15)
+### 물방울 원장 결정 (12/23 팀장 최종 확정, 이지희 · REQ-CHAL-005 · api.md 8-16)
 - 그룹 2개, JOINED만 셈, 소급 없음은 12/23 팀장 확정
 - **표 하나 = 원장** `drop_transactions` : 가입 보상(SIGNUP +10), 챌린지 보상(CHALLENGE 0~2), 쓰기(GARDEN·GAME 음수, 김지연 쓰기 API가 넣음)를 모두 한 표에. 잔액 칸은 두지 않고 `amount` 합이 잔액 → 이력과 잔액이 어긋나지 않음
   - 처음 초안의 챌린지 보상 전용 표(`drop_rewards`)를 이 원장으로 바꿈. push·배포 전이라 남는 표나 마이그레이션은 없음
@@ -222,7 +222,7 @@ erDiagram
   - GARDEN·GAME : 화면이 만든 요청 id (예 `garden:{uuid}`) → 같은 요청을 다시 보내도 한 번만 빠짐 (김지연 쓰기 API)
   - 챌린지 행은 (user_id, challenge_id, reward_date) 유니크도 그대로 둠 (구조로도 막음. 다른 source는 challenge_id가 null이라 서로 막지 않음)
 - **하루 한도** : 같은 사용자·`reward_date`의 CHALLENGE `amount` 합 ≤ 5. 체크 id 순으로 채우고 남은 만큼만 줌, 다 찼으면 `amount = 0` 행. 0 행도 키가 있어 한 번만 생기고, 정산 대상에서 빠짐. 칸 추가 없음
-- **잠금 규칙** (api.md 8-15) : 원장에 쓰기 전에 그 사용자의 `users` 행을 먼저 잠금. 쓰기(잔액 판단)는 `FOR UPDATE`, 정산은 `FOR SHARE`(체크 API와 교착 피함), 가입은 새 행이라 잠금 없음. 계정 삭제도 `users` 행을 `FOR UPDATE`로 잠가 순서가 정해짐
+- **잠금 규칙** (api.md 8-16) : 원장에 쓰기 전에 그 사용자의 `users` 행을 먼저 잠금. 쓰기(잔액 판단)는 `FOR UPDATE`, 정산은 `FOR SHARE`(체크 API와 교착 피함), 가입은 새 행이라 잠금 없음. 계정 삭제도 `users` 행을 `FOR UPDATE`로 잠가 순서가 정해짐
 - 지급 단위 = `challenge_checks` 행 1개(개인의 하루 완료)
 - `challenge_checks.reward_mode`는 **보상 금액을 정하려고 체크할 때 한 번 기록**하는 값. 새로 만든 체크에만 채우고 이미 있는 행은 다시 체크해도 그대로
   - 위 "짝꿍 챌린지 결정"의 화면용 `mode`(저장 안 하고 응답에서 계산)는 그대로. 판정 규칙이 달라서 이름을 나눔 : 화면 `mode`는 INVITED도 세지만, `reward_mode`는 **나 말고 JOINED가 있을 때만** PAIR(`pair_id` 있음)·GROUP(`pair_id` 없음), 아니면 SOLO (수락 전 초대만으로 2개를 받지 않게)
