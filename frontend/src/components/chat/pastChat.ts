@@ -18,6 +18,29 @@ export function withDayLabels(turns: PastTurn[], today: string): (PastTurn & { l
   })
 }
 
+/** 서버 HISTORY_SERVER_ANSWER(pipeline.py)와 같은 글 : 답 내용 대신 넣어 질문만 문맥으로 남김 (#498) */
+export const PAST_ANSWER = '(앱이 저장된 값으로 바로 보여 준 답이라 내용은 넣지 않았어요)'
+
+/** 마지막 109, 119 안내를 받은 때. 다시 들어와도 그 앞 대화에는 안 이어지게 함 (#639 현영 리뷰, CodeRabbit).
+ *  위기 안내를 받은 흔적이 기기에 남지 않게 브라우저에 저장하지 않고 메모리에만 둠 */
+// shortcut: 새로고침하거나 앱을 다시 켜면 잊음, 그래도 막아야 하면 서버가 안내 시각을 내려 주기
+let lastNoticeAt = 0
+export function rememberNotice(at: number = Date.now()): void {
+  lastNoticeAt = at
+}
+
+/** 다시 들어와도 이어 묻게 오늘 대화를 history용 턴으로 바꿈 (13-4, 오늘만 : #444 현지 리뷰).
+ *  저장된 답에는 LLM에 안 보내는 설문 진단 글이 섞일 수 있어 빼고, 맨 끝 되묻기 한 줄만 남겨 "응"을 알아듣게 함 */
+export function todayTurns(past: PastTurn[], today: string): ChatTurn[] {
+  return past
+    .filter((turn) => seoulDate(turn.createdAt) === today && Date.parse(turn.createdAt) > lastNoticeAt)
+    .map(({ question, answer }) => {
+      const lastLine = answer.slice(answer.lastIndexOf('\n') + 1)
+      const isAskBack = /(알려 드릴까요|볼까요)\?$/.test(lastLine) // ask_back.py가 묻는 말의 끝
+      return { question, answer, holdReason: null, historyAnswer: isAskBack ? `${PAST_ANSWER}\n${lastLine}` : PAST_ANSWER }
+    })
+}
+
 /** 불러오기를 다시 했을 때 이 화면에서 이미 보고 있는 턴이 두 번 나오지 않게 뺌 */
 export function withoutShown(past: PastTurn[], shown: ChatTurn[]): PastTurn[] {
   return past.filter((turn) => !shown.some(({ question, answer }) => question === turn.question && answer === turn.answer))
