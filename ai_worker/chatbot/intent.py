@@ -9,6 +9,7 @@
 import re
 from typing import Final, Literal
 
+from ai_worker.chatbot.drug_info import DRUGS, spaced
 from app.services.prediction.display_text import INDEX_NAME
 
 Intent = Literal["HEALTH_RECORD", "MEDICAL", "OUT_OF_SCOPE"]
@@ -47,6 +48,17 @@ DRUG_ONLY_PHRASES: Final = (
     "반만 먹",
     "마음대로 줄",
     "마음대로 끊",
+    "그만 먹어도",
+    "두 번 먹을",
+    "두 번 먹어도",
+    "두 알 먹어",
+    "반 알만 먹어",
+    # 약 정보를 묻는 말 (12/24). 하이쿠에 맡기면 범위 밖으로 갈 때가 있음
+    "효능",
+    "부작용",
+    "상호작용",
+    "무슨 약",
+    "어떤 약",
 )
 # 약 글자, 약 이름이 들어가도 약이 아닌 말 (수면제한은 #389 CodeRabbit, 만약과 곤약은 #606 현지 리뷰, CodeRabbit)
 # "비만약"은 약이라 그 안의 "만약"은 안 뺌
@@ -75,6 +87,28 @@ DRUG_NAMES: Final = (
     "소화제",
     "수면제",
     "항생제",
+    *(name for drug in DRUGS for name in drug.names),  # 식약처 문장을 받아 둔 약 (drug_info.json)
+)
+# 약 이름 바로 뒤에 약을 묻는 말이 붙을 때 ("타이레놀 효능 알려 줘", "타이레놀 끊어도 돼?", "타이레놀?").
+# 바로 뒤만 봄 : "타이레놀 먹었는데 오늘 나트륨 얼마야?"는 기록 질문
+_DRUG_NAME_ASKED: Final = re.compile(
+    rf"(?:{'|'.join(map(spaced, DRUG_NAMES))})"
+    r"(?:이랑|랑|하고|과|와|\s*(?:$|[?!.~ㅠㅜ])"
+    r"|(?:에\s*대해서?|정|은|는|이|가|을|를|의|도)?\s*"
+    r"(?:효과|주의|정보|설명|알려|뭐|무슨|어떤|어디|언제|왜|얼마|몇|많이|매일|하루|계속"
+    r"|끊|줄[이여일]|늘[리려]|바꾸|바꿔|대신|먹어도|먹으면|발라도|바르면|써도|쓰면|안\s*먹|위험|안전))",
+    re.IGNORECASE,
+)
+# 약이나 영양제를 골라 달라는 말 (12/24). "약 먹는데 운동 추천해 줘", "비타민 많은 음식 추천해 줘"는 기록, 식단 쪽이라 바로 붙은 말만 봄
+_PRODUCT: Final = (
+    r"(?:약(?![가-힣]*(?:국|사|초|수))|영양제|보충제|건강기능식품|비타민(?:\s*[A-Da-d])?|오메가\s*(?:3|쓰리)|유산균|홍삼|루테인|마그네슘|밀크\s*씨슬"
+    rf"|{'|'.join(map(spaced, DRUG_NAMES))})"
+)
+_RECOMMEND: Final = re.compile(
+    rf"{_PRODUCT}(?:을|를|은|는|이|가|도|으로|로|이나|나)?\s*(?:좀|하나|한\s*개|종류)?\s*"
+    r"(?:추천(?!량)|골라|(?:뭐|뭘|무엇을|어떤\s*(?:거|걸|게|것))[가를]?\s*(?:좋|먹(?!었|은)|사))"
+    rf"|(?:무슨|좋은|추천할\s*만한|나한테\s*맞는|필요한)\s*{_PRODUCT}",
+    re.IGNORECASE,
 )
 # 가능성, 위험을 묻는 질문은 위험도 Tool이 답하므로 기록 쪽 ("나 당뇨일 가능성 있어?", #319 성은 리뷰)
 HEALTH_WORDS: Final = (
@@ -159,7 +193,14 @@ def _mentions_drug(question: str) -> bool:
     return "약" in question or any(name in question for name in DRUG_NAMES)
 
 
+def wants_recommendation(question: str) -> bool:
+    """약이나 영양제를 골라 달라는 질문. 챗봇은 고르지 않음."""
+    return bool(_RECOMMEND.search(_DRUG_FOOD.sub(" ", _NOT_DRUG.sub(" ", question))))
+
+
 def is_medical(question: str) -> bool:
+    if wants_recommendation(question) or _DRUG_NAME_ASKED.search(question):
+        return True
     # 약 자체를 묻는 구가 먼저. 기록 질문에 약 얘기만 섞이면 ("혈압약 먹는데 나트륨 괜찮아?") 구가 안 걸려 기록 쪽으로 감
     question = _NOT_DRUG.sub(" ", question)
     if not _mentions_drug(question):

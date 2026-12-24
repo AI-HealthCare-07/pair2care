@@ -30,8 +30,9 @@ from ai_worker.chatbot.disease_guess import (
     treats_as_diagnosed,
     unconfirmed_diseases,
 )
-from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, HoldReason, input_hold
-from ai_worker.chatbot.intent import Intent, classify_intent, is_medical
+from ai_worker.chatbot.drug_info import drug_answer, find_drug
+from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, RECOMMEND_ANSWER, HoldReason, input_hold
+from ai_worker.chatbot.intent import Intent, classify_intent, is_medical, wants_recommendation
 from ai_worker.chatbot.llm import ChatFormatError, ChatLLM, ToolCall, Usage
 from ai_worker.chatbot.tool_base import TOOLS, ToolContext, ToolResult
 from ai_worker.tasks.guardrails import GuardrailCheck
@@ -75,10 +76,21 @@ class ChatAnswer:
 def history_answer_of(reason: HoldReason, answer: str) -> str | None:
     """멈춘 턴의 history_answer (#498). 정해 둔 문장은 그대로, Tool 문장(DB 값)은 한 줄로, 나머지는 None(history에서 뺌)."""
     if reason in HISTORY_FIXED_HOLDS:
-        return answer
+        # 식약처 약 글(drug_info.py)은 정해 둔 문장이 아니라 다음 턴 LLM으로 안 보냄
+        return answer if answer in (FIXED_ANSWERS[reason], RECOMMEND_ANSWER) else HISTORY_SERVER_ANSWER
     if reason in HISTORY_SERVER_HOLDS:
         return HISTORY_SERVER_ANSWER
     return None
+
+
+def medical_answer(question: str, reason: HoldReason) -> str | None:
+    """약 질문에 고정 문장 대신 쓸 답. None이면 고정 문장."""
+    if reason != "medical":
+        return None
+    if wants_recommendation(question):
+        return RECOMMEND_ANSWER
+    drug = find_drug(question)
+    return drug_answer(question, drug) if drug else None
 
 
 def clean_history(history: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -292,14 +304,15 @@ async def _answer(
         out.hold_reason = reason
         out.answer = answer if answer is not None else FIXED_ANSWERS[reason]
         out.history_answer = history_answer_of(reason, out.answer)
-        out.answer = _join(out.answer, consult if reason in CONSULT_HOLDS else [])
+        if reason in CONSULT_HOLDS:
+            out.answer = _join(out.answer, consult)
         lap("total")
         return out
 
     # 1~4. 되묻기에 "응"이면 서버가 물은 것이라 건너뛰고 정해 둔 Tool로
     calls, reason = ([offered], None) if offered else await _choose_tools(question, history, llm, out, lap)
     if reason is not None:
-        return hold(reason)
+        return hold(reason, medical_answer(question, reason))
 
     # 5, 6. 인자 검증 (IN-4) 뒤 실행. 사용자, 날짜는 ctx로만 들어감
     results = await _run_tools(ctx, calls, out)

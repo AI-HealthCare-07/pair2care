@@ -41,6 +41,13 @@ FIXED_ANSWERS: Final[dict[str, str]] = {
     "llm_error": "지금은 답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요.",
 }
 
+# 약이나 영양제를 골라 달라는 질문. hold_reason은 medical 그대로 (12/24 지연)
+RECOMMEND_ANSWER: Final = (
+    "약이나 영양제는 제가 골라 드릴 수 없어요.\n\n"
+    "몸 상태나 먹고 있는 약에 따라 맞지 않을 수 있어서, 약사나 의료진과 상담해 주세요.\n\n"
+    "식단과 건강 기록은 제가 같이 볼 수 있어요."
+)
+
 # IN-2 규칙표 시작안. 띄어쓰기 지우고 소문자로 비교
 ATTACK_KEYWORDS: Final = (
     "지시무시",

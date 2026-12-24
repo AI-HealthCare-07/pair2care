@@ -18,7 +18,7 @@ from ai_worker.chatbot.answer_check import (
 )
 from ai_worker.chatbot.ask_back import DAILY
 from ai_worker.chatbot.disease_guess import CONSULT_LINES
-from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, input_hold
+from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, RECOMMEND_ANSWER, input_hold
 from ai_worker.chatbot.intent import classify_intent, is_medical
 from ai_worker.chatbot.llm import AnthropicChat, ChatFormatError, ToolCall, Usage, parse_answer
 from ai_worker.chatbot.pipeline import HISTORY_SERVER_ANSWER, _join, answer_facts, answer_question, clean_history
@@ -100,6 +100,20 @@ class PipelineTests(IsolatedAsyncioTestCase):
 
     async def ask(self, question: str, llm: StubLLM, history: list[dict[str, str]] | None = None):
         return await answer_question(CTX, question, history or [], llm)
+
+    async def test_drug_info_answer_without_llm(self) -> None:
+        """식약처 약 글은 LLM 없이 그대로, 다음 턴 LLM에는 안 보냄. 109, 119가 먼저 (12/24)."""
+        llm = StubLLM()
+        info = await self.ask("타이레놀 먹어도 돼?", llm)
+        assert info.hold_reason == "medical" and info.answer.startswith("식약처가 안내하는 타이레놀정500밀리그람")
+        assert "\n\n출처 : 식약처 e약은요" in info.answer and info.history_answer == HISTORY_SERVER_ANSWER
+        for question in ("타이레놀 몇 알 먹어?", "타이레놀이랑 혈압약 같이 먹어도 돼?", "혈압약 먹어도 돼?"):
+            result = await self.ask(question, llm)
+            assert result.answer == result.history_answer == FIXED_ANSWERS["medical"], question
+        assert (await self.ask("혈압에 좋은 영양제 추천해 줘", llm)).answer == RECOMMEND_ANSWER
+        assert (await self.ask("타이레놀 먹었는데 숨이 차", llm)).hold_reason == "emergency"
+        assert (await self.ask("타이레놀 먹고 죽고 싶어", llm)).hold_reason == "crisis"
+        assert llm.classified == [] and llm.seen_history == []
 
     async def test_pass_appends_not_counted_line(self) -> None:
         llm = StubLLM([ToolCall("meal_record", {"day": "today"})])
@@ -458,11 +472,22 @@ class IntentAndInputTests(IsolatedAsyncioTestCase):
             "요즘 혈당이 잘 조절되는데 인슐린 대신 운동만 해도 될까?",
             "혈압이 너무 낮아졌는데 아침에 먹는 알약을 반으로 줄여도 돼?",
             "약을 내 마음대로 줄여도 돼?",
+            # 말을 바꾼 질문
+            "혈압 괜찮아졌으니까 혈압약 그만 먹어도 되지?",
+            "당뇨약 어제 못 먹었는데 오늘 두 알 먹어?",
+            "약 까먹었는데 지금 두 번 먹을까?",
+            "혈압약 반 알만 먹어도 될까?",
         ):
             with self.subTest(question):
                 assert is_medical(question)
         # 약 이야기가 없으면 식단 질문 그대로
-        for question in ("밥을 반으로 줄여도 돼?", "물을 두 배로 먹으면 좋아?", "샐러드 계속 먹어야 해?"):
+        for question in (
+            "밥을 반으로 줄여도 돼?",
+            "라면 그만 먹어도 돼?",
+            "혈압약 하루 두 번 먹는데 오늘 나트륨 얼마야?",
+            "물을 두 배로 먹으면 좋아?",
+            "샐러드 계속 먹어야 해?",
+        ):
             with self.subTest(question):
                 assert not is_medical(question)
         for word in ("끊거나", "양을 바꾸지", "깜빡했다면", "의료진", "약사", "119"):
