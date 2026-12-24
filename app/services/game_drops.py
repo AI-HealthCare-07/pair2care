@@ -16,7 +16,9 @@ class GameDropService:
     # shortcut: 하트가 브라우저에 있어서 정말 다 썼는지는 확인하지 않음. 하트를 서버로 옮기면 여기서 같이 채움
     async def spend(self, user: User, data: GameDropRequest) -> GameDropResponse:
         async def work(conn: BaseDBAsyncClient) -> GameDropResponse:
-            spending = DropSpending(user.id, DropSource.GAME, GAME_COSTS[data.use], data.request_id, conn)
+            spending = DropSpending(
+                user.id, DropSource.GAME, data.use.value.lower(), GAME_COSTS[data.use], data.request_id, conn
+            )
             if not await spending.is_done():
                 await spending.pay()
             return GameDropResponse(balance=await spending.balance())

@@ -221,7 +221,7 @@ erDiagram
 - **중복 막기 = `idempotency_key` NOT NULL + (user_id, idempotency_key) 유니크** : 모든 행이 키를 가져서 MySQL의 "NULL끼리는 유니크로 안 막음"에 걸리지 않음
   - SIGNUP : `signup` → 가입 보상은 사용자당 한 행 (DB가 보장)
   - CHALLENGE : `challenge:{challenge_id}:{reward_date}` → 챌린지가 지워져 `challenge_id`가 null이 돼도 키는 그대로라 다시 줄 수 없음
-  - GARDEN·GAME : 화면이 만든 요청 id (예 `garden:{uuid}`) → 같은 요청을 다시 보내도 한 번만 빠짐 (김지연 쓰기 API)
+  - GARDEN·GAME : 화면이 만든 요청 id (예 `garden:water:{uuid}`) → 같은 요청을 다시 보내도 한 번만 빠짐 (김지연 쓰기 API)
   - 챌린지 행은 (user_id, challenge_id, reward_date) 유니크도 그대로 둠 (구조로도 막음. 다른 source는 challenge_id가 null이라 서로 막지 않음)
 - **하루 한도** : 같은 사용자·`reward_date`의 CHALLENGE `amount` 합 ≤ 5. 체크 id 순으로 채우고 남은 만큼만 줌, 다 찼으면 `amount = 0` 행. 0 행도 키가 있어 한 번만 생기고, 정산 대상에서 빠짐. 칸 추가 없음
 - **잠금 규칙** (api.md 8-16) : 원장에 쓰기 전에 그 사용자의 `users` 행을 먼저 잠금. 쓰기(잔액 판단)는 `FOR UPDATE`, 정산은 `FOR SHARE`(체크 API와 교착 피함), 가입은 새 행이라 잠금 없음. 계정 삭제도 `users` 행을 `FOR UPDATE`로 잠가 순서가 정해짐

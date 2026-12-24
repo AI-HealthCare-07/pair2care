@@ -38,21 +38,25 @@ async def run_locked[Result](user_id: int, work: Callable[[BaseDBAsyncClient], A
 class DropSpending:
     """run_locked 안에서만 부름."""
 
-    def __init__(self, user_id: int, source: DropSource, cost: int, request_id: UUID, conn: BaseDBAsyncClient) -> None:
+    def __init__(
+        self, user_id: int, source: DropSource, use: str, cost: int, request_id: UUID, conn: BaseDBAsyncClient
+    ) -> None:
+        """use : 무엇에 쓰는지. 값이 같은 다른 일(물 주기, 1개짜리 펫, 하트)을 키로 구분함."""
         self._user_id = user_id
         self._source = source
         self._cost = cost
-        self._key = f"{source.value.lower()}:{request_id}"
+        self._request_id = request_id
+        self._key = f"{source.value.lower()}:{use}:{request_id}"
         self._conn = conn
         self._spending = DropSpendingRepository()
         self._ledger = DropTransactionRepository()
 
     async def is_done(self) -> bool:
         """같은 요청을 이미 처리했는지. 잔액이나 나무 상태보다 먼저 봐야, 응답을 못 받고 다시 보낸 요청이 거절되지 않음."""
-        spent = await self._spending.amount_of(self._user_id, self._key, self._conn)
-        if spent is not None and spent != -self._cost:
+        used_key = await self._spending.key_of(self._user_id, self._request_id, self._conn)
+        if used_key not in (None, self._key):
             raise HTTPException(status.HTTP_409_CONFLICT, KEY_REUSED_DETAIL)
-        return spent is not None
+        return used_key is not None
 
     async def pay(self) -> None:
         if await self.balance() < self._cost:

@@ -111,6 +111,21 @@ class TestGardenSpending(TestCase):
                     "다른 요청에 쓴 번호예요. 다시 눌러 주세요.",
                 )
 
+    async def test_same_id_for_another_use_of_same_cost_is_refused(self) -> None:
+        """물 주기, 5번 펫, 하트는 모두 1개라 개수로는 구분이 안 됨 (#634 지희 리뷰)."""
+        uses: list[tuple[str, dict[str, str]]] = [(WATER, {}), (pet_url(5), {}), (GAME, {"use": "HEART"})]
+        for number, (first_url, first_body) in enumerate(uses):
+            async with new_client() as client:
+                user = await login(client, f"spend-same-cost-{number}@example.com")
+                request_id = str(uuid4())
+                assert (await send(client, first_url, request_id, **first_body)).status_code == 200
+                garden = (await client.get(GARDEN)).json()
+                for url, body in uses:
+                    expected = 200 if url == first_url else 409
+                    assert (await send(client, url, request_id, **body)).status_code == expected, (first_url, url)
+                assert (await client.get(GARDEN)).json() == garden
+                assert await spent_amounts(user) == [-1]
+
     async def test_not_enough_drops(self) -> None:
         async with new_client() as client:
             user = await login(client, "spend-poor@example.com")

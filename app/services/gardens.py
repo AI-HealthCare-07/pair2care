@@ -22,7 +22,7 @@ from app.repositories.drop_transaction_repository import DropTransactionReposito
 from app.repositories.garden_repository import GardenRepository
 from app.repositories.pair_repository import PairRepository
 from app.services.active_user import lock_active_user
-from app.services.drop_spending import KEY_REUSED_DETAIL, DropSpending, run_locked
+from app.services.drop_spending import DropSpending, run_locked
 
 STAGE_WATERS: Final = (0, 4, 8, 14, 20)  # 단계마다 필요한 물 준 횟수 (화면 gardenStages와 같게). 마지막이 다 자란 나무
 WATER_COST: Final = 1
@@ -87,7 +87,7 @@ class GardenService:
 
     async def water(self, user: User, request_id: UUID) -> MyGardenResponse:
         async def work(conn: BaseDBAsyncClient) -> MyGardenResponse:
-            spending = DropSpending(user.id, DropSource.GARDEN, WATER_COST, request_id, conn)
+            spending = DropSpending(user.id, DropSource.GARDEN, "water", WATER_COST, request_id, conn)
             is_done = await spending.is_done()
             garden = await self._gardens.get_or_new(user.id, conn)
             if not is_done:
@@ -104,12 +104,10 @@ class GardenService:
 
     async def buy_pet(self, user: User, pet: int, request_id: UUID) -> MyGardenResponse:
         async def work(conn: BaseDBAsyncClient) -> MyGardenResponse:
-            spending = DropSpending(user.id, DropSource.GARDEN, PET_COSTS[pet], request_id, conn)
+            spending = DropSpending(user.id, DropSource.GARDEN, f"pet{pet}", PET_COSTS[pet], request_id, conn)
             is_done = await spending.is_done()
             garden = await self._gardens.get_or_new(user.id, conn)
             pets = garden.pets or []
-            if is_done and pet not in pets:  # 값이 같은 다른 펫이나 물 주기에 쓴 번호
-                raise HTTPException(status.HTTP_409_CONFLICT, KEY_REUSED_DETAIL)
             if not is_done:
                 if pet in pets:
                     raise HTTPException(status.HTTP_409_CONFLICT, PET_OWNED_DETAIL)
