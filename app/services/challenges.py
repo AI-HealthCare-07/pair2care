@@ -602,7 +602,7 @@ class ChallengeService:
                     detail="챌린지 진행 기간이 아니에요.",
                 )
 
-            # 물방울 보상 유형 (8-14) : 같은 잠금 안에서 나 말고 JOINED 수를 셈 (나는 위에서 JOINED 확인)
+            # 물방울 보상 유형 (8-15) : 같은 잠금 안에서 나 말고 JOINED 수를 셈 (나는 위에서 JOINED 확인)
             joined_user_ids = await repo.list_joined_user_ids(challenge_id, using_db=conn)
             reward_mode = reward_mode_of(pair_id=challenge.pair_id, other_joined_count=len(joined_user_ids) - 1)
             record, created = await repo.get_or_create_check(

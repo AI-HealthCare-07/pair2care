@@ -1,4 +1,4 @@
-"""챌린지 물방울 보상 규칙 (api.md 8-14, REQ-CHAL-005, 정할 것 38번).
+"""챌린지 물방울 보상 규칙 (api.md 8-15, REQ-CHAL-005, 정할 것 38번).
 
 DB·I/O·await 없는 순수 계산만 (docs/system-design.md "Put pure logic in a *_rules.py module").
 """
