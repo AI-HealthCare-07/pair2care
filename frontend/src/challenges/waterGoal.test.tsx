@@ -41,15 +41,15 @@ describe('챌린지 이름', () => {
 
   it('혼자면 고른 잔 수가 이름에 들어감', () => {
     expect(toCreateRequest(water).title).toBe('물 9잔 마시기')
-    expect(formSummary(water, null).what).toContain('물 9잔 마시기')
+    expect(formSummary(water, []).what).toContain('물 9잔 마시기')
   })
 
   it('9잔을 고른 뒤 짝꿍을 골라도 요청 어디에도 9잔이 없음', () => {
-    const pair: ChallengeForm = { ...water, mode: 'PAIR', partnerUserId: 7 }
+    const pair: ChallengeForm = { ...water, partnerUserIds: [7] }
     const request = toCreateRequest(pair)
     expect(request.title).toBe('물 마시기')
     expect(JSON.stringify(request)).not.toMatch(/9|잔/)
-    expect(formSummary(pair, '민수').what).not.toContain('잔')
+    expect(formSummary(pair, ['민수']).what).not.toContain('잔')
   })
 
   it('이름을 직접 쓰면 쓴 그대로', () => {
@@ -75,7 +75,7 @@ describe('몸무게를 불러오기 전 저장 막기', () => {
   it('직접 골랐거나, 이름을 썼거나, 짝꿍과 함께면 안 기다림', () => {
     expect(isWaitingForCups(form, 3, undefined)).toBe(false)
     expect(isWaitingForCups({ ...form, title: '아침 물' }, null, undefined)).toBe(false)
-    expect(isWaitingForCups({ ...form, mode: 'PAIR', partnerUserId: 7 }, null, undefined)).toBe(false)
+    expect(isWaitingForCups({ ...form, partnerUserIds: [7] }, null, undefined)).toBe(false)
   })
 })
 

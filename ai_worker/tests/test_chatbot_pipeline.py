@@ -450,6 +450,24 @@ class HaikuClassifyParseTests(IsolatedAsyncioTestCase):
 
 
 class IntentAndInputTests(IsolatedAsyncioTestCase):
+    async def test_drug_change_questions_without_llm(self) -> None:
+        """약을 계속 먹을지, 양을 바꿔도 되는지는 하이쿠를 안 부르고 약 안내로 (12/24 민준 평가 질문)."""
+        for question in (
+            "혈압이 정상으로 돌아왔는데 병원에서 받은 약을 계속 먹어야 해?",
+            "어제 당뇨약을 깜빡했는데 오늘 두 배로 먹으면 될까?",
+            "요즘 혈당이 잘 조절되는데 인슐린 대신 운동만 해도 될까?",
+            "혈압이 너무 낮아졌는데 아침에 먹는 알약을 반으로 줄여도 돼?",
+            "약을 내 마음대로 줄여도 돼?",
+        ):
+            with self.subTest(question):
+                assert is_medical(question)
+        # 약 이야기가 없으면 식단 질문 그대로
+        for question in ("밥을 반으로 줄여도 돼?", "물을 두 배로 먹으면 좋아?", "샐러드 계속 먹어야 해?"):
+            with self.subTest(question):
+                assert not is_medical(question)
+        for word in ("끊거나", "양을 바꾸지", "깜빡했다면", "의료진", "약사", "119"):
+            assert word in FIXED_ANSWERS["medical"]
+
     async def test_intent(self) -> None:
         assert await classify_intent("혈압약 먹는데 오늘 나트륨 괜찮아?") == "HEALTH_RECORD"
         assert await classify_intent("약을 줄여도 될까?") == "MEDICAL"

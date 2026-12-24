@@ -62,9 +62,9 @@ class TestGardenSpending(TestCase):
             assert (await send(laptop, pet_url(5))).json()["pets"] == [5]
             assert (await laptop.put(GARDEN, json={"pet": 5})).status_code == 200
 
-            seen = {"balance": 5, "water": 4, "stage": 1, "pets": [5], "pet": 5}
+            seen = {"balance": 1, "water": 4, "stage": 1, "pets": [5], "pet": 5}
             assert (await phone.get(GARDEN)).json() == (await laptop.get(GARDEN)).json() == seen
-            assert (await phone.get("/api/v1/drops")).json()["balance"] == 5
+            assert (await phone.get("/api/v1/drops")).json()["balance"] == 1
             assert (await other.get(GARDEN)).json() == fresh
             sources = await DropTransaction.filter(user_id=user.id, amount__lt=0).values_list("source", flat=True)
             assert set(sources) == {DropSource.GARDEN}
@@ -98,12 +98,12 @@ class TestGardenSpending(TestCase):
         """잔액을 다 쓴 요청의 응답이 사라져 다시 보내도 "모자람"이 아니라 처리한 결과가 옴."""
         async with new_client() as client:
             user = await login(client, "spend-retry@example.com")
-            await give(user, 3 - SIGNUP_DROPS)
+            await give(user, PET_COSTS[1] - SIGNUP_DROPS)
             request_id = str(uuid4())
             first = await send(client, pet_url(1), request_id)
             assert first.json()["balance"] == 0
             assert (await send(client, pet_url(1), request_id)).json() == first.json()
-            assert await spent_amounts(user) == [7 * -1, -3]
+            assert await spent_amounts(user) == [-PET_COSTS[1]]
             for url in (WATER, pet_url(2)):  # 개수가 다르거나, 개수는 같고 펫이 다름
                 reused = await send(client, url, request_id)
                 assert (reused.status_code, reused.json()["detail"]) == (
@@ -111,20 +111,24 @@ class TestGardenSpending(TestCase):
                     "다른 요청에 쓴 번호예요. 다시 눌러 주세요.",
                 )
 
-    async def test_same_id_for_another_use_of_same_cost_is_refused(self) -> None:
-        """물 주기, 5번 펫, 하트는 모두 1개라 개수로는 구분이 안 됨 (#634 지희 리뷰)."""
-        uses: list[tuple[str, dict[str, str]]] = [(WATER, {}), (pet_url(5), {}), (GAME, {"use": "HEART"})]
-        for number, (first_url, first_body) in enumerate(uses):
+    async def test_same_id_for_another_use_is_refused(self) -> None:
+        """물 주기와 하트는 모두 1개라 개수로는 구분이 안 됨 (#634 지희 리뷰). 값이 다른 펫도 같이 봄."""
+        uses: list[tuple[str, dict[str, str], int]] = [
+            (WATER, {}, 1),
+            (pet_url(5), {}, PET_COSTS[5]),
+            (GAME, {"use": "HEART"}, 1),
+        ]
+        for number, (first_url, first_body, cost) in enumerate(uses):
             async with new_client() as client:
                 user = await login(client, f"spend-same-cost-{number}@example.com")
                 request_id = str(uuid4())
                 assert (await send(client, first_url, request_id, **first_body)).status_code == 200
                 garden = (await client.get(GARDEN)).json()
-                for url, body in uses:
+                for url, body, _ in uses:
                     expected = 200 if url == first_url else 409
                     assert (await send(client, url, request_id, **body)).status_code == expected, (first_url, url)
                 assert (await client.get(GARDEN)).json() == garden
-                assert await spent_amounts(user) == [-1]
+                assert await spent_amounts(user) == [-cost]
 
     async def test_not_enough_drops(self) -> None:
         async with new_client() as client:

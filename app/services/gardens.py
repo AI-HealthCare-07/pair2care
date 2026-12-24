@@ -26,7 +26,7 @@ from app.services.drop_spending import DropSpending, run_locked
 
 STAGE_WATERS: Final = (0, 4, 8, 14, 20)  # 단계마다 필요한 물 준 횟수 (화면 gardenStages와 같게). 마지막이 다 자란 나무
 WATER_COST: Final = 1
-PET_COSTS: Final = (2, 3, 3, 2, 2, 1, 3, 3, 3, 3)  # 펫 번호 순서 (화면 gardenPets와 같게, 새 펫은 맨 뒤에만)
+PET_COSTS: Final = (25, 40, 40, 15, 15, 5, 60, 60, 60, 60)  # 펫 번호 순서 (화면 gardenPets와 같게, 새 펫은 맨 뒤에만)
 FULL_TREE_DETAIL: Final = "나무가 이미 다 자랐어요."
 PET_OWNED_DETAIL: Final = "이미 산 펫이에요."
 PET_NOT_OWNED_DETAIL: Final = "아직 사지 않은 펫이에요."
