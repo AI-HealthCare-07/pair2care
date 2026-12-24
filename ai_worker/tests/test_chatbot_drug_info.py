@@ -46,6 +46,15 @@ CONSULT = (
     "타이레놀산 효능 알려 줘",
     "타이레놀이알 효능 알려 줘",
     "복합타이레놀 먹어도 돼",
+    # #656 성은 리뷰
+    "타이레놀 두 알 먹어도 돼",
+    "타이레놀 여러 개 먹어도 돼",
+    "맥주 마셨는데 타이레놀 먹어도 돼",
+    "숙취에 타이레놀 먹어도 돼",
+    "천식 있는데 타이레놀 먹어도 돼",
+    "심장이 안 좋은데 타이레놀 먹어도 돼",
+    "고지혈증인데 타이레놀 먹어도 돼",
+    "우리 딸 타이레놀 먹어도 돼",
 )
 
 
@@ -132,6 +141,15 @@ def test_shipped_file_loads() -> None:
     assert len(names) == len(set(names))
     assert all(drug.item_name and drug.item_seq and drug.efficacy and drug.fetched_on for drug in drugs)
     assert not any("가짜" in drug.item_name for drug in drugs)
+
+
+def test_shipped_text_is_not_cut() -> None:
+    """식약처 문장이 중간에 잘린 약은 싣지 않음 ("신부전 환자(크레아티닌 청소율", #656 성은 리뷰)."""
+    for drug in load_drugs():
+        for text in (drug.efficacy, drug.warning, drug.caution, drug.interaction, drug.side_effect):
+            assert not re.search(r"\([^)]*이 약", text), (drug.names, text)
+    for question in ("지르텍 효능 알려 줘", "지르텍 먹어도 돼?"):
+        assert is_medical(question) and find_drug(question) is None
 
 
 def test_fetch_picks_only_one_product_and_keeps_text() -> None:
