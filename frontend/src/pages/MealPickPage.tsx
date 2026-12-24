@@ -11,12 +11,14 @@ import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import CandidateCard from '../components/meal/CandidateCard'
 import DeleteMealButton from '../components/meal/DeleteMealButton'
+import ExtraFoods from '../components/meal/ExtraFoods'
 import FoodSearch, { FoodSearchButton } from '../components/meal/FoodSearch'
 import MealPhoto from '../components/meal/MealPhoto'
 import { retryMessage, retryState } from '../components/meal/mealRetry'
 import MedicalNotice from '../components/common/MedicalNotice'
 import PortionChips from '../components/meal/PortionChips'
 import ReplaceMealPhoto from '../components/meal/ReplaceMealPhoto'
+import { extraIdsToSave, extraOptions, isRiceDish, type ExtraOptions } from '../components/meal/mealExtras'
 import { servingText } from '../components/meal/mealFormat'
 import { fromCandidate, fromFood, isFoodNotFound, saveState, searchMissingText, selectedChoice, showSaveArea, type Choice } from '../components/meal/mealPick'
 import { dayFromState, mealListPath, mealToday } from '../components/meal/mealDays'
@@ -44,6 +46,8 @@ function MealPick({ id }: { id: string | undefined }) {
   // 사용자가 직접 바꾼 값만 따로 저장. 안 바꿨으면 서버 값(저장된 음식·인분)을 그대로 씀
   const [userChoice, setUserChoice] = useState<Choice | null>(null)
   const [userPortion, setUserPortion] = useState<Portion | null>(null)
+  const [userExtraIds, setUserExtraIds] = useState<number[] | null>(null) // 같이 먹은 밥과 반찬
+  const [extras, setExtras] = useState<ExtraOptions | null>(null) // 고를 수 있는 밥과 반찬. 못 불러오면 칸을 숨김
   const [searching, setSearching] = useState(false)
   // 음식 검색 API(10-8)가 서버에 아직 없음 → 검색창을 닫고 검색 링크 자리에 준비 중 안내
   const [searchMissing, setSearchMissing] = useState(false)
@@ -119,6 +123,22 @@ function MealPick({ id }: { id: string | undefined }) {
     }
   }, [waiting])
 
+  // 옛 서버 응답(extra_foods가 없음)이면 골라도 저장되지 않으므로 칸을 보이지 않음 (화면이 먼저 배포된 경우)
+  const canPickExtras = meal?.extra_foods !== undefined
+  // 식단과 같이 불러옴 → 칸이 늦게 끼어들어 저장 버튼이 밀리지 않게
+  useEffect(() => {
+    let ignore = false
+    mealsApi
+      .listFoods()
+      .then((foods) => {
+        if (!ignore) setExtras(extraOptions(foods))
+      })
+      .catch(() => {}) // 안 골라도 저장할 수 있어 오류를 보이지 않음
+    return () => {
+      ignore = true
+    }
+  }, [])
+
   const handleSearchMissing = useCallback(() => {
     setSearchMissing(true)
     setSearching(false)
@@ -157,11 +177,14 @@ function MealPick({ id }: { id: string | undefined }) {
     }
   }
 
+  const extraIds = userExtraIds ?? (meal?.extra_foods ?? []).map((extra) => extra.food_id)
+
   async function handleSave(choice: Choice, portion: number) {
     setBusy(true)
     setActionError(null)
     try {
-      await mealsApi.updateMeal(mealId, { food_id: choice.food_id, portion: portion as Portion })
+      const extra_food_ids = extraIdsToSave(extraIds, choice.label, extras, meal?.extra_foods)
+      await mealsApi.updateMeal(mealId, { food_id: choice.food_id, portion: portion as Portion, ...(extra_food_ids && { extra_food_ids }) })
       if (!mounted.current) return
       if (queue) goNext(queue)
       else navigate(afterSavePath(mealId), { replace: true, state: { day } }) // 결과에서 뒤로 가면 고르기가 또 나오지 않고 목록으로 (12/21 현지 QA)
@@ -367,6 +390,15 @@ function MealPick({ id }: { id: string | undefined }) {
           <>
             <h2 className="meal-section">얼마나 드셨어요?</h2>
             <PortionChips value={portion} onChange={setUserPortion} />
+            {canPickExtras && extras && (
+              <ExtraFoods
+                options={extras}
+                value={extraIds}
+                hideRice={selected !== null && isRiceDish(selected.label)}
+                disabled={busy || replacing || deleting}
+                onChange={setUserExtraIds}
+              />
+            )}
             <Button
               fullWidth
               className="meal-mt-24"

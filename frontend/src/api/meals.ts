@@ -23,6 +23,13 @@ export interface Nutrients {
   fat_g: number | null
 }
 
+/** 같이 먹은 밥과 반찬 (각각 1인분). kcal은 저장할 때 값 */
+export interface ExtraFood {
+  food_id: number
+  name: string
+  kcal: number | null
+}
+
 /** 서버 에러 본문 (503·429·422·409 등 공통) */
 export interface ApiErrorBody {
   detail: string
@@ -143,7 +150,8 @@ export interface MealListItem {
   status: MealStatus
   food: FoodRef | null
   portion: Portion
-  nutrients: Nutrients | null
+  nutrients: Nutrients | null // 밥과 반찬까지 더한 값
+  extra_foods?: ExtraFood[] // 옛 서버 응답에는 없음 (12/24)
 }
 
 export interface MealListResponse {
@@ -215,7 +223,8 @@ export interface MealDetail {
   is_food_suspect: boolean // 음식 사진이 아닌 것 같음 (12/23). 음식을 고른 뒤에도 그대로
   food: MealFood | null
   portion: Portion
-  nutrients: Nutrients | null
+  nutrients: Nutrients | null // 고른 음식 × 인분 + 밥과 반찬
+  extra_foods?: ExtraFood[] // 없으면 []. 옛 서버 응답에는 없음 → 화면은 밥과 반찬 칸을 숨김 (12/24)
   feedback: MealFeedback | null // 음식을 고른 뒤에만
   created_at: string
   updated_at: string
@@ -231,11 +240,12 @@ export interface UpdateMealBody {
   food_id?: number
   portion?: Portion
   eaten_at?: string
+  extra_food_ids?: number[] // 같이 먹은 밥과 반찬. 생략하면 그대로, []면 비움
 }
 
 /**
  * 10-5 PATCH /meals/{id}. 응답은 10-4와 같은 형식 (food·nutrients·feedback 채워짐)
- * 404(food_id 없음) · 409(분석 중, 음식 먼저) · 422(portion 값, 미래 시각)
+ * 400(음식 먼저, 미래 시각) · 404(없는 음식) · 409(분석 중) · 422(portion 값, 밥과 반찬 중복이나 6개 초과)
  */
 export async function updateMeal(id: number, body: UpdateMealBody): Promise<MealDetail> {
   return request<MealDetail>(`/meals/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
