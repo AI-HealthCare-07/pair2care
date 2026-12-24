@@ -339,7 +339,7 @@ async def _answer(
 
     # 통과 : 빠진 기록 문장, no_data 쪽 고정 문장을 뒤에 한 줄씩
     # 되묻기는 맨 끝 한 줄. 상담 문장이 붙는 답은 그 문장으로 끝나야 해서 안 물음
-    ask = [] if consult else next_question(ok, out.tools, out.log_type, history)
+    ask = [] if consult else next_question(results, out.log_type, history)
     out.answer = _join(answer, not_counted_lines(answer, ok), empty_lines, consult, ask)
     # history엔 LLM이 쓴 답과 되묻기(다음 "응"을 알아보게)만 : 뒤에 붙은 not_counted 문장, no_data Tool 문장(설문 SERVER_ONLY 글 포함)은 빼고 (#498)
     out.history_answer = "\n".join([answer, *ask])
