@@ -1,9 +1,11 @@
 """scripts/uptime_check.py 판단 (서버·디스코드 없이 도는 순수 테스트)."""
 
+import http.client
 from collections.abc import Callable
 
 import pytest
 
+from scripts import uptime_check
 from scripts.uptime_check import CheckResult, State, alert_message, check_twice, previous_state
 
 URL = "https://example.com/api/v1/health"
@@ -76,3 +78,51 @@ def test_previous_state_skips_current_and_cancelled() -> None:
 def test_previous_state_unknown_without_finished_runs() -> None:
     assert previous_state(RUNS[:2], current_run_id=30) is None
     assert previous_state([], current_run_id=30) is None
+
+
+def test_fetch_treats_dropped_connection_as_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 서버가 응답 없이 연결을 끊으면 RemoteDisconnected (URLError가 아님) : 예외로 끝나지 않고 실패 이유가 나와야 1분 뒤 재시도로 감
+    def _drop(*_args: object, **_kwargs: object) -> None:
+        raise http.client.RemoteDisconnected("Remote end closed connection without response")
+
+    monkeypatch.setattr(uptime_check.urllib.request, "urlopen", _drop)
+    assert uptime_check.fetch_health(URL) == "연결 끊김"
+
+
+class _Response:
+    def __enter__(self) -> "_Response":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+
+def test_post_discord_retries_until_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+    # "멈췄어요"는 다음 실행이 다시 보내 주지 않아서 같은 실행 안에서 몇 번 더 보냄
+    results: list[Exception | None] = [ConnectionResetError(), http.client.RemoteDisconnected("closed"), None]
+    waits: list[float] = []
+
+    def _urlopen(*_args: object, **_kwargs: object) -> _Response:
+        error = results.pop(0)
+        if error is not None:
+            raise error
+        return _Response()
+
+    monkeypatch.setenv("DISCORD_ALERT_WEBHOOK", "https://example.com/webhook")
+    monkeypatch.setattr(uptime_check.urllib.request, "urlopen", _urlopen)
+    assert uptime_check.post_discord("멈췄어요", sleep=waits.append) is True
+    assert results == []
+    assert len(waits) == 2
+
+
+def test_post_discord_gives_up_after_three_tries(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+
+    def _urlopen(*_args: object, **_kwargs: object) -> _Response:
+        calls.append(1)
+        raise TimeoutError
+
+    monkeypatch.setenv("DISCORD_ALERT_WEBHOOK", "https://example.com/webhook")
+    monkeypatch.setattr(uptime_check.urllib.request, "urlopen", _urlopen)
+    assert uptime_check.post_discord("멈췄어요", sleep=lambda _s: None) is False
+    assert len(calls) == 3

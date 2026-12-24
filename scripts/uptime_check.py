@@ -10,6 +10,7 @@
 표준 라이브러리만 씀 (러너에 패키지를 설치하지 않으려고). 웹훅 주소는 로그에 찍지 않음.
 """
 
+import http.client
 import json
 import os
 import sys
@@ -26,6 +27,10 @@ TIMEOUT_SECONDS: Final = 10
 WORKFLOW_FILE: Final = "uptime.yml"
 USER_AGENT: Final = "pair2care-uptime"  # 디스코드는 기본 Python-urllib 이름을 막기도 해서 이름을 붙임
 KST: Final = timedelta(hours=9)
+SEND_TRIES: Final = 3  # "멈췄어요"는 다음 실행이 다시 보내 주지 않아서 같은 실행 안에서 몇 번 더 보냄 (12/24 지연 님)
+SEND_RETRY_SECONDS: Final = 5
+# 연결이 끊기거나(RemoteDisconnected) 응답이 깨지는 것까지. URLError, TimeoutError도 OSError라 함께 걸림 (12/24 지연 님)
+NETWORK_ERRORS: Final = (OSError, http.client.HTTPException)
 
 State = Literal["up", "down"]
 
@@ -48,6 +53,10 @@ def fetch_health(url: str) -> str | None:
         return "시간 초과"
     except urllib.error.URLError as error:
         return "시간 초과" if isinstance(error.reason, TimeoutError) else "연결 실패"
+    except http.client.RemoteDisconnected:
+        return "연결 끊김"
+    except NETWORK_ERRORS:
+        return "연결 실패"
 
 
 def check_twice(
@@ -103,24 +112,28 @@ def read_previous_state() -> State | None:
     repo = os.environ["GITHUB_REPOSITORY"]
     try:
         body = github_get(f"/repos/{repo}/actions/workflows/{WORKFLOW_FILE}/runs?per_page=10")
-    except (urllib.error.URLError, TimeoutError, KeyError, json.JSONDecodeError) as error:
+    except (*NETWORK_ERRORS, KeyError, ValueError) as error:  # ValueError : 깨진 JSON (JSONDecodeError)
         print(f"앞 실행을 읽지 못함 : {type(error).__name__}")
         return None
     return previous_state(body["workflow_runs"], current_run_id=int(os.environ["GITHUB_RUN_ID"]))
 
 
-def post_discord(message: str) -> bool:
+def post_discord(message: str, *, sleep: Callable[[float], None] = time.sleep) -> bool:
+    """SEND_TRIES번까지 보냄. 끝내 못 보내면 False."""
     request = urllib.request.Request(
         os.environ["DISCORD_ALERT_WEBHOOK"],
         data=json.dumps({"content": message}).encode(),
         headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
     )
-    try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS):  # noqa: S310
-            return True
-    except (urllib.error.URLError, TimeoutError) as error:
-        print(f"디스코드 알림 실패 : {type(error).__name__}")  # 웹훅 주소는 찍지 않음
-        return False
+    for attempt in range(1, SEND_TRIES + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS):  # noqa: S310
+                return True
+        except NETWORK_ERRORS as error:
+            print(f"디스코드 알림 실패 {attempt}/{SEND_TRIES} : {type(error).__name__}")  # 웹훅 주소는 찍지 않음
+        if attempt < SEND_TRIES:
+            sleep(SEND_RETRY_SECONDS)
+    return False
 
 
 def main() -> int:
