@@ -6,8 +6,9 @@ import { hasServerDetail } from '../api/client'
 import { checkChallenge } from '../api/challenges'
 import { buyPet, placePet, readMyGarden, waterTree, type MyGarden } from '../api/gardens'
 import { fetchGardenWeather, gardenRegions, gardenWeatherLabels, type GardenRegion, type GardenWeatherScene } from '../api/gardenWeather'
+import Select from '../components/common/Select'
 import TopBar from '../components/common/TopBar'
-import { DropIcon } from '../components/common/UiIcons'
+import { DropIcon, GameIcon } from '../components/common/UiIcons'
 import GardenTree from '../components/garden/GardenTree'
 import PartnerGardenCard from '../components/garden/PartnerGardenCard'
 import { useGardenWalk } from '../components/garden/useGardenWalk'
@@ -15,6 +16,8 @@ import { usePartnerGardens } from '../components/garden/usePartnerGardens'
 import { useServerValue } from '../components/garden/useServerValue'
 import { gardenPets, gardenStages } from '../components/games/gardenRewards'
 import './garden.css'
+
+const regionOptions = gardenRegions.map((item) => ({ value: item, label: item }))
 
 function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
   const { value: garden, hasFailed: hasGardenFailed, reload: reloadGarden, show: showGarden } = useServerValue(readMyGarden)
@@ -83,26 +86,24 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
   return (
     <main className="garden-page">
       <div className="garden-intro">
-        <div><h1>우리 정원</h1><p>챌린지를 완료하면 이틀 뒤에 물방울을 받아요.<br />물방울로 나무를 키우고 미니게임도 할 수 있어요.</p></div>
-        <span className="garden-wallet" aria-live="polite"><DropIcon size={18} /> 내 물방울 <strong>{garden ? `${garden.balance}개` : hasGardenFailed ? '못 불러옴' : '확인 중'}</strong></span>
-      </div>
-      <div className="garden-toolbar">
-        <Link to="/games">미니게임 열기</Link>
-      </div>
-      <div className="garden-weather">
-        <label htmlFor="garden-region">배경 날씨 지역</label>
-        <select id="garden-region" value={region} onChange={(event) => {
-          setWeather(null)
-          setRegion(gardenRegions.find((item) => item === event.target.value) ?? '')
-        }}>
-          <option value="">시도 선택</option>
-          {gardenRegions.map((item) => <option key={item} value={item}>{item}</option>)}
-        </select>
-        {region && <small role="status">{scene ? gardenWeatherLabels[scene] : currentWeather ? '예보를 확인할 수 없어요.' : '예보를 불러오는 중이에요.'}</small>}
+        <p>챌린지를 완료하면 이틀 뒤에 물방울을 받아요. 물방울로 나무를 키우고 미니게임도 할 수 있어요.</p>
+        <div className="garden-toolbar">
+          <span className="garden-wallet" aria-live="polite"><DropIcon size={18} /> 내 물방울 <strong>{garden ? `${garden.balance}개` : hasGardenFailed ? '못 불러옴' : '확인 중'}</strong></span>
+          <Link className="garden-games" to="/games"><GameIcon size={18} /> 미니게임</Link>
+        </div>
       </div>
       <div className="garden-grid">
-        <section className="garden-card" aria-labelledby="garden-mine">
-          <h2 id="garden-mine">내 나무</h2>
+        <section className="garden-card garden-card--mine" aria-labelledby="garden-mine">
+          <div className="garden-card-head">
+            <h2 id="garden-mine">내 나무</h2>
+            {region && <small role="status">{scene ? gardenWeatherLabels[scene] : currentWeather ? '예보를 확인할 수 없어요.' : '예보를 불러오는 중이에요.'}</small>}
+            <Select className="garden-region" aria-label="배경 날씨 지역" placeholder="지역 선택" value={region}
+              options={region ? [{ value: '', label: '선택 안 함' }, ...regionOptions] : regionOptions}
+              onChange={(value) => {
+                setWeather(null)
+                setRegion(gardenRegions.find((item) => item === value) ?? '')
+              }} />
+          </div>
           {garden && <GardenTree stage={garden.stage} pet={garden.pet ?? undefined} scene={scene} watering={watering} />}
           <div className="garden-card-body">
             {!garden && (hasGardenFailed ? <>
@@ -177,7 +178,7 @@ export default function GardenPage() {
   const { key } = useLocation()
   return (
     <div className="garden-screen">
-      <TopBar title="정원" onBack={() => key === 'default' ? navigate('/home', { replace: true }) : navigate(-1)} />
+      <TopBar title="우리 정원" onBack={() => key === 'default' ? navigate('/home', { replace: true }) : navigate(-1)} />
       {state.status === 'authed' && <GardenWallet key={state.me.id} defaultRegion={state.me.region} />}
     </div>
   )
