@@ -15,7 +15,7 @@ export interface Me {
   birthday: string               // 'YYYY-MM-DD'
   region: string | null
   has_health_profile: boolean    // false면 가드가 /onboarding으로 보냄 (1단계에서 추가한 값)
-  admin_role: AdminRole | null   // 백오피스 역할 (api.md 2-5). 마이의 "백오피스" 링크에만 씀, 막는 건 서버
+  admin_role: AdminRole | null   // 백오피스 역할 (api.md 2-5). 홈의 "백오피스" 링크에만 씀, 막는 건 서버
   created_at: string
 }
 

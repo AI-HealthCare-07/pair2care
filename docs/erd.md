@@ -49,8 +49,9 @@
 | `drop_transactions` | 물방울 원장 (받고 쓴 것 전부, 12/23 팀장 확정). 잔액 = 본인 행 `amount` 합 | user_id, source(SIGNUP/CHALLENGE/GARDEN/GAME), amount(받음 0 이상, 씀 음수), idempotency_key(사용자 안에서 유니크, 같은 요청 두 번 막기), challenge_id·reward_date·reward_mode(CHALLENGE만, 나머지 null. challenge_id는 챌린지를 지우면 null), created_at (user_id+idempotency_key 유니크, user_id+challenge_id+reward_date 유니크) | CHAL-005, GAME-001 |
 | `pairs` | 짝꿍 관계 | requester_id, partner_id(null 가능), invite_code, pair_key(작은 id:큰 id, unique), status(PENDING/ACCEPTED/ENDED), accepted_at, 이메일 초대용 invitee_user_id·token_hash(SHA-256, unique)·is_email_invite (모두 null 가능, 12/18) | PAIR-001 |
 | `cheers` | 짝꿍 응원, 챌린지마다 하루 1번 (12/22) | from_user_id, to_user_id, challenge_id, message, sent_on(보낸 날짜 KST) (challenge_id+from_user_id+sent_on 유니크) | PAIR-004 |
-| `gardens` | 짝꿍에게 보여 줄 내 정원, 사용자당 1행 (12/23) | user_id(유니크), stage(나무 0~4단계), pet(펫 번호 0~9, null 가능), has_grown(한 번이라도 다 자랐는지), created_at, updated_at | PAIR-003, GAME-001 |
+| `gardens` | 내 정원, 사용자당 1행 (12/23) | user_id(유니크), water(물 준 횟수 0~20, 12/24), stage(나무 0~4단계, 서버가 water로 계산), pets(산 펫 번호 목록 JSON, null 가능, 12/24), pet(나무 옆에 둔 펫 번호 0~9, null 가능), has_grown(한 번이라도 다 자랐는지), created_at, updated_at | PAIR-003, GAME-001 |
 | `garden_fruits` | 짝꿍 한 쌍의 비밀 열매, 관계당 1행 (12/23) | pair_id(유니크), mode(GIFT/PENALTY, 둘이 같이 씀), requester_gift, requester_penalty, partner_gift, partner_penalty(숨긴 번호 0~2, null 가능), created_at, updated_at | PAIR-003, GAME-001 |
+| `game_levels` | 미니게임에서 열린 레벨, 사용자와 게임마다 1행 (12/24) | user_id, game(cats/memory/differences/sudoku), level(열린 가장 높은 레벨 1~5), created_at, updated_at (user_id+game 유니크) | GAME-001 |
 
 ### 건강 기록 — 이지희
 | 테이블 | 설명 | 주요 컬럼 (후보) | 관련 REQ |
@@ -119,7 +120,7 @@
 | `custom_reminders` | 사용자가 직접 만든 리마인더 (영양제·혈압 재기 등). 약 정보는 저장 안 함, `title`은 짝꿍에게 비공개 | user_id, title, days(쉼표 구분 문자열, API는 배열), remind_at, is_enabled | NOTI-009 |
 | `notifications` | 보낸 알림 기록 (앱 안 알림 목록·읽음 표시) | user_id, noti_type, title, body, link(바로 이동할 화면), is_read, read_at, is_push_sent, created_at(보낸 시각) | NOTI-002, NOTI-004~007 |
 
-> 총 29개 (김지연 16 · 이지희 13, 11/27 `recommendation_feedbacks` 추가, 12/16 `chat_messages` 추가, 12/17 `meal_labels`, `food_candidates` 추가, 12/22 `account_deletion_requests` 추가, 12/23 빠져 있던 표와 `gardens`, `garden_fruits`까지 다시 셈, 김지연은 공통 규칙·합치기 추가). 비동기 작업 상태는 별도 테이블 없이 `meals.status`, `recommendations.status`로 관리하는 안
+> 총 30개 (김지연 17 · 이지희 13, 11/27 `recommendation_feedbacks` 추가, 12/16 `chat_messages` 추가, 12/17 `meal_labels`, `food_candidates` 추가, 12/22 `account_deletion_requests` 추가, 12/23 빠져 있던 표와 `gardens`, `garden_fruits`까지 다시 셈, 12/24 `game_levels` 추가, 김지연은 공통 규칙·합치기 추가). 비동기 작업 상태는 별도 테이블 없이 `meals.status`, `recommendations.status`로 관리하는 안
 
 ## 3. 관계 한눈에 보기
 
@@ -144,6 +145,7 @@ erDiagram
   users ||--o{ cheers : "받은 응원"
   challenges ||--o{ cheers : "응원한 챌린지"
   users ||--o| gardens : "정원"
+  users ||--o{ game_levels : "미니게임 레벨"
   pairs ||--o| garden_fruits : "비밀 열매"
   users ||--o{ drop_transactions : "물방울 원장"
   challenges |o--o{ drop_transactions : "보상한 챌린지"
@@ -220,9 +222,10 @@ erDiagram
 - **중복 막기 = `idempotency_key` NOT NULL + (user_id, idempotency_key) 유니크** : 모든 행이 키를 가져서 MySQL의 "NULL끼리는 유니크로 안 막음"에 걸리지 않음
   - SIGNUP : `signup` → 가입 보상은 사용자당 한 행 (DB가 보장)
   - CHALLENGE : `challenge:{challenge_id}:{reward_date}` → 챌린지가 지워져 `challenge_id`가 null이 돼도 키는 그대로라 다시 줄 수 없음
-  - GARDEN·GAME : 화면이 만든 요청 id (예 `garden:{uuid}`) → 같은 요청을 다시 보내도 한 번만 빠짐 (김지연 쓰기 API)
+  - GARDEN·GAME : 화면이 만든 요청 id (예 `garden:water:{uuid}`) → 같은 요청을 다시 보내도 한 번만 빠짐 (김지연 쓰기 API)
   - 챌린지 행은 (user_id, challenge_id, reward_date) 유니크도 그대로 둠 (구조로도 막음. 다른 source는 challenge_id가 null이라 서로 막지 않음)
 - **하루 한도** : 같은 사용자·`reward_date`의 CHALLENGE `amount` 합 ≤ 5. 체크 id 순으로 채우고 남은 만큼만 줌, 다 찼으면 `amount = 0` 행. 0 행도 키가 있어 한 번만 생기고, 정산 대상에서 빠짐. 칸 추가 없음
+  - DB 제약이 아니라 정산 코드가 지킴. 현재 구현은 **워커 1대가 순차로 정산하는 환경을 전제**로 이 한도를 보장함. 워커를 여러 대로 늘리면 같은 사용자의 정산이 겹쳐 한도를 넘을 수 있다는 분석(코드를 따라간 것, 실제 MySQL에서 재현하지 않음)이 있어, 사용자별 정산 직렬화와 동시성 검증이 먼저 필요함 (api.md 8-16)
 - **잠금 규칙** (api.md 8-16) : 원장에 쓰기 전에 그 사용자의 `users` 행을 먼저 잠금. 쓰기(잔액 판단)는 `FOR UPDATE`, 정산은 `FOR SHARE`(체크 API와 교착 피함), 가입은 새 행이라 잠금 없음. 계정 삭제도 `users` 행을 `FOR UPDATE`로 잠가 순서가 정해짐
 - 지급 단위 = `challenge_checks` 행 1개(개인의 하루 완료)
 - `challenge_checks.reward_mode`는 **보상 금액을 정하려고 체크할 때 한 번 기록**하는 값. 새로 만든 체크에만 채우고 이미 있는 행은 다시 체크해도 그대로

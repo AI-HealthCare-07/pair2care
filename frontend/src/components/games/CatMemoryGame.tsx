@@ -62,10 +62,20 @@ export default function CatMemoryGame({ level, revealed, onFinish }: GameRound) 
   const count = level + 5
   const [cats] = useState(() => hideCats(count))
   const [phase, setPhase] = useState<'memorize' | 'pick' | 'result'>('memorize')
+  const [seconds, setSeconds] = useState(count)   // 고양이 수만큼 보여 준 뒤 저절로 숨음
   const [selected, setSelected] = useState<number[]>([])
   const reviewing = phase === 'result' || revealed
   const foundCats = selected.filter((index) => cats.has(index))
   const correct = foundCats.length
+
+  useEffect(() => {
+    if (phase !== 'memorize' || revealed) return
+    const timer = window.setTimeout(() => {
+      setSeconds(seconds - 1)
+      if (seconds === 1) setPhase('pick')
+    }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [phase, revealed, seconds])
 
   function pick(index: number) {
     if (reviewing || phase !== 'pick') return
@@ -84,7 +94,7 @@ export default function CatMemoryGame({ level, revealed, onFinish }: GameRound) 
   return (
     <>
       <p role="status">
-        {!reviewing && phase === 'memorize' && `고양이 ${count}마리의 위치를 기억하세요.`}
+        {!reviewing && phase === 'memorize' && <>고양이 {count}마리의 위치를 기억하세요. <strong aria-hidden="true">{seconds}초</strong></>}
         {!reviewing && phase === 'pick' && `고양이가 있던 칸 선택 (${selected.length}/${count})`}
         {reviewing && `고양이 ${count}마리 중 ${correct}마리를 찾았어요.`}
       </p>
@@ -111,15 +121,12 @@ export default function CatMemoryGame({ level, revealed, onFinish }: GameRound) 
           )
         })}
       </div>
-      {!reviewing && phase === 'memorize' && (
-        <button className="games-cat-action" type="button" onClick={() => setPhase('pick')}>준비됐어요</button>
-      )}
-      {!reviewing && phase === 'pick' && (
-        <button className="games-cat-action" type="button" disabled={selected.length !== count}
+      {!reviewing && (
+        <button className="games-cat-action" type="button" disabled={phase !== 'pick' || selected.length !== count}
           onClick={() => {
             setPhase('result')
             onFinish(false)
-          }}>정답 확인</button>
+          }}>채점하기</button>
       )}
     </>
   )

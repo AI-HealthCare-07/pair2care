@@ -6,10 +6,13 @@ from app.models.gardens import Garden, GardenFruit
 
 
 class GardenRepository:
-    async def save(self, user_id: int, stage: int, pet: int | None, is_full: bool, using_db: BaseDBAsyncClient) -> None:
-        """is_full이면 다 자란 기록을 남김. 아니어도 전에 남긴 기록은 지우지 않음."""
-        values = {"stage": stage, "pet": pet} | ({"has_grown": True} if is_full else {})
-        await Garden.update_or_create(defaults=values, using_db=using_db, user_id=user_id)
+    async def get_or_new(self, user_id: int, using_db: BaseDBAsyncClient) -> Garden:
+        """없으면 저장하지 않은 새 정원. 저장할 때는 users 행을 잠근 뒤에 부름 (한 사람에 한 행)."""
+        garden = await Garden.filter(user_id=user_id).using_db(using_db).first()
+        return garden or Garden(user_id=user_id, water=0, stage=0)
+
+    async def save(self, garden: Garden, using_db: BaseDBAsyncClient) -> None:
+        await garden.save(using_db=using_db)
 
     async def list_by_users(self, user_ids: list[int]) -> dict[int, Garden]:
         return {garden.user_id: garden for garden in await Garden.filter(user_id__in=user_ids)}
