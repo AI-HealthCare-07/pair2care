@@ -14,21 +14,11 @@ async def upgrade(db: BaseDBAsyncClient) -> str:
     `user_id` BIGINT NOT NULL,
     UNIQUE KEY `uid_game_levels_user_id_c6882c` (`user_id`, `game`),
     CONSTRAINT `fk_game_lev_users_e1ee84a5` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) CHARACTER SET utf8mb4;
-        ALTER TABLE `risk_predictions` MODIFY COLUMN `input_snapshot` JSON NOT NULL;
-        ALTER TABLE `risk_predictions` MODIFY COLUMN `factors` JSON;
-        ALTER TABLE `recommendations` MODIFY COLUMN `sources` JSON;
-        ALTER TABLE `meals` MODIFY COLUMN `candidates` JSON;
-        ALTER TABLE `meals` MODIFY COLUMN `nutrients` JSON;"""
+) CHARACTER SET utf8mb4;"""
 
 
 async def downgrade(db: BaseDBAsyncClient) -> str:
     return """
-        ALTER TABLE `meals` MODIFY COLUMN `candidates` JSON;
-        ALTER TABLE `meals` MODIFY COLUMN `nutrients` JSON;
-        ALTER TABLE `recommendations` MODIFY COLUMN `sources` JSON;
-        ALTER TABLE `risk_predictions` MODIFY COLUMN `input_snapshot` JSON NOT NULL;
-        ALTER TABLE `risk_predictions` MODIFY COLUMN `factors` JSON;
         DROP TABLE IF EXISTS `game_levels`;"""
 
 
