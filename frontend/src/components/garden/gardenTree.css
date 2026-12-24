@@ -131,3 +131,39 @@
   24%,35%,63%,74% { background-position:50% 100%; }
   44%,91% { background-position:100% 100%; }
 }
+
+.garden-landscape .garden-plant { transition:left .45s ease; }
+.garden-landscape:has(.todak-pour) .garden-plant { left:35%; }
+.garden-landscape:has(.todak-pour) .garden-animal { visibility:hidden; animation-play-state:paused; }
+.todak-pour {
+  position:absolute; left:54%; bottom:30%; height:min(42cqw,60%); aspect-ratio:1;
+  pointer-events:none; animation:todak-arrive 3.4s both;
+}
+.todak-pour img { display:block; width:100%; filter:drop-shadow(0 4px 3px #30477827); }
+.todak-stream { position:absolute; left:5%; top:89%; width:1px; height:1px; }
+.todak-stream i {
+  position:absolute; width:6px; height:9px; background:#43bafa;
+  border-radius:70% 15% 70% 70%; box-shadow:inset 1px 1px 1px #fff,0 0 2px #1377ef;
+  animation:todak-drop .5s linear .68s 4 both;
+}
+.todak-stream i:nth-child(2) { --reach:-15cqw; animation-delay:.82s; }
+.todak-stream i:nth-child(3) { --reach:-10cqw; animation-delay:.96s; }
+@keyframes todak-arrive {
+  0%,100% { opacity:0; transform:translate(28%,14%); }
+  18%,87% { opacity:1; transform:translate(0,0); }
+  36%,70% { transform:translateY(-3px); }
+  53% { transform:translateY(1px); }
+}
+@keyframes todak-drop {
+  0% { opacity:0; transform:translate(0,0); }
+  12% { opacity:1; }
+  50% { transform:translate(calc(var(--reach,-19cqw) / 2),7px); }
+  87% { opacity:1; }
+  100% { opacity:0; transform:translate(var(--reach,-19cqw),32px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .garden-landscape .garden-plant { transition:none; }
+  .todak-pour,.todak-stream i { animation:none; }
+  .todak-stream i:nth-child(2) { transform:translate(-10px,8px); }
+  .todak-stream i:nth-child(3) { transform:translate(-18px,19px); }
+}
