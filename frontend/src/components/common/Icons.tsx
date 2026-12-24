@@ -1,5 +1,5 @@
 // frontend/src/components/common/Icons.tsx
-// 앱 아이콘 54종 (12/14, 피그마 "00 디자인 가이드, 아이콘" 페이지와 같은 모양. Shield는 12/17 백오피스 입구로 추가)
+// 앱 아이콘 (12/14, 피그마 "00 디자인 가이드, 아이콘" 페이지와 같은 모양. Shield는 12/17 백오피스 입구로 추가)
 // 24 격자, 선 1.75, 끝과 모서리 둥글게, 색은 currentColor라 글자색을 따라감. 글자 옆 장식이라 aria-hidden
 // 기존 NavIcons 5개, UiIcons 16개 이름은 그대로 두고 새 이름만 더함
 type Props = {size?:number; className?:string; accent?:string}
@@ -208,6 +208,10 @@ const paths = {
     "M5 15Q5 8 12 8T19 15Q19 22 12 22T5 15ZM9 8L6 3L11 5L12 2L14 5L18 3L15 8",
     "M8 13L14 19M11 11L16 16M8 16L13 11M10 19L16 13"
   ],
+  "Skip": [
+    "M4 6.5Q4 4.5 5.8 5.6L13 10.6Q14.8 12 13 13.4L5.8 18.4Q4 19.5 4 17.5Z",
+    "M19 5V19"
+  ],
   "Life": [
     "M12 21L4 13C-1 6 7 2 12 8C17 2 25 6 20 13Z"
   ],
@@ -291,5 +295,6 @@ export function CherryIcon(props: Props){return <CareIcon name="Cherry" {...prop
 export function KiwiIcon(props: Props){return <CareIcon name="Kiwi" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function PeachIcon(props: Props){return <CareIcon name="Peach" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function PineappleIcon(props: Props){return <CareIcon name="Pineapple" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
+export function SkipIcon(props: Props){return <CareIcon name="Skip" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function LifeIcon(props: Props){return <CareIcon name="Life" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}
 export function SparkIcon(props: Props){return <CareIcon name="Spark" {...props} className={['ui-icon',props.className].filter(Boolean).join(' ')} />}

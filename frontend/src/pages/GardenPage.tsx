@@ -70,7 +70,7 @@ function GardenWallet({ userId, defaultRegion }: { userId: number; defaultRegion
   return (
     <main className="garden-page">
       <div className="garden-intro">
-        <div><h1>우리 정원</h1><p>걷기 챌린지를 체크하면 물방울이 생겨요.<br />물방울로 나무를 키우고 미니게임도 할 수 있어요.</p></div>
+        <div><h1>우리 정원</h1><p>챌린지를 실천하면 물방울을 받아요.<br />물방울로 나무를 키우고 미니게임도 할 수 있어요.</p></div>
         <span className="garden-wallet" aria-live="polite"><DropIcon size={18} /> 내 물방울 <strong>{balance}개</strong></span>
       </div>
       <div className="garden-toolbar">

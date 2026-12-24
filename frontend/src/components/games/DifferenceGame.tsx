@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
-import type { GameRound } from './GameRound'
+import { maxPictureMisses, type GameRound } from './GameRound'
 import { drawLivingRoom, height, livingRoomName, roomDetails, width } from './livingRoomPicture'
 
 type PictureProps = {
@@ -9,10 +9,11 @@ type PictureProps = {
   changed: boolean
   found: number[]
   revealed: boolean
+  locked: boolean
   onPick: (index: number) => void
 }
 
-function Picture({ round, level, changed, found, revealed, onPick }: PictureProps) {
+function Picture({ round, level, changed, found, revealed, locked, onPick }: PictureProps) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const missSequence = useRef(0)
   const [miss, setMiss] = useState<{ x: number; y: number; id: number } | null>(null)
@@ -33,7 +34,7 @@ function Picture({ round, level, changed, found, revealed, onPick }: PictureProp
   }, [miss])
 
   function pickAt(event: MouseEvent<HTMLCanvasElement>) {
-    if (revealed || found.length === details.length) return
+    if (revealed || locked || found.length === details.length) return
     const bounds = event.currentTarget.getBoundingClientRect()
     const x = (event.clientX - bounds.left) * width / bounds.width
     const y = (event.clientY - bounds.top) * height / bounds.height
@@ -85,12 +86,16 @@ export default function DifferenceGame({ round, level, revealed, onFinish }: Gam
   const [found, setFound] = useState<number[]>([])
   const [message, setMessage] = useState('')
   const [zoomed, setZoomed] = useState(false)
+  const [misses, setMisses] = useState(0)
+  const failed = misses >= maxPictureMisses
   const differences = roomDetails(round).length
 
   function pick(index: number) {
-    if (revealed || found.includes(index) || found.length === differences) return
+    if (revealed || failed || found.includes(index) || found.length === differences) return
     if (index === -1) {
-      setMessage('이 부분은 같아요. 다른 곳을 찾아보세요.')
+      setMisses(misses + 1)
+      setMessage('이 부분은 같아요.')
+      if (misses + 1 === maxPictureMisses) onFinish(false)
       return
     }
     const next = [...found, index]
@@ -106,14 +111,14 @@ export default function DifferenceGame({ round, level, revealed, onFinish }: Gam
         <button type="button" aria-pressed={zoomed} aria-controls="games-scene-viewport"
           onClick={() => setZoomed(!zoomed)}>{zoomed ? '원래 크기' : '그림 확대'}</button>
       </div>
-      <p role="status">찾은 곳 {found.length}/{differences}{message && `, ${message}`}</p>
+      <p role="status">찾은 곳 {found.length}/{differences}, 잘못 누름 {misses}/{maxPictureMisses}{message && `, ${message}`}</p>
       {zoomed && <p className="games-zoom-note">좌우로 밀어서 그림을 살펴보세요.</p>}
       <div id="games-scene-viewport" className="games-scene-viewport" data-zoomed={zoomed}
         role={zoomed ? 'region' : undefined} aria-label={zoomed ? '확대한 비교 그림' : undefined}
         tabIndex={zoomed ? 0 : undefined}>
         <div className="games-scenes">
-          <Picture round={round} level={level} changed={false} found={found} revealed={revealed} onPick={pick} />
-          <Picture round={round} level={level} changed found={found} revealed={revealed} onPick={pick} />
+          <Picture round={round} level={level} changed={false} found={found} revealed={revealed} locked={failed} onPick={pick} />
+          <Picture round={round} level={level} changed found={found} revealed={revealed} locked={failed} onPick={pick} />
         </div>
       </div>
     </>
