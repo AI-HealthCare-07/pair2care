@@ -14,6 +14,7 @@ from app.models.challenge_checks import ChallengeCheck, RewardMode
 from app.models.challenge_participants import ChallengeParticipant, ParticipantStatus
 from app.models.challenge_templates import ChallengeTemplate
 from app.models.challenges import Challenge
+from app.models.drop_transactions import DropTransaction
 from app.models.foods import Food
 from app.models.health_logs import HealthLog, HealthLogType
 from app.models.meals import Meal, MealStatus
@@ -22,10 +23,12 @@ from app.models.risk_predictions import Disease, PredictionMethod, RiskPredictio
 from app.models.users import User
 from app.services.challenges import ChallengeService
 from app.services.dashboard_rules import monday_of
+from app.services.drop_reward_rules import SIGNUP_BONUS
 from app.services.health_log_rules import KST
 from app.services.prediction.service import explain_of
 from scripts.seed_demo import (
     BUDDY_EMAIL,
+    DEMO_DROPS,
     DEMO_EMAIL,
     DEMO_MEAL_FOODS,
     MEAL_MODEL_VERSION,
@@ -122,6 +125,13 @@ class TestSeedDemo(TestCase):
         assert checks and all(check.reward_mode is not None for check in checks)
         assert {c.reward_mode for c in checks if c.challenge_id == together.id} == {RewardMode.PAIR}  # type: ignore[attr-defined]
         assert {c.reward_mode for c in checks if c.challenge_id != together.id} == {RewardMode.SOLO}  # type: ignore[attr-defined]
+
+    async def test_seed_gives_both_demo_accounts_plenty_of_drops(self) -> None:
+        for _ in range(2):  # 다시 돌려도 쌓이지 않음
+            await seed(NOW, "Demo1234!")
+        for email in (DEMO_EMAIL, BUDDY_EMAIL):
+            rows = await DropTransaction.filter(user__email=email)
+            assert sum(row.amount for row in rows) == SIGNUP_BONUS + DEMO_DROPS
 
     async def test_meals_need_foods_and_stay_in_the_past(self) -> None:
         # 음식(foods)은 seed_foods로 따로 넣음. 없으면 식단만 건너뜀 (시드 전체는 그대로)
