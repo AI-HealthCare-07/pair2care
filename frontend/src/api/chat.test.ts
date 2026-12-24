@@ -74,7 +74,21 @@ describe('askQuestion, waitAnswer (13-1, 13-2, #375)', () => {
 
   it('위기 표현 200은 기다리지 않고 바로 답', async () => {
     vi.mocked(apiFetch).mockResolvedValueOnce(json(200, { task_id: null, status: 'COMPLETED', answer: '109 안내', hold_reason: 'crisis', tools: [] }))
-    expect(await askQuestion('죽고 싶어', [])).toEqual({ answer: '109 안내', holdReason: 'crisis', tools: [], logType: null, historyAnswer: null })
+    expect(await askQuestion('죽고 싶어', [])).toMatchObject({ answer: '109 안내', holdReason: 'crisis', tools: [], logType: null, historyAnswer: null })
+  })
+
+  it('109, 119 안내는 기기 시계가 아니라 서버 시각을 들고 있음 (다시 확인하기로 받아도, #639 CodeRabbit)', async () => {
+    const serverTime = 'Tue, 22 Dec 2026 00:05:00 GMT'
+    const notice = (hold: string) =>
+      new Response(JSON.stringify({ task_id: null, status: 'COMPLETED', answer: '안내', hold_reason: hold }), { status: 200, headers: { Date: serverTime } })
+    for (const deviceTime of ['2026-12-21T23:05:00Z', '2026-12-22T01:05:00Z']) {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(deviceTime)) // 한 시간 느린 기기, 빠른 기기
+      vi.mocked(apiFetch).mockResolvedValueOnce(notice('crisis'))
+      expect((await askQuestion('죽고 싶어', [])).noticeAt).toBe(Date.parse(serverTime))
+      vi.mocked(apiFetch).mockResolvedValueOnce(notice('emergency'))
+      expect((await waitAnswer('t1')).noticeAt).toBe(Date.parse(serverTime))
+      now.mockRestore()
+    }
   })
 
   it('13-2 log_type을 logType으로 받음 (기록하러 가기를 그 기록 화면으로)', async () => {

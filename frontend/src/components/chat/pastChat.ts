@@ -21,11 +21,11 @@ export function withDayLabels(turns: PastTurn[], today: string): (PastTurn & { l
 /** 서버 HISTORY_SERVER_ANSWER(pipeline.py)와 같은 글 : 답 내용 대신 넣어 질문만 문맥으로 남김 (#498) */
 export const PAST_ANSWER = '(앱이 저장된 값으로 바로 보여 준 답이라 내용은 넣지 않았어요)'
 
-/** 마지막 109, 119 안내를 받은 때. 다시 들어와도 그 앞 대화에는 안 이어지게 함 (#639 현영 리뷰, CodeRabbit).
+/** 마지막 109, 119 안내를 받은 서버 시각. 다시 들어와도 그 앞 대화에는 안 이어지게 함 (#639 현영 리뷰, CodeRabbit).
  *  위기 안내를 받은 흔적이 기기에 남지 않게 브라우저에 저장하지 않고 메모리에만 둠 */
 // shortcut: 새로고침하거나 앱을 다시 켜면 잊음, 그래도 막아야 하면 서버가 안내 시각을 내려 주기
 let lastNoticeAt = 0
-export function rememberNotice(at: number = Date.now()): void {
+export function rememberNotice(at: number): void {
   lastNoticeAt = at
 }
 
