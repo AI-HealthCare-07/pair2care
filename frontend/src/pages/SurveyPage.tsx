@@ -20,7 +20,7 @@ import NumberAnswer from '../components/survey/NumberAnswer'
 import SurveyEditList from '../components/survey/SurveyEditList'
 import OptionList from '../components/survey/OptionList'
 import SurveyProgress from '../components/survey/SurveyProgress'
-import { hasChanges } from '../survey/editList'
+import { hasChanges, nextOpenField } from '../survey/editList'
 import { loadSurvey, type LoadedSurvey } from '../survey/loadSurvey'
 import { AUTO_ADVANCE_DELAY_MS, autoAdvanceTarget } from '../survey/autoAdvance'
 import { firstQuestion, nextQuestion, previousQuestion, progressPercent } from '../survey/navigation'
@@ -213,7 +213,7 @@ function SurveyFlow({ gender, kind, initialDef, initialAnswers, intro }: SurveyF
   function pickInList(field: string, value: AnswerValue) {
     window.clearTimeout(advanceTimer.current)
     const picked = pruneHiddenAnswers(def, { ...answers, [field]: value }, gender)
-    const target = validateAnswers(def, picked, gender)[0]?.field ?? ''
+    const target = nextOpenField(def, initialAnswers, picked, gender)
     advanceTimer.current = window.setTimeout(() => {
       setCurrentField((current) => (current === field ? target : current))
     }, AUTO_ADVANCE_DELAY_MS)

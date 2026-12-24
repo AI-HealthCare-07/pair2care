@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SURVEY_DEFINITION_ONBOARDING as def } from './definition'
-import { editGroups, hasChanges } from './editList'
+import { editGroups, hasChanges, nextOpenField } from './editList'
 import { validateAnswers } from './payload'
 import type { Question, SurveyAnswers } from './types'
 import { pruneHiddenAnswers } from './visibleQuestions'
@@ -27,6 +27,16 @@ describe('editGroups (한 화면에서 고치기)', () => {
     const groups = editGroups({ ...def, questions: [...def.questions, added] }, answers, 'MALE')
     expect(groups.at(-1)).toEqual({ title: '그 밖의 질문', rows: [{ question: added, name: '새 질문인가요?' }] })
   })
+})
+
+it('nextOpenField : 고치면서 생긴 줄을 차례로 열고, 처음부터 비어 있던 줄은 열지 않음', () => {
+  const next = (before: SurveyAnswers, change: SurveyAnswers) =>
+    nextOpenField(def, before, pruneHiddenAnswers(def, { ...before, ...change }, 'MALE'), 'MALE')
+  const old = { ...answers, father_diabetes_history: undefined }   // 설문 버전이 바뀌어 비어 있는 문항
+  expect(next(old, { alcohol_ever: 2 })).toBe('alcohol_frequency')
+  expect(next(old, { alcohol_ever: 2, alcohol_frequency: 4 })).toBe('alcohol_amount')
+  expect(next(old, { is_diabetes_diagnosed: true })).not.toBe('father_diabetes_history')
+  expect(next(answers, { mother_diabetes_history: 1 })).toBe('')
 })
 
 it('hasChanges : 비워 둔 답은 그대로로 보고, 바꾸면 true', () => {
