@@ -12,7 +12,6 @@ import { termsPath } from '../auth/termsRoute'
 import { TERMS_TEXT } from '../auth/termsText'
 import { useAuth } from '../auth/useAuth'
 import { useLogout } from '../auth/useLogout'
-import { ShieldIcon } from '../components/common/Icons'
 import AccountDeletionRequest from '../components/common/AccountDeletionRequest'
 import Button from '../components/common/Button'
 import HomeScreenGuide from '../components/common/HomeScreenGuide'
@@ -22,7 +21,7 @@ import { needsHomeScreenHere, needsSafariFirst } from '../notifications/homeScre
 import { disablePush, enablePush, isPushSupported, pushState } from '../notifications/push'
 import ReminderSetting from '../notifications/ReminderSetting'
 import { canInstall, promptInstall, subscribeInstall } from '../notifications/install'
-import { profileAnswers, profileSummary } from '../survey/profileSummary'
+import { breakSmoking, profileAnswers, profileSummary } from '../survey/profileSummary'
 import '../components/home/home.css'
 
 type PushNotice = 'guide' | 'unsupported' | 'denied' | 'enabled' | 'disabled' | 'error'
@@ -158,12 +157,6 @@ export default function MyPage() {
       <h1 id="my-title" className="ui-visually-hidden">
         마이
       </h1>
-      {me?.admin_role && (
-        // 관리자만 보임 (api.md 2-5 admin_role). 막는 건 서버(14장 403)라 입구만 숨김
-        <Link className="my-header__admin" to="/admin" aria-label="백오피스" title="백오피스">
-          <ShieldIcon size={30} />
-        </Link>
-      )}
       <section className="home-card" aria-labelledby="my-profile-title">
         <div className="my-profile__head">
           <h2 id="my-profile-title" className="home-section-title">
@@ -204,7 +197,7 @@ export default function MyPage() {
               </div>
               <div>
                 <dt>흡연</dt>
-                <dd>{summary.smoking}</dd>
+                <dd>{breakSmoking(summary.smoking)}</dd>
               </div>
               <div>
                 <dt>음주</dt>
@@ -242,7 +235,7 @@ export default function MyPage() {
                       {group.rows.map((row) => (
                         <div key={row.name}>
                           <dt>{row.name}</dt>
-                          <dd>{row.value}</dd>
+                          <dd>{breakSmoking(row.value)}</dd>
                         </div>
                       ))}
                     </dl>

@@ -34,6 +34,11 @@ function text(profile: HealthProfile, field: string): string {
   return q ? answerText(q, profile[field]) : '응답 없음'
 }
 
+/** 마이에서 긴 흡연 답이 "지금은 / 안 피움"으로 나뉘지 않게 읽기 좋은 곳에서 줄을 바꿈 (12/24 지연, 화면은 white-space: pre-line) */
+export function breakSmoking(text: string): string {
+  return text.replace('피웠으나 지금은', '피웠으나\n지금은').replace(', 궐련형', ',\n궐련형')
+}
+
 /** 흡연 한 줄 : 일반담배 답. 궐련형 전자담배를 지금 쓰면 같이 (v3부터 둘 다 흡연으로 계산, 12/16) */
 function smokingText(profile: HealthProfile): string {
   const cigarette = text(profile, 'smoking_current')

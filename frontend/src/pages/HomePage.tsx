@@ -24,6 +24,7 @@ import MedicalNotice from '../components/common/MedicalNotice'
 import { EMPTY_CHALLENGE_ACTION, homeDateLabel, homeHeadline, type TodayProgress } from '../home/homeView'
 import { useReceivedInvites } from '../pair/useReceivedInvites'
 import '../components/home/home.css'
+import { ShieldIcon } from '../components/common/Icons'
 import { CameraIcon, GameIcon } from '../components/common/UiIcons'
 
 export default function HomePage() {
@@ -38,7 +39,13 @@ export default function HomePage() {
 
   return (
     <section className="home-page" aria-labelledby="home-title">
-      <header>
+      <header className="home-header">
+        {state.status === 'authed' && state.me.admin_role && (
+          // 관리자만 보임 (api.md 2-5 admin_role). 막는 건 서버(14장 403)라 입구만 숨김
+          <Link className="home-header__admin" to="/admin" aria-label="백오피스" title="백오피스">
+            <ShieldIcon size={26} />
+          </Link>
+        )}
         <p className="home-header__date">{nickname ? `${nickname}님, ${date}` : date}</p>
         <h1 id="home-title" className="home-header__title">
           {homeHeadline(progress)}

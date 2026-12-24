@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { HealthProfile } from '../api/healthProfiles'
-import { profileAnswers, profileSummary } from './profileSummary'
+import { breakSmoking, profileAnswers, profileSummary } from './profileSummary'
 
 const base: HealthProfile = {
   id: 1,
@@ -48,6 +48,12 @@ describe('profileSummary (마이 내 건강 정보)', () => {
     expect(profileSummary({ ...base, smoking_current: 3, heated_tobacco: 2 }).smoking).toBe('일반담배 과거엔 피웠으나 지금은 안 피움, 궐련형 전자담배 가끔')
     expect(profileSummary({ ...base, heated_tobacco: 3 }).smoking).toBe('매일')
     expect(profileSummary({ ...base, heated_tobacco: 8 }).smoking).toBe('매일')
+  })
+
+  it('긴 흡연 답은 "피웠으나" 뒤와 궐련형 앞에서 줄을 바꾸고, 짧은 답은 그대로', () => {
+    const past = profileSummary({ ...base, smoking_current: 3, heated_tobacco: 2 }).smoking
+    expect(breakSmoking(past)).toBe('일반담배 과거엔 피웠으나\n지금은 안 피움,\n궐련형 전자담배 가끔')
+    expect(breakSmoking('매일')).toBe('매일')
   })
 })
 
