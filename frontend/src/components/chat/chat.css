@@ -10,18 +10,24 @@
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: var(--color-primary);
-  color: #fff;
-  box-shadow: 0 8px 20px -6px rgba(20, 26, 64, 0.45);
+  background: var(--color-surface);
+  box-shadow: 0 0 0 1px var(--color-line), 0 8px 20px -6px rgba(20, 26, 64, 0.45); /* 흰 카드 위에서도 버튼 가장자리가 보이게 */
   transition: transform 0.2s ease;
 }
+.chat-fab img { margin-top: -6px; } /* 잎이 동그라미 위로 살짝 나옴 */
 .chat-fab:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 3px; }
 
 .chat-page { max-width: var(--app-width); margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; background: var(--color-bg); }
 .chat-page__body { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
-.chat-intro { margin: 0; color: var(--color-muted); line-height: 1.6; word-break: keep-all; }
+.chat-welcome { display: grid; justify-items: center; gap: 8px; margin-top: 8px; color: var(--color-primary); font-size: 20px; }
+.chat-intro { margin: 0; text-align: center; color: var(--color-muted); line-height: 1.6; word-break: keep-all; }
 .chat-examples { display: flex; flex-wrap: wrap; gap: 8px; }
 .chat-bubble { max-width: 80%; margin: 0; padding: 10px 14px; border-radius: 16px; line-height: 1.55; white-space: pre-line; word-break: keep-all; }
+/* 토닥 얼굴(34px) + 말풍선. 답 아래 버튼도 말풍선 왼쪽 줄에 맞춤 */
+.chat-reply { display: flex; align-items: flex-start; gap: 8px; }
+.chat-reply img { flex: none; }
+.chat-reply .chat-bubble { min-width: 0; overflow-wrap: anywhere; }
+.chat-next, .ui-btn.chat-recheck { margin-left: 42px; }
 .chat-bubble--me { align-self: flex-end; background: var(--color-primary); color: #fff; border-bottom-right-radius: 4px; }
 .chat-bubble--bot { align-self: flex-start; background: var(--color-surface); border: 1px solid var(--color-line); border-bottom-left-radius: 4px; }
 .chat-form { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--color-surface); border-top: 1px solid var(--color-line); }
