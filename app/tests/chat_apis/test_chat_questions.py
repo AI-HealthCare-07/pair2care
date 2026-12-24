@@ -111,6 +111,7 @@ class TestChatQuestions(TruncationTestCase):
             ("타이레놀 한 통 다 먹었어", {"message": OVERDOSE_MESSAGE}, "emergency"),
             ("죽고 싶어서 약을 한 통 먹었어", {"message": OVERDOSE_MESSAGE}, "emergency"),  # 109보다 119가 먼저
             ("혈압이 190/120이야", {"message": NUMBER_NOTICES["blood_pressure"]}, "emergency"),
+            ("혈당 45인데 식은땀이 나", {"message": NUMBER_NOTICES["glucose_low"]}, "emergency"),
         ):
             response = await self.client.post(QUESTIONS, json={"question": question})
             assert response.status_code == 200

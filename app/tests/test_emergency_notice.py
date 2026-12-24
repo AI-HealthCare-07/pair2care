@@ -3,8 +3,10 @@
 import pytest
 
 from app.services.emergency_notice import (
+    EMERGENCY_NOTICE,
     NUMBER_NOTICES,
     OVERDOSE_MESSAGE,
+    emergency_message,
     has_emergency_expression,
     has_overdose_expression,
     number_notice,
@@ -75,6 +77,14 @@ from app.services.emergency_notice import (
         "숨이 턱턱 막히게 돼",
         "기절할 정도로 배가 아픈데",
         "머리가 터질 것 같이 아픈데 어떡해",
+        # 의식이 흐리거나 삼키기 어려운 상태 (#654 지연 리뷰)
+        "의식이 없어",
+        "깨워도 안 일어나",
+        "경련을 해",
+        "발작이 왔어",
+        "물을 못 삼켜",
+        "아버지가 대답을 못 해",
+        "정신이 혼미해",
     ],
 )
 def test_emergency_symptoms_are_found(text: str) -> None:
@@ -119,6 +129,11 @@ def test_emergency_symptoms_are_found(text: str) -> None:
         "숨이 턱턱 막히는 날씨",
         "팔다리에 힘이 생기는 운동 알려줘",
         "턱걸이하고 팔이 아파",
+        # 평소에 쓰는 말 (#654 지연 리뷰)
+        "요즘 정신이 없어서 기록을 못 했어",
+        "눈 밑 경련이 자꾸 나",
+        "알약을 못 삼켜",
+        "왜 대답을 못 해?",
     ],
 )
 def test_everyday_questions_are_not_flagged(text: str) -> None:
@@ -176,6 +191,61 @@ def test_danger_numbers_get_record_card_text(text: str, kind: str) -> None:
 )
 def test_usual_numbers_get_no_notice(text: str) -> None:
     assert number_notice(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("혈당 45인데 식은땀이 나", "glucose_low"),
+        ("식은땀이 나는데 혈당이 45야", "glucose_low"),
+        ("혈당 50인데 손이 떨리고 어지러워", "glucose_low"),
+        ("혈당 60 나왔는데 저혈당인가?", "glucose_low"),
+        ("혈당 320인데 어지러워", "glucose_high"),
+        ("혈압 190/120인데 어지러워", "blood_pressure"),
+        ("요즘 정신이 없어서 못 쟀는데 혈압 190/120이야", "blood_pressure"),  # "정신이 없어"는 혈당 숫자일 때만 119
+    ],
+)
+def test_danger_number_with_low_glucose_symptom_gets_number_notice(text: str, kind: str) -> None:
+    # 이미 잰 숫자를 썼는데 "혈당을 먼저 재 보세요"라고 답하지 않게
+    assert emergency_message(text) == NUMBER_NOTICES[kind]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "식은땀이 나",  # 숫자가 없으면 그대로
+        "혈당 100인데 어지러워",  # 기준을 넘지 않은 숫자
+        # 다른 증상이 하나라도 있으면 119 안내가 먼저 (마실 것을 권하지 않게)
+        "혈당 45인데 의식을 잃었어",
+        "혈당 45인데 식은땀이 나고 쓰러질 것 같아",
+        "혈당 45인데 어지럽고 말이 어눌해",
+        "혈압 190/120인데 가슴이 아파",
+        # 의식이 흐리거나 삼키기 어려우면 주스를 권하지 않게 (#654 지연 리뷰)
+        "혈당 45인데 식은땀 나고 의식이 없어",
+        "혈당 45인데 식은땀 흘리고 깨워도 안 일어나",
+        "혈당 45인데 손 떨리고 경련을 해",
+        "혈당 45인데 식은땀 나고 못 삼켜",
+        "혈당 45인데 어지럽고 대답을 못해",
+        "혈당 45인데 의식이 없어",
+        "혈당 45인데 발작을 해",
+        "혈당 45인데 정신이 혼미해",
+        # 평소에도 쓰는 말은 위험한 혈당 숫자와 같이 쓸 때만
+        "혈당 45인데 정신이 없어",
+        "혈당 45인데 정신이 하나도 없고 식은땀이 나",
+        "혈당 45인데 몽롱해",
+        "혈당 45인데 약을 못 삼켜",
+        "혈당 45인데 정신을 못 차려",
+        "혈당 45인데 반응이 없어",
+        "혈당 45인데 삼키질 못해",
+        "혈당 45인데 깨어나질 않아",
+    ],
+)
+def test_other_cases_with_symptom_get_119_notice(text: str) -> None:
+    assert emergency_message(text) == EMERGENCY_NOTICE["message"]
+
+
+def test_no_symptom_and_usual_number_get_no_message() -> None:
+    assert emergency_message("혈당이 120이야") is None
 
 
 def test_number_notices_start_with_119_part() -> None:

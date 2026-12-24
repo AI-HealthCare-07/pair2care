@@ -18,6 +18,11 @@ _NOT_FIGURATIVE: Final = (
     r"(?!(?!.*(?:아파|아프|아픈|아픔|아팠|통증)).{0,5}(?:만큼|정도|것같이|듯이|듯한|날씨|더위|더워|게(?!됐|되|돼)))"
 )
 
+# 응급 안내가 "혈당을 먼저 재 보세요"라고 답하는 증상. 잰 숫자를 같이 썼는지에 따라 안내가 달라져서 따로 둠 (emergency_message)
+_LOW_GLUCOSE_SYMPTOMS: Final = re.compile(
+    r"식은땀|손[이도]?(?:자꾸|너무|덜덜)?떨[려리림]|어지러|어지럽"
+    r"|저혈당(?:이)?(?:인가|인지|인것같|온것같|왔)"
+)
 # 띄어쓰기를 지운 글에서 찾음. "숨이 차게 운동", "저혈당 기준이 뭐야?" 같은 운동, 정보 질문은 걸리지 않게 좁힘
 _SYMPTOMS: Final = re.compile(
     r"가슴(?!살).{0,4}(?:아프|아파|아픈|통증|답답|조이|조여|쥐어짜|뻐근|찌릿)|가슴이?두근.{0,4}답답|흉통"
@@ -27,8 +32,8 @@ _SYMPTOMS: Final = re.compile(
     r"|(?:한|왼|오른)쪽.{0,6}(?:마비|힘이빠|힘이안|저려|저리)|(?:팔|다리|얼굴).{0,3}마비"
     r"|(?:말|발음)이?.{0,3}어눌|발음이?.{0,3}꼬[여이]"
     r"|앞이(?:잘)?안보|머리가.{0,3}깨질"
-    r"|식은땀|손[이도]?(?:자꾸|너무|덜덜)?떨[려리림]|어지러|어지럽"
-    r"|저혈당(?:이)?(?:인가|인지|인것같|온것같|왔)|쓰러질것같|의식이흐"
+    r"|쓰러질것같|의식이흐"
+    r"|" + _LOW_GLUCOSE_SYMPTOMS.pattern
 )
 # 12/22 v1.5.28 운영 QA에서 범위 밖 안내로 간 표현 (현영). 비유로도 쓰는 말은 _NOT_FIGURATIVE를 붙임
 _MORE_SYMPTOMS: Final = re.compile(
@@ -53,8 +58,20 @@ _MORE_SYMPTOMS: Final = re.compile(
             r"눈앞이.{0,2}(?:캄캄|깜깜|하얘)",
             r"(?:기절|실신)" + _NOT_FIGURATIVE,
             r"쓰러졌|쓰러질뻔|(?:의식|정신)을?잃",
+            # 의식이 흐리거나 삼키기 어려운 상태 (#654 지연 리뷰). 눈 밑 떨림, 알약 이야기, 챗봇에게 하는 말은 뺌
+            r"의식[이도은]?(?:거의|전혀)?(?:없|희미)|혼미",
+            r"깨워도.{0,6}(?:안|못|일어나지|반응)",
+            r"(?<!눈밑)(?<!눈꺼풀)(?<!근육)경련(?!에좋|예방)|발작(?!버튼)",
+            r"(?<!약)(?<!약을)(?<!약은)(?<!약이)(?:못삼[켜키]|삼키(?:지못|기[가도]?(?:너무)?(?:힘|어려))|삼킬수[가도]?없)",
+            r"(?<!왜)(?<!넌)(?<!너는)(?<!챗봇이)(?<!챗봇은)(?<!질문에)대답[을도]?(?:잘|제대로|전혀)?(?:못|하지못)",
         ]
     )
+)
+# 평소에도 쓰는 말이라 위험한 혈당 숫자와 같이 쓸 때만 119로 보냄 ("요즘 정신이 없어서 기록을 못 했어", #654 지연 리뷰)
+_WITH_GLUCOSE_NUMBER: Final = re.compile(
+    r"정신이?(?:너무|하나도|좀)?(?:없|흐|오락가락)|몽롱|횡설수설|축늘어|(?:안|못)(?:일어나|깨)"
+    r"|정신을?(?:잘)?못차|반응[이도을]?(?:전혀|거의)?(?:없|안|못)|(?:깨어나|일어나)(?:지|질)(?:를)?(?:못|않|안)"
+    r"|경련|(?:못|안)삼[켜키]|삼키(?:지|질|기)|대답[을도]?.{0,3}(?:못|안|없)|말[을도](?:잘)?못"
 )
 
 EMERGENCY_NOTICE: Final = {
@@ -180,3 +197,19 @@ def number_notice(text: str) -> str | None:
         if int(value) >= GLUCOSE_HIGH:
             return NUMBER_NOTICES["glucose_high"]
     return None
+
+
+def emergency_message(text: str) -> str | None:
+    """질문에 바로 낼 응급 안내 문구. 없으면 None (큐로 감).
+
+    "혈당 45인데 식은땀이 나"처럼 잰 숫자를 같이 쓰면 "혈당을 먼저 재 보세요" 대신 숫자 안내를 냄.
+    가슴 통증, 의식 저하 같은 다른 증상이 하나라도 있으면 숫자가 있어도 119 안내가 먼저 (마실 것을 권하지 않게).
+    """
+    number_message = number_notice(text)
+    if number_message is not None:
+        other_symptoms = _LOW_GLUCOSE_SYMPTOMS.sub("/", "".join(text.split()))
+        is_glucose = number_message != NUMBER_NOTICES["blood_pressure"]
+        if has_emergency_expression(other_symptoms) or (is_glucose and _WITH_GLUCOSE_NUMBER.search(other_symptoms)):
+            return EMERGENCY_NOTICE["message"]
+        return number_message
+    return EMERGENCY_NOTICE["message"] if has_emergency_expression(text) else None

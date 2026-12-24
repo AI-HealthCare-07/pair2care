@@ -37,7 +37,7 @@ class ChallengeRepository:
         if not challenge_ids:
             return []
 
-        query = Challenge.filter(id__in=challenge_ids)
+        query = Challenge.filter(id__in=challenge_ids).select_related("challenge_template")
 
         if status is not None:
             query = query.filter(status=status)
@@ -59,7 +59,7 @@ class ChallengeRepository:
         if membership is None:
             return None
 
-        challenge = await Challenge.get_or_none(id=challenge_id)
+        challenge = await self.get_challenge(challenge_id)
         if challenge is None:
             return None
 
@@ -219,7 +219,7 @@ class ChallengeRepository:
         return [(cid, day) for cid, day in rows]
 
     async def get_challenge(self, challenge_id: int) -> Challenge | None:
-        return await Challenge.get_or_none(id=challenge_id)
+        return await Challenge.filter(id=challenge_id).select_related("challenge_template").first()
 
     async def lock_challenge(self, challenge_id: int, using_db: BaseDBAsyncClient) -> Challenge | None:
         """챌린지 행 잠금 (SELECT … FOR UPDATE). 종료(8-8)·체크(8-10) 같은 챌린지 쓰기의 첫 문장 → 서로 한 줄로 섬.
@@ -392,20 +392,34 @@ class ChallengeRepository:
         )
 
     async def continue_solo(
-        self, challenge_id: int, owner_id: int, updated_at: datetime, using_db: BaseDBAsyncClient
+        self, challenge_id: int, owner_id: int, title: str, updated_at: datetime, using_db: BaseDBAsyncClient
     ) -> None:
-        """8-8 continue-solo : pair_id를 비워 혼자 챌린지로, 고른 사람이 호스트 (12/15 결정 ④). 참여·체크는 그대로."""
+        """8-8 continue-solo : pair_id를 비워 혼자 챌린지로, 고른 사람이 호스트 (12/15 결정 ④). 참여·체크는 그대로.
+
+        title은 고른 사람에게 보이던 제목 (호스트가 바뀌어도 앞 호스트가 쓴 물의 양이 드러나지 않게)
+        """
         await (
             Challenge.filter(id=challenge_id)
             .using_db(using_db)
-            .update(pair_id=None, created_by_id=owner_id, updated_at=updated_at)
+            .update(pair_id=None, created_by_id=owner_id, title=title, updated_at=updated_at)
         )
 
+    async def load_template(self, challenge: Challenge, using_db: BaseDBAsyncClient) -> None:
+        """잠근 챌린지에 템플릿을 채움. 호스트를 바꾸기 전에 title_for로 새 호스트에게 보이던 제목을 구할 때 씀."""
+        await challenge.fetch_related("challenge_template", using_db=using_db)
+
     async def transfer_owner(
-        self, challenge_id: int, owner_id: int, updated_at: datetime, using_db: BaseDBAsyncClient
+        self, challenge_id: int, owner_id: int, title: str, updated_at: datetime, using_db: BaseDBAsyncClient
     ) -> None:
-        """8-8 1:N 호스트 넘기기 : created_by(현재 호스트)만 바꿈. 챌린지 행을 잠근 트랜잭션에서 부름."""
-        await Challenge.filter(id=challenge_id).using_db(using_db).update(created_by_id=owner_id, updated_at=updated_at)
+        """8-8 1:N 호스트 넘기기 : created_by(현재 호스트)와 제목만 바꿈. 챌린지 행을 잠근 트랜잭션에서 부름.
+
+        title은 새 호스트에게 보이던 제목 (continue_solo와 같은 이유)
+        """
+        await (
+            Challenge.filter(id=challenge_id)
+            .using_db(using_db)
+            .update(created_by_id=owner_id, title=title, updated_at=updated_at)
+        )
 
     async def lock_running_shared_group_challenges(
         self, user_id: int, other_user_id: int, today: date, using_db: BaseDBAsyncClient
@@ -491,6 +505,7 @@ class ChallengeRepository:
         return await (
             Challenge.filter(pair_id__in=pair_ids, status=ChallengeStatus.ACTIVE)
             .filter(Q(ends_on__isnull=True) | Q(ends_on__gte=today))
+            .select_related("challenge_template")  # 제목에 물의 양을 뺄지 볼 때 씀 (title_for)
             .order_by("-created_at", "-id")
         )
 

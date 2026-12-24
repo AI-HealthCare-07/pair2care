@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import WaterCupsField from '../components/challenge/WaterCupsField'
 import { WaterGoalNoteView } from '../components/challenge/WaterGoalNote'
-import { defaultTitle, formSummary, isWaitingForCups, toCreateRequest, type ChallengeForm } from './challengeForm'
+import { defaultTitle, formSummary, isWaitingForCups, templateLabel, toCreateRequest, type ChallengeForm } from './challengeForm'
 import { clampCups, recommendedCups } from './waterGoal'
 
 describe('몸무게에 맞는 잔 수', () => {
@@ -80,8 +80,8 @@ describe('몸무게를 불러오기 전 저장 막기', () => {
 })
 
 describe('만들기 화면의 잔 수 칸', () => {
-  const field = (title: string, isPair = false) =>
-    renderToStaticMarkup(<WaterCupsField isPair={isPair} title={title} cups={3} recommended={9} onChange={() => undefined} />)
+  const field = (title: string, isPair = false, recommended: number | null | undefined = 9, cups = 3) =>
+    renderToStaticMarkup(<WaterCupsField isPair={isPair} title={title} cups={cups} recommended={recommended} onChange={() => undefined} />)
 
   it('이름을 비우면 잔 수를 고를 수 있음', () => {
     expect(field('')).toContain('하루 3잔')
@@ -91,12 +91,37 @@ describe('만들기 화면의 잔 수 칸', () => {
   it('이름을 직접 쓰면 저장되지 않는 잔 수 고르기를 숨기고 알려 줌', () => {
     expect(field('아침 물')).not.toContain('한 잔 늘리기')
     expect(field('아침 물')).toContain('따로 저장되지 않아요')
-    expect(field('아침 물 3잔')).toContain('이름에 쓴 잔 수를 목표로')
+    for (const title of ['아침 물 3잔', '물 2L 마시기', '물 1,500ml']) expect(field(title)).toContain('이름에 쓴 양을 목표로')
   })
 
   it('짝꿍과 함께면 숨기고, 심장과 콩팥 안내는 늘 보임', () => {
     expect(field('', true)).not.toContain('한 잔 늘리기')
     for (const html of [field(''), field('아침 물'), field('', true)]) expect(html).toContain('심부전이나 콩팥병')
+  })
+
+  it('짝꿍과 함께여도 내 잔 수를 바로 보여 줌, 몸무게가 없으면 6잔', () => {
+    expect(field('', true)).toContain('나는 하루 9잔쯤')
+    expect(field('아침 물', true)).toContain('나는 하루 9잔쯤')
+    expect(field('', true, null)).toContain('나는 하루 6잔부터')
+  })
+
+  it('짝꿍과 함께하며 이름에 물의 양을 쓰면 짝꿍 화면에서는 빠진다고 알려 줌', () => {
+    for (const title of ['물 10잔 마시기', '물 2L 마시기', '물 2ℓ 마시기'])
+      expect(field(title, true)).toContain('짝꿍 화면에는 물의 양을 뺀 이름이')
+  })
+
+  it('10잔일 때만 왜 10잔까지인지 알려 줌', () => {
+    expect(field('', false, 10, 10)).toContain('10잔까지만 권해요')
+    expect(field('', true, 10, 10)).toContain('10잔까지만 권해요')
+    expect(field('', false, 9, 9)).not.toContain('10잔까지만')
+    expect(field('', true, 9, 9)).not.toContain('10잔까지만')
+  })
+})
+
+describe('습관 목록의 이름', () => {
+  it('물은 잔 수 없이, 다른 습관은 그대로', () => {
+    expect(templateLabel({ id: 2, title: '물 6잔 마시기', category: 'WATER', default_times_per_week: 5 })).toBe('물 마시기')
+    expect(templateLabel({ id: 1, title: '10분 걷기', category: 'WALK', default_times_per_week: 3 })).toBe('10분 걷기')
   })
 })
 

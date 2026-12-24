@@ -26,7 +26,7 @@ export function recommendedCups(weightKg: unknown): number | null {
   return Math.min(MAX_RECOMMENDED, Math.max(MIN_RECOMMENDED, Math.round((weightKg * ML_PER_KG) / CUP_ML)))
 }
 
-/** 이름에 잔 수가 이미 있는지 ("물 9잔 마시기"). 있으면 그 수가 목표라 따로 권하지 않음 */
+/** 이름에 물의 양이 이미 있는지 ("물 9잔 마시기", "물 2L"). 있으면 그 양이 목표라 따로 권하지 않음. 단위는 서버 WATER_AMOUNT와 같게 */
 export function hasCupsInTitle(title: string): boolean {
-  return /\d+\s*잔/.test(title)
+  return /\d\s*(?:잔|컵|밀리리터|리터|m?ℓ|㎖|㏄|(?:ml|l|cc)(?![a-z]))/i.test(title)
 }

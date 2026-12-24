@@ -10,7 +10,7 @@
 //    ② ?template=<id> : 고른 습관 한 줄 + 이름, 횟수, 날짜, 누구와. S-13 목록에서 습관을 누르면 바로 ②
 //    ?partner는 ①에서 ②로 넘어갈 때도 그대로 넘김. 없는 습관 id면 ①로 돌려보냄. 목록을 못 불러오면 다시 시도
 //  - 화면 개선안 M06 (12/15) : 시작 버튼 바로 위에 무엇을, 기간, 주 몇 회 + 누구와 한 줄 요약
-//  - 물 마시기 (12/23) : 설문 몸무게로 하루 잔 수를 채워 두고 -/+로 바꿈. 짝꿍과 함께면 잔 수를 숨기고 이름은 "물 마시기"
+//  - 물 마시기 (12/23) : 설문 몸무게로 하루 잔 수를 채워 두고 -/+로 바꿈. 짝꿍과 함께면 고르기 대신 내 잔 수만 알려 주고 이름은 "물 마시기"
 //  - 보내기 전엔 습관 선택, 제목 길이, 날짜 순서만 막고 나머지는 서버 400 문구를 그대로 보여 줌
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -33,6 +33,7 @@ import {
   formErrors,
   formSummary,
   isWaitingForCups,
+  templateLabel,
   toCreateRequest,
   togglePartner,
   type ChallengeForm,
@@ -231,7 +232,7 @@ export default function ChallengeCreatePage() {
                 <li key={template.id}>
                   <Link className="habit-tile" to={createPath(template.id)}>
                     <HabitIcon category={template.category} selected={false} />
-                    {template.title}
+                    {templateLabel(template)}
                   </Link>
                 </li>
               ))}
