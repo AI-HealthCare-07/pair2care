@@ -17,7 +17,12 @@ export async function askQuestion(question: string, lastAnswer = ''): Promise<Ch
         '이런 증상이 있으면 바로 119에 연락하세요.\n• 가슴 통증, 숨참\n• 한쪽 팔다리에 힘이 빠짐\n• 말이 어눌해짐\n• 증상이 갑자기 심해짐\n\n어지럼, 식은땀, 손 떨림이 있다면\n혈당을 먼저 재 보세요.\n낮거나 계속되면 진료를 받아 보세요.\n\n드시는 약은 혼자 끊거나 바꾸지 마세요.',
       holdReason: 'emergency',
     }
-  if (/약|처방|치료/.test(text)) return { answer: '약이나 치료는 담당 의료진과 상담해 주세요. 기록은 제가 같이 볼 수 있어요.', holdReason: 'medical' }
+  if (/약|처방|치료/.test(text))
+    return {
+      answer:
+        '약은 마음대로 끊거나 양을 바꾸지 말아 주세요.\n\n약이나 치료가 궁금하거나 약 먹는 걸 깜빡했다면 담당 의료진이나 약사와 상담해 주세요.\n\n많이 어지럽거나 의식이 흐려지면 바로 119에 연락해 주세요.\n\n기록은 제가 같이 볼 수 있어요.',
+      holdReason: 'medical',
+    }
   // 되묻기에 답하기 (진짜는 워커 ask_back.py가 앞 답을 보고 고름)
   if (/^(응|네|좋아)$/.test(text) && lastAnswer.endsWith('오늘의 한 가지도 볼까요?')) return askQuestion('오늘의 한 가지')
   if (/^(응|네|좋아)$/.test(text) && lastAnswer.endsWith('혈압 기준도 알려 드릴까요?'))
