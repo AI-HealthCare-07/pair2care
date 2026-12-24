@@ -1,18 +1,25 @@
 """물방울 자동 지급 (api.md 8-15, REQ-CHAL-005). AI 워커가 10분 슬롯마다 부름.
 
 - 빠진 가입 보상 채우기 : 배포 중 옛 앱으로 가입한 활성 계정에 SIGNUP 10개 (같은 키 `signup`)
+- 챌린지 보상 : 완료 날짜의 다다음 날 00:10(KST) 뒤 최종 체크마다 SOLO 1, PAIR·GROUP 2
 같은 일을 여러 번 해도 결과가 같음 (원장 키 유니크). 사용자마다 짧은 트랜잭션에서 users 행을 공유 잠금으로 잡고
 활성인지 다시 확인한 뒤 넣음 → 계정 삭제와 순서가 정해져 지운 계정에 행이 다시 생기지 않음.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 
 from tortoise.transactions import in_transaction
 
 from app.core.logger import default_logger as logger
 from app.models.drop_transactions import DropSource
 from app.repositories.drop_transaction_repository import DropTransactionRepository
-from app.services.drop_reward_rules import SIGNUP_BONUS, SIGNUP_KEY
+from app.services.drop_reward_rules import (
+    SIGNUP_BONUS,
+    SIGNUP_KEY,
+    challenge_key,
+    final_reward_date,
+    reward_amount,
+)
 from app.services.meal_feedback_rules import as_kst
 
 
@@ -42,3 +49,38 @@ async def backfill_signup_bonus(now: datetime) -> int:
         except Exception:  # 한 사람이 실패해도(교착 등) 나머지는 채움, 다음 슬롯에 다시
             logger.exception("가입 보상 채우기 실패 user_id=%s", user_id)
     return added
+
+
+async def settle_challenge_rewards(now: datetime) -> int:
+    """확정된 체크의 챌린지 보상을 사용자마다 넣음. 새로 넣은 행 수 (0개 행 포함)."""
+    repo = DropTransactionRepository()
+    final_date = final_reward_date(now)
+    added = 0
+    for user_id in await repo.list_unsettled_user_ids(final_date):
+        try:
+            added += await _settle_user(repo, user_id, final_date, now)
+        except Exception:  # 교착·FK 오류 등은 그 사용자만 롤백, 다음 슬롯에 다시
+            logger.exception("챌린지 보상 정산 실패 user_id=%s", user_id)
+    return added
+
+
+async def _settle_user(repo: DropTransactionRepository, user_id: int, final_date: date, now: datetime) -> int:
+    async with in_transaction() as conn:
+        # 공유 잠금을 먼저 잡고 활성 확인 → 그 뒤 읽기는 삭제가 끝난(또는 시작 전) 상태만 봄
+        if not await repo.lock_user_if_active(user_id, conn):
+            return 0
+        added = 0
+        for check in await repo.list_unsettled_checks(user_id, final_date, conn):
+            if await repo.insert_ignore(
+                conn,
+                user_id=user_id,
+                source=DropSource.CHALLENGE,
+                amount=reward_amount(check.reward_mode),
+                idempotency_key=challenge_key(check.challenge_id, check.checked_on),
+                created_at=_stored_now(now),
+                challenge_id=check.challenge_id,
+                reward_date=check.checked_on,
+                reward_mode=check.reward_mode,
+            ):
+                added += 1
+        return added

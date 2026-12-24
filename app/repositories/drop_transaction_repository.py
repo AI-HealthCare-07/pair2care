@@ -5,6 +5,7 @@
 """
 
 from datetime import date, datetime
+from typing import NamedTuple
 
 from tortoise.backends.base.client import BaseDBAsyncClient
 
@@ -29,6 +30,33 @@ ON DUPLICATE KEY UPDATE `drop_transactions`.`id` = `drop_transactions`.`id`
 """
 
 
+# 확정된(완료 날짜 ≤ 기준일) 유형 있는 체크 중 아직 정산 행이 없는 것. 취소한 체크는 행이 없어 안 나옴
+_UNSETTLED_CHECKS_WHERE = """
+  c.`checked_on` <= %s AND c.`reward_mode` IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM `drop_transactions` d
+    WHERE d.`user_id` = c.`user_id` AND d.`challenge_id` = c.`challenge_id` AND d.`reward_date` = c.`checked_on`
+  )
+"""
+UNSETTLED_USER_IDS_SQL = f"""
+SELECT DISTINCT c.`user_id` FROM `challenge_checks` c JOIN `users` u ON u.`id` = c.`user_id`
+WHERE u.`is_active` = 1 AND {_UNSETTLED_CHECKS_WHERE}
+ORDER BY c.`user_id`
+"""
+UNSETTLED_CHECKS_SQL = f"""
+SELECT c.`id`, c.`challenge_id`, c.`checked_on`, c.`reward_mode` FROM `challenge_checks` c
+WHERE c.`user_id` = %s AND {_UNSETTLED_CHECKS_WHERE}
+ORDER BY c.`id`
+"""
+
+
+class UnsettledCheck(NamedTuple):
+    check_id: int
+    challenge_id: int
+    checked_on: date
+    reward_mode: RewardMode
+
+
 class DropTransactionRepository:
     def __init__(self) -> None:
         self._model = DropTransaction
@@ -40,6 +68,21 @@ class DropTransactionRepository:
     async def list_missing_signup_user_ids(self, key: str) -> list[int]:
         rows = await self._model._meta.db.execute_query_dict(MISSING_KEY_USER_IDS_SQL, [key])
         return [int(row["id"]) for row in rows]
+
+    async def list_unsettled_user_ids(self, final_date: date) -> list[int]:
+        """정산할 체크가 있는 활성 사용자 (잠금 없는 읽기. 사용자마다 잠그고 다시 읽음)."""
+        rows = await self._model._meta.db.execute_query_dict(UNSETTLED_USER_IDS_SQL, [final_date])
+        return [int(row["user_id"]) for row in rows]
+
+    async def list_unsettled_checks(
+        self, user_id: int, final_date: date, conn: BaseDBAsyncClient
+    ) -> list[UnsettledCheck]:
+        """한 사용자의 정산할 체크, 체크 id 오름차순 (먼저 만든 체크부터 한도를 채움)."""
+        rows = await conn.execute_query_dict(UNSETTLED_CHECKS_SQL, [user_id, final_date])
+        return [
+            UnsettledCheck(int(r["id"]), int(r["challenge_id"]), r["checked_on"], RewardMode(r["reward_mode"]))
+            for r in rows
+        ]
 
     async def lock_user_if_active(self, user_id: int, conn: BaseDBAsyncClient) -> bool:
         """users 행을 공유 잠금으로 읽고 활성인지 (삭제 처리가 먼저 커밋했으면 False). 트랜잭션 안에서 부를 것."""
