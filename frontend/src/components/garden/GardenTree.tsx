@@ -25,7 +25,8 @@ export default function GardenTree({ stage, pet, petName, scene, watering, showS
   return (
     <div className="garden-landscape" data-scene={scene ?? undefined}>
       <span className="garden-plant" data-art={stage} aria-hidden="true" />
-      {pet !== undefined && <span className="garden-animal" data-art={pet + 6} role="img" aria-label={petName ? `${gardenPets[pet].name} ${petName}` : gardenPets[pet].name}>
+      {/* key : 이름표가 생기거나 펫이 바뀌면 둘을 같이 새로 그려 움직임이 어긋나지 않게 (글자 뒤집힘) */}
+      {pet !== undefined && <span key={`${pet}-${Boolean(petName)}`} className="garden-animal" data-art={pet + 6} role="img" aria-label={petName ? `${gardenPets[pet].name} ${petName}` : gardenPets[pet].name}>
         {petName && <span className="garden-pet-tag"><PawIcon /><span>{petName}</span></span>}
       </span>}
       {watering && (

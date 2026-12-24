@@ -165,6 +165,8 @@
 .garden-landscape .garden-plant { transition:left .45s ease; }
 .garden-landscape:has(.todak-pour) .garden-plant { left:35%; }
 .garden-landscape:has(.todak-pour) .garden-animal { visibility:hidden; animation-play-state:paused; }
+/* 멈춤은 자식에게 안 내려가서 이름표도 같이 멈춤. 안 그러면 다시 움직일 때 글자가 뒤집힘 */
+.garden-landscape:has(.todak-pour) .garden-pet-tag { animation-play-state:paused; }
 .todak-pour {
   position:absolute; left:54%; bottom:30%; height:min(42cqw,60%); aspect-ratio:1;
   pointer-events:none; animation:todak-arrive 3.4s both;
