@@ -150,8 +150,8 @@
 .my-profile__tiles strong { font-size: clamp(13px, 4.2vw, 18px); /* 320px에서도 170.5cm가 칸 안에 */ font-variant-numeric: tabular-nums; }
 .my-profile__facts { margin: 0; }
 .my-profile__facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--color-line); }
-.my-profile__facts dt { color: var(--color-muted); font-size: 15px; }
-.my-profile__facts dd { margin: 0; font-size: 15px; font-weight: 500; text-align: right; white-space: pre-line; word-break: keep-all; }
+.my-profile__facts dt { color: var(--color-muted); font-size: 15px; word-break: keep-all; }
+.my-profile__facts dd { margin: 0; font-size: 15px; font-weight: 500; text-align: right; white-space: pre-line; word-break: keep-all; overflow-wrap: anywhere; } /* 띄어쓰기 없는 20자 닉네임도 칸 안에서 줄바꿈 */
 .my-profile__facts dd.is-on { color: var(--color-primary); } /* 진단받은 병이 있으면 파랑 */
 /* 최근 검진 : 날짜는 이름 아래, 수치는 오른쪽에 한 줄씩 */
 .my-profile__checkup dt { display: grid; align-content: start; gap: 2px; } /* 수치 줄 수만큼 늘어나 날짜가 떨어지지 않게 */
