@@ -90,7 +90,7 @@ export interface AnswerGroup {
 }
 
 // 전체 답은 질문 문장 대신 짧은 이름으로, 다섯 묶음 (문항 번호 순서 그대로)
-const GROUPS: { title: string; fields: [string, string][] }[] = [
+export const ANSWER_GROUPS: { title: string; fields: [string, string][] }[] = [
   { title: '신체 정보', fields: [['height_cm', '키'], ['weight_kg', '몸무게'], ['waist_cm', '허리둘레']] },
   {
     title: '가족력',
@@ -134,7 +134,7 @@ const GROUPS: { title: string; fields: [string, string][] }[] = [
 
 /** 전체 답, 묶음별 (내 성별에 묻지 않는 문항은 뺌) */
 export function profileAnswers(profile: HealthProfile, gender: Gender | null): AnswerGroup[] {
-  return GROUPS.map((group) => ({
+  return ANSWER_GROUPS.map((group) => ({
     title: group.title,
     rows: group.fields
       .map(([field, name]) => ({ q: question(field), name }))

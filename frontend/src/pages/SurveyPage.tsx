@@ -1,6 +1,7 @@
 // frontend/src/pages/SurveyPage.tsx
 // S-06 가입 설문 (Figma M02) · REQ-PROF-001, PRED-004 · api.md 3-1(저장)·3-6(문항 정의)
-// /survey/edit: 마이에서 설문 고치기 (api.md 3-4). 같은 화면에 3-2 최근 설문으로 답을 미리 채우고 kind EDIT로 저장
+// /survey/edit: 마이에서 설문 고치기 (api.md 3-4). 3-2 최근 설문으로 답을 미리 채우고 kind EDIT로 저장
+//   한 문항씩이 아니라 한 화면 목록에서 누른 줄만 펼쳐서 고침 (12/24, components/survey/SurveyEditList.tsx)
 // /survey/weekly: S-11 주간 재설문 앞부분. 3-2로 미리 채움
 //   → 저장 뒤 주간 기록 6종(/survey/weekly/records) → S-09. 진입은 기록 탭 "이번 주 설문" 카드 (12/1 팀 결정)
 // 한 화면에 한 문항, 진행률(남은 문항 기준 %), 이전·다음. 건너뛰기로 사람마다 문항 수가 다름.
@@ -16,8 +17,10 @@ import { surveyErrorAction } from '../api/healthProfiles'
 import Button from '../components/common/Button'
 import TopBar from '../components/common/TopBar'
 import NumberAnswer from '../components/survey/NumberAnswer'
+import SurveyEditList from '../components/survey/SurveyEditList'
 import OptionList from '../components/survey/OptionList'
 import SurveyProgress from '../components/survey/SurveyProgress'
+import { hasChanges, nextOpenField } from '../survey/editList'
 import { loadSurvey, type LoadedSurvey } from '../survey/loadSurvey'
 import { AUTO_ADVANCE_DELAY_MS, autoAdvanceTarget } from '../survey/autoAdvance'
 import { firstQuestion, nextQuestion, previousQuestion, progressPercent } from '../survey/navigation'
@@ -33,7 +36,7 @@ import '../components/survey/survey.css'
 const AFTER_SURVEY_PATH = '/prediction'
 
 type PageKind = 'ONBOARDING' | 'EDIT' | 'WEEKLY'
-const TITLES: Record<PageKind, string> = { ONBOARDING: '건강 설문', EDIT: '설문 고치기', WEEKLY: '이번 주 설문' }
+const TITLES: Record<PageKind, string> = { ONBOARDING: '건강 설문', EDIT: '건강 설문 수정', WEEKLY: '이번 주 설문' }
 // 첫 문항에서 ‹ 를 누르면 나갈 곳. replace: 뒤로 가기로 설문 화면에 다시 돌아오지 않게 (가입 설문은 나갈 곳이 없음)
 const EXIT_PATHS: Partial<Record<PageKind, string>> = { EDIT: '/my', WEEKLY: '/records' }
 const WEEKLY_INTRO = '지난번 답을 미리 채워 뒀어요. 이번 주에 달라진 것만 고쳐 주세요.'
@@ -139,7 +142,7 @@ function SurveyFlow({ gender, kind, initialDef, initialAnswers, intro }: SurveyF
   const [def, setDef] = useState<SurveyDefinition>(initialDef)
   const [answers, setAnswers] = useState<SurveyAnswers>(initialAnswers)
   const [currentField, setCurrentField] = useState(
-    () => firstQuestion(initialDef, initialAnswers, gender)?.field ?? '',
+    () => kind === 'EDIT' ? '' : firstQuestion(initialDef, initialAnswers, gender)?.field ?? '',
   )
   const [submitting, setSubmitting] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -153,6 +156,34 @@ function SurveyFlow({ gender, kind, initialDef, initialAnswers, intro }: SurveyF
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true })
   }, [currentField])
+
+  if (kind === 'EDIT') {
+    return (
+      <Shell title={TITLES[kind]} onBack={() => { if (exitPath && !submitting) navigate(exitPath, { replace: true }) }}>{/* 저장 중에 나가면 저장이 끝난 뒤 관리 지수로 끌려감 */}
+        {notice && (
+          <p className="survey-notice" role="status">
+            {notice}
+          </p>
+        )}
+        <SurveyEditList
+          def={def}
+          answers={answers}
+          gender={gender}
+          openField={currentField}
+          isChanged={hasChanges(def, initialAnswers, answers)}
+          submitting={submitting}
+          error={serverError?.message}
+          onOpen={setCurrentField}
+          onChange={(field, value) => {
+            window.clearTimeout(advanceTimer.current) // 누른 직후 방향키로 바꾸면 숨겨진 문항이 열리지 않게
+            setAnswer(field, value)
+          }}
+          onPick={pickInList}
+          onSave={() => void submit(def, answers)}
+        />
+      </Shell>
+    )
+  }
 
   const question = def.questions.find((q) => q.field === currentField)
   if (!question) return null
@@ -177,6 +208,16 @@ function SurveyFlow({ gender, kind, initialDef, initialAnswers, intro }: SurveyF
     if (!target || submitting) return
     advanceTimer.current = window.setTimeout(() => {
       setServerError(null)
+      setCurrentField((current) => (current === field ? target : current))
+    }, AUTO_ADVANCE_DELAY_MS)
+  }
+
+  /** 고치기 목록 : 고른 줄을 닫고, 새로 답할 문항이 생겼으면 이어서 엶 */
+  function pickInList(field: string, value: AnswerValue) {
+    window.clearTimeout(advanceTimer.current)
+    const picked = pruneHiddenAnswers(def, { ...answers, [field]: value }, gender)
+    const target = nextOpenField(def, initialAnswers, picked, gender)
+    advanceTimer.current = window.setTimeout(() => {
       setCurrentField((current) => (current === field ? target : current))
     }, AUTO_ADVANCE_DELAY_MS)
   }

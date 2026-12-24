@@ -128,3 +128,26 @@
 .weekly-sleep { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .weekly-sleep__label { margin: 12px 0 0; font-size: 15px; color: var(--color-muted); }
 .weekly-sleep .survey-number { margin-top: 6px; }
+
+/* 건강 설문 수정 (/survey/edit, 12/24) : 답 목록에서 누른 줄만 펼침 */
+.survey-edit__intro { margin: 0 0 16px; }
+.survey-edit__group { margin-bottom: 16px; padding: 16px 16px 4px; border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-surface); }
+.survey-edit__group h2 { margin: 0 0 4px; font-size: 16px; color: var(--color-primary); }
+.survey-edit__group ul { margin: 0; padding: 0; list-style: none; }
+.survey-edit__group li + li { border-top: 1px solid var(--color-line); }
+.survey-edit__row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 0; border: 0; background: none; color: var(--color-text); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.survey-edit__row > span { flex: none; max-width: 50%; color: var(--color-muted); word-break: keep-all; }
+.survey-edit__row strong { flex: 1; font-weight: 500; text-align: right; word-break: keep-all; }
+.survey-edit__row strong[data-error='true'] { color: var(--survey-error); font-weight: 700; }
+.survey-edit__row::after { content: ''; flex: none; width: 7px; height: 7px; margin: 0 4px; border-right: 2px solid var(--color-muted); border-bottom: 2px solid var(--color-muted); transform: translateY(-2px) rotate(45deg); }
+.survey-edit__row[aria-expanded='true']::after { transform: translateY(2px) rotate(-135deg); }
+.survey-edit__row:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 4px; }
+.survey-edit__panel { padding: 4px 0 20px; }
+.survey-edit__panel .survey-number { margin-top: 12px; }
+.survey-edit__panel .survey-help { font-size: 14px; }
+.survey-edit__question { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.5; word-break: keep-all; }
+/* 어느 줄을 고치든 저장이 늘 보이게 아래에 붙임 */
+.survey-edit__save { position: sticky; bottom: 0; z-index: var(--z-content); margin: 0 -24px calc(-24px - env(safe-area-inset-bottom, 0px)); padding: 12px 24px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--color-line); background: var(--color-bg); }
+.survey-edit__save p { margin: 0 0 8px; font-size: 14px; }
+.survey-edit__save p:empty { margin: 0; }
+.survey-edit__group li { scroll-margin: 72px 0 120px; } /* 위 바와 저장 줄에 가리지 않게 */
