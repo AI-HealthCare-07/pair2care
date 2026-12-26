@@ -163,3 +163,31 @@ jobs:
           DOCKER_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKER_PAT: ${{ secrets.DOCKERHUB_TOKEN }}
         run: bash scripts/remote_deploy.sh </dev/null
+
+  # 성공, 실패, 취소 모두 장애 알림과 같은 디스코드 채널로 (scripts/deploy_notify.py). 서버가 죽어도 오게 깃허브 컴퓨터에서 보냄
+  notify:
+    needs: [build, deploy]
+    # 배포가 안 되는 브랜치에서 누른 것은 장애 채널에 안 알림 (#675 CodeRabbit)
+    if: always() && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    continue-on-error: true  # 알림을 못 보내거나 checkout이 실패해도 배포 결과는 그대로
+    permissions:
+      actions: read  # 걸린 시간을 재려고 이번 실행의 시작 시각을 읽음
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/deploy_notify.py
+            scripts/uptime_check.py
+          sparse-checkout-cone-mode: false
+
+      - name: 디스코드 알림
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          IN_FRONTEND: ${{ inputs.frontend }}
+          DISCORD_ALERT_WEBHOOK: ${{ secrets.DISCORD_ALERT_WEBHOOK }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -m scripts.deploy_notify

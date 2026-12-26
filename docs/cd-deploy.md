@@ -9,6 +9,8 @@
 3. **deploy** (EC2 안 러너) : 먼저 지금 서버 `.env`를 검사하고(걸리면 서버 파일을 하나도 안 바꾸고 멈춤), 통과하면 compose 파일과 nginx 설정을 바꾸고, 서버 `~/project/.env`의 `APP_VERSION`, `AI_WORKER_VERSION` 줄만 고친 뒤 `scripts/remote_deploy.sh` 실행
    - `remote_deploy.sh`는 맥 수동 배포와 같은 파일 (fastapi를 바꿀 땐 새 이미지로 `aerich upgrade`를 먼저, 컨테이너 올리기, nginx 다시 만들기, `aerich upgrade` 한 번 더(첫 배포용, 이미 했으면 그냥 지나감), 이미지 정리)
    - `.env` 검사 : 운영인데 `MEAL_STORAGE`가 r2가 아니거나 R2 값 4개 중 빈 게 있거나, `R2_ENDPOINT`가 소문자 `https://호스트[:포트][/]` 모양이 아니면 멈춤 (#326, #330과 같은 규칙, 값은 출력 안 함). 줄 끝 `# 주석`과 따옴표는 앱(python-dotenv)과 같은 규칙으로 읽음
+4. **notify** (깃허브 컴퓨터) : 성공, 실패, 취소를 장애 알림과 같은 디스코드 채널로 알림 (`scripts/deploy_notify.py`). 서버가 죽어도 오고, 알림을 못 보내도 배포 결과는 그대로. develop, main에서 누른 배포만 알림
+   - **안 오는 경우** : 앞 배포를 기다리다가 시작도 못 하고 취소된 배포. 이때는 Actions 탭에서 확인함
 
 러너가 EC2 안에서 깃허브에 "할 일 있어?" 하고 물어 가는 방식이라 **EC2 22번 포트를 열 필요가 없음**. API 키가 든 `.env`는 서버에만 있고 깃허브 시크릿에 올리지 않음
 
@@ -20,6 +22,7 @@
 | --- | --- | --- |
 | Secret | `DOCKERHUB_USERNAME` | Docker Hub 아이디 |
 | Secret | `DOCKERHUB_TOKEN` | Docker Hub PAT (Read & Write) |
+| Secret | `DISCORD_ALERT_WEBHOOK` | 디스코드 웹훅 주소. 장애 알림(`uptime.yml`)과 같이 씀. **저장소 시크릿**에 둠 (notify는 production 환경을 안 씀) |
 | Variable | `DOCKER_USER` | 서버 `.env`의 `DOCKER_USER`와 같은 값 |
 | Variable | `DOCKER_REPOSITORY` | 서버 `.env`의 `DOCKER_REPOSITORY`와 같은 값 |
 | Variable | `SERVER_NAME` | nginx `server_name`이자 인증서 도메인 (12/16부터 `pairncare.kro.kr`) |
@@ -27,8 +30,8 @@
 ### 2. production 환경 (Settings → Environments → New environment)
 
 - 이름 `production`, **Deployment branches**를 `Selected branches`로 하고 `develop`, `main`만 넣음
-- deploy 단계가 이 환경을 씀 → 다른 브랜치에서 돌린 워크플로는 이 단계와 시크릿을 못 씀
-- 위 1번 시크릿을 이 환경 시크릿으로 넣어도 됨
+- deploy 단계가 이 환경을 씀 → 다른 브랜치에서 돌린 워크플로는 이 단계를 못 씀
+- 위 1번의 Docker Hub 시크릿은 저장소 시크릿에 둠. 이 환경을 안 쓰는 build가 씀. `DISCORD_ALERT_WEBHOOK`도 notify와 `uptime.yml`이 이 환경을 안 써서 저장소 시크릿에 둠
 
 ### 3. 공개 저장소 보호 (꼭)
 
