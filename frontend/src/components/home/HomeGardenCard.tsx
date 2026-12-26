@@ -2,13 +2,12 @@ import { Link } from 'react-router-dom'
 import { readMyGarden } from '../../api/gardens'
 import { DropIcon } from '../common/UiIcons'
 import GardenTree from '../garden/GardenTree'
-import { useGardenWalk } from '../garden/useGardenWalk'
+import type { useGardenWalk } from '../garden/useGardenWalk'
 import { usePartnerGardens } from '../garden/usePartnerGardens'
 import { useServerValue } from '../garden/useServerValue'
 
-export default function HomeGardenCard({ refreshKey }: { refreshKey: number }) {
+export default function HomeGardenCard({ walk }: { walk: ReturnType<typeof useGardenWalk>['walk'] }) {
   const { value: garden, hasFailed } = useServerValue(readMyGarden)
-  const walk = useGardenWalk(refreshKey)
   const partner = usePartnerGardens().gardens?.find(({ stage }) => stage !== null) // 여러 명이면 최근에 맺은 짝꿍, 나머지는 정원에서
   const mine = garden ? <GardenTree stage={garden.stage} pet={garden.pet ?? undefined} scene={null} />
     : <p className="home-garden__wait" role="status">{hasFailed ? '내 정원을 불러오지 못했어요.' : '내 정원을 불러오고 있어요.'}</p>

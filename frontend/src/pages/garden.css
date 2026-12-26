@@ -11,16 +11,16 @@
 .garden-wallet { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 6px 12px; background: #edf0ff; color: #213fbb; border-radius: 20px; }
 .garden-games { display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box; min-height: 44px; padding: 6px 14px; border: 1px solid var(--color-line); border-radius: 22px; color: var(--color-primary); font-weight: 500; text-decoration: none; }
 .garden-grid { display: grid; gap: 12px; }
-.garden-card, .garden-shop { overflow: hidden; border: 1px solid #dfe4f5; border-radius: 14px; }
+.garden-card, .garden-shop { border: 1px solid #dfe4f5; border-radius: 14px; }
 .garden-card h2, .garden-card-body, .garden-shop { padding: 12px; }
 .garden-card-body { display: grid; gap: 9px; }
 .garden-fruit { padding: 9px; background: #f8f4e8; border-radius: 8px; color: #654c30; min-height: 42px; }
-.garden-page button:not(:where(.ui-btn)), .garden-page select { font: inherit; min-height: 40px; padding: 6px 9px; border: 1px solid #cddfd1; border-radius: 7px; color: #233b99; background: #fff; }
+.garden-page button:not(:where(.ui-btn)) { font: inherit; min-height: 40px; padding: 6px 9px; border: 1px solid #cddfd1; border-radius: 7px; color: #233b99; background: #fff; }
 .garden-page button:disabled { opacity: .58; }
-.garden-page :is(button, select, a):focus-visible { outline: 2px solid #255f91; outline-offset: 2px; }
+.garden-page :is(button, a):focus-visible { outline: 2px solid #255f91; outline-offset: 2px; }
 .garden-page button[aria-pressed=true], .garden-actions button:first-child { background: #1e3bd6; color: #fff; }
 .garden-toggle { display: flex; gap: 5px; }
-.garden-shop { margin-top: 12px; }
+.garden-shop { overflow: hidden; margin-top: 12px; } /* .garden-card는 펼친 목록이 잘리지 않게 안 숨김 */
 .garden-pets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
 .garden-pets button { display: grid; place-items: center; gap: 2px; }
 /* pets.webp : gardenPets 순서로 한 줄에 한 칸씩. 펫을 더하면 그림도 뒤에 붙이고 1000%를 같이 늘림 */
@@ -45,10 +45,10 @@
 
 .garden-card-head { padding: 8px 8px 8px 12px; }
 .garden-card-head h2 { flex: 1; padding: 0; white-space: nowrap; }
-.garden-card--mine { overflow: visible; } /* 펼친 지역 목록이 카드에서 잘리지 않게 */
 .garden-region { width: 124px; }
-.garden-page .garden-region .ui-select__control { height: 44px; padding: 0 36px 0 12px; border: 1.5px solid var(--color-line); border-radius: 12px; font-size: 16px; color: var(--color-text); }
-.garden-page .garden-region .ui-select__control.is-empty { color: var(--color-muted); }
+.garden-secret { width: 176px; }
+.garden-page .ui-select__control { height: 44px; padding: 0 36px 0 12px; border: 1.5px solid var(--color-line); border-radius: 12px; font-size: 16px; color: var(--color-text); }
+.garden-page .ui-select__control.is-empty { color: var(--color-muted); }
 .garden-start { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 12px; border-radius: 7px; background: #1e3bd6; color: #fff; text-decoration: none; justify-self: start; }
 /* 펫 이름 109 안내 : 위아래 글, 목록과 붙지 않게 */
 .garden-shop .crisis-card { margin:8px 0 12px; }

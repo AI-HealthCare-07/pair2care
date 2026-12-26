@@ -26,6 +26,7 @@ import {
 import { dayFromState, mealListPath, mealToday } from '../components/meal/mealDays'
 import { extraFoodNames } from '../components/meal/mealExtras'
 import { foodName } from '../components/meal/mealFormat'
+import Skeleton from '../components/common/Skeleton'
 import '../components/meal/meal.css'
 
 export default function MealResultPage() {
@@ -67,7 +68,7 @@ export default function MealResultPage() {
         <TopBar title="영양 결과" onBack={goList} />
         <div className="meal-screen__body">
           {Number.isInteger(mealId) && !error ? (
-            <p className="meal-status">불러오는 중이에요.</p>
+            <Skeleton card label="영양 결과를 불러오고 있어요." lines={[45, 90, 90, 90, 90]} />
           ) : (
             <p className="meal-status meal-status--error" role="alert">
               {error ?? '식단을 찾을 수 없어요.'}

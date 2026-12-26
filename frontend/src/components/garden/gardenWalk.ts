@@ -9,3 +9,8 @@ export function pickWalkChallenge(challenges: Challenge[], templates: ChallengeT
   return walks.find(({ mode, decision_required }) => mode === 'PAIR' && !decision_required)
     ?? walks.find(({ decision_required }) => !decision_required) ?? walks[0] ?? null
 }
+
+/** 홈에서 체크하거나 취소한 챌린지(changed)가 이 걷기면 그 값으로 바꿈. 다른 챌린지면 그대로 */
+export function walkAfterCheck<T>(walk: Challenge | T, changed: Challenge | null): Challenge | T {
+  return changed && typeof walk === 'object' && walk !== null && 'id' in walk && walk.id === changed.id ? changed : walk
+}
