@@ -52,6 +52,7 @@ LOW_FOODS: Final[dict[str, Offer]] = {
         ToolCall("food_facts", {"ask": "rank", "nutrient": key, "order": "low"}),
     )
     for key, (name, _) in NUTRIENT_NAMES.items()
+    if name != "탄수화물"  # 가이드가 줄이라고 하지 않고 먹는 방법만 알려 줌 (#663 성은 님 리뷰)
 }
 CRITERIA: Final[dict[str, Offer]] = {
     "BLOOD_PRESSURE": Offer(
@@ -135,11 +136,13 @@ def _offers_after(result: ToolResult, log_type: str | None) -> list[Offer]:
     if result.tool == "meal_record":
         over = {item["key"] for item in result.facts.get("items", []) if item.get("percent", 0) > DAILY_OVER_PERCENT}
         reduce = [offer for key, offer in REDUCE.items() if key in over][:1]
-        return [*reduce, LOW_FOODS["나트륨"]]
+        # 기준을 넘은 영양소를 따라감. 넘은 게 없으면 나트륨 (#663 현지 님 리뷰)
+        low = [LOW_FOODS[name] for key, (name, _) in NUTRIENT_NAMES.items() if key in over and name in LOW_FOODS]
+        return [*reduce, *(low or [LOW_FOODS["나트륨"]])]
     if result.tool in ("food_facts", "nutrient_guide"):
         name = _asked_nutrient(result.facts)
         name = name if name in EATEN_TODAY else "나트륨"
-        return [EATEN_TODAY[name], LOW_FOODS[name]]
+        return [EATEN_TODAY[name], *([LOW_FOODS[name]] if name in LOW_FOODS else [])]
     # 혈압은 나트륨, 혈당은 당류 이야기로 이어짐
     if result.tool == "record_review" and log_type in CRITERIA:
         return [CRITERIA[log_type], EATEN_TODAY["나트륨" if log_type == "BLOOD_PRESSURE" else "당류"]]

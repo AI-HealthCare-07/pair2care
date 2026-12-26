@@ -109,6 +109,15 @@ def test_does_not_repeat_or_go_back() -> None:
     assert next_question([ok("daily_action")], None, []) == [CHALLENGE.text]
 
 
+def test_low_foods_follow_over_nutrient_without_carbs() -> None:
+    # 당류가 넘은 날 줄이는 방법까지 물었으면 당류 적은 음식. 탄수화물은 적은 음식을 권하지 않음 (#663 리뷰)
+    sugar = meal(sodium_mg=50.0, sugar_g=130.0)
+    assert next_question([sugar], None, said(REDUCE["sugar_g"].text)) == [LOW_FOODS["당류"].text]
+    carbs = ok("nutrient_guide", nutrient="carbs_g")
+    assert "탄수화물" not in LOW_FOODS
+    assert next_question([carbs], None, said(EATEN_TODAY["탄수화물"].text)) == [CHALLENGE.text]
+
+
 def test_criteria_after_being_offered_leads_to_meal() -> None:
     # "혈압 기준도 알려 드릴까요?" 뒤 기준을 답하면 늘 "오늘의 한 가지"만 묻던 것 (12/25 멘토링)
     criteria = ok("health_criteria", measure="혈압")
