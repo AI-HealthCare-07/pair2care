@@ -351,7 +351,7 @@ button.ui-row__body:focus-visible {
 .ui-confirm[open] { display: grid; gap: 20px; }
 .ui-confirm::backdrop { background: rgba(20, 26, 64, 0.45); }
 .ui-confirm__message { display: grid; gap: 6px; margin: 0; font-size: 17px; line-height: 1.5; text-align: center; text-wrap: balance; }
-.ui-confirm__detail { color: var(--color-muted); font-size: 15px; }
+.ui-confirm__detail { color: var(--color-muted); font-size: 15px; white-space: pre-line; } /* 설명의 \n에서 줄 바꿈 */
 .ui-confirm__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ui-confirm__actions .ui-btn { height: 48px; padding: 0 12px; }
 

@@ -109,6 +109,15 @@
 .record-list { margin: 0; padding: 0; list-style: none; }
 .record-list__row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--color-line); font-size: 16px; }
 .record-list__row:first-child { border-top: 0; }
+/* 기록 줄을 누르면 고치기 : 링크는 값 하나이고, ::after로 줄 전체를 누를 수 있게 함 */
+.record-list__hint { font-size: 14px; }
+.record-list__hint + .record-list { margin-top: -8px; }
+.record-list__row:has(.record-list__edit) { position: relative; box-sizing: border-box; min-height: 48px; align-items: center; }
+.record-list__edit { display: inline-flex; align-items: center; gap: 6px; color: var(--color-text); text-decoration: none; white-space: nowrap; }
+.record-list__edit::after { content: ''; position: absolute; inset: 0; border-radius: 10px; }
+.record-list__edit svg { flex: none; color: var(--color-muted); }
+.record-list__edit:focus-visible { outline: none; }
+.record-list__edit:focus-visible::after { outline: 2px solid var(--color-primary); }
 
 /* ───── 입력 화면 (M07-c, 하단 탭 없음) ───── */
 .record-form-screen { max-width: var(--app-width); min-height: 100dvh; margin: 0 auto; background: var(--color-bg); } /* PC에서도 폰 폭으로 가운데 (12/4) */
@@ -117,6 +126,11 @@
 .record-form__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .record-form__error { margin: 0; color: #b3261e; font-size: 15px; }
 .record-form__confirm { margin: 0; padding: 12px 14px; border-radius: 12px; background: #fdecea; color: #8c1d18; font-size: 15px; line-height: 1.5; } /* 평소 범위 밖 값 확인 (멘토링 8번) */
+
+/* 기록 지우기 : 식단 지우기(.meal-delete)처럼 맨 아래에 글자로만 */
+.record-form__delete { align-self: center; min-height: 44px; padding: 0 16px; border: 0; background: none; color: #b3261e; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.record-form__delete:disabled { color: var(--color-muted); cursor: default; }
+.record-form__delete:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 
 /* 식단 탭(현지 님 MealsPage)은 flex 간격이 없어서 탭 아래만 띄움 */
 .meal-page > .record-tabs-wrap { margin-bottom: 16px; }

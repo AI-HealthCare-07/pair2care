@@ -1,9 +1,9 @@
 // frontend/src/api/healthLogs.ts
-// 6장 건강 기록 (api.md 6-0~6-2, 6-4·6-5 주간 기록)
+// 6장 건강 기록 (api.md 6-0~6-3, 6-4·6-5 주간 기록)
 //  - 홈(S-12) 컨디션: 좋음 2 · 보통 1 · 나쁨 0, 같은 날(KST) 다시 저장하면 서버가 덮어씀
 //  - 기록 탭(S-19): 일일 기록 6종 조회·저장 (값 범위·소수점은 서버가 검사하고 400 문구를 줌)
 
-import { apiFetch, toApiError } from './client'
+import { ApiError, apiFetch, toApiError } from './client'
 import { readCrisisNotice, type CrisisNotice } from './crisisNotice'
 import { dateInSeoul } from './challenges'
 
@@ -79,19 +79,52 @@ const DEMO_CRISIS_NOTICE: CrisisNotice = {
   phone: '109',
 }
 
+const mockNotice = (memo: string | null | undefined): CrisisNotice | null => {
+  const compact = (memo ?? '').replace(/\s/g, '')
+  return DEMO_CRISIS_WORDS.some((word) => compact.includes(word)) ? DEMO_CRISIS_NOTICE : null
+}
+
 /**
  * 6-1 저장. 걸음 수는 같은 날이면 서버가 덮어씀(200). 범위 밖 등은 ApiError(400, 서버 문구).
  * 메모에 위기 표현이 있으면 109 안내를 돌려줌, 없으면 null (REQ-NFR-015, #259)
  */
 export async function createHealthLog(body: NewHealthLog): Promise<CrisisNotice | null> {
   if (useMock) {
-    mockLogs.push({ id: mockLogs.length + 1, value2: null, unit: null, memo: null, ...body, measured_at: `${body.measured_at}:00+09:00` })
-    const compact = (body.memo ?? '').replace(/\s/g, '')
-    return DEMO_CRISIS_WORDS.some((word) => compact.includes(word)) ? DEMO_CRISIS_NOTICE : null
+    mockLogs.push({ id: Math.max(0, ...mockLogs.map((log) => log.id)) + 1, value2: null, unit: null, memo: null, ...body, measured_at: `${body.measured_at}:00+09:00` })
+    return mockNotice(body.memo)
   }
   const res = await apiFetch('/health-logs', { method: 'POST', body: JSON.stringify(body) })
   if (!res.ok) throw await toApiError(res)
   return readCrisisNotice(await res.json().catch(() => null))
+}
+
+/** 6-3 수정에 보내는 값. 보낸 필드만 바뀌고, 메모는 null이면 지워짐 */
+export type HealthLogChanges = Partial<Pick<HealthLog, 'value' | 'measured_at' | 'memo'>> & { value2?: number }
+
+const isMine = (id: number) => (log: HealthLog) => log.id === id
+
+/** 6-3 수정. 안내(crisis_notice)는 6-1과 같음. 이미 지운 기록이면 ApiError 404 */
+export async function updateHealthLog(id: number, changes: HealthLogChanges): Promise<CrisisNotice | null> {
+  if (useMock) {
+    const log = mockLogs.find(isMine(id))
+    if (!log) throw new ApiError(404, '기록을 찾을 수 없어요.')
+    Object.assign(log, changes, changes.measured_at ? { measured_at: `${changes.measured_at}:00+09:00` } : {})
+    return mockNotice(log.memo)
+  }
+  const res = await apiFetch(`/health-logs/${id}`, { method: 'PATCH', body: JSON.stringify(changes) })
+  if (!res.ok) throw await toApiError(res)
+  return readCrisisNotice(await res.json().catch(() => null))
+}
+
+/** 6-3 삭제. 404는 다른 기기에서 이미 지운 것이라 성공으로 봄 */
+export async function deleteHealthLog(id: number): Promise<void> {
+  if (useMock) {
+    const index = mockLogs.findIndex(isMine(id))
+    if (index >= 0) mockLogs.splice(index, 1)
+    return
+  }
+  const res = await apiFetch(`/health-logs/${id}`, { method: 'DELETE' })
+  if (!res.ok && res.status !== 404) throw await toApiError(res)
 }
 
 // ─────────────────────────────────────────────

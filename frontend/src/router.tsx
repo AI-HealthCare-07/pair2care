@@ -98,6 +98,7 @@ export const router = createBrowserRouter([
           { path: '/records/meals/:id', element: <MealPickPage /> },
           { path: '/records/meals/:id/result', element: <MealResultPage /> },   // S-23 영양 결과 (M11, 하단 탭 없음)
           { path: '/records/:kind/new', element: <RecordFormPage /> },   // 기록 입력 (M07-c, 하단 탭 없음)
+          { path: '/records/:kind/edit', element: <RecordFormPage isEdit /> },   // 기록 고치기, 지우기 (6-3). 고칠 기록은 목록에서 state로 받음
           { path: '/admin', element: <AdminHomePage /> },   // 백오피스 메인 (api.md 14-0, 관리자만, 일반 회원은 홈으로)
           { path: '/admin/usage', element: <AdminUsagePage /> },   // 백오피스 이용 현황 상세 (api.md 14-15, 관리자만)
           { path: '/admin/members/:id?', element: <AdminMembersPage /> },   // 백오피스 회원 현황과 상세 (api.md 14-7 ~ 14-9, 총괄만)
