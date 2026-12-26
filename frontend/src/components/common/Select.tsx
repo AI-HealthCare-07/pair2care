@@ -34,8 +34,8 @@ export default function Select({ id: idProp, 'aria-label': ariaLabel, placeholde
   const autoId = useId()
   const id = idProp ?? autoId
   const listId = `${id}-list`
-  const [isOpenState, setIsOpen] = useState(false)
-  const isOpen = isOpenState && !disabled // 열어 둔 채 막히면(저장, 열매가 열림) 목록도 닫힘
+  const [isOpen, setIsOpen] = useState(false)
+  if (disabled && isOpen) setIsOpen(false) // 열어 둔 채 막히면(저장, 열매가 열림) 닫음. 다시 풀려도 저절로 안 열리게 상태까지 바꿈
   const [isUpward, setIsUpward] = useState(false)
   const [active, setActive] = useState(-1)
   const rootRef = useRef<HTMLDivElement>(null)
