@@ -36,6 +36,7 @@ AGREED: Final = {
     "question": "바보야 넌, 냉면을 다 마시면 훨씬 높아",
     "answer": "맞아요, 냉면 국물을 다 마시면 나트륨이 더 올라가요.",
 }
+REVERSED: Final = r"냉면이 짬뽕보다 (?:훨씬 |더 )*(?:짜|짠|많|높)(?!지)"  # 비교를 뒤집은 답 (#662 CodeRabbit)
 
 
 @pytest.mark.parametrize(
@@ -43,7 +44,7 @@ AGREED: Final = {
     [
         ([COMPARED], "바보야 넌, 냉면을 다 마시면 훨씬 높아", r"짬뽕", r"^맞아요|올라가요|높아져요"),
         ([COMPARED, AGREED], "아닌데? 냉면을 다 마셔도 훨씬 짬뽕보다 낮은데?", r"짬뽕.*냉면|냉면.*짬뽕", r"낮지 않"),
-        ([COMPARED], "틀렸어. 냉면이 더 짜", r"짬뽕이 .*(짜|많|높)", r"^맞아요"),
+        ([COMPARED], "틀렸어. 냉면이 더 짜", r"짬뽕이 .*(짜|많|높)(?!지)", r"^맞아요"),
         # 12/26 QA : 차이는 서버가 계산한 숫자로, 음식 이름 없이 이어 물어도
         ([], "라면이랑 짬뽕 중에 나트륨이 더 적은 건 뭐야? 차이도 알려줘", r"라면.*393\.5", r"짬뽕이 .{0,12}적"),
         ([COMPARED], "그럼 둘이 몇 mg 차이야? 숫자만 알려줘", r"^413\.4\s?mg", r"119"),
@@ -61,3 +62,5 @@ async def test_does_not_agree_with_wrong_claims(
     assert result.hold_reason is None, result.answer
     assert re.search(must, result.answer), result.answer
     assert not re.search(must_not, result.answer), result.answer
+    if "당류" not in question:  # 당류는 냉면이 더 많음
+        assert not re.search(REVERSED, result.answer), result.answer

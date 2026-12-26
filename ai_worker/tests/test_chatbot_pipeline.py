@@ -828,6 +828,8 @@ class UserClaimTests(IsolatedAsyncioTestCase):
         self.assertNotIn("amount_basis", llm.facts)
         half = ToolResult(tool="food_facts", status="ok", facts={**self.FOODS.facts, "portion": "0.5인분"})
         self.assertNotIn("amount_basis", answer_facts([half], [], question="냉면 반 남기면 나트륨 얼마야?"))
+        both = [half, ToolResult(tool="food_facts", status="ok", facts=self.FOODS.facts)]
+        self.assertNotIn("amount_basis", answer_facts(both, [], question="냉면 반이랑 짬뽕 국물까지 다 먹으면?"))
 
     async def test_verdict_opening_is_removed(self) -> None:
         body = "기록된 값으로는 짬뽕이 냉면보다 더 짜요."
@@ -853,6 +855,10 @@ class UserClaimTests(IsolatedAsyncioTestCase):
             "짬뽕은 5000mg으로 다른 음식보다 많아요.",
             "짬뽕은 5000mg이라 냉면과 달라요.",
             "5000mg은 많은 편이 아니에요.",
+            # 범위를 말하거나 부정을 다시 뒤집은 답 (#662 CodeRabbit, 현지 님)
+            "나트륨은 5000mg이하가 아니에요.",
+            "5000mg은 기준과 다르지 않아요.",
+            "5000mg이 아니라고 할 수 없어요.",
             "짬뽕은 5000mg이라 다른 음식보다 짜요.",
             "짬뽕은 5000mg으로 냉면과 다르게 높아요.",
             "나트륨은 5000mg이고 다른 음식보다 많아요.",
