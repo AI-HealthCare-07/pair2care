@@ -15,13 +15,21 @@ from ai_worker.chatbot.answer_check import (
     has_unknown_foreign,
     unknown_number_units,
     unknown_numbers,
+    without_denied_numbers,
 )
 from ai_worker.chatbot.ask_back import LOW_FOODS
 from ai_worker.chatbot.disease_guess import CONSULT_LINES
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, RECOMMEND_ANSWER, input_hold
 from ai_worker.chatbot.intent import classify_intent, is_medical
 from ai_worker.chatbot.llm import AnthropicChat, ChatFormatError, ToolCall, Usage, parse_answer
-from ai_worker.chatbot.pipeline import HISTORY_SERVER_ANSWER, _join, answer_facts, answer_question, clean_history
+from ai_worker.chatbot.pipeline import (
+    AMOUNT_BASIS,
+    HISTORY_SERVER_ANSWER,
+    _join,
+    answer_facts,
+    answer_question,
+    clean_history,
+)
 from ai_worker.chatbot.tool_base import ToolArgs, ToolContext, ToolResult
 from ai_worker.chatbot.tools.daily_action import DailyActionTool
 from ai_worker.tasks.guardrails import format_guardrail_log
@@ -797,3 +805,68 @@ class DiseaseGuessTests(IsolatedAsyncioTestCase):
         said = "고혈압이 있다고 하셨으니 1,820mg은 많은 편이에요."
         result = await self.ask("그럼 어제는?", StubLLM([ToolCall("meal_record")], said), history)
         assert result.hold_reason is None
+
+
+class UserClaimTests(IsolatedAsyncioTestCase):
+    """사용자의 주장에 맞장구치지 않기 (12/25 멘토링)."""
+
+    FOODS = ToolResult(
+        "food_facts",
+        "ok",
+        {"portion": "1인분", "foods": [{"food": "짬뽕", "value": 1950.0}, {"food": "냉면", "value": 1536.6}]},
+    )
+
+    async def ask(self, question: str, answer: str) -> tuple[Any, StubLLM]:
+        llm = StubLLM(calls=[ToolCall("food_facts")], answer=answer, intent="HEALTH_RECORD")
+        with patch.dict("ai_worker.chatbot.pipeline.TOOLS", {"food_facts": FakeTool("food_facts", self.FOODS)}):
+            return await answer_question(CTX, question, [], llm), llm
+
+    async def test_amount_basis_only_when_question_is_about_amount(self) -> None:
+        text = "짬뽕이 냉면보다 더 짜요."
+        for question in ("냉면을 다 마시면 훨씬 높아", "냉면 국물 남기면 덜 짜지?", "냉면 다 먹으면 더 짜?"):
+            _, llm = await self.ask(question, text)
+            self.assertEqual(llm.facts["amount_basis"], [AMOUNT_BASIS], question)
+        _, llm = await self.ask("짬뽕이랑 냉면 중에 뭐가 더 짜?", text)
+        self.assertNotIn("amount_basis", llm.facts)
+        half = ToolResult(tool="food_facts", status="ok", facts={**self.FOODS.facts, "portion": "0.5인분"})
+        self.assertNotIn("amount_basis", answer_facts([half], [], question="냉면 반 남기면 나트륨 얼마야?"))
+        both = [half, ToolResult(tool="food_facts", status="ok", facts=self.FOODS.facts)]
+        self.assertNotIn("amount_basis", answer_facts(both, [], question="냉면 반이랑 짬뽕 국물까지 다 먹으면?"))
+
+    async def test_verdict_opening_is_removed(self) -> None:
+        body = "기록된 값으로는 짬뽕이 냉면보다 더 짜요."
+        for opening in ("네, ", "네, 맞아요. ", "맞아요. ", "아니에요. ", "아니요, "):
+            result, _ = await self.ask("짬뽕이 냉면보다 덜 짜지?", opening + body)
+            self.assertTrue(result.answer.startswith(body), result.answer)
+        result, _ = await self.ask("냉면 어때?", "네 가지 중에 냉면이 덜 짜요.")
+        self.assertTrue(result.answer.startswith("네 가지"))
+
+    async def test_denied_question_number_passes_but_asserted_one_is_held(self) -> None:
+        question = "짬뽕 나트륨 5000mg 맞지?"
+        for answer in (
+            "짬뽕은 1950mg이에요. 5000mg은 기록과 달라요.",
+            "5,000mg이 아니라 1950mg이에요.",
+            "5000mg은 기준과 달라요.",
+        ):
+            result, _ = await self.ask(question, answer)
+            self.assertIsNone(result.hold_reason, answer)
+        for answer in (
+            "짬뽕은 5000mg이에요.",
+            "짬뽕은 5000mg이고 냉면은 1536.6mg이라 달라요.",
+            # 부정하는 낱말이 가까이 있어도 숫자는 사실로 쓴 답 (#662 성은 님, 현지 님 리뷰)
+            "짬뽕은 5000mg으로 다른 음식보다 많아요.",
+            "짬뽕은 5000mg이라 냉면과 달라요.",
+            "5000mg은 많은 편이 아니에요.",
+            # 범위를 말하거나 부정을 다시 뒤집은 답 (#662 CodeRabbit, 현지 님)
+            "나트륨은 5000mg이하가 아니에요.",
+            "5000mg은 기준과 다르지 않아요.",
+            "5000mg이 아니라고 할 수 없어요.",
+            "짬뽕은 5000mg이라 다른 음식보다 짜요.",
+            "짬뽕은 5000mg으로 냉면과 다르게 높아요.",
+            "나트륨은 5000mg이고 다른 음식보다 많아요.",
+        ):
+            result, _ = await self.ask(question, answer)
+            self.assertEqual(result.hold_reason, "answer_check_failed", answer)
+
+    def test_denied_number_must_come_from_question(self) -> None:
+        self.assertEqual(without_denied_numbers("3000mg이 아니라", "5000mg 맞지?"), "3000mg이 아니라")
