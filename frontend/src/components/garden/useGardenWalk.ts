@@ -8,6 +8,7 @@ import { pickWalkChallenge, walkAfterCheck } from './gardenWalk'
 export function useGardenWalk(refreshKey = 0) {
   const [walk, setWalk] = useState<Challenge | null | 'loading' | 'error'>('loading')
   const [today] = useSeoulToday()
+  const [retry, setRetry] = useState(0)
   const changed = useRef<Challenge[]>([]) // 불러오는 동안 체크한 챌린지들. 늦게 온 체크 전 목록이 덮지 않게
 
   useEffect(() => {
@@ -35,11 +36,12 @@ export function useGardenWalk(refreshKey = 0) {
       controller.abort()
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [refreshKey, today])
+  }, [refreshKey, today, retry])
 
   const applyCheck = (challenge: Challenge) => {
     changed.current = [...changed.current, challenge]
-    setWalk((current) => walkAfterCheck(current, challenge))
+    if (walk === 'error') setRetry((count) => count + 1) // 처음에 못 불러왔으면 고칠 값이 없어서 다시 부름
+    else setWalk((current) => walkAfterCheck(current, challenge))
   }
   return { walk, applyCheck }
 }

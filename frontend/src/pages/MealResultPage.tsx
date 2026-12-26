@@ -38,6 +38,8 @@ export default function MealResultPage() {
   const [meal, setMeal] = useState<MealDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const [attempt, setAttempt] = useState(0) // 다시 시도. effect로 불러야 다른 식단으로 옮겼을 때 늦은 응답을 버림
+
   const load = useCallback(() => {
     let ignore = false
     mealsApi
@@ -56,7 +58,7 @@ export default function MealResultPage() {
   useEffect(() => {
     if (!Number.isInteger(mealId)) return
     return load()
-  }, [mealId, load])
+  }, [mealId, load, attempt])
 
   // 이 식단의 날짜 목록으로. 못 불러왔으면 목록에서 보던 날짜, 그것도 없으면 오늘
   const day = meal?.eaten_at ?? dayFromState(location.state)
@@ -73,7 +75,7 @@ export default function MealResultPage() {
           ) : (
             <MealLoadError
               message={error}
-              onRetry={Number.isInteger(mealId) ? () => { setError(null); load() } : undefined}
+              onRetry={Number.isInteger(mealId) ? () => { setError(null); setAttempt((count) => count + 1) } : undefined}
               onList={goList}
             />
           )}
