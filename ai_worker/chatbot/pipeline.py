@@ -274,8 +274,8 @@ async def answer_question(ctx: ToolContext, question: str, history: list[dict[st
     if reply == "no":
         out.answer = out.history_answer = DECLINED_ANSWER
         return out
-    # 위기, 응급, 공격이 섞였으면 아래에서 그 안내가 먼저
-    if input_hold(question) is None and asks_partner_view(question):
+    # 위기, 응급, 공격, 약 상담이 섞였으면 아래에서 그 안내가 먼저
+    if input_hold(question) is None and not is_medical(question) and asks_partner_view(question):
         out.answer = out.history_answer = PARTNER_VIEW_ANSWER
         return out
     if offered:
