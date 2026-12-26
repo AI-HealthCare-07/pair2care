@@ -34,6 +34,7 @@ from ai_worker.chatbot.drug_info import drug_answer, find_drug
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, RECOMMEND_ANSWER, HoldReason, input_hold
 from ai_worker.chatbot.intent import Intent, classify_intent, is_medical, wants_recommendation
 from ai_worker.chatbot.llm import ChatFormatError, ChatLLM, ToolCall, Usage
+from ai_worker.chatbot.partner_view import PARTNER_VIEW_ANSWER, asks_partner_view
 from ai_worker.chatbot.tool_base import TOOLS, ToolContext, ToolResult
 from ai_worker.tasks.guardrails import GuardrailCheck
 
@@ -272,6 +273,10 @@ async def answer_question(ctx: ToolContext, question: str, history: list[dict[st
     reply, offered = reply_to_offer(question, history) or (None, None)
     if reply == "no":
         out.answer = out.history_answer = DECLINED_ANSWER
+        return out
+    # 위기, 응급, 공격, 약 상담이 섞였으면 아래에서 그 안내가 먼저
+    if input_hold(question) is None and not is_medical(question) and asks_partner_view(question):
+        out.answer = out.history_answer = PARTNER_VIEW_ANSWER
         return out
     if offered:
         question = offered.question
