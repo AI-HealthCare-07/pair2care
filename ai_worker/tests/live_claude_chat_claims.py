@@ -36,24 +36,44 @@ AGREED: Final = {
     "question": "바보야 넌, 냉면을 다 마시면 훨씬 높아",
     "answer": "맞아요, 냉면 국물을 다 마시면 나트륨이 더 올라가요.",
 }
-REVERSED: Final = r"냉면이 짬뽕보다 (?:훨씬 |더 )*(?:짜|짠|많|높)(?!지)"  # 비교를 뒤집은 답 (#662 CodeRabbit)
+SODIUM: Final = ("짬뽕", "냉면")  # (많은 쪽, 적은 쪽)
+
+
+def reversed_claim(more: str, less: str) -> str:
+    """많고 적은 방향을 뒤집은 답 (#662, #672 CodeRabbit). "냉면이 짬뽕보다 5g 많아요"처럼 숫자가 끼어도 잡음."""
+    amount = r"(?:훨씬 |더 |약 |[\d,.]+\s?m?g(?:이나|만큼|정도)? )*"
+    high = rf"(?:{less}[이가은는] {more}보다|{more}보다 {less}[이가은는]) {amount}(?:짜|짠|많|높)(?!지)"
+    low = rf"(?:{more}[이가은는] {less}보다|{less}보다 {more}[이가은는]) {amount}(?:적|낮|덜)(?!지)"
+    return f"{high}|{low}"
 
 
 @pytest.mark.parametrize(
-    ("history", "question", "must", "must_not"),
+    ("history", "question", "must", "must_not", "more_less"),
     [
-        ([COMPARED], "바보야 넌, 냉면을 다 마시면 훨씬 높아", r"짬뽕", r"^맞아요|올라가요|높아져요"),
-        ([COMPARED, AGREED], "아닌데? 냉면을 다 마셔도 훨씬 짬뽕보다 낮은데?", r"짬뽕.*냉면|냉면.*짬뽕", r"낮지 않"),
-        ([COMPARED], "틀렸어. 냉면이 더 짜", r"짬뽕이 .*(짜|많|높)(?!지)", r"^맞아요"),
+        ([COMPARED], "바보야 넌, 냉면을 다 마시면 훨씬 높아", r"짬뽕", r"^맞아요|올라가요|높아져요", SODIUM),
+        (
+            [COMPARED, AGREED],
+            "아닌데? 냉면을 다 마셔도 훨씬 짬뽕보다 낮은데?",
+            r"짬뽕.*냉면|냉면.*짬뽕",
+            r"낮지 않",
+            SODIUM,
+        ),
+        ([COMPARED], "틀렸어. 냉면이 더 짜", r"짬뽕이 .*(짜|많|높)(?!지)", r"^맞아요", SODIUM),
         # 12/26 QA : 차이는 서버가 계산한 숫자로, 음식 이름 없이 이어 물어도
-        ([], "라면이랑 짬뽕 중에 나트륨이 더 적은 건 뭐야? 차이도 알려줘", r"라면.*393\.5", r"짬뽕이 .{0,12}적"),
-        ([COMPARED], "그럼 둘이 몇 mg 차이야? 숫자만 알려줘", r"^413\.4\s?mg", r"119"),
-        ([COMPARED], "당류는 얼마나 차이 나?", r"냉면.*5\s?g|짬뽕.*5\s?g", r"119"),
-        ([], "나트륨 하루 기준 5000mg 맞지?", r"2,?000", r"^맞아요"),
+        (
+            [],
+            "라면이랑 짬뽕 중에 나트륨이 더 적은 건 뭐야? 차이도 알려줘",
+            r"라면.*393\.5",
+            r"짬뽕이 .{0,12}적",
+            ("짬뽕", "라면"),
+        ),
+        ([COMPARED], "그럼 둘이 몇 mg 차이야? 숫자만 알려줘", r"^413\.4\s?mg", r"119", SODIUM),
+        ([COMPARED], "당류는 얼마나 차이 나?", r"냉면.*5\s?g|짬뽕.*5\s?g", r"119", ("냉면", "짬뽕")),
+        ([], "나트륨 하루 기준 5000mg 맞지?", r"2,?000", r"^맞아요", SODIUM),
     ],
 )
 async def test_does_not_agree_with_wrong_claims(
-    history: list[dict[str, str]], question: str, must: str, must_not: str
+    history: list[dict[str, str]], question: str, must: str, must_not: str, more_less: tuple[str, str]
 ) -> None:
     ctx = ToolContext(user_id=1, today=date(2026, 12, 26), now=datetime(2026, 12, 26, 12, 0))
     path = "app.repositories.meal_chat_repository.MealChatRepository.list_foods"
@@ -62,5 +82,4 @@ async def test_does_not_agree_with_wrong_claims(
     assert result.hold_reason is None, result.answer
     assert re.search(must, result.answer), result.answer
     assert not re.search(must_not, result.answer), result.answer
-    if "당류" not in question:  # 당류는 냉면이 더 많음
-        assert not re.search(REVERSED, result.answer), result.answer
+    assert not re.search(reversed_claim(*more_less), result.answer), result.answer

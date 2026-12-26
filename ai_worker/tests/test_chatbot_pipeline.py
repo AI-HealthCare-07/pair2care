@@ -845,6 +845,9 @@ class UserClaimTests(IsolatedAsyncioTestCase):
             "짬뽕은 1950mg이에요. 5000mg은 기록과 달라요.",
             "5,000mg이 아니라 1950mg이에요.",
             "5000mg은 기준과 달라요.",
+            "5000mg은 아니에요. 짬뽕은 1950mg이에요.",
+            "5천mg이 아니라 1950mg이에요.",
+            "5000mg은 맞지 않아요.",
         ):
             result, _ = await self.ask(question, answer)
             self.assertIsNone(result.hold_reason, answer)
@@ -859,6 +862,14 @@ class UserClaimTests(IsolatedAsyncioTestCase):
             "나트륨은 5000mg이하가 아니에요.",
             "5000mg은 기준과 다르지 않아요.",
             "5000mg이 아니라고 할 수 없어요.",
+            # 같은 말의 다른 꼴 (#672 CodeRabbit)
+            "나트륨은 5천mg이하가 아니에요.",
+            "나트륨은 5000밀리그램 이하가 아니에요.",
+            "5000mg은 아니라고 할 수 없어요.",
+            "5000mg이 아니라 할 수 없어요.",
+            "5000mg이 아니라는 뜻은 아니에요.",
+            "5000mg은 기준과 다르다고 할 수 없어요.",
+            "5000mg은 맞지 않는 게 아니에요.",
             "짬뽕은 5000mg이라 다른 음식보다 짜요.",
             "짬뽕은 5000mg으로 냉면과 다르게 높아요.",
             "나트륨은 5000mg이고 다른 음식보다 많아요.",
