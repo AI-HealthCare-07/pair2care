@@ -12,6 +12,7 @@
 - 짝꿍 데모 계정(demo-buddy@example.com, 비밀번호 같음)과 짝꿍 관계, 둘이 함께하는 1:1 챌린지, 직접 만든 챌린지 (12/17)
 - 식단은 음식(seed_foods)이 들어 있을 때만 지난 일주일 점심. 사진은 없어서 화면은 사진 자리만 그림
 - 체크마다 실제 체크와 같은 규칙으로 물방울 보상 유형(SOLO, PAIR)을 넣음 → 워커가 10분 안에 다다음 날이 지난 체크의 물방울을 넣음 (api.md 8-16)
+- 두 데모 계정에 물방울 500개를 더 넣음 (정원에서 비싼 펫까지 바로 사서 보여 줄 수 있게)
 """
 
 import asyncio
@@ -38,6 +39,7 @@ from app.models.challenge_participants import ChallengeParticipant, ParticipantS
 from app.models.challenge_templates import ChallengeCategory, ChallengeTemplate
 from app.models.challenges import Challenge, ChallengeStatus
 from app.models.checkup_records import CheckupRecord
+from app.models.drop_transactions import DropSource
 from app.models.foods import Food
 from app.models.health_logs import HealthLog, HealthLogType
 from app.models.health_profiles import HealthProfile, SurveyKind
@@ -46,6 +48,7 @@ from app.models.pairs import Pair, PairStatus
 from app.models.risk_predictions import RiskPrediction
 from app.models.user_consents import Agreement
 from app.models.users import Gender, User
+from app.repositories.drop_transaction_repository import DropTransactionRepository
 from app.services import meal_storage
 from app.services.auth import AuthService
 from app.services.checkup_records import CheckupRecordService
@@ -62,6 +65,7 @@ DEMO_EMAIL: Final = "demo@example.com"  # 예약 도메인 (실제로 등록될 
 BUDDY_EMAIL: Final = "demo-buddy@example.com"  # 짝꿍 데모 계정 (같은 비밀번호, 짝꿍 쪽 화면도 보여 줄 수 있게)
 WEEKS: Final = 4
 RANDOM_SEED: Final = 42
+DEMO_DROPS: Final = 500  # 펫 전부(380)와 나무(20)를 다 하고도 미니게임에 쓸 것이 남는 수
 
 # 52세 남성, 아버지 고혈압, 매일 흡연, 주 2~3회·한 번에 5~6잔 → 4주 동안 체중·술·담배를 줄임
 ONBOARDING_ANSWERS: Final[dict[str, Any]] = {
@@ -287,6 +291,11 @@ async def seed(now: datetime, password: str) -> SeedSummary:
     await seed_pair_challenge(user, buddy, now)
     await seed_custom_challenge(user, now)
     meals = await seed_meals(user, now)
+    for member in (user, buddy):
+        # 완료 날짜가 없는 행이라 하루 5개 한도에 안 들어감. 가입 보상 수를 세는 확인 SQL과 섞이지 않게 SIGNUP으로 넣지 않음
+        await DropTransactionRepository().add(
+            user_id=member.id, source=DropSource.CHALLENGE, amount=DEMO_DROPS, idempotency_key="demo:drops"
+        )
     return SeedSummary(
         user_id=user.id,
         health_profiles=await HealthProfile.filter(user_id=user.id).count(),
