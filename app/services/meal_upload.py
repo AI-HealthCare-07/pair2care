@@ -47,6 +47,11 @@ MAX_IMAGE_BYTES: Final = 10 * 1024 * 1024  # 프론트 MealsPage와 같은 값 (
 # 프로세스마다 차례를 기다릴 수 있는 요청 수 [후보값]. 넘으면 바로 503 (기다리는 요청마다 메모리 최대 약 1MiB)
 MAX_WAITING_UPLOADS: Final = 5
 
+# 사진마다 분류와 추천(LLM)이 돌아서 사람마다 하루 상한을 둠. 지워도 되돌리지 않음 (12/26)
+DAILY_LIMIT: Final = 20
+DAILY_COUNT_TTL_SECONDS: Final = 2 * 24 * 3600
+
+DAILY_LIMIT_DETAIL: Final = f"식단 사진은 하루에 {DAILY_LIMIT}장까지 올릴 수 있어요. 내일 다시 올려 주세요."
 IMAGE_TOO_LARGE_DETAIL: Final = "사진은 10MB까지 올릴 수 있어요."
 BUSY_DETAIL: Final = "지금 사진을 올리는 사람이 많아요. 잠시 후 다시 올려 주세요."
 STORAGE_FAILED_DETAIL: Final = "사진을 저장하지 못했어요. 잠시 후 다시 올려 주세요."
@@ -233,6 +238,36 @@ async def is_uploading(user_id: int) -> bool:
         return bool(await redis.zcount(f"{UPLOADING_KEY_PREFIX}{user_id}", started_after, "+inf"))
 
 
+def daily_count_key(user_id: int, now: datetime) -> str:
+    return f"meal_upload:count:{user_id}:{now.astimezone(KST):%Y%m%d}"
+
+
+@asynccontextmanager
+async def count_daily_upload(user_id: int) -> AsyncIterator[None]:
+    """하루 횟수를 먼저 세고 시작함 (동시에 와도 21번째부터 막힘). 올리지 못했으면 되돌림."""
+    key = daily_count_key(user_id, datetime.now(KST))  # 올리는 사이 자정이 지나도 센 날에서 되돌리게 한 번만 정함
+    try:
+        async with redis_client() as redis:
+            async with redis.pipeline(transaction=True) as pipe:
+                pipe.incr(key)
+                pipe.expire(key, DAILY_COUNT_TTL_SECONDS)
+                count, _ = await pipe.execute()
+    except RedisError as error:
+        logger.warning("식단 사진 하루 횟수 세기 실패: %s", type(error).__name__)
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=STORAGE_FAILED_DETAIL) from error
+    try:
+        if count > DAILY_LIMIT:
+            raise AppError(status.HTTP_429_TOO_MANY_REQUESTS, DAILY_LIMIT_DETAIL, ErrorCode.MEAL_UPLOAD_DAILY_LIMIT)
+        yield
+    except Exception:
+        try:
+            async with redis_client() as redis:
+                await redis.decr(key)
+        except RedisError as error:
+            logger.warning("식단 사진 하루 횟수 되돌리기 실패: %s", type(error).__name__)
+        raise
+
+
 class MealUploadService:
     def __init__(self) -> None:
         self._meals = MealRepository()
@@ -247,7 +282,8 @@ class MealUploadService:
             user = await self._users.get_user(user_id)
             if user is None or not user.is_active:
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INACTIVE_USER_DETAIL)
-            return await self._upload(user_id, image, eaten_at_kst)
+            async with count_daily_upload(user_id):
+                return await self._upload(user_id, image, eaten_at_kst)
 
     async def _upload(self, user_id: int, image: UploadFile, eaten_at_kst: datetime) -> dict[str, Any]:
         key = await self._precheck_and_store(user_id, image)

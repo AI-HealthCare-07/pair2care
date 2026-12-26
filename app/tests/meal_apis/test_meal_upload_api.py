@@ -32,12 +32,14 @@ from tortoise.exceptions import OperationalError
 from tortoise.transactions import in_transaction
 
 from app.core import config, default_logger
+from app.core.exceptions import AppError
 from app.main import app
 from app.models.meals import Meal, MealCategory, MealStatus
 from app.models.users import Gender, User
 from app.repositories import meal_repository
 from app.repositories.meal_repository import MealCommitUncertainError, MealRepository
 from app.services import meal_storage, meal_upload
+from app.services.events import redis_client
 from app.services.health_log_rules import KST
 from app.services.meal_precheck import BLUR_DETAIL, MealPrecheckError, PrecheckedImage, precheck_meal_image
 from app.services.meal_storage import KEY_PATTERN, MealStorageConfigError
@@ -76,6 +78,9 @@ class UploadFixtures(IsolatedAsyncioTestCase):
         # Semaphore는 처음 기다리는 이벤트 루프에 묶임 → 테스트(루프)마다 새 차례
         self.enterContext(patch.object(meal_upload, "_image_slot", meal_upload.ImageSlot()))
         self.client = await self.enterAsyncContext(new_client())
+        async with redis_client() as redis:  # 테스트마다 회원 번호가 다시 1부터라 앞 테스트의 하루 횟수를 지움
+            if keys := await redis.keys("meal_upload:count:*"):
+                await redis.delete(*keys)
 
     async def login(self, email: str = "meal-upload@example.com") -> User:
         await self.client.post("/api/v1/auth/signup", json=make_signup_data(email))
@@ -120,6 +125,54 @@ class MealUploadCase(UploadFixtures, TestCase):
 
         with patch.object(meal_upload, "run_precheck", deactivate_then_precheck):
             yield
+
+
+class TestMealDailyLimit(MealUploadCase):
+    async def used(self, user: User) -> int:
+        async with redis_client() as redis:
+            return int(await redis.get(meal_upload.daily_count_key(user.id, datetime.now(KST))) or 0)
+
+    async def test_21st_photo_is_429_and_other_user_is_not_blocked(self) -> None:
+        user = await self.login()
+        async with redis_client() as redis:
+            await redis.set(meal_upload.daily_count_key(user.id, datetime.now(KST)), meal_upload.DAILY_LIMIT - 1)
+        assert (await self.upload()).status_code == 202
+        limited = await self.upload()
+        assert (limited.status_code, limited.json()["code"]) == (429, "MEAL_UPLOAD_DAILY_LIMIT")
+        assert limited.json()["detail"] == "식단 사진은 하루에 20장까지 올릴 수 있어요. 내일 다시 올려 주세요."
+        assert (await Meal.all().count(), len(self.stored_files())) == (1, 1)  # 막힌 사진은 저장하지 않음
+        assert await self.used(user) == 20  # 막힌 요청은 세지 않음
+        await self.login("meal-upload-other@example.com")
+        assert (await self.upload()).status_code == 202
+
+    async def test_failed_upload_is_not_counted_but_deleted_meal_is(self) -> None:
+        user = await self.login()
+        self.precheck.side_effect = MealPrecheckError(BLUR_DETAIL)
+        assert (await self.upload()).status_code == 422
+        self.precheck.side_effect = None
+        self.xadd.side_effect = RedisConnectionError("down")
+        assert (await self.upload()).status_code == 503
+        assert await self.used(user) == 0
+        self.xadd.side_effect = None
+        meal_id = (await self.upload()).json()["meal_id"]
+        await self.client.delete(f"{URL}/{meal_id}")
+        assert await self.used(user) == 1  # 지웠다 다시 올려도 분석은 한 번 돌았음
+
+    async def test_concurrent_uploads_stop_at_limit(self) -> None:
+        user = await self.login()
+        async with redis_client() as redis:
+            await redis.set(meal_upload.daily_count_key(user.id, datetime.now(KST)), meal_upload.DAILY_LIMIT - 2)
+
+        async def take() -> bool:
+            try:
+                async with meal_upload.count_daily_upload(user.id):
+                    await asyncio.sleep(0.05)
+                return True
+            except AppError:
+                return False
+
+        assert sum(await asyncio.gather(*(take() for _ in range(8)))) <= 2
+        assert await self.used(user) <= 20
 
 
 class TestMealTaskIdColumn(TestCase):
