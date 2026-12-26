@@ -1,7 +1,7 @@
 // frontend/src/pages/HomePage.tsx
-// S-12 홈 (Figma M05). 순서: 오늘 한 챌린지 → 정원 → 오늘의 짝꿍 → 오늘의 한 가지 → 받은 짝꿍 초대(있을 때만) → 오늘 할 챌린지(다음 챌린지 포함) → 식단 기록하기 → 건강 나이(높은 쪽 하나) → 컨디션 → 미니게임
+// S-12 홈 (Figma M05). 순서: 오늘 한 챌린지 → 받은 짝꿍 초대(있을 때만) → 건강 나이(높은 쪽 하나) → 오늘의 한 가지 → 오늘 할 챌린지(다음 챌린지 포함) → 식단 기록하기 → 오늘의 짝꿍 → 컨디션 → 정원 → 미니게임
 //  - 화면 개선안 M05 (12/15) : 오늘 할 일(한 가지, 챌린지)을 맨 위로. 접는 "더 보기"는 12/24에 없앰 (컨디션, 미니게임도 바로 보임)
-//  - 건강 나이는 Figma M05에 자리가 없어서 11/25 팀장님 순서로 넣음
+//  - 처음 보는 사람도 무엇을 하는 앱인지 알게 내 상태(건강 나이) → 오늘 할 일 → 짝꿍 → 정원과 게임 순서 (12/25 멘토링)
 //  - 🔔 알림(12장)은 화면이 생기면 붙임
 //  - 의료 안내(C-01)는 맨 아래 한 번
 // 카드마다 따로 불러오고 따로 실패해서, 한 API가 안 돼도 나머지는 보임
@@ -64,10 +64,9 @@ export default function HomePage() {
           </Link>
         )}
       </header>
-      {state.status === 'authed' && <HomeGardenCard key={state.me.id} walk={walk} />}
-      {isPairEnabled && <PairCard key={today} refreshKey={checks} hasInvite={invites.length > 0} />}
-      <DailyActionCard />
       <PendingInviteCard links={invites} />
+      <HealthAgeCard />
+      <DailyActionCard />
       <TodayChallenges onToggled={(challenge) => {
         applyCheck(challenge)
         setChecks((count) => count + 1)
@@ -78,8 +77,9 @@ export default function HomePage() {
           오늘 식단 기록하기
         </span>
       </Link>
-      <HealthAgeCard />
+      {isPairEnabled && <PairCard key={today} refreshKey={checks} hasInvite={invites.length > 0} />}
       <ConditionPicker />
+      {state.status === 'authed' && <HomeGardenCard key={state.me.id} walk={walk} />}
       <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/games">
         <span className="ui-icon-label">
           <GameIcon />
