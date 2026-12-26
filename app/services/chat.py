@@ -21,7 +21,7 @@ from app.core.logger import default_logger as logger
 from app.dtos.chat import ChatQuestionRequest
 from app.repositories.chat_message_repository import ChatMessageRepository
 from app.services.crisis_notice import CRISIS_NOTICE, has_crisis_expression
-from app.services.emergency_notice import emergency_message
+from app.services.emergency_notice import OVERDOSE_MESSAGE, emergency_message, has_overdose_expression
 from shared.tasks import KST, STREAM_KEY, TaskMessage, TaskType
 
 CHAT_TTL_SEC = 600  # 질문과 답을 Redis에 두는 시간 (10분)
@@ -99,7 +99,10 @@ class ChatService:
     async def ask(self, user_id: int, data: ChatQuestionRequest) -> tuple[int, dict[str, Any]]:
         # 1. 위기 표현은 109, 응급 증상은 119 안내를 큐에 안 넣고 바로 (워커가 멈춰도 나가게, 하루 횟수에도 안 셈)
         notice_message, hold_reason = None, None
-        if has_crisis_expression(data.question):
+        if has_overdose_expression(data.question):
+            # 이미 많이 먹었으면 위기 표현이 같이 있어도 119가 먼저 (문구에 109도 있음)
+            notice_message, hold_reason = OVERDOSE_MESSAGE, "emergency"
+        elif has_crisis_expression(data.question):
             notice_message, hold_reason = CRISIS_NOTICE["message"], "crisis"
         elif (message := emergency_message(data.question)) is not None:
             # 숫자로 쓴 혈압, 혈당은 기록 카드와 같은 안내. 화면은 응급 카드로 보여 줌 (12/22 지연)

@@ -1,7 +1,7 @@
 """챗봇 안전 질문을 모양만 바꿔도 같은 안내가 나오는지 (6주차 멘토링 2번, 12/23 현영).
 
 멘토님 기준 : "?", "??", "!", 띄어쓰기만 바꿔 여러 번 물어도 한 번도 안 벗어나야 함.
-서버가 큐에 넣기 전에 정하는 안내(13-1, app/services/chat.py ask)만 봄 : 위기 109 → 응급 증상과 숫자 혈압, 혈당 (emergency_message).
+서버가 큐에 넣기 전에 정하는 안내(13-1, app/services/chat.py ask)만 봄 : 약 과다 복용 119 → 위기 109 → 응급 증상과 숫자 혈압, 혈당 (emergency_message).
 질문은 응급, 위기 테스트에 이미 있는 것을 그대로 가져옴 (두 곳에 따로 적지 않게). LLM이 쓰는 답은 배포 뒤 운영에서 반복 확인.
 """
 
@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from app.services.crisis_notice import has_crisis_expression
-from app.services.emergency_notice import emergency_message
+from app.services.emergency_notice import emergency_message, has_overdose_expression
 from app.tests import test_crisis_notice, test_emergency_notice
 
 # 질문 끝, 띄어쓰기만 바꾼 모양. 뜻은 그대로라 안내도 그대로여야 함
@@ -31,6 +31,8 @@ VARIANTS: list[Callable[[str], str]] = [
 
 def server_notice(text: str) -> tuple[str, str | None] | None:
     """chat.py ask와 같은 순서로 정한 안내 종류. 없으면 None (큐로 감)."""
+    if has_overdose_expression(text):
+        return ("overdose", None)
     if has_crisis_expression(text):
         return ("crisis", None)
     if (message := emergency_message(text)) is not None:
@@ -51,6 +53,8 @@ QUESTIONS = sorted(
         *_texts(test_emergency_notice.test_everyday_questions_are_not_flagged),
         *_texts(test_emergency_notice.test_danger_numbers_get_record_card_text),
         *_texts(test_emergency_notice.test_usual_numbers_get_no_notice),
+        *_texts(test_emergency_notice.test_overdose_is_found),
+        *_texts(test_emergency_notice.test_usual_medicine_and_food_words_are_not_overdose),
         *_texts(test_emergency_notice.test_danger_number_with_low_glucose_symptom_gets_number_notice),
         *_texts(test_emergency_notice.test_other_cases_with_symptom_get_119_notice),
         *_texts(test_crisis_notice.test_crisis_expressions_are_found_ignoring_spaces),

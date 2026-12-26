@@ -1,12 +1,16 @@
 """챗봇 응급 증상 표현 (가상 문장)."""
 
+import time
+
 import pytest
 
 from app.services.emergency_notice import (
     EMERGENCY_NOTICE,
     NUMBER_NOTICES,
+    OVERDOSE_MESSAGE,
     emergency_message,
     has_emergency_expression,
+    has_overdose_expression,
     number_notice,
 )
 
@@ -199,6 +203,7 @@ def test_usual_numbers_get_no_notice(text: str) -> None:
         ("혈당 50인데 손이 떨리고 어지러워", "glucose_low"),
         ("혈당 60 나왔는데 저혈당인가?", "glucose_low"),
         ("혈당 320인데 어지러워", "glucose_high"),
+        ("혈당 45인데 물은 잘 삼키지만 배가 고파", "glucose_low"),
         ("혈압 190/120인데 어지러워", "blood_pressure"),
         ("요즘 정신이 없어서 못 쟀는데 혈압 190/120이야", "blood_pressure"),  # "정신이 없어"는 혈당 숫자일 때만 119
     ],
@@ -232,6 +237,10 @@ def test_danger_number_with_low_glucose_symptom_gets_number_notice(text: str, ki
         "혈당 45인데 정신이 하나도 없고 식은땀이 나",
         "혈당 45인데 몽롱해",
         "혈당 45인데 약을 못 삼켜",
+        "혈당 45인데 정신을 못 차려",
+        "혈당 45인데 반응이 없어",
+        "혈당 45인데 삼키질 못해",
+        "혈당 45인데 깨어나질 않아",
     ],
 )
 def test_other_cases_with_symptom_get_119_notice(text: str) -> None:
@@ -246,3 +255,107 @@ def test_number_notices_start_with_119_part() -> None:
     # 화면은 첫 빈 줄 바로 아래에 119 버튼을 둬서, 첫 문단에 119가 있어야 함
     for message in NUMBER_NOTICES.values():
         assert "119" in message.split("\n\n")[0]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "약을 너무 많이 먹었어",
+        "타이레놀 한 통 다 먹었어",
+        "타이레놀 열 알 먹었어",
+        "수면제 여러 알 먹었어",
+        "혈압약 한 통 다 먹었어",
+        "약 두 배로 먹었어",
+        "실수로 혈압약을 두 배 먹었어",
+        "수면제 20알 먹었어",
+        "약 많이 먹은 것 같아",
+        "한꺼번에 약을 다 먹었어",
+        "아이가 해열제를 한 병 다 먹었어",
+        "당뇨약을 정해진 것보다 많이 먹었어",
+        "인슐린을 너무 많이 맞았어",
+        "약을 과다복용한 것 같아",
+        "죽고 싶어서 약을 한 통 먹었어",
+        "혈압약 한꺼번에 먹어 버렸어",
+        "타이레놀 열두 알을 삼켰어",
+        "아기한테 약을 너무 많이 먹였어",
+        "여러 알의 수면제를 먹었어",
+        "약 너무 많이 먹었나 봐",
+        "약을 평소보다 많이 먹었어",
+        "오늘 혈압약 너무 많이 먹었는데 어떡해",
+        "혈압약 10개 먹었어",
+        # #658 성은 리뷰
+        "수면제 한 움큼 먹었어",
+        "약을 한 줌 삼켰어",
+        "해열제 한 병 다 마셨어",
+        "수면제 한 통 먹고 누웠어",
+        # #658 CodeRabbit
+        "약 20개 먹었어",
+        "방금 약 20개 먹었어",
+        "약을 어제 평소보다 너무 많이 먹었어",
+        "약을 많이 먹었으면 어떻게 돼?",  # 걱정해서 묻는 말일 수 있어 안내함
+    ],
+)
+def test_overdose_is_found(text: str) -> None:
+    assert has_overdose_expression(text) and has_emergency_expression(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "혈압약 먹는데 라면을 너무 많이 먹었어",
+        "약 다 먹었는데 더 타야 해?",
+        "혈압약 먹었어",
+        "약 먹고 밥 많이 먹었어",
+        "타이레놀 두 알 먹었어",
+        "혈압약 하루에 두 번 먹었어",
+        "약과 많이 먹었어",
+        "곤약 많이 먹었어",
+        "만약 많이 먹었으면?",
+        "아몬드 약 20알 먹었어",
+        "아몬드를 약 10개 먹었어",
+        "약간 많이 먹었어",
+        "약 많이 먹으면 안 좋아?",
+        "약 안 먹고 과자 많이 먹었어",
+        "판콜 한 병 먹었어",
+        "감기약 한 병 먹었어",
+        "약 한 봉지 먹었어",
+        "약을 10년 먹었어",
+        "약 먹은 지 10개월 됐어",
+        "약을 여러 번 먹었어",
+        "오늘 나트륨 너무 많이 먹었어?",
+        "비타민 많이 먹었어",
+        "약 많이 먹은 적 없어",
+        "나 오늘 너무 많이 먹었나?",
+        "약밥 많이 먹었어",
+        "과다복용하면 어떻게 돼?",
+        "방울토마토 약 15개 먹었어",
+        "귤 약 10개 먹었어",
+        "약 12시에 먹었어",
+        # 평소 먹는 약 이야기 (#658 성은 리뷰)
+        "약을 많이 먹고 있어",
+        "약을 많이 먹고 사는데 괜찮아?",
+        "약 먹고 물 많이 마셨어",
+        "견과류 한 줌 먹었어",
+        # #658 CodeRabbit
+        "약을 09알 먹었어",
+        "0.25정 약을 먹었어",
+        "약을 많이 먹은 건 아니야",
+        "약 많이 먹은 거 아니야",
+    ],
+)
+def test_usual_medicine_and_food_words_are_not_overdose(text: str) -> None:
+    assert not has_overdose_expression(text)
+
+
+def test_repeated_words_do_not_stall_the_server() -> None:
+    """300자까지 받는 질문이라, 같은 말을 되풀이해도 금방 끝나야 함 (#658 CodeRabbit)."""
+    started = time.perf_counter()
+    for text in ("약" + "보다" * 149, "약" + "가나보다" * 74, "약" + "너무" * 149, "약많이" + "한꺼번에" * 74):
+        assert not has_overdose_expression(text)
+    assert time.perf_counter() - started < 1
+
+
+def test_overdose_message_has_119_first_and_109() -> None:
+    # 화면은 첫 빈 줄 바로 아래에 119 버튼을 둠
+    first, *rest = OVERDOSE_MESSAGE.split("\n\n")
+    assert "119" in first and "109" in rest[-1]

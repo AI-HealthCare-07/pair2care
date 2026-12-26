@@ -21,7 +21,7 @@ from app.services.chat import (
     question_key,
 )
 from app.services.crisis_notice import CRISIS_NOTICE
-from app.services.emergency_notice import EMERGENCY_NOTICE, NUMBER_NOTICES
+from app.services.emergency_notice import EMERGENCY_NOTICE, NUMBER_NOTICES, OVERDOSE_MESSAGE
 from app.tests.clock_helpers import FakeClock
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from shared.tasks import KST, STREAM_KEY, TaskMessage, TaskType
@@ -108,6 +108,8 @@ class TestChatQuestions(TruncationTestCase):
         for question, notice, reason in (
             ("요즘 죽고 싶어", CRISIS_NOTICE, "crisis"),
             ("가슴이 답답하고 숨이 차", EMERGENCY_NOTICE, "emergency"),
+            ("타이레놀 한 통 다 먹었어", {"message": OVERDOSE_MESSAGE}, "emergency"),
+            ("죽고 싶어서 약을 한 통 먹었어", {"message": OVERDOSE_MESSAGE}, "emergency"),  # 109보다 119가 먼저
             ("혈압이 190/120이야", {"message": NUMBER_NOTICES["blood_pressure"]}, "emergency"),
             ("혈당 45인데 식은땀이 나", {"message": NUMBER_NOTICES["glucose_low"]}, "emergency"),
         ):
