@@ -41,6 +41,8 @@ OTHER_LABELS: Final = (
 _REFERENCE_AFTER = r"(?!\s*(?:미만|이상|이하|초과|~)|\d|\.\d)"
 _NUMBER = re.compile(r"(?<![<>≤≥=~\d.,])(\d+(?:\.\d+)?)" + _REFERENCE_AFTER)
 _BP = re.compile(r"(?<![<>≤≥=~\d.])(\d{2,3})\s*/\s*(\d{2,3})" + _REFERENCE_AFTER)
+# 이름 없이 "138 / 84 mmHg"만 있는 줄. 공단 결과지는 항목 이름과 값이 다른 줄로 나뉨 (12/26 실제 PDF)
+_BP_WITH_UNIT = re.compile(r"(?<![<>≤≥=~\d./])(\d{2,3})\s*/\s*(\d{2,3})\s*mm\s*Hg" + _REFERENCE_AFTER, re.IGNORECASE)
 # 공백 있는 비교식("< 100")과 범위 양쪽("70-99", "60 ~ 90")은 값을 찾기 전에 지움 (#382 CodeRabbit)
 _REFERENCE = re.compile(r"[<>≤≥]=?\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*[~～\-–]\s*\d+(?:\.\d+)?")
 # "식후 2시간 혈당", "식후 30분 혈당"처럼 사이에 시간이 낀 것도 "식후혈당"으로 봄 → 공복혈당에 안 감 (#392 CodeRabbit)
@@ -106,6 +108,20 @@ def _has_previous_column(lines: list[str]) -> bool:
     return bool(_PREVIOUS_COLUMN.search("".join(text.split()))) and not _CORRECTED.search(text)
 
 
+def _unlabeled_blood_pressure(found: Values, lines: list[str]) -> Values:
+    """이름 줄에서 혈압을 못 찾았을 때만. 범위에 맞는 쌍이 하나뿐일 때만 쓰고, 둘 이상이면 고르지 않음 (이전 결과일 수 있음)."""
+    if found["systolic_bp"] is not None or found["diastolic_bp"] is not None:
+        return {}
+    pairs = {
+        (values["systolic_bp"], values["diastolic_bp"])
+        for line in lines
+        for high, low in _BP_WITH_UNIT.findall(line)
+        if (values := in_range({"systolic_bp": int(high), "diastolic_bp": int(low)}, date.max))["systolic_bp"]
+        and values["diastolic_bp"]
+    }
+    return dict(zip(("systolic_bp", "diastolic_bp"), pairs.pop(), strict=True)) if len(pairs) == 1 else {}
+
+
 def extract(lines: list[str]) -> Values:
     return extract_with_doubts(lines)[0]
 
@@ -135,4 +151,5 @@ def extract_with_doubts(lines: list[str]) -> tuple[Values, set[str]]:
         for kind in read:
             if counts[kind] >= 2:
                 doubts |= {"systolic_bp", "diastolic_bp"} if kind == "bp" else {kind}
+    found |= _unlabeled_blood_pressure(found, lines)
     return found, set() if _has_previous_column(lines) else doubts

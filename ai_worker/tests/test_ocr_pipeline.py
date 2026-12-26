@@ -125,6 +125,18 @@ class LayoutMaskRegexTests(TestCase):
         assert found["triglyceride"] == 210
         assert found["hdl_cholesterol"] is None  # LDL은 HDL이 아님
 
+    def test_blood_pressure_line_without_a_name(self) -> None:
+        def read(*lines: str) -> tuple[int | None, int | None]:
+            values = extract_with_doubts(list(lines))[0]
+            return values["systolic_bp"], values["diastolic_bp"]
+
+        # 공단 결과지 모양 : 이름, 값, 이름이 세 줄로 나뉨 (숫자는 가상)
+        value_line = "134 / 86 mmHg ■ 고혈압 전단계(수축기 120-139 또는 이완기 80-89)"
+        assert read("고혈압", value_line, "(수축기/이완기)", "□ 고혈압의심(140 이상 또는 90 이상)") == (134, 86)
+        assert read("120/80 mmHg 미만", "<120/80 mmHg", "134/86") == (None, None)  # 참고치, 단위 없는 숫자
+        assert read("134/86 mmHg", "128/82 mmHg") == (None, None)  # 어느 쪽이 이번 값인지 모름
+        assert read("혈압 134/86", "128/82 mmHg") == (134, 86)  # 이름 있는 줄이 먼저
+
     def test_regex_two_items_per_line_and_reference_first(self) -> None:
         # 좌우 두 표 : 한 줄에 항목이 둘. 참고치가 앞 : "90 미만"은 값이 아님 (12/12 벤치에서 찾은 실패)
         found = extract(
