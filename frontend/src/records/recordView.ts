@@ -97,7 +97,8 @@ export function changedFields(log: HealthLog, next: { value: number; value2?: nu
   if (next.value !== log.value) changes.value = next.value
   if (next.value2 !== undefined && next.value2 !== log.value2) changes.value2 = next.value2
   if (next.measuredAt !== nowInSeoulInput(new Date(log.measured_at))) changes.measured_at = next.measuredAt
-  if (next.memo !== (log.memo ?? '')) changes.memo = next.memo || null
+  const memo = next.memo.trim()
+  if (next.memo !== (log.memo ?? '') && memo !== (log.memo ?? '')) changes.memo = memo || null // 안 건드린 메모의 공백은 그대로 (#670 CodeRabbit)
   return Object.keys(changes).length > 0 ? changes : null
 }
 

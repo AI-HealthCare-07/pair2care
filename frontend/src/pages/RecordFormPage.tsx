@@ -15,6 +15,7 @@ import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import type { CrisisNotice } from '../api/crisisNotice'
 import { createHealthLog, deleteHealthLog, updateHealthLog, type HealthLog } from '../api/healthLogs'
+import { useAuth } from '../auth/useAuth'
 import Button from '../components/common/Button'
 import CrisisNoticeCard from '../components/common/CrisisNoticeCard'
 import Input from '../components/common/Input'
@@ -39,11 +40,14 @@ import { changedFields, logTimeLabel, nowInSeoulInput, toRecordCard } from '../r
 
 export default function RecordFormPage({ isEdit = false }: { isEdit?: boolean }) {
   const { kind } = useParams()
-  const state = useLocation().state as { log?: HealthLog } | null
+  const state = useLocation().state as { log?: HealthLog; userId?: number } | null
+  const { state: auth } = useAuth()
   const type = recordTypeOf(kind)
   if (!type) return <Navigate to="/records" replace />
   if (!isEdit) return <RecordForm type={type} />
-  if (state?.log?.log_type !== type.logType) return <Navigate to={`/records/${type.kind}`} replace />
+  // 넘겨받은 기록은 방문 기록에 남음 → 같은 탭에서 다른 계정으로 들어와 뒤로 가도 앞 사람 기록을 보여 주지 않음 (#670 CodeRabbit)
+  const isMine = auth.status === 'authed' && state?.userId === auth.me.id
+  if (!isMine || state?.log?.log_type !== type.logType) return <Navigate to={`/records/${type.kind}`} replace />
   return <RecordForm type={type} log={state.log} />
 }
 
@@ -106,7 +110,7 @@ function RecordForm({ type, log }: { type: RecordType; log?: HealthLog }) {
     try {
       const [[, value], second] = values as [readonly ['value', number], (readonly ['value2', number])?]
       const trimmedMemo = memo.trim()
-      const changes = log && changedFields(log, { value, value2: second?.[1], measuredAt, memo: trimmedMemo })
+      const changes = log && changedFields(log, { value, value2: second?.[1], measuredAt, memo })
       if (changes === null) return back() // 바뀐 것이 없음
       const notice = log
         ? await updateHealthLog(log.id, changes!)

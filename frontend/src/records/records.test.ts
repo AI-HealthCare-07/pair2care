@@ -264,6 +264,11 @@ describe('기록 고치기에서 보낼 값 (changedFields)', () => {
     expect(changedFields(log, { ...same, memo: '' })).toEqual({ memo: null })
     expect(changedFields({ ...log, memo: null }, { ...same, memo: '' })).toBeNull()
   })
+  it('메모 앞뒤 공백은 고친 메모에서만 지움. 안 건드린 메모는 보내지 않음 (#670 CodeRabbit)', () => {
+    expect(changedFields({ ...log, memo: ' 아침 약 ' }, { ...same, memo: ' 아침 약 ' })).toBeNull()
+    expect(changedFields(log, { ...same, memo: '아침 약 먹기 전 ' })).toBeNull()
+    expect(changedFields(log, { ...same, memo: ' 저녁 약 ' })).toEqual({ memo: '저녁 약' })
+  })
   it('한 칸짜리 기록에는 두 번째 값을 보내지 않음', () => {
     const weight: HealthLog = { ...log, log_type: 'WEIGHT', value: 68.5, value2: null }
     expect(changedFields(weight, { ...same, value: 68, value2: undefined })).toEqual({ value: 68 })

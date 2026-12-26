@@ -12,6 +12,7 @@ import { isChatEnabled } from '../api/chat'
 import { ApiError } from '../api/client'
 import { getDailyPoints, type DayPoint, type SummaryLog } from '../api/dashboard'
 import { listHealthLogs, type HealthLog } from '../api/healthLogs'
+import { useAuth } from '../auth/useAuth'
 import RecordChart from '../components/record/RecordChart'
 import RiskTrendCard from '../components/record/RiskTrendCard'
 import '../components/record/record.css'
@@ -111,6 +112,8 @@ function WeekSummary({ type, log }: { type: RecordType; log?: SummaryLog }) {
 }
 
 function RecordHistory({ type, logs, days, from, today }: { today: string; type: RecordType; logs: HealthLog[]; days: DayPoint[]; from: string }) {
+  const { state: auth } = useAuth()
+  const userId = auth.status === 'authed' ? auth.me.id : undefined // 고치기 화면이 내 기록인지 볼 때 씀
   if (logs.length === 0) return <p className="record-muted">최근 2주 동안 기록이 없어요. 오늘 처음 기록해 볼까요?</p>
 
   const last = logs[logs.length - 1]
@@ -162,7 +165,7 @@ function RecordHistory({ type, logs, days, from, today }: { today: string; type:
                 {isToday ? <><span className="record-list__today">{TODAY}</span> {label.slice(-5)}</> : label}
               </time>
               {/* 링크가 줄 전체를 덮음 (record.css .record-list__edit::after) */}
-              <Link className="record-list__edit" to={`/records/${type.kind}/edit`} state={{ log }} aria-label={`${label} ${formatLogValue(type, log.value, log.value2)} 고치기`}>
+              <Link className="record-list__edit" to={`/records/${type.kind}/edit`} state={{ log, userId }} aria-label={`${label} ${formatLogValue(type, log.value, log.value2)} 고치기`}>
                 <strong>{formatLogValue(type, log.value, log.value2)}</strong>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M9 5l7 7-7 7" />
