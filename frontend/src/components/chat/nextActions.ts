@@ -43,6 +43,17 @@ const SOURCE_LINKS: Record<string, NextLink> = {
 // 기록이나 건강 정보를 본 뒤 "그럼 뭘 하면 좋아?"로 잇는 Tool (nutrient_guide는 12/21 QA 36번)
 const LEADS_TO_ACTION = new Set(['record_review', 'meal_record', 'risk_explain', 'nutrient_guide'])
 
+/** ask_back.py가 묻는 말의 끝 */
+export const ASK_BACK = /(알려 드릴까요|볼까요)\?$/
+
+/** 토닥이 답 끝에 되묻는 말을 바로 누를 수 있는 대답으로 (12/25 멘토링). 되묻지 않은 답이면 null.
+ *  서버 ask_back.py Offer.accept와 같은 규칙 : 같은 글이면 서버가 "응"으로 알아봄 */
+export function askReply(answer: string): string | null {
+  const line = answer.slice(answer.lastIndexOf('\n') + 1)
+  if (!ASK_BACK.test(line)) return null
+  return line.replace('드신', '먹은').replace('알려 드릴까요?', '알려 주세요').replace('볼까요?', '볼래요')
+}
+
 const NONE: NextActions = { links: [], followUps: [] }
 
 /** 기록 Tool이 한 종류만 봤으면(13-2 log_type) 그 기록 화면의 기록 카드로. 기록이 없으면 바로 입력 화면.
@@ -58,7 +69,7 @@ function linksOf(tools: string[], table: Record<string, NextLink>, logType: stri
   return tools.flatMap((tool) => (table[tool] ? [withRecordPage(table[tool], tool, logType, isEmpty)] : []))
 }
 
-export function nextActions({ holdReason, tools = [], logType }: Pick<ChatAnswer, 'holdReason' | 'tools' | 'logType'>): NextActions {
+export function nextActions({ answer = '', holdReason, tools = [], logType }: Pick<ChatAnswer, 'holdReason' | 'tools' | 'logType'> & { answer?: string }): NextActions {
   if (holdReason === 'no_evidence') return { links: linksOf(tools, EMPTY_LINKS, logType, true), followUps: [] }
   const links = linksOf(tools, SOURCE_LINKS, logType, false)
   // 답 확인 실패는 Tool fallback_text(DB 값 문장)라 숫자 근거 화면만 붙임, 꼬리 질문은 안 붙임 (#448 현영 리뷰)
@@ -66,6 +77,9 @@ export function nextActions({ holdReason, tools = [], logType }: Pick<ChatAnswer
   const isGuideOnly = tools.length > 0 && tools.every((tool) => tool === 'nutrient_guide')
   if (holdReason === 'answer_check_failed' && !isGuideOnly) return { links, followUps: [] }
   if (holdReason !== null && holdReason !== 'answer_check_failed') return NONE // 위기, 응급 증상, 공격, 약 상담, 범위 밖, 오류는 붙이지 않음
+  // 되물은 답이면 그 대답만 : 오늘의 한 가지 버튼까지 두면 토닥이 묻는 말과 어긋남
+  const reply = holdReason === null ? askReply(answer) : null
+  if (reply) return { links, followUps: [reply] }
   const followUps =
     tools.some((tool) => LEADS_TO_ACTION.has(tool)) && !tools.includes('daily_action') ? [DAILY_ACTION_QUESTION] : []
   return { links, followUps }

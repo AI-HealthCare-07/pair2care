@@ -1,6 +1,7 @@
 // 지난 대화 (api.md 13-4) 날짜 구분선과 합치기
 import type { ChatTurn, PastTurn } from '../../api/chat'
 import { seoulDate } from '../../records/recordView'
+import { ASK_BACK } from './nextActions'
 
 /** "12월 15일", 오늘이면 "오늘" */
 export function dayLabel(date: string, today: string): string {
@@ -36,7 +37,7 @@ export function todayTurns(past: PastTurn[], today: string): ChatTurn[] {
     .filter((turn) => seoulDate(turn.createdAt) === today && Date.parse(turn.createdAt) > lastNoticeAt)
     .map(({ question, answer }) => {
       const lastLine = answer.slice(answer.lastIndexOf('\n') + 1)
-      const isAskBack = /(알려 드릴까요|볼까요)\?$/.test(lastLine) // ask_back.py가 묻는 말의 끝
+      const isAskBack = ASK_BACK.test(lastLine)
       return { question, answer, holdReason: null, historyAnswer: isAskBack ? `${PAST_ANSWER}\n${lastLine}` : PAST_ANSWER }
     })
 }

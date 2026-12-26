@@ -34,8 +34,8 @@ describe('지난 대화', () => {
   it('서버의 되묻는 말과 한 줄 문장이 바뀌면 여기서 걸림 (ask_back.py, pipeline.py)', () => {
     expect(pipeline).toContain(`"${PAST_ANSWER}"`)
     // 어미로 고르지 않고 물음표로 끝나는 말을 다 모음. "응" 대신 묻는 질문(question)은 뒤에 붙지 않으니 존댓말만
-    const offers = [...askBack.matchAll(/"([^"\n]+요\?)"/g)].map((match) => match[1])
-    expect(offers).toHaveLength(9) // 나트륨, 당류, 탄수화물 먹는 법 / 오늘 드신 것 / 혈압, 혈당 기준 / 혈압, 혈당 기록 / 오늘의 한 가지
+    const offers = [...askBack.matchAll(/"([^"\n]+요\?)"/g)].map((match) => match[1]).filter((text) => text !== '알려 드릴까요?' && text !== '볼까요?') // 버튼 글을 만드는 replace는 뺌
+    expect(offers).toHaveLength(12) // 나트륨, 당류, 탄수화물 먹는 법 / 오늘 드신 것 / 적은 음식 / 혈압, 혈당 기준 / 혈압, 혈당 기록 / 챌린지 / 이번 주 기록 / 오늘의 한 가지
     for (const offer of offers) {
       const [turn] = todayTurns([{ ...past(1, '2026-12-22T09:00:00+09:00'), answer: `답\n${offer}` }], '2026-12-22')
       expect(turn.historyAnswer).toBe(`${PAST_ANSWER}\n${offer}`)
