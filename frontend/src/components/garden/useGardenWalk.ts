@@ -8,7 +8,7 @@ import { pickWalkChallenge, walkAfterCheck } from './gardenWalk'
 export function useGardenWalk(refreshKey = 0) {
   const [walk, setWalk] = useState<Challenge | null | 'loading' | 'error'>('loading')
   const [today] = useSeoulToday()
-  const changed = useRef<Challenge | null>(null) // 불러오는 동안 체크한 챌린지. 늦게 온 체크 전 목록이 덮지 않게
+  const changed = useRef<Challenge[]>([]) // 불러오는 동안 체크한 챌린지들. 늦게 온 체크 전 목록이 덮지 않게
 
   useEffect(() => {
     let controller = new AbortController()
@@ -16,11 +16,11 @@ export function useGardenWalk(refreshKey = 0) {
       controller.abort()
       controller = new AbortController()
       const { signal } = controller
-      changed.current = null
+      changed.current = []
       try {
         const [challenges, templates] = await Promise.all([listChallenges(signal), listChallengeTemplates(signal)])
         if (signal.aborted) return
-        setWalk(walkAfterCheck(pickWalkChallenge(challenges, templates, dateInSeoul()), changed.current))
+        setWalk(changed.current.reduce<Challenge | null>(walkAfterCheck, pickWalkChallenge(challenges, templates, dateInSeoul())))
       } catch {
         // 다시 부르다 실패하면 보던 기록을 그대로 둠
         if (!signal.aborted) setWalk((current) => (current === 'loading' ? 'error' : current))
@@ -38,7 +38,7 @@ export function useGardenWalk(refreshKey = 0) {
   }, [refreshKey, today])
 
   const applyCheck = (challenge: Challenge) => {
-    changed.current = challenge
+    changed.current = [...changed.current, challenge]
     setWalk((current) => walkAfterCheck(current, challenge))
   }
   return { walk, applyCheck }

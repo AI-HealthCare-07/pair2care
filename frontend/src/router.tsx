@@ -27,6 +27,7 @@ import MealPickPage from './pages/MealPickPage'
 import MealResultPage from './pages/MealResultPage'
 import MyPage from './pages/MyPage'
 import NotFoundPage from './pages/NotFoundPage'
+import ErrorPage from './pages/ErrorPage'
 import TermsPage from './pages/TermsPage'
 import AdminHomePage from './pages/AdminHomePage'
 import AdminUsagePage from './pages/AdminUsagePage'
@@ -49,6 +50,7 @@ export const router = createBrowserRouter([
         <Outlet />
       </>
     ),
+    errorElement: <ErrorPage />, // 어느 화면이든 그리다 오류가 나면
     children: [
       {
         element: <GuestOnly />,                           // 이미 로그인했으면 홈(설문 전이면 설문)으로

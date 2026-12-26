@@ -26,6 +26,7 @@ import { dayFromState, mealListPath, mealToday } from '../components/meal/mealDa
 import { nextInQueuePath, queueFromState, removeFromQueue, saveLabel, type MealQueue } from '../components/meal/mealQueue'
 import { afterSavePath } from '../components/meal/mealSlots'
 import '../components/meal/meal.css'
+import MealLoadError from '../components/meal/MealLoadError'
 
 const SLOW_WAIT_MS = 15_000
 
@@ -235,9 +236,11 @@ function MealPick({ id }: { id: string | undefined }) {
           {loading && !loadError && Number.isInteger(mealId) ? (
             <Skeleton card label="식단을 불러오고 있어요." lines={[45, 90, 90, 90]} />
           ) : (
-            <p className="meal-status meal-status--error" role="alert">
-              {loadError ?? '식단을 찾을 수 없어요.'}
-            </p>
+            <MealLoadError
+              message={loadError}
+              onRetry={Number.isInteger(mealId) ? () => { setLoading(true); setLoadError(null); void load() } : undefined}
+              onList={goBack}
+            />
           )}
         </div>
       </div>

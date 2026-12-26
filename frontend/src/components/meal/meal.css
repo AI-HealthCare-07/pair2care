@@ -266,6 +266,8 @@
 .meal-status--error {
   color: var(--meal-error);
 }
+.meal-load-error { display: grid; gap: 12px; }
+.meal-load-error .meal-status { margin-bottom: 8px; font-size: 16px; }
 
 /* 사진 위에 놓이는 안내 (여러 장 중 일부만 올렸을 때) */
 .meal-upload-notice {

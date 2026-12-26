@@ -28,6 +28,7 @@ import { extraFoodNames } from '../components/meal/mealExtras'
 import { foodName } from '../components/meal/mealFormat'
 import Skeleton from '../components/common/Skeleton'
 import '../components/meal/meal.css'
+import MealLoadError from '../components/meal/MealLoadError'
 
 export default function MealResultPage() {
   const navigate = useNavigate()
@@ -70,9 +71,11 @@ export default function MealResultPage() {
           {Number.isInteger(mealId) && !error ? (
             <Skeleton card label="영양 결과를 불러오고 있어요." lines={[45, 90, 90, 90, 90]} />
           ) : (
-            <p className="meal-status meal-status--error" role="alert">
-              {error ?? '식단을 찾을 수 없어요.'}
-            </p>
+            <MealLoadError
+              message={error}
+              onRetry={Number.isInteger(mealId) ? () => { setError(null); load() } : undefined}
+              onList={goList}
+            />
           )}
         </div>
       </div>
