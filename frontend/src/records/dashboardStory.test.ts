@@ -117,6 +117,19 @@ describe('이것 하나 고르기 (pickNextStep, loadNextStep)', () => {
     vi.mocked(listChallenges).mockResolvedValueOnce(mine('ACTIVE', 'INVITED'))
     expect((await load())?.isDoing).toBe(false)
   })
+  it('설문을 기다리는 사이 화면을 떠나면 미리 계산을 부르지 않음', async () => {
+    const simulate = vi.spyOn(predictionsApi, 'simulateHabits').mockClear()
+    const controller = new AbortController()
+    const loading = loadNextStep('HYPERTENSION', controller.signal)
+    controller.abort()
+    await expect(loading).rejects.toThrow()
+    expect(simulate).not.toHaveBeenCalled()
+  })
+  it('미리 계산이 하나라도 실패하면 나머지로 고르지 않음', async () => {
+    vi.spyOn(healthProfilesApi, 'getLatestHealthProfile').mockResolvedValue(profile({ smoking_current: 1, alcohol_frequency: 5 }))
+    vi.spyOn(predictionsApi, 'simulateHabits').mockResolvedValueOnce([result(47, 46)]).mockRejectedValueOnce(new Error('503'))
+    await expect(load()).rejects.toThrow('503')
+  })
   it('권할 것이 없으면 챌린지를 부르지 않고 null', async () => {
     vi.mocked(listChallenges).mockClear()
     vi.spyOn(predictionsApi, 'simulateHabits').mockResolvedValue([])
