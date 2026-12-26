@@ -23,12 +23,12 @@ export function trendCardKind(series: TrendSeries | undefined): 'MANAGED' | 'TRE
 
 /**
  * 기록 탭 맨 위에 둘 추이의 질환 (12/26). 먼저 보여 줄 질환(맞춤 카드와 같음)이고, 그 질환이 관리 중이면 막대가 없어서 다른 질환.
- * 설문 전이거나 둘 다 관리 중이면 null
+ * 설문 전이거나 둘 다 관리 중이거나, 최근 설문으로 계산한 결과(latest_risk)가 없으면 null (임신, 나이 범위 밖 : 지난 결과를 "지금 단계"로 말하지 않게)
  */
-export function topTrendDisease({ priority_disease, managed_diseases }: Pick<DashboardSummary, 'priority_disease' | 'managed_diseases'>): Disease | null {
+export function topTrendDisease({ priority_disease, managed_diseases, latest_risk }: Pick<DashboardSummary, 'priority_disease' | 'managed_diseases' | 'latest_risk'>): Disease | null {
   if (priority_disease === null) return null
   const other: Disease = priority_disease === 'DIABETES' ? 'HYPERTENSION' : 'DIABETES'
-  return [priority_disease, other].find((disease) => !managed_diseases.includes(disease)) ?? null
+  return [priority_disease, other].find((disease) => !managed_diseases.includes(disease) && latest_risk.some((row) => row.disease === disease)) ?? null
 }
 
 /**
