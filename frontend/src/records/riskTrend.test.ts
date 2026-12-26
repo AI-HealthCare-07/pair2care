@@ -164,8 +164,12 @@ describe('trendSlots (최근 4주 칸 늘 4개, 12/18)', () => {
 })
 
 it('맨 위 추이는 먼저 보여 줄 질환, 관리 중이면 막대가 있는 다른 질환', () => {
-  expect(topTrendDisease({ priority_disease: 'HYPERTENSION', managed_diseases: [] })).toBe('HYPERTENSION')
-  expect(topTrendDisease({ priority_disease: 'DIABETES', managed_diseases: ['DIABETES'] })).toBe('HYPERTENSION')
-  expect(topTrendDisease({ priority_disease: 'DIABETES', managed_diseases: ['DIABETES', 'HYPERTENSION'] })).toBeNull()
-  expect(topTrendDisease({ priority_disease: null, managed_diseases: [] })).toBeNull()
+  const risk = (disease: 'DIABETES' | 'HYPERTENSION') => ({ disease, score: 60, level: 'HIGH' as const, created_at: '2026-12-26T09:00:00+09:00' })
+  const latest_risk = [risk('DIABETES'), risk('HYPERTENSION')]
+  expect(topTrendDisease({ priority_disease: 'HYPERTENSION', managed_diseases: [], latest_risk })).toBe('HYPERTENSION')
+  expect(topTrendDisease({ priority_disease: 'DIABETES', managed_diseases: ['DIABETES'], latest_risk })).toBe('HYPERTENSION')
+  expect(topTrendDisease({ priority_disease: 'DIABETES', managed_diseases: ['DIABETES', 'HYPERTENSION'], latest_risk })).toBeNull()
+  expect(topTrendDisease({ priority_disease: null, managed_diseases: [], latest_risk })).toBeNull()
+  // 관리 중이 아닌 질환이 최근 설문에서 계산되지 않았으면(임신, 나이 범위 밖) 지난 결과를 맨 위에 두지 않음
+  expect(topTrendDisease({ priority_disease: 'DIABETES', managed_diseases: ['DIABETES'], latest_risk: [] })).toBeNull()
 })

@@ -10,6 +10,7 @@
 //  - 기록 탭 맨 위(story)에서는 "지금 어때요?" 결론 문장 + "무엇이 달라졌나요?" 칸 (12/26, records/dashboardStory.ts)
 
 import { useEffect, useState, type ReactNode } from 'react'
+import { useLocation } from 'react-router-dom'
 import { getRiskTrend, type TrendPoint } from '../../api/dashboard'
 import { predictionsApi } from '../../api/predictionsApi'
 import type { Disease } from '../../api/predictions'
@@ -46,6 +47,18 @@ interface Props {
 export default function RiskTrendCard({ disease, story }: Props) {
   const [trend, setTrend] = useState<Trend | { managed: true } | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  // 못 불러왔으면 기록 탭을 옮길 때 다시 불러옴 (맨 위 카드는 탭을 옮겨도 그대로 남아 있음)
+  const { pathname } = useLocation()
+  const [seenPath, setSeenPath] = useState(pathname)
+  const [hasFailed, setHasFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  if (pathname !== seenPath) {
+    setSeenPath(pathname)
+    if (hasFailed) {
+      setHasFailed(false)
+      setAttempt(attempt + 1)
+    }
+  }
 
   useEffect(() => {
     if (!disease) return
@@ -73,6 +86,7 @@ export default function RiskTrendCard({ disease, story }: Props) {
       })
       .catch(() => {
         // 추이는 보조 카드라 못 불러오면 조용히 숨김 (위 기록 카드는 그대로)
+        if (!ignore) setHasFailed(true)
       })
       .finally(() => {
         if (!ignore) setIsLoading(false)
@@ -80,7 +94,7 @@ export default function RiskTrendCard({ disease, story }: Props) {
     return () => {
       ignore = true
     }
-  }, [disease])
+  }, [disease, attempt])
 
   if (story && isLoading) // 맨 위라 자리를 잡아 둬서 아래 카드가 밀리지 않게 함
     return (
