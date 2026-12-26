@@ -4,8 +4,11 @@ import asyncio
 import io
 import json
 from datetime import datetime
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import pytest
+from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
 from redis.asyncio import Redis
@@ -26,6 +29,7 @@ from app.services.checkup_ocr import (
     normalize_upload,
     result_key,
 )
+from app.services.meal_precheck import TOO_LARGE_DETAIL
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
 from shared.tasks import GROUP_NAME, KST, RESULT_CHANNEL, STREAM_KEY, TaskMessage, TaskType
 
@@ -218,6 +222,44 @@ class TestCheckupOcr(TruncationTestCase):
         assert await self.redis.exists(image_key(task_id)) == 0
         assert await self.redis.get(self.count_key) == b"0"
         await self.redis.xdel("ai:tasks:dead", *[i for i, _ in await self.redis.xrevrange("ai:tasks:dead", count=1)])
+
+
+@pytest.mark.parametrize(
+    ("image_format", "size", "options"),
+    [
+        ("PNG", (2500, 4001), {}),
+        ("WEBP", (2000, 2501), {}),
+        ("JPEG", (3000, 4167), {"progressive": True}),
+    ],
+)
+def test_pixel_limit_by_format_is_checked_before_decoding(
+    image_format: str, size: tuple[int, int], options: Any
+) -> None:
+    """작게 풀 수 없는 형식은 헤더만 보고 거절. 평범한 JPEG는 같은 크기도 통과."""
+    buffer = io.BytesIO()
+    Image.new("L" if image_format != "WEBP" else "RGB", size).save(buffer, format=image_format, **options)
+    with patch.object(Image.Image, "thumbnail", side_effect=AssertionError("풀면 안 됨")):
+        with pytest.raises(HTTPException) as error:
+            normalize_upload(buffer.getvalue())
+    assert (error.value.status_code, error.value.detail) == (422, TOO_LARGE_DETAIL)
+    plain = io.BytesIO()
+    Image.new("RGB", size).save(plain, format="JPEG")
+    assert max(Image.open(io.BytesIO(normalize_upload(plain.getvalue()))).size) == 2000
+
+
+def test_phone_screenshot_and_scan_png_pass() -> None:
+    for size in ((1440, 3200), (2480, 3508)):
+        buffer = io.BytesIO()
+        Image.new("RGB", size, "white").save(buffer, format="PNG")
+        assert max(Image.open(io.BytesIO(normalize_upload(buffer.getvalue()))).size) == 2000
+
+
+def test_rotated_photo_is_upright_after_shrinking_first() -> None:
+    exif = Image.Exif()
+    exif[0x0112] = 6  # 시계 방향 90도
+    buffer = io.BytesIO()
+    Image.new("RGB", (3000, 1500), "white").save(buffer, format="PNG", exif=exif)
+    assert Image.open(io.BytesIO(normalize_upload(buffer.getvalue()))).size == (1000, 2000)
 
 
 def test_transparent_png_gets_white_background() -> None:
