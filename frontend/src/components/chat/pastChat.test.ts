@@ -58,8 +58,11 @@ describe('지난 대화', () => {
 
   it('안내 시각은 초까지라 같은 초의 대화는 앞인지 뒤인지 몰라서 뺌', () => {
     const turns = [past(1, '2026-12-22T09:05:00.250+09:00'), past(2, '2026-12-22T09:05:01+09:00')]
-    rememberNotice(Date.parse('2026-12-22T09:05:00+09:00')) // 실제 안내는 09:05:00.800
-    expect(todayTurns(turns, '2026-12-22').map((turn) => turn.question)).toEqual(['질문 2'])
+    // 실제 안내는 09:05:00.800. Date 헤더가 없으면 밀리초까지 있는 기기 시각이 들어옴 (#657 CodeRabbit)
+    for (const noticeAt of ['2026-12-22T09:05:00+09:00', '2026-12-22T09:05:00.800+09:00']) {
+      rememberNotice(Date.parse(noticeAt))
+      expect(todayTurns(turns, '2026-12-22').map((turn) => turn.question)).toEqual(['질문 2'])
+    }
   })
 
   it('이 화면에서 이미 보고 있는 턴은 뺌', () => {
