@@ -10,6 +10,9 @@ from app.core import config
 SPECIAL_CHARS = r"!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~"  # string.punctuation과 같은 32자
 
 
+PASSWORD_MAX_LENGTH = 128
+
+
 def validate_ascii_email(email: str) -> str:
     # DB는 악센트를 무시하고 같은 글자로 봐서, 주소 하나가 Redis 횟수 키에서는 여러 개로 갈리지 않게 함
     if not email.isascii():
@@ -24,6 +27,8 @@ Email = Annotated[EmailStr, Field(max_length=255), AfterValidator(validate_ascii
 def validate_password(password: str) -> str:
     if len(password) < 8:
         raise ValueError("비밀번호는 8자 이상이어야 해요.")
+    if len(password) > PASSWORD_MAX_LENGTH:
+        raise ValueError(f"비밀번호는 {PASSWORD_MAX_LENGTH}자까지 쓸 수 있어요.")
 
     # 영문·숫자·키보드 기호 말고 다른 문자(공백·한글 등)는 안 됨
     if not re.fullmatch(f"[A-Za-z0-9{SPECIAL_CHARS}]+", password):
