@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { dateInSeoul, listChallenges, listChallengeTemplates, type Challenge } from '../../api/challenges'
 import { useSeoulToday } from '../../challenges/seoulToday'
-import { pickWalkChallenge } from './gardenWalk'
+import { pickWalkChallenge, walkAfterCheck } from './gardenWalk'
 
-/** 이번 주 걷기. 물방울은 여기서 주지 않고 서버가 이틀 뒤에 줌 (api.md 8-16). null이면 걷기 챌린지가 없음. refreshKey : 체크하거나 취소하면 늘어남 */
-export function useGardenWalk(refreshKey: number) {
+/** 이번 주 걷기. 물방울은 여기서 주지 않고 서버가 이틀 뒤에 줌 (api.md 8-16). null이면 걷기 챌린지가 없음.
+ * refreshKey가 늘면 다시 부름. applyCheck : 체크한 뒤의 목록을 이미 알면 다시 부르지 않고 맞춤 (12/25 멘토링) */
+export function useGardenWalk(refreshKey = 0) {
   const [walk, setWalk] = useState<Challenge | null | 'loading' | 'error'>('loading')
   const [today] = useSeoulToday()
 
@@ -34,5 +35,6 @@ export function useGardenWalk(refreshKey: number) {
     }
   }, [refreshKey, today])
 
-  return walk
+  const applyCheck = (challenges: Challenge[]) => setWalk((current) => walkAfterCheck(current, challenges))
+  return { walk, applyCheck }
 }

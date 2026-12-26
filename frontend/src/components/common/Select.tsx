@@ -24,12 +24,13 @@ interface Props {
   onChange: (value: string) => void
   /** 아직 안 골랐을 때 목록을 열면 이 값 근처를 보여 줌 (연도 1980 등). 없으면 맨 위 */
   openAt?: string
+  disabled?: boolean
   className?: string
 }
 
 const LIST_MAX_HEIGHT = 264 // .ui-select__list max-height와 같게. 아래 공간이 이보다 좁으면 위로 펼침
 
-export default function Select({ id: idProp, 'aria-label': ariaLabel, placeholder, options, value, onChange, openAt, className }: Props) {
+export default function Select({ id: idProp, 'aria-label': ariaLabel, placeholder, options, value, onChange, openAt, disabled, className }: Props) {
   const autoId = useId()
   const id = idProp ?? autoId
   const listId = `${id}-list`
@@ -123,6 +124,7 @@ export default function Select({ id: idProp, 'aria-label': ariaLabel, placeholde
         type="button"
         role="combobox"
         className={`ui-select__control${selected ? '' : ' is-empty'}`}
+        disabled={disabled}
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={isOpen}

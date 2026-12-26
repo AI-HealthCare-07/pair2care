@@ -9,7 +9,7 @@
 /* 로고 + 서비스명 (간격 10px) */
 .auth__brand { display: flex; align-items: center; gap: 10px; }
 .auth__logo { position: relative; flex-shrink: 0; width: 56px; height: 32px; overflow: hidden; }
-.auth__logo img { position: absolute; top: -69.51%; left: -19.44%; width: 138.89%; height: 243.9%; max-width: none; }
+.auth__logo img { position: absolute; top: -71.7%; left: -19.44%; width: 138.89%; height: 243.9%; max-width: none; }
 .auth__name { font-size: 22px; font-weight: 700; color: var(--color-text); }
 .auth__name-n { color: var(--color-primary); }
 

@@ -16,6 +16,7 @@ import FoodSearch, { FoodSearchButton } from '../components/meal/FoodSearch'
 import MealPhoto from '../components/meal/MealPhoto'
 import { retryMessage, retryState } from '../components/meal/mealRetry'
 import MedicalNotice from '../components/common/MedicalNotice'
+import Skeleton from '../components/common/Skeleton'
 import PortionChips from '../components/meal/PortionChips'
 import ReplaceMealPhoto from '../components/meal/ReplaceMealPhoto'
 import { extraIdsToSave, extraOptions, isRiceDish, type ExtraOptions } from '../components/meal/mealExtras'
@@ -232,7 +233,7 @@ function MealPick({ id }: { id: string | undefined }) {
           {queueBar}
           {uploadNoticeText}
           {loading && !loadError && Number.isInteger(mealId) ? (
-            <p className="meal-status">불러오는 중이에요.</p>
+            <Skeleton card label="식단을 불러오고 있어요." lines={[45, 90, 90, 90]} />
           ) : (
             <p className="meal-status meal-status--error" role="alert">
               {loadError ?? '식단을 찾을 수 없어요.'}

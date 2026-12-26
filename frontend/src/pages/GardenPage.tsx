@@ -26,7 +26,7 @@ const regionOptions = gardenRegions.map((item) => ({ value: item, label: item })
 function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
   const { value: garden, hasFailed: hasGardenFailed, reload: reloadGarden, show: showGarden } = useServerValue(readMyGarden)
   const [refresh, setRefresh] = useState(0)
-  const loadedWalk = useGardenWalk(refresh)
+  const { walk: loadedWalk } = useGardenWalk(refresh)
   const { gardens: partnerGardens, hasFailed: hasPartnerFailed, reload: reloadPartners, showFruit } = usePartnerGardens()
   const [pending, setPending] = useState(false)
   const [watering, setWatering] = useState(false) // 토닥이가 물 주는 중
@@ -99,7 +99,7 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
         </div>
       </div>
       <div className="garden-grid">
-        <section className="garden-card garden-card--mine" aria-labelledby="garden-mine">
+        <section className="garden-card" aria-labelledby="garden-mine">
           <div className="garden-card-head">
             <h2 id="garden-mine">내 나무</h2>
             {region && <small role="status">{scene ? gardenWeatherLabels[scene] : currentWeather ? '예보를 확인할 수 없어요.' : '예보를 불러오는 중이에요.'}</small>}

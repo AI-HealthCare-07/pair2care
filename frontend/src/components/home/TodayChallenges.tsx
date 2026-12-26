@@ -26,7 +26,8 @@ const remaining = (challenge: Challenge) => challenge.this_week.target - challen
 const progressOf = (items: Challenge[]): TodayProgress => ({ done: items.filter(({ checked_today }) => checked_today).length, total: items.length })
 
 type Props = {
-  onToggled: () => void
+  /** 체크하거나 취소한 뒤의 목록 */
+  onToggled: (items: Challenge[]) => void
   /** 홈 맨 위 한 줄에 쓸 오늘 챌린지 수 */
   onProgress: (progress: TodayProgress) => void
 }
@@ -37,6 +38,7 @@ export default function TodayChallenges({ onToggled, onProgress }: Props) {
   const [loading, setLoading] = useState(true)
   const [next, setNext] = useState<NextChallenge | null>(null)
   const [refresh, setRefresh] = useState(0)
+  const [checks, setChecks] = useState(0) // 체크하거나 취소한 횟수 → 다음 챌린지만 다시 불러옴
   const [checking, setChecking] = useState<number>()
   const [error, setError] = useState<unknown>(null)
   const checkInFlight = useRef(false)
@@ -55,6 +57,11 @@ export default function TodayChallenges({ onToggled, onProgress }: Props) {
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
+    return () => controller.abort()
+  }, [refresh, onProgress])
+
+  useEffect(() => {
+    const controller = new AbortController()
     void readNextChallenge(controller.signal)
       .then((recommendation) => {
         if (!controller.signal.aborted) setNext(recommendation)
@@ -63,7 +70,7 @@ export default function TodayChallenges({ onToggled, onProgress }: Props) {
         if (!controller.signal.aborted) setNext(null)
       })
     return () => controller.abort()
-  }, [refresh, onProgress])
+  }, [refresh, checks])
 
   const eligible = challenges.filter(
     (challenge) => !challenge.checked_today && !challenge.decision_required && remaining(challenge) > 0,
@@ -81,9 +88,9 @@ export default function TodayChallenges({ onToggled, onProgress }: Props) {
       else await checkChallenge(challenge.id)
       const items = applyCheck(challenges, challenge.id)
       setChallenges(items)
-      onProgress(progressOf(items)) // 다시 불러오기 전에 맨 위 숫자도 바로
-      onToggled()
-      reload()
+      onProgress(progressOf(items))
+      onToggled(items) // 목록은 다시 안 부름 : 바뀐 줄을 이미 앎 (12/25 멘토링, 체크 한 번에 요청이 너무 많음)
+      setChecks((count) => count + 1)
     } catch (problem) {
       setError(problem)
     } finally {

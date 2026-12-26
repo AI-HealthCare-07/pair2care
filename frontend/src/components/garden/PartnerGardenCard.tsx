@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { saveGardenFruit, type FruitMode, type GardenFruit, type PartnerGarden } from '../../api/gardens'
 import { gardenPets, gardenSecrets, gardenStages } from '../games/gardenRewards'
+import Select from '../common/Select'
 import GardenTree from './GardenTree'
 
 const modes: { mode: FruitMode; label: string }[] = [
@@ -56,14 +57,14 @@ export default function PartnerGardenCard({ partner, onSaved, onFail }: {
             : fruit.partner_choice === null ? `열매가 열렸는데 ${nickname}님이 아직 ${kind}을 고르지 않았어요.`
             : <>열매가 열렸어요. {nickname}님이 숨긴 {kind}은 <strong>{secrets[fruit.partner_choice]}</strong></>}
         </p>
-        <label className="garden-option">
+        <div className="garden-option">
           {nickname}님에게 숨길 {kind}
-          <select value={fruit.my_choice ?? ''} disabled={isSaving || (fruit.is_my_fruit_open && fruit.my_choice !== null)}
-            onChange={(event) => void save(fruit.mode, Number(event.target.value))}>
-            <option value="" disabled>고르기</option>
-            {secrets.map((item, index) => <option value={index} key={item}>{item}</option>)}
-          </select>
-        </label>
+          <Select className="garden-secret" aria-label={`${nickname}님에게 숨길 ${kind}`} placeholder="고르기"
+            options={secrets.map((label, index) => ({ value: String(index), label }))}
+            value={fruit.my_choice === null ? '' : String(fruit.my_choice)}
+            disabled={isSaving || (fruit.is_my_fruit_open && fruit.my_choice !== null)}
+            onChange={(choice) => void save(fruit.mode, Number(choice))} />
+        </div>
         <p className="garden-status" role="status">{message}</p>
         <small>{fruit.is_my_fruit_open
           ? fruit.my_choice === null ? `열매가 열렸어요. 고르면 ${nickname}님에게 바로 보여요.` : `열매가 열려서 ${nickname}님에게 보여요.`

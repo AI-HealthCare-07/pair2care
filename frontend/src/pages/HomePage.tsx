@@ -14,6 +14,7 @@ import { useSeoulToday } from '../challenges/seoulToday'
 import ConditionPicker from '../components/home/ConditionPicker'
 import DailyActionCard from '../components/home/DailyActionCard'
 import HomeGardenCard from '../components/home/HomeGardenCard'
+import { useGardenWalk } from '../components/garden/useGardenWalk'
 import HealthAgeCard from '../components/home/HealthAgeCard'
 import PairCard from '../components/home/PairCard'
 import PendingInviteCard from '../components/home/PendingInviteCard'
@@ -30,6 +31,7 @@ export default function HomePage() {
   const nickname = state.status === 'authed' ? state.me.nickname : null
   const invites = useReceivedInvites()
   const [today] = useSeoulToday() // 자정이 지나면 어제 보낸 응원이 남지 않게 짝꿍 카드를 새로 시작
+  const { walk, applyCheck } = useGardenWalk()
   const [checks, setChecks] = useState(0) // 챌린지를 체크하거나 취소한 횟수 → 짝꿍 카드를 다시 불러옴
 
   const [progress, setProgress] = useState<TodayProgress | null>(null)
@@ -62,11 +64,14 @@ export default function HomePage() {
           </Link>
         )}
       </header>
-      {state.status === 'authed' && <HomeGardenCard key={state.me.id} refreshKey={checks} />}
+      {state.status === 'authed' && <HomeGardenCard key={state.me.id} walk={walk} />}
       {isPairEnabled && <PairCard key={today} refreshKey={checks} hasInvite={invites.length > 0} />}
       <DailyActionCard />
       <PendingInviteCard links={invites} />
-      <TodayChallenges onToggled={() => setChecks((count) => count + 1)} onProgress={setProgress} />
+      <TodayChallenges onToggled={(items) => {
+        applyCheck(items)
+        setChecks((count) => count + 1)
+      }} onProgress={setProgress} />
       <Link className="ui-btn ui-btn--secondary ui-btn--full home-meal" to="/records/meals">
         <span className="ui-icon-label">
           <CameraIcon />

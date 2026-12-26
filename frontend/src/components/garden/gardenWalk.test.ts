@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Challenge, ChallengeTemplate } from '../../api/challenges'
-import { pickWalkChallenge } from './gardenWalk'
+import { pickWalkChallenge, walkAfterCheck } from './gardenWalk'
 
 const templates: ChallengeTemplate[] = [
   { id: 1, title: '10분 걷기', category: 'WALK', default_times_per_week: 3 },
@@ -26,4 +26,13 @@ it('아직 시작하지 않은 걷기는 고르지 않음', () => {
   const tomorrow = challenge(2, 1, { mode: 'PAIR', starts_on: '2026-12-24' })
   expect(pickWalkChallenge([tomorrow, challenge(1, 1, { starts_on: '2026-12-23' })], templates, '2026-12-23')?.id).toBe(1)
   expect(pickWalkChallenge([tomorrow], templates, '2026-12-23')).toBeNull()
+})
+
+it('체크한 뒤 목록에서 같은 걷기 챌린지로 바꾸고, 없거나 불러오는 중이면 그대로 둠', () => {
+  const after = challenge(1, 1, { checked_today: true })
+  expect(walkAfterCheck(challenge(1, 1), [challenge(2, 2), after])).toBe(after)
+  const other = challenge(3, 1)
+  expect(walkAfterCheck(other, [after])).toBe(other)
+  expect(walkAfterCheck('loading', [after])).toBe('loading')
+  expect(walkAfterCheck(null, [after])).toBeNull()
 })

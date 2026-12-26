@@ -266,7 +266,7 @@ function Pairs() {
                   </Button>
                   {isPairChallengeEnabled && (
                     <div className="pair-row__actions">
-                      <Link className="ui-btn ui-btn--accent" to={`/challenges/new?partner=${pair.partner?.user_id}`}>
+                      <Link className="ui-btn ui-btn--accent ui-btn--full" to={`/challenges/new?partner=${pair.partner?.user_id}`}>
                         같이 챌린지 만들기
                       </Link>
                     </div>
