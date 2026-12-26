@@ -56,6 +56,12 @@ describe('지난 대화', () => {
     expect(todayTurns(turns, '2026-12-22').map((turn) => turn.question)).toEqual(['질문 2'])
   })
 
+  it('안내 시각은 초까지라 같은 초의 대화는 앞인지 뒤인지 몰라서 뺌', () => {
+    const turns = [past(1, '2026-12-22T09:05:00.250+09:00'), past(2, '2026-12-22T09:05:01+09:00')]
+    rememberNotice(Date.parse('2026-12-22T09:05:00+09:00')) // 실제 안내는 09:05:00.800
+    expect(todayTurns(turns, '2026-12-22').map((turn) => turn.question)).toEqual(['질문 2'])
+  })
+
   it('이 화면에서 이미 보고 있는 턴은 뺌', () => {
     const shown = [{ question: '질문 2', answer: '답 2', holdReason: null }]
     expect(withoutShown([past(1, '2026-12-22T09:00:00+09:00'), past(2, '2026-12-22T09:01:00+09:00')], shown).map((turn) => turn.id)).toEqual([1])

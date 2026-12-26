@@ -24,6 +24,7 @@ export const PAST_ANSWER = '(앱이 저장된 값으로 바로 보여 준 답이
 /** 마지막 109, 119 안내를 받은 서버 시각. 다시 들어와도 그 앞 대화에는 안 이어지게 함 (#639 현영 리뷰, CodeRabbit).
  *  위기 안내를 받은 흔적이 기기에 남지 않게 브라우저에 저장하지 않고 메모리에만 둠 */
 // shortcut: 새로고침하거나 앱을 다시 켜면 잊음, 그래도 막아야 하면 서버가 안내 시각을 내려 주기
+// 안내 시각(Date 헤더)은 초까지라 같은 초의 대화는 앞인지 뒤인지 모름 → 안전하게 뺌 (todayTurns)
 let lastNoticeAt = 0
 export function rememberNotice(at: number): void {
   lastNoticeAt = at
@@ -33,7 +34,7 @@ export function rememberNotice(at: number): void {
  *  저장된 답에는 LLM에 안 보내는 설문 진단 글이 섞일 수 있어 빼고, 맨 끝 되묻기 한 줄만 남겨 "응"을 알아듣게 함 */
 export function todayTurns(past: PastTurn[], today: string): ChatTurn[] {
   return past
-    .filter((turn) => seoulDate(turn.createdAt) === today && Date.parse(turn.createdAt) > lastNoticeAt)
+    .filter((turn) => seoulDate(turn.createdAt) === today && Date.parse(turn.createdAt) >= lastNoticeAt + 1000)
     .map(({ question, answer }) => {
       const lastLine = answer.slice(answer.lastIndexOf('\n') + 1)
       const isAskBack = /(알려 드릴까요|볼까요)\?$/.test(lastLine) // ask_back.py가 묻는 말의 끝
