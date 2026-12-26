@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DAILY_ACTION_QUESTION, nextActions } from './nextActions'
+import { askReply, DAILY_ACTION_QUESTION, nextActions } from './nextActions'
 
 describe('nextActions', () => {
   it('기록이 없으면 그 자리에서 기록하러 가게 함', () => {
@@ -18,6 +18,21 @@ describe('nextActions', () => {
 
   it('영양소 건강 정보 답 뒤에도 오늘의 한 가지 꼬리 질문 ("나트륨을 줄이려면?", 12/21 QA)', () => {
     expect(nextActions({ holdReason: null, tools: ['nutrient_guide'] })).toEqual({ links: [], followUps: [DAILY_ACTION_QUESTION] })
+  })
+
+  it('토닥이 되물었으면 오늘의 한 가지 대신 그 대답을 누르게 함 (12/25 멘토링)', () => {
+    const answer = '나트륨은 1,820mg이에요.\n나트륨 줄이는 방법도 알려 드릴까요?'
+    expect(nextActions({ answer, holdReason: null, tools: ['meal_record'] })).toEqual({
+      links: [{ label: '식단 화면 가기', to: '/records/meals' }],
+      followUps: ['나트륨 줄이는 방법도 알려 주세요'],
+    })
+    expect(nextActions({ answer, holdReason: 'medical', tools: [] }).followUps).toEqual([])
+  })
+
+  it('되묻는 말을 사용자가 하는 말로 바꿈 (서버 ask_back.py Offer.accept와 같게)', () => {
+    expect(askReply('짬뽕이 더 짜요.\n오늘 드신 나트륨도 볼까요?')).toBe('오늘 먹은 나트륨도 볼래요')
+    expect(askReply('국물을 조금 남겨 보는 건 어때요?')).toBeNull()
+    expect(askReply('')).toBeNull()
   })
 
   it('오늘의 한 가지를 이미 답했으면 같은 질문을 다시 권하지 않음', () => {

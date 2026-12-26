@@ -467,7 +467,9 @@ class ServerAnswerHistoryTests(IsolatedAsyncioTestCase):
 
         assert first.hold_reason is None
         assert "고혈압 진단 '아니요'" in first.answer  # 화면엔 서버 글도 보임
-        assert first.history_answer == "오늘 나트륨은 1,820mg이에요.\n오늘의 한 가지도 볼까요?"  # 되묻기는 정해 둔 글
+        assert (
+            first.history_answer == "오늘 나트륨은 1,820mg이에요.\n나트륨 적은 음식도 알려 드릴까요?"
+        )  # 되묻기는 정해 둔 글
         self.assert_no_server_words(await self.follow_up(question, first.history_answer))
 
 

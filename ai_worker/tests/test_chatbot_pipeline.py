@@ -16,7 +16,7 @@ from ai_worker.chatbot.answer_check import (
     unknown_number_units,
     unknown_numbers,
 )
-from ai_worker.chatbot.ask_back import DAILY
+from ai_worker.chatbot.ask_back import LOW_FOODS
 from ai_worker.chatbot.disease_guess import CONSULT_LINES
 from ai_worker.chatbot.fixed_answers import FIXED_ANSWERS, RECOMMEND_ANSWER, input_hold
 from ai_worker.chatbot.intent import classify_intent, is_medical
@@ -123,7 +123,7 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert result.answer.splitlines() == [
             "오늘 나트륨은 1,820mg으로 하루 기준의 91%예요.",
             "분석 중인 1끼는 합계에 안 들어갔어요.",
-            DAILY.text,
+            LOW_FOODS["나트륨"].text,
         ]
         assert result.tools == ["meal_record"]
         assert llm.facts == {"meal_record": [MEAL_LLM_FACTS]}
@@ -161,7 +161,7 @@ class PipelineTests(IsolatedAsyncioTestCase):
             result = await self.ask("오늘 나트륨 괜찮아?", llm)
         assert llm.facts == {"meal_record": [{"percent": 91.0}]}
         assert result.hold_reason is None
-        assert result.answer == f"하루 기준의 91%예요.\n{diagnosed}\n{DAILY.text}"
+        assert result.answer == f"하루 기준의 91%예요.\n{diagnosed}\n{LOW_FOODS['나트륨'].text}"
 
     async def test_unknown_number_falls_back_to_tool_sentence(self) -> None:
         llm = StubLLM([ToolCall("meal_record")], "오늘 나트륨은 2,100mg이에요.")
@@ -238,7 +238,7 @@ class PipelineTests(IsolatedAsyncioTestCase):
         llm = StubLLM([ToolCall("meal_record"), ToolCall("record_review")], "나트륨은 1820mg이에요.")
         result = await self.ask("오늘 나트륨이랑 혈압 알려 줘", llm)
         assert result.hold_reason is None
-        assert result.answer.splitlines()[-2:] == ["record_review 기록이 없어요.", DAILY.text]
+        assert result.answer.splitlines()[-2:] == ["record_review 기록이 없어요.", LOW_FOODS["나트륨"].text]
         assert result.tools == ["meal_record", "record_review"]
         # 기록 없는 쪽은 이름만 no_record로 넘김 : 답에서 빼라고 (12/15 현지 E2E "나트륨은 facts에 없어서")
         assert llm.facts["no_record"] == ["record_review"]
@@ -315,7 +315,9 @@ class PipelineTests(IsolatedAsyncioTestCase):
         llm = StubLLM([ToolCall("meal_record"), ToolCall("record_review")], "나트륨은 1820mg이에요.")
         result = await self.ask("오늘 나트륨이랑 혈압은?", llm)
         assert result.answer.count("\n") == 3  # not_counted, no_data 문장, 되묻기가 화면 답에 붙음
-        assert result.history_answer == f"나트륨은 1820mg이에요.\n{DAILY.text}"  # 되묻기는 다음 "응"을 알아보게 남김
+        assert (
+            result.history_answer == f"나트륨은 1820mg이에요.\n{LOW_FOODS['나트륨'].text}"
+        )  # 되묻기는 다음 "응"을 알아보게 남김
 
     async def test_server_written_answers_become_one_line(self) -> None:
         no_evidence = await self.ask("혈압은?", StubLLM([ToolCall("record_review")]))
