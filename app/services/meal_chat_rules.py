@@ -434,7 +434,7 @@ def food_comparison(entries: Sequence[Mapping[str, Any]]) -> list[str]:
         if len(entries) < 2 or None in values or len(values) != len(entries):
             continue
         ordered = [values[value] for value in sorted(values, reverse=True)]
-        lines.append(f"{NUTRIENT_LABELS[items[0]['key']][0]}이 많은 순서 : {', '.join(ordered)}")
+        lines.append(f"많은 순서({NUTRIENT_LABELS[items[0]['key']][0]}) : {', '.join(ordered)}")
     return lines
 
 

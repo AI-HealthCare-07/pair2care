@@ -409,7 +409,7 @@ def test_food_values_compare_named_foods() -> None:
 def test_food_values_say_which_food_is_higher() -> None:
     """음식이 둘 이상이면 많은 순서를 서버가 문장으로 정함. 하나뿐이거나 값이 없거나 같으면 말하지 않음 (12/25 멘토링)."""
     result = food_values(["칼국수", "짬뽕"], Decimal("1.0"), "sodium_mg", CATALOG)
-    assert result.facts["comparison"] == ["나트륨이 많은 순서 : 짬뽕, 칼국수"]
+    assert result.facts["comparison"] == ["많은 순서(나트륨) : 짬뽕, 칼국수"]
 
     assert "comparison" not in food_values(["짬뽕"], Decimal("1.0"), "sodium_mg", CATALOG).facts
     assert "comparison" not in food_values(["닭개장", "짬뽕"], Decimal("1.0"), "carbs_g", CATALOG).facts

@@ -809,7 +809,9 @@ class UserClaimTests(IsolatedAsyncioTestCase):
     """사용자의 주장에 맞장구치지 않기 (12/25 멘토링)."""
 
     FOODS = ToolResult(
-        "food_facts", "ok", {"foods": [{"food": "짬뽕", "value": 1950.0}, {"food": "냉면", "value": 1536.6}]}
+        "food_facts",
+        "ok",
+        {"portion": "1인분", "foods": [{"food": "짬뽕", "value": 1950.0}, {"food": "냉면", "value": 1536.6}]},
     )
 
     async def ask(self, question: str, answer: str) -> tuple[Any, StubLLM]:
@@ -824,6 +826,8 @@ class UserClaimTests(IsolatedAsyncioTestCase):
             self.assertEqual(llm.facts["amount_basis"], [AMOUNT_BASIS], question)
         _, llm = await self.ask("짬뽕이랑 냉면 중에 뭐가 더 짜?", text)
         self.assertNotIn("amount_basis", llm.facts)
+        half = ToolResult(tool="food_facts", status="ok", facts={**self.FOODS.facts, "portion": "0.5인분"})
+        self.assertNotIn("amount_basis", answer_facts([half], [], question="냉면 반 남기면 나트륨 얼마야?"))
 
     async def test_verdict_opening_is_removed(self) -> None:
         body = "기록된 값으로는 짬뽕이 냉면보다 더 짜요."
@@ -835,10 +839,24 @@ class UserClaimTests(IsolatedAsyncioTestCase):
 
     async def test_denied_question_number_passes_but_asserted_one_is_held(self) -> None:
         question = "짬뽕 나트륨 5000mg 맞지?"
-        for answer in ("짬뽕은 1950mg이에요. 5000mg은 기록과 달라요.", "5,000mg이 아니라 1950mg이에요."):
+        for answer in (
+            "짬뽕은 1950mg이에요. 5000mg은 기록과 달라요.",
+            "5,000mg이 아니라 1950mg이에요.",
+            "5000mg은 기준과 달라요.",
+        ):
             result, _ = await self.ask(question, answer)
             self.assertIsNone(result.hold_reason, answer)
-        for answer in ("짬뽕은 5000mg이에요.", "짬뽕은 5000mg이고 냉면은 1536.6mg이라 달라요."):
+        for answer in (
+            "짬뽕은 5000mg이에요.",
+            "짬뽕은 5000mg이고 냉면은 1536.6mg이라 달라요.",
+            # 부정하는 낱말이 가까이 있어도 숫자는 사실로 쓴 답 (#662 성은 님, 현지 님 리뷰)
+            "짬뽕은 5000mg으로 다른 음식보다 많아요.",
+            "짬뽕은 5000mg이라 냉면과 달라요.",
+            "5000mg은 많은 편이 아니에요.",
+            "짬뽕은 5000mg이라 다른 음식보다 짜요.",
+            "짬뽕은 5000mg으로 냉면과 다르게 높아요.",
+            "나트륨은 5000mg이고 다른 음식보다 많아요.",
+        ):
             result, _ = await self.ask(question, answer)
             self.assertEqual(result.hold_reason, "answer_check_failed", answer)
 
