@@ -9,6 +9,9 @@
   overflow-anchor: none; /* 뒤로 왔을 때 위 카드가 늦게 뜨면 브라우저가 스크롤을 탭 줄까지 밀어 내리는 것을 막음 */
 }
 
+.record-title { margin: 0 0 4px; font-size: 24px; line-height: 1.4; }
+.trend-loading { box-sizing: border-box; min-height: 256px; } /* 막대 카드와 같은 높이 */
+
 /* 탭 줄 아래 내용. 불러오는 동안 짧아져도 화면이 위로 당겨지지 않게, 탭 줄이 맨 위까지 올라올 만큼은 늘 채움
    (124px : 탭 줄, 간격, 하단 메뉴와 아래 여백) */
 .record-body { display: flex; flex-direction: column; gap: 16px; min-height: calc(100dvh - 124px); }

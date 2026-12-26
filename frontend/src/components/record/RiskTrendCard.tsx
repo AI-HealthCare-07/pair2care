@@ -27,6 +27,7 @@ import {
   type ChangeNote,
 } from '../../records/riskTrend'
 import ChangeList from '../common/ChangeList'
+import Skeleton from '../common/Skeleton'
 
 interface Trend {
   managed?: false
@@ -34,10 +35,17 @@ interface Trend {
   note: ChangeNote | null // 막대와 5-3 change가 같은 쪽으로 움직였을 때만
 }
 
-export default function RiskTrendCard({ disease }: { disease: Disease }) {
+interface Props {
+  disease: Disease | undefined // undefined면 어느 질환인지 아직 불러오는 중
+  showLoading?: boolean // 화면 맨 위에서는 자리를 잡아 둬서 아래 카드가 밀리지 않게 함
+}
+
+export default function RiskTrendCard({ disease, showLoading = false }: Props) {
   const [trend, setTrend] = useState<Trend | { managed: true } | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
 
   useEffect(() => {
+    if (!disease) return
     let ignore = false
     async function load() {
       const series = (await getRiskTrend(TREND_WEEKS)).find((s) => s.disease === disease)
@@ -63,12 +71,21 @@ export default function RiskTrendCard({ disease }: { disease: Disease }) {
       .catch(() => {
         // 추이는 보조 카드라 못 불러오면 조용히 숨김 (위 기록 카드는 그대로)
       })
+      .finally(() => {
+        if (!ignore) setIsLoading(false)
+      })
     return () => {
       ignore = true
     }
   }, [disease])
 
-  if (!trend) return null
+  if (showLoading && isLoading)
+    return (
+      <section className="record-card trend-loading" aria-busy="true" aria-label="관리 지수 추이">
+        <Skeleton label="관리 지수 추이를 불러오고 있어요." lines={[45, 100, 100, 100, 60]} />
+      </section>
+    )
+  if (!trend || !disease) return null
   const titleId = `trend-${disease}-title`
   if (trend.managed)
     return (

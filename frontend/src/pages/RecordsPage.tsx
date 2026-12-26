@@ -3,7 +3,7 @@
 //  - 주소 /records/<kind> (kind: blood-pressure · blood-glucose · weight · steps · exercise · alcohol), /records만 오면 혈압으로
 //  - 위 카드와 탭 줄은 layouts/RecordsLayout, 식단 탭(/records/meals)의 내용은 현지 님 MealsPage
 //  - 카드: 최근 2주 그래프(7-2 하루 평균, 가로는 날짜) + 최근 기록 목록(6-2 원래 값) + [+ 오늘 ○○ 기록하기] → 입력 화면(M07-c)
-//  - 혈압 탭엔 고혈압, 혈당 탭엔 당뇨 위험도 추이 카드 (7-1, RiskTrendCard)
+//  - 혈압 탭엔 고혈압, 혈당 탭엔 당뇨 위험도 추이 카드 (7-1, RiskTrendCard). 맨 위(RecordsLayout)에 있는 질환이면 여기선 뺌
 
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
@@ -26,7 +26,7 @@ const LIST_LIMIT = 7 // 목록엔 최근 7개만 (그래프는 2주 전부)
 type Load = { logs: HealthLog[]; days: DayPoint[]; from: string } | { error: string }
 
 export default function RecordsPage() {
-  const { summary, today } = useRecordsOutlet()
+  const { summary, today, topTrend } = useRecordsOutlet()
   const { kind } = useParams()
   const type = recordTypeOf(kind)
   if (!type) return <Navigate to={`/records/${DEFAULT_RECORD_KIND}`} replace />
@@ -34,7 +34,7 @@ export default function RecordsPage() {
     <>
       {/* key: 탭을 바꾸면 카드 상태(불러오는 중·오류)를 새로 시작 */}
       <RecordCard key={type.kind + today} today={today} type={type} week={summary?.logs[type.logType]} />
-      {type.trendDisease && <RiskTrendCard key={`trend-${type.kind}`} disease={type.trendDisease} />}
+      {type.trendDisease && topTrend !== undefined && topTrend !== type.trendDisease && <RiskTrendCard key={`trend-${type.kind}`} disease={type.trendDisease} />}
     </>
   )
 }
