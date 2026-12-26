@@ -406,6 +406,34 @@ def test_food_values_compare_named_foods() -> None:
     assert food_item(kalguksu, "sodium_mg")["percent"] == 47.4
 
 
+def test_food_values_say_which_food_is_higher() -> None:
+    """음식이 둘 이상이면 많은 순서를 서버가 문장으로 정함. 하나뿐이거나 값이 없거나 같으면 말하지 않음 (12/25 멘토링)."""
+    result = food_values(["칼국수", "짬뽕"], Decimal("1.0"), "sodium_mg", CATALOG)
+    assert result.facts["comparison"] == ["많은 순서(나트륨) : 짬뽕, 칼국수"]
+
+    assert "comparison" not in food_values(["짬뽕"], Decimal("1.0"), "sodium_mg", CATALOG).facts
+    assert "comparison" not in food_values(["닭개장", "짬뽕"], Decimal("1.0"), "carbs_g", CATALOG).facts
+    same = replace(next(food for food in CATALOG if food.name == "짬뽕"), name="짬뽕2", model_label="짬뽕2")
+    assert "comparison" not in food_values(["짬뽕", "짬뽕2"], Decimal("1.0"), "sodium_mg", [*CATALOG, same]).facts
+
+
+def test_food_values_say_how_much_they_differ() -> None:
+    """차이는 답에 보이는 값끼리 서버가 뺌. 순서를 바꿔 물어도 같고, 값이 없으면 말하지 않음 (12/26 QA 01, 08)."""
+    ask = lambda *names, key="sodium_mg", foods=CATALOG: food_values(names, Decimal("1.0"), key, foods)  # noqa: E731
+    result = ask("칼국수", "짬뽕")
+    assert result.facts["difference"] == ask("짬뽕", "칼국수").facts["difference"]
+    jjamppong, kalguksu = (food_item(food, "sodium_mg")["value"] for food in ask("짬뽕", "칼국수").facts["foods"])
+    assert result.facts["difference"] == [f"나트륨은 짬뽕이 칼국수보다 {round(jjamppong - kalguksu, 1):g}mg 많아요."]
+    assert food_facts_fallback(result).endswith(result.facts["difference"][0])
+
+    assert "difference" not in ask("짬뽕").facts
+    assert "difference" not in ask("닭개장", "짬뽕", key="carbs_g").facts
+    same = replace(next(food for food in CATALOG if food.name == "짬뽕"), name="짬뽕2", model_label="짬뽕2")
+    assert len(ask("짬뽕", "짬뽕2", foods=[*CATALOG, same]).facts["difference"]) == 1
+    assert "같아요" in ask("짬뽕", "짬뽕2", foods=[*CATALOG, same]).facts["difference"][0]
+    assert len(ask("짬뽕", "칼국수", "갈비탕").facts["difference"]) == 3  # 셋이면 둘씩
+
+
 def test_food_values_portion_matches_saved_snapshot() -> None:
     """양을 곱한 값은 10-5 저장값과 같은 반올림 (갈비탕 518.1 x 1.5 = 777.2)."""
     result = food_values(["갈비탕"], Decimal("1.5"), "sodium_mg", CATALOG)

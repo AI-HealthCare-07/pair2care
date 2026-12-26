@@ -12,3 +12,4 @@
   text-align: center;
 }
 .auth-status p { margin: 0; }
+.auth-status h1 { margin: 0; font-size: 22px; line-height: 1.4; color: var(--color-text); }

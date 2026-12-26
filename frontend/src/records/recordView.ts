@@ -1,7 +1,7 @@
 // frontend/src/records/recordView.ts
 // 기록 탭 화면 규칙 (DB·화면 없이 테스트하는 순수 함수): 조회 기간, 그래프 좌표, 날짜 문구, 입력 기본 시각
 
-import type { DailyLogType, HealthLog } from '../api/healthLogs'
+import type { DailyLogType, HealthLog, HealthLogChanges } from '../api/healthLogs'
 import { unusualDistance } from './recordTypes'
 
 const seoulDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' })
@@ -86,6 +86,20 @@ export function nowInSeoulInput(now = new Date()): string {
   }).formatToParts(now)
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
   return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`
+}
+
+/**
+ * 고치기에서 6-3으로 보낼 것 : 바뀐 칸만. 하나도 안 바뀌었으면 null (서버를 안 부름)
+ * 입력칸 시각은 분까지라, 시각을 안 건드렸으면 보내지 않아야 초가 0으로 바뀌지 않음
+ */
+export function changedFields(log: HealthLog, next: { value: number; value2?: number; measuredAt: string; memo: string }): HealthLogChanges | null {
+  const changes: HealthLogChanges = {}
+  if (next.value !== log.value) changes.value = next.value
+  if (next.value2 !== undefined && next.value2 !== log.value2) changes.value2 = next.value2
+  if (next.measuredAt !== nowInSeoulInput(new Date(log.measured_at))) changes.measured_at = next.measuredAt
+  const memo = next.memo.trim()
+  if (next.memo !== (log.memo ?? '') && memo !== (log.memo ?? '')) changes.memo = memo || null // 안 건드린 메모의 공백은 그대로 (#670 CodeRabbit)
+  return Object.keys(changes).length > 0 ? changes : null
 }
 
 /** "2026-11-19T07:40:00+09:00" → "2026-11-19" (서울 날짜, 7-2 bucket=day의 date와 같은 기준) */

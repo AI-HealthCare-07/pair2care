@@ -28,6 +28,7 @@ import { extraFoodNames } from '../components/meal/mealExtras'
 import { foodName } from '../components/meal/mealFormat'
 import Skeleton from '../components/common/Skeleton'
 import '../components/meal/meal.css'
+import MealLoadError from '../components/meal/MealLoadError'
 
 export default function MealResultPage() {
   const navigate = useNavigate()
@@ -36,6 +37,8 @@ export default function MealResultPage() {
   const mealId = Number(id)
   const [meal, setMeal] = useState<MealDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const [attempt, setAttempt] = useState(0) // 다시 시도. effect로 불러야 다른 식단으로 옮겼을 때 늦은 응답을 버림
 
   const load = useCallback(() => {
     let ignore = false
@@ -55,7 +58,7 @@ export default function MealResultPage() {
   useEffect(() => {
     if (!Number.isInteger(mealId)) return
     return load()
-  }, [mealId, load])
+  }, [mealId, load, attempt])
 
   // 이 식단의 날짜 목록으로. 못 불러왔으면 목록에서 보던 날짜, 그것도 없으면 오늘
   const day = meal?.eaten_at ?? dayFromState(location.state)
@@ -70,9 +73,11 @@ export default function MealResultPage() {
           {Number.isInteger(mealId) && !error ? (
             <Skeleton card label="영양 결과를 불러오고 있어요." lines={[45, 90, 90, 90, 90]} />
           ) : (
-            <p className="meal-status meal-status--error" role="alert">
-              {error ?? '식단을 찾을 수 없어요.'}
-            </p>
+            <MealLoadError
+              message={error}
+              onRetry={Number.isInteger(mealId) ? () => { setError(null); setAttempt((count) => count + 1) } : undefined}
+              onList={goList}
+            />
           )}
         </div>
       </div>

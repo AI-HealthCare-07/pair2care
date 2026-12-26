@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
+  dateInSeoul,
   checkChallenge,
   isChallengeDemo,
   listChallenges,
@@ -51,6 +52,7 @@ export default function TodayChallenges({ onToggled, onProgress }: Props) {
       .then((items) => {
         if (controller.signal.aborted) return
         setChallenges(items)
+        setError(null) // 자정에 저절로 다시 불러와도 앞의 오류 안내가 남지 않게
         onProgress(progressOf(items))
       })
       .catch((problem: unknown) => {
@@ -85,8 +87,10 @@ export default function TodayChallenges({ onToggled, onProgress }: Props) {
     checkInFlight.current = true
     setChecking(challenge.id)
     setError(null)
+    const day = dateInSeoul()
     try {
       const week = challenge.checked_today ? await undoChallengeCheck(challenge.id) : await checkChallenge(challenge.id)
+      if (day !== dateInSeoul()) return reload() // 기다리는 사이 자정이 지났으면 어제 체크라 오늘 목록에 표시하지 않음
       const items = applyCheck(challenges, challenge.id).map((item) => (item.id === challenge.id && week ? { ...item, this_week: week } : item))
       setChallenges(items)
       onProgress(progressOf(items))

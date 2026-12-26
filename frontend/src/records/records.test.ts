@@ -15,6 +15,7 @@ import {
   recordTypeOf,
 } from './recordTypes'
 import {
+  changedFields,
   chartLines,
   chartTicks,
   dayPosition,
@@ -247,5 +248,29 @@ describe('isTodayKst', () => {
     expect(isTodayKst('2026-12-31', today)).toBe(false)
     expect(isTodayKst(today, today)).toBe(true)
     expect(isTodayKst('2027-01-02', today)).toBe(false)
+  })
+})
+
+describe('기록 고치기에서 보낼 값 (changedFields)', () => {
+  const log: HealthLog = { id: 9, log_type: 'BLOOD_PRESSURE', value: 138, value2: 84, unit: 'mmHg', measured_at: '2026-12-26T07:40:35+09:00', memo: '아침 약 먹기 전' }
+  const same = { value: 138, value2: 84, measuredAt: '2026-12-26T07:40', memo: '아침 약 먹기 전' }
+  it('바뀐 칸만 보내고, 하나도 안 바뀌었으면 null (시각의 초가 달라도 같은 것)', () => {
+    expect(changedFields(log, same)).toBeNull()
+    expect(changedFields(log, { ...same, value: 128 })).toEqual({ value: 128 })
+    expect(changedFields(log, { ...same, value2: 80 })).toEqual({ value2: 80 })
+    expect(changedFields(log, { ...same, measuredAt: '2026-12-25T21:10' })).toEqual({ measured_at: '2026-12-25T21:10' })
+  })
+  it('메모를 비우면 null로 보내서 지움. 원래 없던 메모는 그대로', () => {
+    expect(changedFields(log, { ...same, memo: '' })).toEqual({ memo: null })
+    expect(changedFields({ ...log, memo: null }, { ...same, memo: '' })).toBeNull()
+  })
+  it('메모 앞뒤 공백은 고친 메모에서만 지움. 안 건드린 메모는 보내지 않음 (#670 CodeRabbit)', () => {
+    expect(changedFields({ ...log, memo: ' 아침 약 ' }, { ...same, memo: ' 아침 약 ' })).toBeNull()
+    expect(changedFields(log, { ...same, memo: '아침 약 먹기 전 ' })).toBeNull()
+    expect(changedFields(log, { ...same, memo: ' 저녁 약 ' })).toEqual({ memo: '저녁 약' })
+  })
+  it('한 칸짜리 기록에는 두 번째 값을 보내지 않음', () => {
+    const weight: HealthLog = { ...log, log_type: 'WEIGHT', value: 68.5, value2: null }
+    expect(changedFields(weight, { ...same, value: 68, value2: undefined })).toEqual({ value: 68 })
   })
 })
