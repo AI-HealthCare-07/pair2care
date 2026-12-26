@@ -21,6 +21,7 @@ from ai_worker.chatbot.answer_check import (
     has_unknown_foreign,
     is_bad_shape,
     unknown_number_units,
+    without_denied_numbers,
 )
 from ai_worker.chatbot.ask_back import DECLINED_ANSWER, next_question, reply_to_offer
 from ai_worker.chatbot.disease_guess import (
@@ -47,6 +48,16 @@ G_CB_IN_6 = "G-CB-IN-6"  # 근거 없음
 G_CB_OUT_1 = "G-CB-OUT-1"  # 답 모양
 G_CB_OUT_2 = "G-CB-OUT-2"  # 숫자 대조
 G_CB_OUT_4 = "G-CB-OUT-4"  # 금지 표현
+FOOD_FACTS = "food_facts"
+# foods 값은 1인분 중량(식약처 식품중량, 냉면 780mL) 전체로 환산한 값이라 국물이 이미 들어 있음 (erd.md foods).
+# 안 알리면 "국물을 다 마시면 더 높아"에 맞장구침 (12/25 멘토링). 늘 넘기면 김밥 답에도 국물 이야기를 붙여서, 양을 말한 질문에만
+WHOLE_AMOUNT: Final = re.compile(r"국물|남기|남겨|(?:다|전부|모두|싹)\s*(?:먹|마시|마셔|드)")
+# 비교 답 첫머리의 맞다, 아니다. 맞는 말에 "아니에요", 틀린 말에 "네"로 시작하고 내용은 맞게 쓰는 답이 있어 뗌 (12/26 실측 8번 중 최대 4번)
+VERDICT_OPENING: Final = re.compile(r"^(?:네|맞아요|아니요|아니에요)(?:[,.]? 맞아요)?[.,!]\s+")
+AMOUNT_BASIS: Final = (
+    "음식 값은 국물까지 다 먹었을 때의 값이에요. 다 먹어도 이 값보다 더 올라가지 않아서 음식끼리 견준 순서도 그대로예요. "
+    "남기면 이 값보다 적게 먹는 거예요. 남긴 양만큼 얼마나 줄어드는지는 계산할 수 없어요."
+)
 RECORD_REVIEW = "record_review"  # log_type을 내려 주는 Tool
 
 # 다음 턴 history(13-1)에 넣을 답 (#498). LLM이 쓴 답과 정해 둔 문장만 넣고, 서버가 DB 값으로 쓴 글은 넣지 않음:
@@ -128,7 +139,7 @@ def facts_by_tool(results: list[ToolResult]) -> dict[str, list[Any]]:
 
 
 def answer_facts(
-    ok: list[ToolResult], empty: list[ToolResult], guessed: list[str] | None = None
+    ok: list[ToolResult], empty: list[ToolResult], guessed: list[str] | None = None, question: str = ""
 ) -> dict[str, list[Any]]:
     """답 쓰기에 넘길 facts. 기록 없는 Tool은 no_record로 이름만 넘김.
 
@@ -142,7 +153,17 @@ def answer_facts(
         facts["no_record"] = no_record
     if guessed:  # 짐작만 한 병 : 병이 있는 사람으로 말하지 말라고 알림 (프롬프트 disease_guess 줄, 12/22 QA E2)
         facts["disease_guess"] = guessed
+    # 반만 먹는다고 해서 이미 줄인 값(0.5인분)에는 "국물까지 다 먹었을 때"가 안 맞음 (#662 성은 님 리뷰).
+    # 반 인분과 1인분을 같이 물으면 어느 값의 설명인지 알 수 없어 넣지 않음 (#662 CodeRabbit)
+    portions = {result.facts.get("portion") for result in ok if result.tool == FOOD_FACTS}
+    if portions == {"1인분"} and WHOLE_AMOUNT.search(question):
+        facts["amount_basis"] = [AMOUNT_BASIS]
     return facts
+
+
+def without_verdict(answer: str, ok: list[ToolResult]) -> str:
+    """음식 값 답 첫머리의 "네", "아니에요"를 뗌."""
+    return VERDICT_OPENING.sub("", answer) if any(result.tool == FOOD_FACTS for result in ok) else answer
 
 
 def _join(*parts: str | list[str]) -> str:
@@ -178,7 +199,7 @@ def _failed_checks(
     """
     # 허용 숫자도 LLM이 본 facts에서만 : not_counted(출처 "2022-2024" 등)의 숫자가 통과되지 않게 (#400 CodeRabbit)
     seen = [facts for calls in facts_by_tool(ok).values() for facts in calls]
-    unknown = unknown_number_units(answer, allowed_numbers(seen))
+    unknown = unknown_number_units(without_denied_numbers(answer, question), allowed_numbers(seen))
     # 위험도 말은 위험도 Tool이 결과를 냈을 때만 풀어 줌: 불렀어도 no_data면 지어낸 단계가 통과함 (#411 CodeRabbit)
     phrases = forbidden_hits(
         answer,
@@ -332,12 +353,13 @@ async def _answer(
 
     # 8. 답 쓰기 (LLM 2회차)
     try:
-        answer, usage = await llm.write_answer(question, history, answer_facts(ok, empty, guessed))
+        answer, usage = await llm.write_answer(question, history, answer_facts(ok, empty, guessed, question))
     except ChatFormatError as exc:
         out.usages.append(exc.usage or Usage())
         out.guardrails.append(GuardrailCheck(G_CB_OUT_1, "output", "blocked", (exc.reason,)))
         return hold("llm_error")
     out.usages.append(usage)
+    answer = without_verdict(answer, ok)
     lap("write_answer")
 
     # 9. 출력 확인 (OUT-1, 2, 4)
