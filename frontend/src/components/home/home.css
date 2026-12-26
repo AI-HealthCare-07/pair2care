@@ -9,7 +9,7 @@
 
 .home-header { position: relative; }
 /* 관리자면 날짜 줄 오른쪽에 백오피스 아이콘. 위 여백으로 올려서 제목이 좁아지거나 내려가지 않게 */
-.home-header__admin { position: absolute; top: -20px; right: 0; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--color-line); border-radius: 50%; background: var(--color-surface); color: var(--color-primary); }
+.home-header__admin { position: absolute; top: -10px; right: 0; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--color-line); border-radius: 50%; background: var(--color-surface); color: var(--color-primary); }
 .home-header__admin:hover { border-color: var(--color-primary); }
 .home-header__admin:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .home-header__admin ~ .home-header__date { padding-right: 52px; }

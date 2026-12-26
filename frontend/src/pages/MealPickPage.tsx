@@ -26,6 +26,7 @@ import { dayFromState, mealListPath, mealToday } from '../components/meal/mealDa
 import { nextInQueuePath, queueFromState, removeFromQueue, saveLabel, type MealQueue } from '../components/meal/mealQueue'
 import { afterSavePath } from '../components/meal/mealSlots'
 import '../components/meal/meal.css'
+import MealLoadError from '../components/meal/MealLoadError'
 
 const SLOW_WAIT_MS = 15_000
 
@@ -77,6 +78,8 @@ function MealPick({ id }: { id: string | undefined }) {
     }
   }, [mealId])
 
+  const [attempt, setAttempt] = useState(0) // 다시 시도. effect로 불러야 다른 식단으로 옮겼을 때 늦은 응답을 버림
+
   // 첫 조회: effect 안에서 setState를 바로 부르지 않고 Promise 콜백에서 부름 (react-hooks/set-state-in-effect)
   useEffect(() => {
     let ignore = false
@@ -96,7 +99,7 @@ function MealPick({ id }: { id: string | undefined }) {
     return () => {
       ignore = true
     }
-  }, [mealId])
+  }, [mealId, attempt])
 
   // 분석 중이면 분류 완료 알림(api.md 10-2 → 12-6 task 이벤트)을 받고 10-4를 다시 조회.
   // SSE 연결 전·끊긴 사이에 끝나면 이벤트를 놓칠 수 있어서, 10초마다 한 번은 직접 확인함.
@@ -235,9 +238,11 @@ function MealPick({ id }: { id: string | undefined }) {
           {loading && !loadError && Number.isInteger(mealId) ? (
             <Skeleton card label="식단을 불러오고 있어요." lines={[45, 90, 90, 90]} />
           ) : (
-            <p className="meal-status meal-status--error" role="alert">
-              {loadError ?? '식단을 찾을 수 없어요.'}
-            </p>
+            <MealLoadError
+              message={loadError}
+              onRetry={Number.isInteger(mealId) ? () => { setLoading(true); setLoadError(null); setAttempt((count) => count + 1) } : undefined}
+              onList={goBack}
+            />
           )}
         </div>
       </div>

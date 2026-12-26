@@ -109,7 +109,9 @@ async function requestRefresh(generation: number): Promise<boolean> {
     TIMEOUT_MS,
   )
   // 갱신하는 사이 로그인, 로그아웃했으면 옛 결과는 버림 (새 세션 토큰을 덮어쓰지 않게, #345)
-  if (generation !== authGeneration || !res.ok) return false
+  if (generation !== authGeneration || res.status === 401) return false
+  // 401(다시 로그인)이 아닌 실패(배포 중 502, 요청 제한 429 등)는 로그아웃이 아님 → 네트워크 오류처럼 던져 "다시 시도"가 나오게
+  if (!res.ok) throw new ApiError(res.status, '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.')
   const data = await res.json()
   if (generation !== authGeneration) return false
   // 갱신하는 사이 다른 탭이 로그인, 로그아웃했으면 받은 토큰이 그 계정일 때만 씀 (옛 쿠키로 받은 남의 토큰은 버림)

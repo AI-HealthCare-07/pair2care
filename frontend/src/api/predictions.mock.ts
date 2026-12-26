@@ -16,6 +16,8 @@ import type {
   ModelPredictionDetail,
   PredictionDetail,
   RiskLevel,
+  SimulationChanges,
+  SimulationResult,
 } from './predictions'
 import { MOCK_PREDICTION_SCENARIOS, type MockPredictionScenario } from './predictions.mockScenarios'
 
@@ -430,4 +432,14 @@ export async function retryPredictions(): Promise<void> {
   if (current() === 'failed_again') throw new ApiError(503, `${INDEX_NAME}를 계산하지 못했어요. 잠시 후 다시 시도해 주세요.`)
   if (current() !== 'failed') throw new ApiError(409, `이미 계산된 ${INDEX_NAME}가 있어요.`)
   recovered = true
+}
+
+/** 5-4 흉내 : 습관마다 정해 둔 만큼만 낮아짐 (화면 확인용 가짜 값) */
+export async function simulateHabits(changes: SimulationChanges): Promise<SimulationResult[]> {
+  await wait()
+  const drop = changes.alcohol_frequency ? 9 : changes.weight_kg ? 6 : 1
+  return [
+    { disease: 'DIABETES', before: { score: 18, level: 'LOW' }, after: { score: 18 - drop, level: 'LOW' } },
+    { disease: 'HYPERTENSION', before: { score: 47, level: 'CAUTION' }, after: { score: 47 - drop, level: 'CAUTION' } },
+  ]
 }

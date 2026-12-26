@@ -9,6 +9,9 @@
   overflow-anchor: none; /* 뒤로 왔을 때 위 카드가 늦게 뜨면 브라우저가 스크롤을 탭 줄까지 밀어 내리는 것을 막음 */
 }
 
+.record-title { margin: 0 0 4px; font-size: 24px; line-height: 1.4; }
+.trend-loading { box-sizing: border-box; min-height: 256px; } /* 막대 카드와 같은 높이 */
+
 /* 탭 줄 아래 내용. 불러오는 동안 짧아져도 화면이 위로 당겨지지 않게, 탭 줄이 맨 위까지 올라올 만큼은 늘 채움
    (124px : 탭 줄, 간격, 하단 메뉴와 아래 여백) */
 .record-body { display: flex; flex-direction: column; gap: 16px; min-height: calc(100dvh - 124px); }
@@ -231,3 +234,21 @@
   background: var(--color-primary);
   color: var(--color-surface);
 }
+
+/* ───── 맨 위 세 칸 : 지금 어때요 → 무엇이 달라졌나요 → 이것 하나 (12/26) ───── */
+.story-step { display: block; margin: 0 0 4px; color: var(--color-primary); font-size: 14px; font-weight: 700; }
+.record-card__title { word-break: keep-all; }
+.story-changes { gap: 8px; }
+.story-changes .change-list { margin: 0; }
+.story-week { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; padding-top: 12px; line-height: 1.5; word-break: keep-all; border-top: 1px solid var(--color-line); font-size: 15px; }
+.story-week__value { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.story-week__value .record-muted { font-size: 14px; }
+.next-step { border: 1.5px solid var(--color-primary); }
+.next-step__detail { margin: 4px 0 0; font-size: 16px; }
+.next-step__bars { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.next-step__bars > div { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; font-size: 14px; color: var(--color-muted); }
+.next-step__bars dd { margin: 0; }
+.next-step__track { display: block; height: 12px; border-radius: 6px; background: #eceefa; overflow: hidden; }
+.next-step__bar { display: block; height: 100%; border-radius: 6px; background: #8a96ea; }
+.next-step__bar.is-after { background: var(--color-primary); }
+.next-step__note { font-size: 14px; word-break: keep-all; }
