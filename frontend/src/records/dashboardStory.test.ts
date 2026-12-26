@@ -71,6 +71,8 @@ describe('이것 하나 후보 (nextStepCandidates)', () => {
   it('체중은 2kg 줄인 뒤에도 BMI 23 이상일 때만', () => {
     expect(categories({ weight_kg: 68.5 })).toEqual(['WEIGHT']) // 66.5kg = 23.01
     expect(categories({ weight_kg: 68.4 })).toEqual([]) // 66.4kg = 22.98
+    const [weight] = nextStepCandidates(profile({ weight_kg: 80 }))
+    expect([weight.title, weight.detail]).toEqual(['체중 2kg 줄이기를 시작해 볼까요?', '80 → 78kg, 천천히 줄여도 괜찮아요']) // 일주일 목표로 읽히지 않게 (#668 성은 리뷰)
   })
   it('줄인 체중이 5-4 최솟값 25kg보다 낮으면 체중만 빼고 다른 후보는 남김', () => {
     expect(categories({ height_cm: 100, weight_kg: 26, alcohol_frequency: 5 })).toEqual(['LESS_ALCOHOL'])

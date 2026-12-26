@@ -74,7 +74,8 @@ export function nextStepCandidates(profile: HealthProfile): NextStep[] {
   const height = Number(profile.height_cm) / 100
   const target = Math.round((weight - WEIGHT_STEP_KG) * 10) / 10
   if (height > 0 && target >= MIN_WEIGHT_KG && (weight - WEIGHT_STEP_KG) / height ** 2 >= MIN_BMI) {
-    steps.push({ title: `체중을 ${WEIGHT_STEP_KG}kg 줄여 볼까요?`, detail: `${weight} → ${target}kg`, category: 'WEIGHT', changes: { weight_kg: target } })
+    // 칸 제목이 "이번 주는 이것 하나"라 일주일에 2kg을 빼라는 말로 읽히지 않게 (#668 성은 리뷰)
+    steps.push({ title: `체중 ${WEIGHT_STEP_KG}kg 줄이기를 시작해 볼까요?`, detail: `${weight} → ${target}kg, 천천히 줄여도 괜찮아요`, category: 'WEIGHT', changes: { weight_kg: target } })
   }
   return steps
 }
