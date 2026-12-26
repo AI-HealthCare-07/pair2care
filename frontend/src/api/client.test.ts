@@ -136,6 +136,14 @@ describe('새로고침 뒤 토큰이 비었을 때 갱신 먼저 (콘솔 401, 4�
     expect(listener).toHaveBeenCalledTimes(1)
   })
 
+  it.each([502, 503, 429])('갱신이 %i이면 로그인 화면으로 보내지 않고 던짐 (배포 중, 요청 제한)', async (status) => {
+    const listener = vi.fn()
+    onSessionExpired(listener)
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>', { status })))
+    await expect(apiFetch('/users/me')).rejects.toMatchObject({ status })
+    expect(listener).not.toHaveBeenCalled()
+  })
+
   it('갱신이 네트워크 오류면 그대로 던짐 (오프라인이면 로그인 화면이 아니라 오류 화면)', async () => {
     const listener = vi.fn()
     onSessionExpired(listener)
