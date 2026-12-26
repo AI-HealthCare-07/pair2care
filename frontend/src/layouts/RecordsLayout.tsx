@@ -84,14 +84,15 @@ export default function RecordsLayout() {
         <h1 className="record-title">내 건강 대시보드</h1>
         <p className="record-muted">기록과 관리 지수의 변화를 한눈에 봐요</p>
       </header>
+      {/* key의 today : 날짜가 바뀌면 요약과 같이 추이도 다시 불러옴. 요약만 높음으로 바뀌면 맞춤 카드가 빠져 병원 안내가 안 보임 (REQ-NFR-004) */}
       {topTrend !== null && (
         <RiskTrendCard
-          key={topTrend}
+          key={`${topTrend}-${today}`}
           disease={topTrend}
           story={{ week: topTrend && summary && <WeekRecordLine disease={topTrend} summary={summary} today={today} />, fallback: isStoryEnough && <FocusCard summary={summary} /> }}
         />
       )}
-      {topTrend && <NextStepCard key={`next-${topTrend}`} disease={topTrend} />}
+      {topTrend && <NextStepCard key={`next-${topTrend}-${today}`} disease={topTrend} />}
       {!isStoryEnough && <FocusCard summary={summary} />}
       <WeeklySurveyCard done={summary?.weekly_survey_done ?? null} />
       <ChallengeRateCard />

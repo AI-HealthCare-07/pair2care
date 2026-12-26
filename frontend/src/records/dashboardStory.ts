@@ -46,6 +46,7 @@ export interface NextStep {
 
 const WEIGHT_STEP_KG = 2
 const MIN_BMI = 23 // 이보다 낮으면 체중 줄이기를 권하지 않음 (대한비만학회 과체중 기준)
+const MIN_WEIGHT_KG = 25 // 5-4가 받는 가장 낮은 체중. 이보다 낮게 보내면 422라 칸 전체가 숨겨짐
 const CURRENT_SMOKING = [1, 2]
 const NOT_SMOKING = 3
 const LOWEST_DRINKING_STEP = 4 // 월 2~4회부터 한 단계씩 줄여 봄. 월 1회 정도 아래는 권하지 않음
@@ -71,12 +72,15 @@ export function nextStepCandidates(profile: HealthProfile): NextStep[] {
 
   const weight = Number(profile.weight_kg)
   const height = Number(profile.height_cm) / 100
-  if (height > 0 && (weight - WEIGHT_STEP_KG) / height ** 2 >= MIN_BMI) {
-    const target = Math.round((weight - WEIGHT_STEP_KG) * 10) / 10
+  const target = Math.round((weight - WEIGHT_STEP_KG) * 10) / 10
+  if (height > 0 && target >= MIN_WEIGHT_KG && (weight - WEIGHT_STEP_KG) / height ** 2 >= MIN_BMI) {
     steps.push({ title: `체중을 ${WEIGHT_STEP_KG}kg 줄여 볼까요?`, detail: `${weight} → ${target}kg`, category: 'WEIGHT', changes: { weight_kg: target } })
   }
   return steps
 }
+
+/** 고혈압은 금연해도 점수가 거의 안 바뀌어서 따로 안내함 (api.md 5-4) */
+export const isBarelyChanged = (disease: Disease, category: ChallengeCategory) => disease === 'HYPERTENSION' && category === 'NO_SMOKING'
 
 export interface PickedStep extends NextStep {
   result: SimulationResult

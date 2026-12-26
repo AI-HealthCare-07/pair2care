@@ -4,8 +4,9 @@ import type { TrendPoint } from '../api/dashboard'
 import type { HealthProfile } from '../api/healthProfiles'
 import { healthProfilesApi } from '../api/healthProfilesApi'
 import type { RiskLevel, SimulationResult } from '../api/predictions'
+import { simulateHabits } from '../api/predictions.mock'
 import { predictionsApi } from '../api/predictionsApi'
-import { nextStepCandidates, pickNextStep, storyTitle, weekRecord } from './dashboardStory'
+import { isBarelyChanged, nextStepCandidates, pickNextStep, storyTitle, weekRecord } from './dashboardStory'
 import { loadNextStep } from './loadNextStep'
 import { RECORD_TYPES } from './recordTypes'
 
@@ -71,6 +72,10 @@ describe('이것 하나 후보 (nextStepCandidates)', () => {
     expect(categories({ weight_kg: 68.5 })).toEqual(['WEIGHT']) // 66.5kg = 23.01
     expect(categories({ weight_kg: 68.4 })).toEqual([]) // 66.4kg = 22.98
   })
+  it('줄인 체중이 5-4 최솟값 25kg보다 낮으면 체중만 빼고 다른 후보는 남김', () => {
+    expect(categories({ height_cm: 100, weight_kg: 26, alcohol_frequency: 5 })).toEqual(['LESS_ALCOHOL'])
+    expect(categories({ height_cm: 100, weight_kg: 27 })).toEqual(['WEIGHT'])
+  })
 })
 
 describe('이것 하나 고르기 (pickNextStep, loadNextStep)', () => {
@@ -80,6 +85,16 @@ describe('이것 하나 고르기 (pickNextStep, loadNextStep)', () => {
     expect(pickNextStep('HYPERTENSION', [{ step: smoke, results: [result(47, 47)] }])).toBeNull()
     expect(pickNextStep('HYPERTENSION', [{ step: smoke, results: [result(47, 30, 'DIABETES')] }])).toBeNull() // 다른 질환 결과는 안 봄
     expect(pickNextStep('HYPERTENSION', [])).toBeNull()
+  })
+  it('변화가 거의 없다는 안내는 혈압의 금연만', () => {
+    expect(isBarelyChanged('HYPERTENSION', 'NO_SMOKING')).toBe(true)
+    expect(isBarelyChanged('DIABETES', 'NO_SMOKING')).toBe(false)
+    expect(isBarelyChanged('HYPERTENSION', 'LESS_ALCOHOL')).toBe(false)
+  })
+  it('가짜 모드도 혈당과 혈압 둘 다 하나를 고를 수 있음', async () => {
+    const tried = [{ step: drink, results: await simulateHabits(drink.changes) }]
+    expect(pickNextStep('DIABETES', tried)?.category).toBe('LESS_ALCOHOL')
+    expect(pickNextStep('HYPERTENSION', tried)?.category).toBe('LESS_ALCOHOL')
   })
 
   beforeEach(() => {

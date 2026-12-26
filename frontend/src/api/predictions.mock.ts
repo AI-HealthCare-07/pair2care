@@ -438,5 +438,8 @@ export async function retryPredictions(): Promise<void> {
 export async function simulateHabits(changes: SimulationChanges): Promise<SimulationResult[]> {
   await wait()
   const drop = changes.alcohol_frequency ? 9 : changes.weight_kg ? 6 : 1
-  return [{ disease: 'HYPERTENSION', before: { score: 47, level: 'CAUTION' }, after: { score: 47 - drop, level: 'CAUTION' } }]
+  return [
+    { disease: 'DIABETES', before: { score: 18, level: 'LOW' }, after: { score: 18 - drop, level: 'LOW' } },
+    { disease: 'HYPERTENSION', before: { score: 47, level: 'CAUTION' }, after: { score: 47 - drop, level: 'CAUTION' } },
+  ]
 }
