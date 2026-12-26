@@ -4,8 +4,8 @@
 //  - 인과 표현("~해서 낮아졌어요")은 쓰지 않고, 달라진 응답을 나란히 보여 줌
 //  - 달라진 응답은 항목마다 한 줄씩 (이름 | 전 → 후). 한 문단으로 이어 쓰면 읽기 어려워서 바꿈 (12/4 현지 님 제안)
 
-import type { ChangedInput, ModelPredictionDetail, CheckupPredictionDetail } from '../api/predictions'
-import type { TrendPoint, TrendSeries } from '../api/dashboard'
+import type { Disease, ChangedInput, ModelPredictionDetail, CheckupPredictionDetail } from '../api/predictions'
+import type { DashboardSummary, TrendPoint, TrendSeries } from '../api/dashboard'
 import { SURVEY_DEFINITION_ONBOARDING } from '../survey/definition'
 import { healthAgeLine } from '../prediction/healthAge'
 import { INDEX_NAME } from '../prediction/labels'
@@ -19,6 +19,16 @@ export function trendCardKind(series: TrendSeries | undefined): 'MANAGED' | 'TRE
   if (!series) return null
   if (series.managed) return 'MANAGED'
   return series.points.length > 0 ? 'TREND' : null
+}
+
+/**
+ * 기록 탭 맨 위에 둘 추이의 질환 (12/26). 먼저 보여 줄 질환(맞춤 카드와 같음)이고, 그 질환이 관리 중이면 막대가 없어서 다른 질환.
+ * 설문 전이거나 둘 다 관리 중이면 null
+ */
+export function topTrendDisease({ priority_disease, managed_diseases }: Pick<DashboardSummary, 'priority_disease' | 'managed_diseases'>): Disease | null {
+  if (priority_disease === null) return null
+  const other: Disease = priority_disease === 'DIABETES' ? 'HYPERTENSION' : 'DIABETES'
+  return [priority_disease, other].find((disease) => !managed_diseases.includes(disease)) ?? null
 }
 
 /**

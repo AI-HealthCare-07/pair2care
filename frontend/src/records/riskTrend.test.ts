@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TrendPoint, TrendSeries } from '../api/dashboard'
 import type { ModelPredictionDetail } from '../api/predictions'
-import { barPercent, CHANGE_TITLE, changedInputRows, changeNote, movedPrediction, healthAgeTrendText, MANAGED_TREND_NOTE, trendCardKind, trendSlots, weekLabel } from './riskTrend'
+import { barPercent, CHANGE_TITLE, changedInputRows, changeNote, movedPrediction, healthAgeTrendText, MANAGED_TREND_NOTE, topTrendDisease, trendCardKind, trendSlots, weekLabel } from './riskTrend'
 
 const point = (score: number, id: number): TrendPoint => ({
   week_start: '2026-11-16',
@@ -161,4 +161,11 @@ describe('trendSlots (최근 4주 칸 늘 4개, 12/18)', () => {
   it('마지막 점이 이번 주보다 뒤여도 그 주까지 보여 줌', () => {
     expect(trendSlots([at('2026-12-21')], '2026-12-20').at(-1)?.point).not.toBeNull()
   })
+})
+
+it('맨 위 추이는 먼저 보여 줄 질환, 관리 중이면 막대가 있는 다른 질환', () => {
+  expect(topTrendDisease({ priority_disease: 'HYPERTENSION', managed_diseases: [] })).toBe('HYPERTENSION')
+  expect(topTrendDisease({ priority_disease: 'DIABETES', managed_diseases: ['DIABETES'] })).toBe('HYPERTENSION')
+  expect(topTrendDisease({ priority_disease: 'DIABETES', managed_diseases: ['DIABETES', 'HYPERTENSION'] })).toBeNull()
+  expect(topTrendDisease({ priority_disease: null, managed_diseases: [] })).toBeNull()
 })
