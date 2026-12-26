@@ -155,3 +155,19 @@ export async function retryPredictions(): Promise<void> {
 export function getPrediction(id: number): Promise<PredictionDetail> {
   return request<PredictionDetail>(`/risk-predictions/${encodeURIComponent(String(id))}`)
 }
+
+/** 5-4 바꿔 볼 수 있는 습관 (체중, 음주, 흡연만) */
+export type SimulationChanges = Partial<Record<'weight_kg' | 'alcohol_frequency' | 'alcohol_amount' | 'smoking_current' | 'heated_tobacco', number>>
+
+export interface SimulationResult {
+  disease: Disease
+  before: { score: number; level: RiskLevel }
+  after: { score: number; level: RiskLevel }
+}
+
+/** 5-4 습관 시뮬레이션. 저장하지 않음 */
+export async function simulateHabits(changes: SimulationChanges): Promise<SimulationResult[]> {
+  const res = await apiFetch('/risk-predictions/simulate', { method: 'POST', body: JSON.stringify({ changes }) })
+  if (!res.ok) throw await toApiError(res)
+  return ((await res.json()) as { results: SimulationResult[] }).results
+}

@@ -7,12 +7,13 @@
 //  - 진단받은 질환(managed)은 막대 대신 "○○ 관리 지수 추이" 제목 + 왜 막대가 없는지 회색 한 줄 (S-18, 12/11 지연 님 의견).
 //    맨 위 맞춤 카드 제목이 이미 "○○ 관리 중"이라 같은 말을 두 번 쓰지 않음 (#359 지연 님)
 //    예측이 하나도 없으면 숨김
+//  - 기록 탭 맨 위(story)에서는 "지금 어때요?" 결론 문장 + "무엇이 달라졌나요?" 칸 (12/26, records/dashboardStory.ts)
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { getRiskTrend, type TrendPoint } from '../../api/dashboard'
 import { predictionsApi } from '../../api/predictionsApi'
 import type { Disease } from '../../api/predictions'
-import { INDEX_NAME_BY_DISEASE, LEVEL_LABEL } from '../../prediction/labels'
+import { INDEX_NAME_BY_DISEASE, LEVEL_LABEL, LEVEL_MESSAGE } from '../../prediction/labels'
 import {
   barPercent,
   CHANGE_TITLE,
@@ -26,6 +27,8 @@ import {
   weekLabel,
   type ChangeNote,
 } from '../../records/riskTrend'
+import { storyTitle } from '../../records/dashboardStory'
+import { CARD_NOTICE, isElevated } from '../../records/focusCard'
 import ChangeList from '../common/ChangeList'
 import Skeleton from '../common/Skeleton'
 
@@ -37,10 +40,10 @@ interface Trend {
 
 interface Props {
   disease: Disease | undefined // undefined면 어느 질환인지 아직 불러오는 중
-  showLoading?: boolean // 화면 맨 위에서는 자리를 잡아 둬서 아래 카드가 밀리지 않게 함
+  story?: { week: ReactNode; fallback: ReactNode } // 화면 맨 위 카드일 때만. 제목을 결론 문장으로, 아래에 "무엇이 달라졌나요" 칸(week)을 붙임. 추이가 없으면 fallback
 }
 
-export default function RiskTrendCard({ disease, showLoading = false }: Props) {
+export default function RiskTrendCard({ disease, story }: Props) {
   const [trend, setTrend] = useState<Trend | { managed: true } | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
@@ -79,13 +82,13 @@ export default function RiskTrendCard({ disease, showLoading = false }: Props) {
     }
   }, [disease])
 
-  if (showLoading && isLoading)
+  if (story && isLoading) // 맨 위라 자리를 잡아 둬서 아래 카드가 밀리지 않게 함
     return (
       <section className="record-card trend-loading" aria-busy="true" aria-label="관리 지수 추이">
         <Skeleton label="관리 지수 추이를 불러오고 있어요." lines={[45, 100, 100, 100, 60]} />
       </section>
     )
-  if (!trend || !disease) return null
+  if (!trend || !disease) return story?.fallback ?? null
   const titleId = `trend-${disease}-title`
   if (trend.managed)
     return (
@@ -98,12 +101,14 @@ export default function RiskTrendCard({ disease, showLoading = false }: Props) {
     )
   const last = trend.points[trend.points.length - 1]
   const ageText = healthAgeTrendText(trend.points)
+  const showsAdvice = story !== undefined && isElevated(last.level)
 
-  return (
+  const card = (
     <section className="record-card" aria-labelledby={titleId}>
       <div className="record-card__head">
         <h2 id={titleId} className="record-card__title">
-          {INDEX_NAME_BY_DISEASE[disease]} 추이
+          {story && <span className="story-step">지금 어때요?</span>}
+          {story ? storyTitle(disease, trend.points, trend.note) : `${INDEX_NAME_BY_DISEASE[disease]} 추이`}
         </h2>
         <span className="record-muted">최근 {TREND_WEEKS}주</span>
       </div>
@@ -121,12 +126,27 @@ export default function RiskTrendCard({ disease, showLoading = false }: Props) {
         ))}
       </ol>
       {ageText && <p className="trend-age">{ageText}</p>}
-      {trend.note && (
+      {showsAdvice && <p className="trend-age">{LEVEL_MESSAGE[last.level]}</p>}
+      {showsAdvice && <p className="record-muted focus-card__notice">{CARD_NOTICE}</p>}
+      {trend.note && !story && (
         <div className="trend-note">
           <p className="trend-note__title">{CHANGE_TITLE[trend.note.change]}</p>
           <ChangeList rows={trend.note.rows} />
         </div>
       )}
     </section>
+  )
+  if (!story) return card
+  return (
+    <>
+      {card}
+      <section className="record-card story-changes" aria-labelledby="story-changes-title">
+        <h2 id="story-changes-title" className="story-step">
+          {trend.note ? '무엇이 달라졌나요?' : '이번 주 기록'}
+        </h2>
+        {trend.note && <ChangeList rows={trend.note.rows} title="지난번 설문과 달라진 답" />}
+        {story.week}
+      </section>
+    </>
   )
 }

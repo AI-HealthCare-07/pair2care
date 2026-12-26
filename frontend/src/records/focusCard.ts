@@ -33,7 +33,7 @@ export type FocusCard =
   | { kind: 'ACTIVITY'; title: string; lines: string[]; link: FocusLink; notice: null }
 
 /** 카드 안 회색 한 줄. 화면 맨 아래 MedicalNotice와 같은 문장 */
-const CARD_NOTICE = MEDICAL_NOTICE_LINES.join(' ')
+export const CARD_NOTICE = MEDICAL_NOTICE_LINES.join(' ')
 
 const typeOf = (match: (type: RecordType) => boolean): RecordType => RECORD_TYPES.find(match) as RecordType
 const linkTo = (type: RecordType): FocusLink => ({ to: `/records/${type.kind}`, label: `${type.title} 기록 보기` })
@@ -49,7 +49,7 @@ function recordLine(disease: Disease, logs: DashboardSummary['logs']): FocusLink
 }
 
 /** 식단 한 줄. 하루 기준치 %는 곱하기 먼저 하고 반올림 (challengeRate.ts와 같은 방식) */
-function mealLine(disease: Disease, meal: SummaryMeal | null): string | null {
+export function mealLine(disease: Disease, meal: SummaryMeal | null): string | null {
   if (meal === null) return null
   const days = `식단 ${meal.days_logged}일 기록`
   if (disease === 'HYPERTENSION') {
@@ -81,7 +81,7 @@ function levelIs(level: RiskLevel): string {
   return `${label}${last % 28 === 0 ? '예요' : '이에요'}`
 }
 
-const isElevated = (level: RiskLevel) => level === 'CAUTION' || level === 'HIGH'
+export const isElevated = (level: RiskLevel) => level === 'CAUTION' || level === 'HIGH'
 
 export function buildFocusCard(summary: DashboardSummary): FocusCard | null {
   const disease = summary.priority_disease
