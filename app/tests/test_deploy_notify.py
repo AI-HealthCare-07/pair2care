@@ -40,3 +40,10 @@ def test_failed_or_cancelled(build: str, deploy: str, title: str, warning: str |
 def test_only_what_was_chosen_and_unknown_time() -> None:
     lines = message("success", "success", app="", has_frontend=False, minutes=None).splitlines()
     assert lines[1:3] == ["→ AI 워커 v1.9.0", "→ 실행 elin-115"]
+
+
+@pytest.mark.parametrize("wrong", ["1.9.0", "v1.9.0\n**✅ 배포 성공**", "x" * 3000, "v" + "1" * 3000 + ".0.0"])
+def test_wrong_version_is_not_copied(wrong: str) -> None:
+    lines = message("failure", "skipped", app=wrong, ai=wrong).splitlines()
+    assert lines[1] == "→ 서버 (버전 모양이 틀림), AI 워커 (버전 모양이 틀림), 화면 포함"
+    assert len(lines) == 5

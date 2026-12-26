@@ -8,12 +8,20 @@
 
 import logging
 import os
+import re
 import sys
 from datetime import UTC, datetime
 
 from scripts.uptime_check import NETWORK_ERRORS, github_get, post_discord
 
 logger = logging.getLogger("deploy_notify")
+
+VERSION = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")  # deploy.yml 입력 확인과 같은 모양
+
+
+def shown_version(value: str) -> str:
+    """모양이 틀린 입력은 원문을 안 옮김. 길거나 줄이 바뀌면 알림이 안 가거나 다르게 읽힘 (#675 CodeRabbit)."""
+    return value if VERSION.fullmatch(value) and len(value) <= 20 else "(버전 모양이 틀림)"
 
 
 def deploy_message(
@@ -32,7 +40,11 @@ def deploy_message(
     else:
         title = "❌ 배포 실패"
         warning = "서버 상태를 먼저 확인해 주세요"
-    targets = [f"서버 {app}" if app else "", f"AI 워커 {ai}" if ai else "", "화면 포함" if has_frontend else ""]
+    targets = [
+        f"서버 {shown_version(app)}" if app else "",
+        f"AI 워커 {shown_version(ai)}" if ai else "",
+        "화면 포함" if has_frontend else "",
+    ]
     lines = [
         ", ".join(filter(None, targets)) or "고른 것 없음",
         warning,
@@ -61,7 +73,7 @@ def main() -> int:
         app=env["IN_APP_VERSION"],
         ai=env["IN_AI_VERSION"],
         has_frontend=env["IN_FRONTEND"] == "true",
-        actor=env["GITHUB_ACTOR"],
+        actor=env["GITHUB_TRIGGERING_ACTOR"],  # 다시 돌리면 GITHUB_ACTOR는 처음 누른 사람 그대로임
         minutes=read_minutes(f"/repos{run_path}"),
         url=f"{env['GITHUB_SERVER_URL']}{run_path}",
     )
