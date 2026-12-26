@@ -68,8 +68,8 @@ export default function HomePage() {
       {isPairEnabled && <PairCard key={today} refreshKey={checks} hasInvite={invites.length > 0} />}
       <DailyActionCard />
       <PendingInviteCard links={invites} />
-      <TodayChallenges onToggled={(items) => {
-        applyCheck(items)
+      <TodayChallenges onToggled={(challenge) => {
+        applyCheck(challenge)
         setChecks((count) => count + 1)
       }} onProgress={setProgress} />
       <Link className="ui-btn ui-btn--secondary ui-btn--full home-meal" to="/records/meals">

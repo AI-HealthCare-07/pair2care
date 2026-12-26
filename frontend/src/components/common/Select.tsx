@@ -34,7 +34,8 @@ export default function Select({ id: idProp, 'aria-label': ariaLabel, placeholde
   const autoId = useId()
   const id = idProp ?? autoId
   const listId = `${id}-list`
-  const [isOpen, setIsOpen] = useState(false)
+  const [isOpenState, setIsOpen] = useState(false)
+  const isOpen = isOpenState && !disabled // 열어 둔 채 막히면(저장, 열매가 열림) 목록도 닫힘
   const [isUpward, setIsUpward] = useState(false)
   const [active, setActive] = useState(-1)
   const rootRef = useRef<HTMLDivElement>(null)

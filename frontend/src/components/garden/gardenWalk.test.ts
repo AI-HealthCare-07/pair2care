@@ -28,11 +28,12 @@ it('아직 시작하지 않은 걷기는 고르지 않음', () => {
   expect(pickWalkChallenge([tomorrow], templates, '2026-12-23')).toBeNull()
 })
 
-it('체크한 뒤 목록에서 같은 걷기 챌린지로 바꾸고, 없거나 불러오는 중이면 그대로 둠', () => {
+it('체크한 챌린지가 이 걷기면 바꾸고, 다른 챌린지거나 불러오는 중이면 그대로 둠', () => {
   const after = challenge(1, 1, { checked_today: true })
-  expect(walkAfterCheck(challenge(1, 1), [challenge(2, 2), after])).toBe(after)
+  expect(walkAfterCheck(challenge(1, 1), after)).toBe(after)
   const other = challenge(3, 1)
-  expect(walkAfterCheck(other, [after])).toBe(other)
-  expect(walkAfterCheck('loading', [after])).toBe('loading')
-  expect(walkAfterCheck(null, [after])).toBeNull()
+  expect(walkAfterCheck(other, after)).toBe(other)
+  expect(walkAfterCheck('loading', after)).toBe('loading')
+  expect(walkAfterCheck(null, after)).toBeNull()
+  expect(walkAfterCheck(other, null)).toBe(other)
 })

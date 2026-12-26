@@ -10,7 +10,7 @@ export function pickWalkChallenge(challenges: Challenge[], templates: ChallengeT
     ?? walks.find(({ decision_required }) => !decision_required) ?? walks[0] ?? null
 }
 
-/** 홈에서 체크하거나 취소한 뒤 : 다시 부르지 않고 바뀐 목록에서 같은 챌린지를 찾아 바꿈 */
-export function walkAfterCheck<T>(walk: Challenge | T, challenges: Challenge[]): Challenge | T {
-  return challenges.find(({ id }) => typeof walk === 'object' && walk !== null && 'id' in walk && walk.id === id) ?? walk
+/** 홈에서 체크하거나 취소한 챌린지(changed)가 이 걷기면 그 값으로 바꿈. 다른 챌린지면 그대로 */
+export function walkAfterCheck<T>(walk: Challenge | T, changed: Challenge | null): Challenge | T {
+  return changed && typeof walk === 'object' && walk !== null && 'id' in walk && walk.id === changed.id ? changed : walk
 }
