@@ -135,6 +135,9 @@ class LayoutMaskRegexTests(TestCase):
         assert read("고혈압", value_line, "(수축기/이완기)", "□ 고혈압의심(140 이상 또는 90 이상)") == (134, 86)
         assert read("120/80 mmHg 미만", "<120/80 mmHg", "134/86") == (None, None)  # 참고치, 단위 없는 숫자
         assert read("134/86 mmHg", "128/82 mmHg") == (None, None)  # 어느 쪽이 이번 값인지 모름
+        assert read("280/180 mmHg 134/86 mmHg") == (None, None)  # 범위를 벗어난 이번 값 옆의 이전 결과
+        assert read("< 120/80 mmHg") == (None, None)
+        assert read("< 120/80 mmHg", "134/86 mmHg") == (134, 86)  # 참고치는 세지 않음
         assert read("혈압 134/86", "128/82 mmHg") == (134, 86)  # 이름 있는 줄이 먼저
 
     def test_regex_two_items_per_line_and_reference_first(self) -> None:

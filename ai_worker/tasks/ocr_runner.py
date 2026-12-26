@@ -44,6 +44,7 @@ async def run_checkup_ocr(
         password = await redis.get(password_key(task.task_id))
         raw = await redis.get(result_key(task.task_id))
         if raw is None or json.loads(raw).get("status") != "PENDING":
+            await redis.delete(image_key(task.task_id), password_key(task.task_id))  # 결과만 쓰고 멈췄으면 여기서 지움
             return  # 이미 끝남 (결과를 쓰고 ACK 전에 멈춰 다시 온 메시지 등). 끝난 결과는 건드리지 않음 (#382 CodeRabbit)
         if image is None:
             # 10분 지남 : 결과를 지워 4-6-2는 404, 발행은 FAILED. 결과 키를 지운 쪽만 횟수를 되돌림 (재배달로 두 번 안 뺌)

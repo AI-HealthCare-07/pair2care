@@ -174,10 +174,13 @@ class TestCheckupOcr(TruncationTestCase):
 
         locked = bytes(
             fitz.open(stream=text_pdf(ROWS), filetype="pdf").tobytes(
-                encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="1234", owner_pw="owner"
+                encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="right-password", owner_pw="owner"
             )
         )
-        for password, reason, found, count in (("9999", "PDF_WRONG_PASSWORD", 0, b"0"), ("1234", None, 8, b"1")):
+        for password, reason, found, count in (
+            ("wrong-password", "PDF_WRONG_PASSWORD", 0, b"0"),
+            ("right-password", None, 8, b"1"),
+        ):
             task_id, message_id, fields = await self.upload(locked, "locked.pdf", "application/pdf", password)
             assert password not in fields[b"payload"].decode()  # 큐 메시지에는 비밀번호가 없음
             assert 0 < await self.redis.ttl(password_key(task_id)) <= 600
@@ -186,6 +189,11 @@ class TestCheckupOcr(TruncationTestCase):
             assert (body["reason"], body["found_count"]) == (reason, found)
             assert await self.redis.exists(password_key(task_id), image_key(task_id)) == 0
             assert await self.redis.get(self.count_key) == count
+        # 결과를 쓰고 지우기 전에 멈춰 다시 온 작업 : 다시 읽지 않고 비밀번호만 지움
+        await self.redis.set(password_key(task_id), "right-password", ex=600)
+        assert await self.process(message_id, fields, FakeReader(ROWS), FakeExtractor({})) == "COMPLETED"
+        assert await self.redis.exists(password_key(task_id)) == 0
+        assert await self.redis.get(self.count_key) == b"1"
 
     async def test_too_long_pdf_password_is_422_without_echo(self) -> None:
         response = await self.client.post(

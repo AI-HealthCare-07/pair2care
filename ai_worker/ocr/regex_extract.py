@@ -109,17 +109,15 @@ def _has_previous_column(lines: list[str]) -> bool:
 
 
 def _unlabeled_blood_pressure(found: Values, lines: list[str]) -> Values:
-    """이름 줄에서 혈압을 못 찾았을 때만. 범위에 맞는 쌍이 하나뿐일 때만 쓰고, 둘 이상이면 고르지 않음 (이전 결과일 수 있음)."""
+    """이름 줄에서 혈압을 못 찾았을 때만. 참고치를 뺀 쌍이 하나뿐일 때만 쓰고, 둘 이상이면 고르지 않음 (이전 결과일 수 있음)."""
     if found["systolic_bp"] is not None or found["diastolic_bp"] is not None:
         return {}
-    pairs = {
-        (values["systolic_bp"], values["diastolic_bp"])
-        for line in lines
-        for high, low in _BP_WITH_UNIT.findall(line)
-        if (values := in_range({"systolic_bp": int(high), "diastolic_bp": int(low)}, date.max))["systolic_bp"]
-        and values["diastolic_bp"]
-    }
-    return dict(zip(("systolic_bp", "diastolic_bp"), pairs.pop(), strict=True)) if len(pairs) == 1 else {}
+    pairs = {(int(high), int(low)) for line in lines for high, low in _BP_WITH_UNIT.findall(_REFERENCE.sub(" ", line))}
+    if len(pairs) != 1:  # 범위를 벗어난 쌍도 셈 : 먼저 빼면 이번 값이 빠지고 이전 결과가 남을 수 있음
+        return {}
+    high, low = pairs.pop()
+    values = in_range({"systolic_bp": high, "diastolic_bp": low}, date.max)
+    return values if values["systolic_bp"] and values["diastolic_bp"] else {}
 
 
 def extract(lines: list[str]) -> Values:
