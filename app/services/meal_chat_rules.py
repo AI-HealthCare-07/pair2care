@@ -8,11 +8,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from itertools import zip_longest
+from itertools import combinations, zip_longest
 from typing import Any, Final, Literal, Protocol
 
 from app.models.meals import MealStatus
-from app.services.health_log_rules import KST
+from app.services.health_log_rules import KST, josa
 from app.services.meal_feedback_rules import (
     DAILY_OVER_PERCENT,
     DAILY_REFERENCE,
@@ -420,6 +420,8 @@ def food_values(
     facts: dict[str, Any] = {"portion": f"{portion.normalize()}인분", "foods": entries}
     if comparison := food_comparison(entries):
         facts["comparison"] = comparison
+    if difference := food_difference(entries):
+        facts["difference"] = difference
     return ChatFacts("ok", facts)
 
 
@@ -435,6 +437,27 @@ def food_comparison(entries: Sequence[Mapping[str, Any]]) -> list[str]:
             continue
         ordered = [values[value] for value in sorted(values, reverse=True)]
         lines.append(f"많은 순서({NUTRIENT_LABELS[items[0]['key']][0]}) : {', '.join(ordered)}")
+    return lines
+
+
+def food_difference(entries: Sequence[Mapping[str, Any]]) -> list[str]:
+    """음식 둘씩 얼마나 차이 나는지. LLM이 직접 빼면 facts에 없는 숫자라 숫자 대조에 막혀서 서버가 계산함 (12/26 QA 01, 08).
+
+    답에 보이는 값(소수 첫째로 반올림한 값)끼리 빼서, 사용자가 두 값을 빼 봐도 같은 숫자가 나옴.
+    """
+    lines = []
+    for first, second in combinations(entries, 2):
+        for a, b in zip(first["items"], second["items"], strict=True):
+            if a.get("value") is None or b.get("value") is None:
+                continue
+            label, unit = NUTRIENT_LABELS[a["key"]]
+            gap = Decimal(str(a["value"])) - Decimal(str(b["value"]))
+            more, less = (first["food"], second["food"]) if gap > 0 else (second["food"], first["food"])
+            if gap == 0:
+                lines.append(f"{josa(label, '은', '는')} {josa(less, '과', '와')} {josa(more, '이', '가')} 같아요.")
+            else:
+                text = f"{josa(more, '이', '가')} {less}보다 {number(float(abs(gap)))}{unit} 많아요."
+                lines.append(f"{josa(label, '은', '는')} {text}")
     return lines
 
 
@@ -590,6 +613,8 @@ def food_facts_fallback(result: FactsResult) -> str:
         for food in facts["foods"]:
             parts = nutrient_parts(food["items"], "value")
             lines.append(f"{food['food']} {facts['portion']}은 {', '.join(parts)}이에요.")
+        if len(facts["foods"][0]["items"]) == 1:  # 영양소를 하나만 물었을 때. 셋 다면 문장이 너무 길어짐
+            lines += facts.get("difference", [])
         return " ".join(lines)
     references = ", ".join(
         f"{NUTRIENT_LABELS[item['key']][0]} {number(item['daily_reference'])}{NUTRIENT_LABELS[item['key']][1]}"

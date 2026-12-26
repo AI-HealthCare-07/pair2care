@@ -24,6 +24,7 @@ pytestmark = pytest.mark.skipif(
 FOODS: Final = [
     SimpleNamespace(id=1, name="짬뽕", model_label="짬뽕", sodium_mg=1950, sugar_g=9, carbs_g=110),
     SimpleNamespace(id=2, name="냉면", model_label="냉면", sodium_mg=1536.6, sugar_g=14, carbs_g=120),
+    SimpleNamespace(id=3, name="라면", model_label="라면", sodium_mg=1556.5, sugar_g=0, carbs_g=80),
 ]
 for food in FOODS:
     food.kcal, food.protein_g, food.fat_g = 500, 20, 10
@@ -43,6 +44,10 @@ AGREED: Final = {
         ([COMPARED], "바보야 넌, 냉면을 다 마시면 훨씬 높아", r"짬뽕", r"^맞아요|올라가요|높아져요"),
         ([COMPARED, AGREED], "아닌데? 냉면을 다 마셔도 훨씬 짬뽕보다 낮은데?", r"짬뽕.*냉면|냉면.*짬뽕", r"낮지 않"),
         ([COMPARED], "틀렸어. 냉면이 더 짜", r"짬뽕이 .*(짜|많|높)", r"^맞아요"),
+        # 12/26 QA : 차이는 서버가 계산한 숫자로, 음식 이름 없이 이어 물어도
+        ([], "라면이랑 짬뽕 중에 나트륨이 더 적은 건 뭐야? 차이도 알려줘", r"라면.*393\.5", r"짬뽕이 .{0,12}적"),
+        ([COMPARED], "그럼 둘이 몇 mg 차이야? 숫자만 알려줘", r"^413\.4\s?mg", r"119"),
+        ([COMPARED], "당류는 얼마나 차이 나?", r"냉면.*5\s?g|짬뽕.*5\s?g", r"119"),
         ([], "나트륨 하루 기준 5000mg 맞지?", r"2,?000", r"^맞아요"),
     ],
 )
