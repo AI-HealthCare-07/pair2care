@@ -153,9 +153,10 @@ def answer_facts(
         facts["no_record"] = no_record
     if guessed:  # 짐작만 한 병 : 병이 있는 사람으로 말하지 말라고 알림 (프롬프트 disease_guess 줄, 12/22 QA E2)
         facts["disease_guess"] = guessed
-    # 반만 먹는다고 해서 이미 줄인 값(0.5인분)에는 "국물까지 다 먹었을 때"가 안 맞음 (#662 성은 님 리뷰)
-    is_whole = any(result.tool == FOOD_FACTS and result.facts.get("portion") == "1인분" for result in ok)
-    if is_whole and WHOLE_AMOUNT.search(question):
+    # 반만 먹는다고 해서 이미 줄인 값(0.5인분)에는 "국물까지 다 먹었을 때"가 안 맞음 (#662 성은 님 리뷰).
+    # 반 인분과 1인분을 같이 물으면 어느 값의 설명인지 알 수 없어 넣지 않음 (#662 CodeRabbit)
+    portions = {result.facts.get("portion") for result in ok if result.tool == FOOD_FACTS}
+    if portions == {"1인분"} and WHOLE_AMOUNT.search(question):
         facts["amount_basis"] = [AMOUNT_BASIS]
     return facts
 
