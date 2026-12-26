@@ -24,6 +24,7 @@ from app.services.checkup_ocr import (
     daily_count_key,
     image_key,
     normalize_upload,
+    password_key,
     result_key,
 )
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
@@ -56,7 +57,7 @@ class TestCheckupOcr(TruncationTestCase):
     async def asyncTearDown(self) -> None:
         await self.redis.delete(self.count_key)
         for task_id in self.task_ids:  # 사진, 결과 키를 남기지 않음 (TTL 10분 전에 다음 실행과 안 섞이게)
-            await self.redis.delete(image_key(task_id), result_key(task_id))
+            await self.redis.delete(image_key(task_id), password_key(task_id), result_key(task_id))
         await super().asyncTearDown()
 
     async def login(self, email: str) -> str:
@@ -65,9 +66,13 @@ class TestCheckupOcr(TruncationTestCase):
         return f"Bearer {login.json()['access_token']}"
 
     async def upload(
-        self, data: bytes, name: str = "sheet.jpg", content_type: str = "image/jpeg"
+        self, data: bytes, name: str = "sheet.jpg", content_type: str = "image/jpeg", pdf_password: str | None = None
     ) -> tuple[str, bytes, dict[bytes, bytes]]:
-        response = await self.client.post(OCR, files={"image": (name, data, content_type)})
+        response = await self.client.post(
+            OCR,
+            files={"image": (name, data, content_type)},
+            data={"pdf_password": pdf_password} if pdf_password else None,
+        )
         assert response.status_code == 202, response.text
         task_id = response.json()["task_id"]
         self.task_ids.append(task_id)
@@ -163,6 +168,38 @@ class TestCheckupOcr(TruncationTestCase):
         body = (await self.client.get(f"{OCR}/{task_id}")).json()
         assert (body["reason"], body["found_count"]) == ("PDF_LOCKED", 0)
         assert await self.redis.get(self.count_key) == b"0"  # 열지도 못한 PDF는 하루 횟수에서 뺌
+
+    async def test_pdf_password_opens_and_is_removed(self) -> None:
+        import fitz  # type: ignore[import-untyped]
+
+        locked = bytes(
+            fitz.open(stream=text_pdf(ROWS), filetype="pdf").tobytes(
+                encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="right-password", owner_pw="owner"
+            )
+        )
+        for password, reason, found, count in (
+            ("wrong-password", "PDF_WRONG_PASSWORD", 0, b"0"),
+            ("right-password", None, 8, b"1"),
+        ):
+            task_id, message_id, fields = await self.upload(locked, "locked.pdf", "application/pdf", password)
+            assert password not in fields[b"payload"].decode()  # 큐 메시지에는 비밀번호가 없음
+            assert 0 < await self.redis.ttl(password_key(task_id)) <= 600
+            assert await self.process(message_id, fields, FakeReader(ROWS), FakeExtractor({})) == "COMPLETED"
+            body = (await self.client.get(f"{OCR}/{task_id}")).json()
+            assert (body["reason"], body["found_count"]) == (reason, found)
+            assert await self.redis.exists(password_key(task_id), image_key(task_id)) == 0
+            assert await self.redis.get(self.count_key) == count
+        # 결과를 쓰고 지우기 전에 멈춰 다시 온 작업 : 다시 읽지 않고 비밀번호만 지움
+        await self.redis.set(password_key(task_id), "right-password", ex=600)
+        assert await self.process(message_id, fields, FakeReader(ROWS), FakeExtractor({})) == "COMPLETED"
+        assert await self.redis.exists(password_key(task_id)) == 0
+        assert await self.redis.get(self.count_key) == b"1"
+
+    async def test_too_long_pdf_password_is_422_without_echo(self) -> None:
+        response = await self.client.post(
+            OCR, files={"image": ("a.pdf", text_pdf(ROWS), "application/pdf")}, data={"pdf_password": "z" * 129}
+        )
+        assert response.status_code == 422 and "zzz" not in response.text
 
     async def test_wrong_file_is_422_and_too_big_is_413(self) -> None:
         bad = await self.client.post(OCR, files={"image": ("a.txt", b"not image", "text/plain")})

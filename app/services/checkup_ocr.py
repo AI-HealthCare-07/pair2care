@@ -2,6 +2,7 @@
 
 결과지는 이름, 주민번호가 있어서 Redis `ocr:img:{task_id}`에 10분만 두고 저장소에 남기지 않음.
 요즘 결과지는 건강in 등에서 PDF로 받는 경우가 많아 PDF도 받음. PDF는 앞부분만 확인하고 여는 건 워커 (API엔 PDF 라이브러리 없음).
+비밀번호가 걸린 PDF면 사용자가 넣은 비밀번호를 `ocr:pw:{task_id}`에 같이 두고, 워커가 결과를 쓰면 바로 지움. DB와 로그에 남기지 않음.
 읽은 값도 DB에 저장하지 않음 (사용자가 확인한 값만 4-1로 저장).
 """
 
@@ -39,11 +40,17 @@ FORMAT_ERROR: Final = "jpg, png, webp 사진이나 PDF만 올릴 수 있어요."
 SIZE_ERROR: Final = "파일은 10MB까지 올릴 수 있어요."
 LIMIT_ERROR: Final = "오늘 결과지 인식은 10번까지 할 수 있어요. 직접 입력해 주세요."
 QUEUE_ERROR: Final = "작업을 시작하지 못했어요. 잠시 후 다시 시도해 주세요."
+MAX_PDF_PASSWORD_LENGTH: Final = 128
+PASSWORD_ERROR: Final = "PDF 비밀번호는 128자까지 넣을 수 있어요."
 NOT_FOUND: Final = "결과를 찾을 수 없어요. 사진을 다시 올려 주세요."
 
 
 def image_key(task_id: str) -> str:
     return f"ocr:img:{task_id}"
+
+
+def password_key(task_id: str) -> str:
+    return f"ocr:pw:{task_id}"
 
 
 def result_key(task_id: str) -> str:
@@ -98,7 +105,10 @@ def normalize_upload(data: bytes) -> bytes:
 
 
 class CheckupOcrService:
-    async def upload(self, user_id: int, image: UploadFile) -> dict[str, Any]:
+    async def upload(self, user_id: int, image: UploadFile, pdf_password: str | None = None) -> dict[str, Any]:
+        # Form(max_length=)로 막으면 422 본문에 넣은 비밀번호가 그대로 실려서 직접 봄
+        if pdf_password and len(pdf_password) > MAX_PDF_PASSWORD_LENGTH:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, PASSWORD_ERROR)
         data = await read_upload(image)
         await self._check_limit(
             daily_count_key(user_id, datetime.now(KST))
@@ -121,6 +131,8 @@ class CheckupOcrService:
                     is_counted = False
                     raise AppError(status.HTTP_429_TOO_MANY_REQUESTS, LIMIT_ERROR, ErrorCode.CHECKUP_OCR_DAILY_LIMIT)
                 await redis.set(image_key(task_id), document, ex=OCR_TTL_SEC)
+                if pdf_password:
+                    await redis.set(password_key(task_id), pdf_password, ex=OCR_TTL_SEC)
                 await redis.set(
                     result_key(task_id), json.dumps({"user_id": user_id, "status": "PENDING"}), ex=OCR_TTL_SEC
                 )
@@ -149,7 +161,7 @@ class CheckupOcrService:
         # 키 삭제와 횟수 되돌리기를 따로 시도 (#379 CodeRabbit과 같은 규칙). 사진 키는 TTL 10분이 안전장치
         try:
             async with open_redis() as redis:
-                await redis.delete(image_key(task_id), result_key(task_id))
+                await redis.delete(image_key(task_id), password_key(task_id), result_key(task_id))
         except RedisError:
             logger.warning("결과지 인식 키 정리 실패 (task_id=%s), TTL 10분 뒤 지워짐", task_id)
         if count_key is None:

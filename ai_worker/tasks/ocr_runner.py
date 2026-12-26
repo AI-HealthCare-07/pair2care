@@ -19,7 +19,7 @@ from ai_worker.ocr.llm_extract import MODEL, AnthropicExtractor, Extractor
 from ai_worker.ocr.pipeline import OcrResult, read_checkup
 from app.core.db.databases import TORTOISE_ORM
 from app.models.llm_usage_logs import LlmFeature, LlmUsageLog
-from app.services.checkup_ocr import OCR_TTL_SEC, daily_count_key, image_key, result_key
+from app.services.checkup_ocr import OCR_TTL_SEC, daily_count_key, image_key, password_key, result_key
 from app.services.llm_usage import save_usage_log
 from shared.tasks import KST, TaskMessage
 
@@ -41,8 +41,10 @@ async def run_checkup_ocr(
 ) -> None:
     async with _redis() as redis:
         image = await redis.get(image_key(task.task_id))
+        password = await redis.get(password_key(task.task_id))
         raw = await redis.get(result_key(task.task_id))
         if raw is None or json.loads(raw).get("status") != "PENDING":
+            await redis.delete(image_key(task.task_id), password_key(task.task_id))  # 결과만 쓰고 멈췄으면 여기서 지움
             return  # 이미 끝남 (결과를 쓰고 ACK 전에 멈춰 다시 온 메시지 등). 끝난 결과는 건드리지 않음 (#382 CodeRabbit)
         if image is None:
             # 10분 지남 : 결과를 지워 4-6-2는 404, 발행은 FAILED. 결과 키를 지운 쪽만 횟수를 되돌림 (재배달로 두 번 안 뺌)
@@ -50,7 +52,11 @@ async def run_checkup_ocr(
                 await redis.decr(daily_count_key(task.user_id, task.created_at))
             return
     result = await read_checkup(
-        image, datetime.now(KST).date(), reader or ClovaReader(), extractor or mock_extractor() or AnthropicExtractor()
+        image,
+        datetime.now(KST).date(),
+        reader or ClovaReader(),
+        extractor or mock_extractor() or AnthropicExtractor(),
+        password.decode() if password else None,
     )
     default_logger.info(
         "결과지 인식 task_id=%s found=%s needs_check=%s llm_ok=%s llm_error=%s reason=%s ms=%s",
@@ -74,9 +80,9 @@ async def run_checkup_ocr(
     async with _redis() as redis:
         await redis.set(result_key(task.task_id), json.dumps(body), ex=OCR_TTL_SEC, xx=True)
         await redis.delete(
-            image_key(task.task_id)
+            image_key(task.task_id), password_key(task.task_id)
         )  # 결과를 쓰면 바로 지움 (재시도 때 다시 읽어야 해서 읽은 직후엔 안 지움)
-        if result.reason == "PDF_LOCKED":  # 열지도 못한 PDF는 하루 횟수에서 빼 줌 (4-6-3 2번)
+        if result.reason in ("PDF_LOCKED", "PDF_WRONG_PASSWORD"):  # 열지도 못한 PDF는 하루 횟수에서 빼 줌 (4-6-3 2번)
             await redis.decr(daily_count_key(task.user_id, task.created_at))
 
 
@@ -109,5 +115,5 @@ async def ocr_status(task: TaskMessage, *, mark_failed: bool = False) -> str:
             stored["status"] = "FAILED"
             await redis.set(result_key(task.task_id), json.dumps(stored), xx=True, keepttl=True)
             await redis.decr(daily_count_key(task.user_id, task.created_at))
-            await redis.delete(image_key(task.task_id))
+            await redis.delete(image_key(task.task_id), password_key(task.task_id))
         return str(stored.get("status"))

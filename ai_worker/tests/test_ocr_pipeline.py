@@ -125,6 +125,25 @@ class LayoutMaskRegexTests(TestCase):
         assert found["triglyceride"] == 210
         assert found["hdl_cholesterol"] is None  # LDL은 HDL이 아님
 
+    def test_blood_pressure_line_without_a_name(self) -> None:
+        def read(*lines: str) -> tuple[int | None, int | None]:
+            values = extract_with_doubts(list(lines))[0]
+            return values["systolic_bp"], values["diastolic_bp"]
+
+        # 공단 결과지 모양 : 이름, 값, 이름이 세 줄로 나뉨 (숫자는 가상)
+        value_line = "134 / 86 mmHg ■ 고혈압 전단계(수축기 120-139 또는 이완기 80-89)"
+        assert read("고혈압", value_line, "(수축기/이완기)", "□ 고혈압의심(140 이상 또는 90 이상)") == (134, 86)
+        assert read("120/80 mmHg 미만", "<120/80 mmHg", "134/86") == (None, None)  # 참고치, 단위 없는 숫자
+        assert read("134/86 mmHg", "128/82 mmHg") == (None, None)  # 어느 쪽이 이번 값인지 모름
+        assert read("280/180 mmHg 134/86 mmHg") == (None, None)  # 범위를 벗어난 이번 값 옆의 이전 결과
+        assert read("< 120/80 mmHg") == (None, None)
+        assert read("< 120/80 mmHg", "134/86 mmHg") == (134, 86)  # 참고치는 세지 않음
+        assert read("혈압 134/86", "128/82 mmHg") == (134, 86)  # 이름 있는 줄이 먼저
+        # "정상", "목표", "기준" 뒤의 숫자는 내 혈압이 아님 (#669 현지 리뷰). 값 뒤에 붙은 판정 "정상"은 그대로 읽음
+        assert read("정상 120/80 mmHg", "목표는 130/80 mmHg 입니다", "판정 기준: 140/90 mmHg") == (None, None)
+        assert read("정상 120/80 mmHg", "134/86 mmHg") == (134, 86)
+        assert read("118 / 76 mmHg ■ 정상 □ 고혈압 전단계") == (118, 76)
+
     def test_regex_two_items_per_line_and_reference_first(self) -> None:
         # 좌우 두 표 : 한 줄에 항목이 둘. 참고치가 앞 : "90 미만"은 값이 아님 (12/12 벤치에서 찾은 실패)
         found = extract(
@@ -329,6 +348,13 @@ class PdfTests(IsolatedAsyncioTestCase):
         result = await read_checkup(bytes(locked), TODAY, reader, FakeExtractor({}))
         assert result.reason == "PDF_LOCKED"
         assert result.found_count == 0 and reader.calls == 0 and result.usages == []
+        # 비밀번호가 맞으면 읽고, 틀리면 다시 넣게 알림
+        opened = await read_checkup(bytes(locked), TODAY, reader, FakeExtractor({}), "800315")
+        assert opened.reason is None and opened.found_count == 8
+        wrong = await read_checkup(bytes(locked), TODAY, reader, FakeExtractor({}), "800316")
+        assert (wrong.reason, wrong.found_count) == ("PDF_WRONG_PASSWORD", 0)
+        # 안 잠긴 PDF에 비밀번호가 와도 그대로 읽음
+        assert (await read_checkup(text_pdf(ROWS), TODAY, reader, FakeExtractor({}), "800315")).found_count == 8
 
 
 GARBLED_MARK = "GARBLEDPAGE"
