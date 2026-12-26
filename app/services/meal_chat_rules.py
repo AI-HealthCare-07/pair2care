@@ -417,7 +417,25 @@ def food_values(
     for food in unique.values():
         snapshot = nutrient_snapshot(food.nutrients, portion)
         entries.append({"food": display_name(food), "items": [value_item(key, snapshot[key]) for key in keys]})
-    return ChatFacts("ok", {"portion": f"{portion.normalize()}인분", "foods": entries})
+    facts: dict[str, Any] = {"portion": f"{portion.normalize()}인분", "foods": entries}
+    if comparison := food_comparison(entries):
+        facts["comparison"] = comparison
+    return ChatFacts("ok", facts)
+
+
+def food_comparison(entries: Sequence[Mapping[str, Any]]) -> list[str]:
+    """음식이 2개 이상이면 영양소마다 많은 순서 한 문장. 사용자가 반대로 우기면 LLM이 비교를 뒤집어 말해서 서버가 정함 (12/25 멘토링).
+
+    값이 없거나 같은 음식이 있는 영양소는 순서를 말할 수 없어 뺌.
+    """
+    lines = []
+    for items in zip(*(entry["items"] for entry in entries), strict=True):
+        values = {item.get("value"): entry["food"] for item, entry in zip(items, entries, strict=True)}
+        if len(entries) < 2 or None in values or len(values) != len(entries):
+            continue
+        ordered = [values[value] for value in sorted(values, reverse=True)]
+        lines.append(f"많은 순서({NUTRIENT_LABELS[items[0]['key']][0]}) : {', '.join(ordered)}")
+    return lines
 
 
 def food_rank(nutrient: FeedbackKey, order: RankOrder, catalog: Sequence[CatalogFood]) -> ChatFacts:
