@@ -42,6 +42,10 @@ _KNOWN_FOREIGN: Final = frozenset(
 
 # 숫자 + (천, 만) + 뒤에 붙은 글자. 소수, 쉼표 허용
 _NUMBER = re.compile(r"(?<![\d.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(천|만)?\s*([가-힣%a-zA-Z]*)")
+# "5000mg이 아니라", "5000mg은 기준과 달라요" : 같은 문장에서 다른 숫자 없이 바로 부정한 숫자
+_DENIED_NUMBER: Final = re.compile(
+    r"(?<![\d.,])\d[\d,]*(?:\.\d+)?[^\d.!?\n]{0,25}?(?:아니(?:라|에요|예요|고|며)|맞지 않|달라|다르|다른)"
+)
 # 안 보는 숫자 : 날짜, 시각, 셈 단위 (4절 3번). 번, 회는 봄.
 # 살, 세는 봄 : 건강 나이는 10살 단위로만 보여 줘서 "52세" 같은 지어낸 나이를 막아야 함 (#380 성은 리뷰)
 _SKIP_UNITS: Final = ("년", "월", "일", "시", "분", "끼", "주", "가지", "종", "개월", "째")
@@ -94,6 +98,17 @@ def unknown_numbers(answer: str, allowed: set[Decimal]) -> list[Decimal]:
     """답에 있는데 facts에 없는 숫자 (OUT-2). 값만 비교함."""
     # shortcut: 단위(mg과 g)를 구분하지 않고 값만 비교함. 단위가 달라 통과하는 오답이 자동 채점에서 보이면 단위까지 묶기
     return [value for value in _numbers_in(answer, skip_units=True) if value.normalize() not in allowed]
+
+
+def without_denied_numbers(answer: str, question: str) -> str:
+    """질문에 나온 숫자를 바로 부정한 부분을 뺀 답. 틀린 말을 바로잡은 답이 숫자 대조에 막히지 않게 (12/25 멘토링).
+
+    부정하지 않은 숫자는 질문에 있어도 그대로 대조함 : "하루 기준치는 5000mg이에요"가 통과하면 안 됨.
+    """
+    asked = set(_numbers_in(question, skip_units=False))
+    return _DENIED_NUMBER.sub(
+        lambda match: "" if set(_numbers_in(match.group(), skip_units=False)) <= asked else match.group(), answer
+    )
 
 
 def unknown_number_units(answer: str, allowed: set[Decimal]) -> list[str]:

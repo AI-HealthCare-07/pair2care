@@ -406,6 +406,17 @@ def test_food_values_compare_named_foods() -> None:
     assert food_item(kalguksu, "sodium_mg")["percent"] == 47.4
 
 
+def test_food_values_say_which_food_is_higher() -> None:
+    """음식이 둘 이상이면 많은 순서를 서버가 문장으로 정함. 하나뿐이거나 값이 없거나 같으면 말하지 않음 (12/25 멘토링)."""
+    result = food_values(["칼국수", "짬뽕"], Decimal("1.0"), "sodium_mg", CATALOG)
+    assert result.facts["comparison"] == ["나트륨이 많은 순서 : 짬뽕, 칼국수"]
+
+    assert "comparison" not in food_values(["짬뽕"], Decimal("1.0"), "sodium_mg", CATALOG).facts
+    assert "comparison" not in food_values(["닭개장", "짬뽕"], Decimal("1.0"), "carbs_g", CATALOG).facts
+    same = replace(next(food for food in CATALOG if food.name == "짬뽕"), name="짬뽕2", model_label="짬뽕2")
+    assert "comparison" not in food_values(["짬뽕", "짬뽕2"], Decimal("1.0"), "sodium_mg", [*CATALOG, same]).facts
+
+
 def test_food_values_portion_matches_saved_snapshot() -> None:
     """양을 곱한 값은 10-5 저장값과 같은 반올림 (갈비탕 518.1 x 1.5 = 777.2)."""
     result = food_values(["갈비탕"], Decimal("1.5"), "sodium_mg", CATALOG)
