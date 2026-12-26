@@ -139,6 +139,10 @@ class LayoutMaskRegexTests(TestCase):
         assert read("< 120/80 mmHg") == (None, None)
         assert read("< 120/80 mmHg", "134/86 mmHg") == (134, 86)  # 참고치는 세지 않음
         assert read("혈압 134/86", "128/82 mmHg") == (134, 86)  # 이름 있는 줄이 먼저
+        # "정상", "목표", "기준" 뒤의 숫자는 내 혈압이 아님 (#669 현지 리뷰). 값 뒤에 붙은 판정 "정상"은 그대로 읽음
+        assert read("정상 120/80 mmHg", "목표는 130/80 mmHg 입니다", "판정 기준: 140/90 mmHg") == (None, None)
+        assert read("정상 120/80 mmHg", "134/86 mmHg") == (134, 86)
+        assert read("118 / 76 mmHg ■ 정상 □ 고혈압 전단계") == (118, 76)
 
     def test_regex_two_items_per_line_and_reference_first(self) -> None:
         # 좌우 두 표 : 한 줄에 항목이 둘. 참고치가 앞 : "90 미만"은 값이 아님 (12/12 벤치에서 찾은 실패)

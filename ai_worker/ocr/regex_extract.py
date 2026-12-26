@@ -45,6 +45,8 @@ _BP = re.compile(r"(?<![<>≤≥=~\d.])(\d{2,3})\s*/\s*(\d{2,3})" + _REFERENCE_A
 _BP_WITH_UNIT = re.compile(r"(?<![<>≤≥=~\d./])(\d{2,3})\s*/\s*(\d{2,3})\s*mm\s*Hg" + _REFERENCE_AFTER, re.IGNORECASE)
 # 공백 있는 비교식("< 100")과 범위 양쪽("70-99", "60 ~ 90")은 값을 찾기 전에 지움 (#382 CodeRabbit)
 _REFERENCE = re.compile(r"[<>≤≥]=?\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*[~～\-–]\s*\d+(?:\.\d+)?")
+# 이 말 뒤의 혈압은 안내 문구("정상 120/80 mmHg"). 값 뒤에 오는 판정("118 / 76 mmHg ■ 정상")이 있어 줄 전체를 빼지 않음 (#669 현지 리뷰)
+_GUIDE_AFTER = re.compile(r"(?:정상|목표|기준).*")
 # "식후 2시간 혈당", "식후 30분 혈당"처럼 사이에 시간이 낀 것도 "식후혈당"으로 봄 → 공복혈당에 안 감 (#392 CodeRabbit)
 _AFTER_MEAL = re.compile(r"식\s*후\s*(?:\d+\s*(?:시간|분)\s*)?혈\s*당")
 _DATE = re.compile(r"(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})")
@@ -112,7 +114,8 @@ def _unlabeled_blood_pressure(found: Values, lines: list[str]) -> Values:
     """이름 줄에서 혈압을 못 찾았을 때만. 참고치를 뺀 쌍이 하나뿐일 때만 쓰고, 둘 이상이면 고르지 않음 (이전 결과일 수 있음)."""
     if found["systolic_bp"] is not None or found["diastolic_bp"] is not None:
         return {}
-    pairs = {(int(high), int(low)) for line in lines for high, low in _BP_WITH_UNIT.findall(_REFERENCE.sub(" ", line))}
+    texts = [_REFERENCE.sub(" ", _GUIDE_AFTER.sub("", line)) for line in lines]
+    pairs = {(int(high), int(low)) for text in texts for high, low in _BP_WITH_UNIT.findall(text)}
     if len(pairs) != 1:  # 범위를 벗어난 쌍도 셈 : 먼저 빼면 이번 값이 빠지고 이전 결과가 남을 수 있음
         return {}
     high, low = pairs.pop()
