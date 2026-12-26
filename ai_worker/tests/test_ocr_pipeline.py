@@ -329,6 +329,13 @@ class PdfTests(IsolatedAsyncioTestCase):
         result = await read_checkup(bytes(locked), TODAY, reader, FakeExtractor({}))
         assert result.reason == "PDF_LOCKED"
         assert result.found_count == 0 and reader.calls == 0 and result.usages == []
+        # 비밀번호가 맞으면 읽고, 틀리면 다시 넣게 알림
+        opened = await read_checkup(bytes(locked), TODAY, reader, FakeExtractor({}), "800315")
+        assert opened.reason is None and opened.found_count == 8
+        wrong = await read_checkup(bytes(locked), TODAY, reader, FakeExtractor({}), "800316")
+        assert (wrong.reason, wrong.found_count) == ("PDF_WRONG_PASSWORD", 0)
+        # 안 잠긴 PDF에 비밀번호가 와도 그대로 읽음
+        assert (await read_checkup(text_pdf(ROWS), TODAY, reader, FakeExtractor({}), "800315")).found_count == 8
 
 
 GARBLED_MARK = "GARBLEDPAGE"

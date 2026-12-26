@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from ai_worker.ocr.clova import OcrReader
-from ai_worker.ocr.document import PdfLockedError, read_words
+from ai_worker.ocr.document import PdfLockedError, PdfWrongPasswordError, read_words
 from ai_worker.ocr.fields import FIELDS, Values, in_range, to_value
 from ai_worker.ocr.layout import group_lines
 from ai_worker.ocr.llm_extract import ExtractError, Extractor
@@ -30,7 +30,7 @@ class OcrResult:
     usages: list[dict[str, int]] = field(default_factory=list)  # LLM 호출마다 (llm_usage_logs)
     is_llm_ok: bool = True
     timings_ms: dict[str, int] = field(default_factory=dict)
-    reason: str | None = None  # 읽지 못한 까닭이 정해진 때만 (PDF_LOCKED, PDF_UNREADABLE)
+    reason: str | None = None  # 읽지 못한 까닭이 정해진 때만 (PDF_LOCKED, PDF_WRONG_PASSWORD, PDF_UNREADABLE)
     llm_error: str | None = None  # LLM 칸 옮기기가 실패한 까닭 (ExtractError.reason). 정규식 값만 남음, 로그용
 
     @property
@@ -89,7 +89,9 @@ def merge(regex_values: Values, llm_values: Values) -> tuple[Values, list[str]]:
     return merged, needs_check
 
 
-async def read_checkup(image: bytes, today: date, reader: OcrReader, extractor: Extractor) -> OcrResult:
+async def read_checkup(
+    image: bytes, today: date, reader: OcrReader, extractor: Extractor, pdf_password: str | None = None
+) -> OcrResult:
     started = time.perf_counter()
     timings: dict[str, int] = {}
 
@@ -97,7 +99,9 @@ async def read_checkup(image: bytes, today: date, reader: OcrReader, extractor: 
         timings[step] = round((time.perf_counter() - started) * 1000)
 
     try:
-        read = await read_words(image, reader)
+        read = await read_words(image, reader, pdf_password)
+    except PdfWrongPasswordError:
+        return OcrResult(dict.fromkeys(FIELDS), [], reason="PDF_WRONG_PASSWORD")
     except PdfLockedError:
         return OcrResult(dict.fromkeys(FIELDS), [], reason="PDF_LOCKED")
     lines = mask_lines(group_lines(read.words))

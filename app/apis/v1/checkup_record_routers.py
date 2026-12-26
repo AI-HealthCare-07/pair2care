@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 from fastapi.responses import ORJSONResponse
 
 from app.dependencies.security import get_request_user
@@ -29,9 +29,10 @@ async def upload_checkup_photo(
     image: Annotated[UploadFile, File()],
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[CheckupOcrService, Depends(CheckupOcrService)],
+    pdf_password: Annotated[str | None, Form()] = None,
 ) -> dict[str, Any]:
     """4-6-1 결과지 사진 올리기 → 워커가 읽음."""
-    return await service.upload(user.id, image)
+    return await service.upload(user.id, image, pdf_password)
 
 
 @checkup_record_router.get("/ocr/{task_id}")
