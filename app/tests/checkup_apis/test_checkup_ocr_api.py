@@ -238,7 +238,8 @@ def test_pixel_limit_by_format_is_checked_before_decoding(
     """작게 풀 수 없는 형식은 헤더만 보고 거절. 평범한 JPEG는 같은 크기도 통과."""
     buffer = io.BytesIO()
     Image.new("L" if image_format != "WEBP" else "RGB", size).save(buffer, format=image_format, **options)
-    with patch.object(Image.Image, "thumbnail", side_effect=AssertionError("풀면 안 됨")):
+    image_class = type(Image.open(io.BytesIO(buffer.getvalue())))  # 형식마다 load가 달라서 그 형식의 것을 막음
+    with patch.object(image_class, "load", side_effect=AssertionError("풀면 안 됨")):
         with pytest.raises(HTTPException) as error:
             normalize_upload(buffer.getvalue())
     assert (error.value.status_code, error.value.detail) == (422, TOO_LARGE_DETAIL)
