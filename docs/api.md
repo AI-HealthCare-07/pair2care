@@ -2109,7 +2109,7 @@ event: task
 data: {"task_id": "712d9c48-4fd2-4da0-8aed-53044372477e", "task_type": "RECOMMEND_LLM", "target_id": 207, "status": "COMPLETED"}
 ```
 - 이벤트는 `COMPLETED` / `FAILED`만 알림. 프론트는 요청한 화면의 11-2 또는 11-4로 갱신함. SSE를 놓친 경우에도 같은 GET으로 저장 상태를 확인함.
-- 결과 일관성(REQ-NFR-017)을 위해 모델별 `temperature` 등 생성 설정을 고정하고, 설정 변경 시 `prompt_version`을 올려 어떤 설정으로 생성했는지 추적함.
+- 결과 일관성(REQ-NFR-017)을 위해 모델과 프롬프트를 고정하고, 프롬프트를 바꾸면 `prompt_version`을 올려 어떤 프롬프트로 생성했는지 추적함. `temperature`는 지금 SDK가 받지 않아 보내지 않음.
 - 추천은 진단·처방 또는 위험도 재계산 결과가 아님. 화면에는 C-01 의료 안내를 표시함.
 
 ### 11-7. 날씨·미세먼지 반영 (초안) ⚕️
