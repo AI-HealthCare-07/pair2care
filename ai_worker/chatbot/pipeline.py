@@ -175,6 +175,12 @@ def _join(*parts: str | list[str]) -> str:
     return re.sub(r"(?:\s+|(?<=[.!?]))(?=출처 ?:)", "\n", "\n".join(line for line in lines if line))
 
 
+def _tool_text(ok: list[ToolResult], empty_lines: list[str]) -> str:
+    """Tool 결과는 있는데 LLM 답을 못 쓸 때 실패 문구 대신 쓰는 기본 문장 (300자를 넘은 답도, 12/28 현지 님)."""
+    fallback = [TOOLS[result.tool].fallback_text(result) for result in ok]
+    return _join(fallback, not_counted_lines(" ".join(fallback), ok), empty_lines)
+
+
 async def _run_tools(ctx: ToolContext, calls: list[ToolCall], out: ChatAnswer) -> list[ToolResult]:
     results: list[ToolResult] = []
     for call in calls:
@@ -362,7 +368,7 @@ async def _answer(
     except ChatFormatError as exc:
         out.usages.append(exc.usage or Usage())
         out.guardrails.append(GuardrailCheck(G_CB_OUT_1, "output", "blocked", (exc.reason,)))
-        return hold("llm_error")
+        return hold("answer_check_failed", _tool_text(ok, empty_lines))
     out.usages.append(usage)
     answer = without_verdict(answer, ok)
     lap("write_answer")
@@ -370,12 +376,11 @@ async def _answer(
     # 9. 출력 확인 (OUT-1, 2, 4)
     if is_bad_shape(answer):
         out.guardrails.append(GuardrailCheck(G_CB_OUT_1, "output", "blocked", ("length",)))
-        return hold("llm_error")
+        return hold("answer_check_failed", _tool_text(ok, empty_lines))
     # 이어 묻기("그럼 라면은?")도 앞에서 한 짐작을 이어서 봄. 상담 문장은 이번 질문만 (12/22 현지 님)
     unconfirmed = unconfirmed_diseases([*(turn["question"] for turn in history), question])
     if _failed_checks(question, answer, ok, out, unconfirmed=unconfirmed):
-        fallback = [TOOLS[result.tool].fallback_text(result) for result in ok]
-        return hold("answer_check_failed", _join(fallback, not_counted_lines(" ".join(fallback), ok), empty_lines))
+        return hold("answer_check_failed", _tool_text(ok, empty_lines))
 
     # 통과 : 빠진 기록 문장, no_data 쪽 고정 문장을 뒤에 한 줄씩
     # 되묻기는 맨 끝 한 줄. 상담 문장이 붙는 답은 그 문장으로 끝나야 해서 안 물음

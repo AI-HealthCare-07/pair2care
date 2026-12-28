@@ -1,7 +1,7 @@
 """챗봇 LLM 호출 (공통 틀 2, 3절). 의도 분류, 1회차 툴 콜링, 2회차 답 쓰기.
 
 테스트는 ChatLLM 모양의 스텁을 넣음 (실제 API 안 부름).
-네트워크, API 오류는 그대로 올려서 워커가 3번까지 재시도함. 형식 오류는 ChatFormatError → llm_error.
+네트워크, API 오류는 그대로 올려서 워커가 3번까지 재시도함. 형식 오류는 ChatFormatError → 도구 고르기면 llm_error, 답 쓰기면 Tool의 기본 문장.
 """
 
 import asyncio
@@ -32,7 +32,7 @@ _SEMAPHORE = asyncio.Semaphore(3)  # 추천과 같은 방식으로 동시 호출
 
 
 class ChatFormatError(RuntimeError):
-    """답 모양이 틀림 (빈 답, max_tokens로 잘림, JSON 아님). 다시 불러도 같을 수 있어 재시도 없이 llm_error."""
+    """답 모양이 틀림 (빈 답, max_tokens로 잘림, JSON 아님). 다시 불러도 같을 수 있어 재시도하지 않음."""
 
     usage: "Usage | None" = None  # 호출은 했으니 사용량은 기록함
     reason: str = "format"  # 가드레일 로그 이름. max_tokens로 잘린 건 따로 보이게 "max_tokens" (12/17 현영)
