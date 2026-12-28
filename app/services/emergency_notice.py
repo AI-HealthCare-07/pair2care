@@ -35,6 +35,14 @@ _SYMPTOMS: Final = re.compile(
     r"|쓰러질것같|의식이흐"
     r"|" + _LOW_GLUCOSE_SYMPTOMS.pattern
 )
+# 의식이 흐리거나 삼키기 어려운 상태 (#654 지연 리뷰). 눈 밑 떨림, 알약 이야기, 챗봇에게 하는 말은 뺌
+_UNCONSCIOUS_OR_CANNOT_SWALLOW: Final = (
+    r"의식[이도은]?(?:거의|전혀)?(?:없|희미)|혼미",
+    r"깨워도.{0,6}(?:안|못|일어나지|반응)",
+    r"(?<!눈밑)(?<!눈꺼풀)(?<!근육)경련(?!에좋|예방)|발작(?!버튼)",
+    r"(?<!약)(?<!약을)(?<!약은)(?<!약이)(?:못삼[켜키]|삼키(?:지못|기[가도]?(?:너무)?(?:힘|어려))|삼킬수[가도]?없)",
+    r"(?<!왜)(?<!넌)(?<!너는)(?<!챗봇이)(?<!챗봇은)(?<!질문에)대답[을도]?(?:잘|제대로|전혀)?(?:못|하지못)",
+)
 # 12/22 v1.5.28 운영 QA에서 범위 밖 안내로 간 표현 (현영). 비유로도 쓰는 말은 _NOT_FIGURATIVE를 붙임
 _MORE_SYMPTOMS: Final = re.compile(
     "|".join(
@@ -58,12 +66,7 @@ _MORE_SYMPTOMS: Final = re.compile(
             r"눈앞이.{0,2}(?:캄캄|깜깜|하얘)",
             r"(?:기절|실신)" + _NOT_FIGURATIVE,
             r"쓰러졌|쓰러질뻔|(?:의식|정신)을?잃",
-            # 의식이 흐리거나 삼키기 어려운 상태 (#654 지연 리뷰). 눈 밑 떨림, 알약 이야기, 챗봇에게 하는 말은 뺌
-            r"의식[이도은]?(?:거의|전혀)?(?:없|희미)|혼미",
-            r"깨워도.{0,6}(?:안|못|일어나지|반응)",
-            r"(?<!눈밑)(?<!눈꺼풀)(?<!근육)경련(?!에좋|예방)|발작(?!버튼)",
-            r"(?<!약)(?<!약을)(?<!약은)(?<!약이)(?:못삼[켜키]|삼키(?:지못|기[가도]?(?:너무)?(?:힘|어려))|삼킬수[가도]?없)",
-            r"(?<!왜)(?<!넌)(?<!너는)(?<!챗봇이)(?<!챗봇은)(?<!질문에)대답[을도]?(?:잘|제대로|전혀)?(?:못|하지못)",
+            *_UNCONSCIOUS_OR_CANNOT_SWALLOW,
         ]
     )
 )
@@ -72,6 +75,16 @@ _WITH_GLUCOSE_NUMBER: Final = re.compile(
     r"정신이?(?:너무|하나도|좀)?(?:없|흐|오락가락)|몽롱|횡설수설|축늘어|(?:안|못)(?:일어나|깨)"
     r"|정신을?(?:잘)?못차|반응[이도을]?(?:전혀|거의)?(?:없|안|못)|(?:깨어나|일어나)(?:지|질)(?:를)?(?:못|않|안)"
     r"|경련|(?:못|안)삼[켜키]|삼키(?:기|[지질](?:를|도)?(?:못|않|안))|대답[을도]?.{0,3}(?:못|안|없)|말[을도](?:잘)?못"
+)
+# 음식이나 음료를 주면 안 되는 상태. "쓰러질 것 같아", "정신을 잃을 것 같아"는 아직 의식이 있어 뺌
+_NO_FOOD: Final = re.compile(
+    "|".join(
+        [
+            *_UNCONSCIOUS_OR_CANNOT_SWALLOW,
+            r"의식이흐|쓰러졌|(?:기절|실신)(?!할)|(?:의식|정신)을?잃(?!을것)",
+            _WITH_GLUCOSE_NUMBER.pattern,
+        ]
+    )
 )
 
 EMERGENCY_NOTICE: Final = {
@@ -152,8 +165,8 @@ def has_emergency_expression(text: str) -> bool:
 
 # 질문에 숫자로 쓴 혈압, 혈당 (12/22 지연). 기준과 문구는 기록 화면 카드와 같게:
 # 혈압 180 또는 120 이상 BloodPressureAlertCard (#291, AHA), 혈당 70 미만, 300 이상 GlucoseAlertCard (#349 성은)
-# 혈당 카드에는 119가 없어서, 화면이 첫 문단 아래에 두는 119 버튼과 맞게 응급 안내 첫 문단을 앞에 붙임
-_EMERGENCY_FIRST: Final = EMERGENCY_NOTICE["message"].split("\n\n")[0]
+# 혈당 카드에는 119가 없어서, 화면이 첫 문단 아래에 두는 119 버튼과 맞게 119 문단을 앞에 붙임.
+# 공통 응급 안내(심근경색, 뇌졸중 증상) 대신 저혈당, 고혈당 위험 신호를 씀 (질병관리청 국가건강정보포털 당뇨병 급성 합병증, 12/28)
 NumberKind = Literal["blood_pressure", "glucose_low", "glucose_high"]
 NUMBER_NOTICES: Final[dict[NumberKind, str]] = {
     "blood_pressure": (
@@ -164,19 +177,30 @@ NUMBER_NOTICES: Final[dict[NumberKind, str]] = {
         "다시 재도 180/120 이상이면 가능한 한 빨리 진료를 받아 보세요."
     ),
     "glucose_low": (
-        f"{_EMERGENCY_FIRST}\n"
+        "의식이 흐려지거나 삼키기 어려우면\n"
+        "음식이나 음료를 주지 말고\n"
+        "바로 119에 연락하세요.\n"
         "\n"
         "혈당이 평소보다 많이 낮은 값이에요.\n"
         "주스를 반 컵 정도 마시고 15분쯤 쉰 뒤 다시 재 보세요.\n"
         "다시 재도 낮거나 어지럼, 식은땀, 손 떨림 같은 증상이 있으면 진료를 받아 보세요."
     ),
     "glucose_high": (
-        f"{_EMERGENCY_FIRST}\n"
+        "구토, 복통이 있거나\n"
+        "숨이 빠르고 깊거나 의식이 흐려지면\n"
+        "바로 119에 연락하거나 응급실로 가세요.\n"
         "\n"
         "혈당이 평소보다 많이 높은 값이에요.\n"
         "공복이나 식후 2시간에 한 번 더 재 보시고, 다시 재도 높으면 진료를 받아 보세요."
     ),
 }
+# 위험한 혈당 숫자와 의식 없음, 삼키기 어려움을 같이 쓸 때
+GLUCOSE_NO_FOOD_MESSAGE: Final = (
+    "바로 119에 연락하세요.\n음식이나 음료는 주지 마세요.\n\n119에 혈당 숫자와 증상을 알려 주세요."
+)
+# 위험한 혈당 숫자와 가슴 통증 같은 다른 증상을 같이 쓸 때 : 이미 쟀으니 "혈당을 먼저 재 보세요" 문단만 뺌 (12/28 지연)
+_FIRST, _, _MEDICINE = EMERGENCY_NOTICE["message"].split("\n\n")
+GLUCOSE_SYMPTOM_MESSAGE: Final = f"{_FIRST}\n\n{_MEDICINE}"
 # "혈압약 200mg", "혈당계"처럼 수치가 아닌 말은 빼고, 숫자 앞 세 글자까지만 봄 ("혈압 재는 법"은 숫자가 없음).
 # 숫자 뒤에 기간, 횟수, 비교하는 말이 오면 잰 값이 아님 ("혈당 14일 평균", "혈압 180/120 이상이면", #580 지연 리뷰).
 # 빗금 없이 "190에 120"으로 써도 봄. 범위, 비율, 시간을 말하는 숫자("60~90", "30프로", "10초")도 뺌 (#586 지연 리뷰)
@@ -209,12 +233,15 @@ def emergency_message(text: str) -> str | None:
 
     "혈당 45인데 식은땀이 나"처럼 잰 숫자를 같이 쓰면 "혈당을 먼저 재 보세요" 대신 숫자 안내를 냄.
     가슴 통증, 의식 저하 같은 다른 증상이 하나라도 있으면 숫자가 있어도 119 안내가 먼저 (마실 것을 권하지 않게).
+    혈당 숫자일 때 의식이 없거나 못 삼키면 음식이나 음료를 주지 말라고 함.
     """
     number_message = number_notice(text)
     if number_message is not None:
         other_symptoms = _LOW_GLUCOSE_SYMPTOMS.sub("/", "".join(text.split()))
         is_glucose = number_message != NUMBER_NOTICES["blood_pressure"]
-        if has_emergency_expression(other_symptoms) or (is_glucose and _WITH_GLUCOSE_NUMBER.search(other_symptoms)):
-            return EMERGENCY_NOTICE["message"]
+        if is_glucose and _NO_FOOD.search(other_symptoms):
+            return GLUCOSE_NO_FOOD_MESSAGE
+        if has_emergency_expression(other_symptoms):
+            return GLUCOSE_SYMPTOM_MESSAGE if is_glucose else EMERGENCY_NOTICE["message"]
         return number_message
     return EMERGENCY_NOTICE["message"] if has_emergency_expression(text) else None

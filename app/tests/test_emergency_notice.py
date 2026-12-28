@@ -218,11 +218,42 @@ def test_danger_number_with_low_glucose_symptom_gets_number_notice(text: str, ki
     [
         "식은땀이 나",  # 숫자가 없으면 그대로
         "혈당 100인데 어지러워",  # 기준을 넘지 않은 숫자
-        # 다른 증상이 하나라도 있으면 119 안내가 먼저 (마실 것을 권하지 않게)
-        "혈당 45인데 의식을 잃었어",
-        "혈당 45인데 식은땀이 나고 쓰러질 것 같아",
-        "혈당 45인데 어지럽고 말이 어눌해",
         "혈압 190/120인데 가슴이 아파",
+    ],
+)
+def test_other_cases_with_symptom_get_119_notice(text: str) -> None:
+    assert emergency_message(text) == EMERGENCY_NOTICE["message"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "혈당 45인데 가슴이 아파",
+        "혈당 45인데 한쪽 팔에 힘이 빠져",
+        "혈당 45인데 식은땀이 나고 쓰러질 것 같아",  # 아직 의식이 있음
+        "혈당 45인데 어지럽고 말이 어눌해",
+        "혈당 45인데 의식은 있는데 가슴이 아파",
+        "혈당 320인데 숨이 차",
+    ],
+)
+def test_glucose_number_with_other_symptom_gets_119_without_measuring(text: str) -> None:
+    # 이미 쟀으니 "혈당을 먼저 재 보세요" 문단만 뺌. 먹지 말라는 말은 의식, 삼킴 문제일 때만 (12/28 지연)
+    message = emergency_message(text)
+    assert message is not None
+    first, _, last = EMERGENCY_NOTICE["message"].split("\n\n")
+    assert message == f"{first}\n\n{last}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "혈당 45인데 의식을 잃었어",
+        "혈당 45인데 쓰러졌어",
+        "혈당 45인데 기절했어",
+        "혈당 45인데 의식이 흐려져",
+        "혈당 45인데 가슴이 아프고 의식이 없어",  # 둘 다면 의식 쪽이 먼저
+        "혈당 320인데 의식이 없어",
+        "혈당 320인데 물을 못 삼켜",
         # 의식이 흐리거나 삼키기 어려우면 주스를 권하지 않게 (#654 지연 리뷰)
         "혈당 45인데 식은땀 나고 의식이 없어",
         "혈당 45인데 식은땀 흘리고 깨워도 안 일어나",
@@ -243,8 +274,20 @@ def test_danger_number_with_low_glucose_symptom_gets_number_notice(text: str, ki
         "혈당 45인데 깨어나질 않아",
     ],
 )
-def test_other_cases_with_symptom_get_119_notice(text: str) -> None:
-    assert emergency_message(text) == EMERGENCY_NOTICE["message"]
+def test_glucose_number_with_unconscious_or_cannot_swallow_gets_no_food_notice(text: str) -> None:
+    message = emergency_message(text)
+    assert message is not None
+    first = message.split("\n\n")[0]
+    assert "바로 119" in first and "음식이나 음료는 주지 마세요" in first
+    assert "재 보세요" not in message and "주스" not in message
+
+
+def test_glucose_notices_show_glucose_danger_signs() -> None:
+    # 심근경색, 뇌졸중 증상 대신 저혈당, 고혈당 위험 신호 (질병관리청 국가건강정보포털, 12/28)
+    low, high = (NUMBER_NOTICES[kind].split("\n\n")[0] for kind in ("glucose_low", "glucose_high"))
+    assert "의식이 흐려지거나 삼키기 어려우면" in low and "음식이나 음료를 주지 말고" in low
+    assert "구토, 복통" in high and "응급실" in high
+    assert "가슴 통증" not in low + high
 
 
 def test_no_symptom_and_usual_number_get_no_message() -> None:
