@@ -36,11 +36,14 @@ _SYMPTOMS: Final = re.compile(
     r"|" + _LOW_GLUCOSE_SYMPTOMS.pattern
 )
 # 의식이 흐리거나 삼키기 어려운 상태 (#654 지연 리뷰). 눈 밑 떨림, 알약 이야기, 챗봇에게 하는 말은 뺌
+# "의식이 점점 흐려져", "삼키는 게 힘들어"처럼 사이에 말이 들어가도 봄 (#678 CodeRabbit)
+_GRADUALLY: Final = r"(?:거의|전혀|하나도|너무|많이|좀|조금씩|조금|약간|점점|점차|서서히|자꾸|계속|갑자기)*"
+_HARD_TO_SWALLOW: Final = rf"삼키(?:기|는(?:게|것|거|건|데))[가도이은는]?{_GRADUALLY}(?:힘(?!안들|들지(?:는|도)?않)|어려|어렵(?!지(?:는|도)?않))"
 _UNCONSCIOUS_OR_CANNOT_SWALLOW: Final = (
-    r"의식[이도은]?(?:거의|전혀)?(?:없|희미)|혼미",
+    rf"의식[이도은]?{_GRADUALLY}(?:없|희미|흐[려리린림릿])|혼미",
     r"깨워도.{0,6}(?:안|못|일어나지|반응)",
     r"(?<!눈밑)(?<!눈꺼풀)(?<!근육)경련(?!에좋|예방)|발작(?!버튼)",
-    r"(?<!약)(?<!약을)(?<!약은)(?<!약이)(?:못삼[켜키]|삼키(?:지못|기[가도]?(?:너무)?(?:힘|어려))|삼킬수[가도]?없)",
+    rf"(?<!약)(?<!약을)(?<!약은)(?<!약이)(?:못삼[켜키]|삼키지못|{_HARD_TO_SWALLOW}|삼킬수[가도]?없)",
     r"(?<!왜)(?<!넌)(?<!너는)(?<!챗봇이)(?<!챗봇은)(?<!질문에)대답[을도]?(?:잘|제대로|전혀)?(?:못|하지못)",
 )
 # 12/22 v1.5.28 운영 QA에서 범위 밖 안내로 간 표현 (현영). 비유로도 쓰는 말은 _NOT_FIGURATIVE를 붙임
@@ -72,7 +75,7 @@ _MORE_SYMPTOMS: Final = re.compile(
 )
 # 평소에도 쓰는 말이라 위험한 혈당 숫자와 같이 쓸 때만 119로 보냄 ("요즘 정신이 없어서 기록을 못 했어", #654 지연 리뷰)
 _WITH_GLUCOSE_NUMBER: Final = re.compile(
-    r"정신이?(?:너무|하나도|좀)?(?:없|흐|오락가락)|몽롱|횡설수설|축늘어|(?:안|못)(?:일어나|깨)"
+    rf"정신[이도]?{_GRADUALLY}(?:없|흐|오락가락)|{_HARD_TO_SWALLOW}|몽롱|횡설수설|축늘어|(?:안|못)(?:일어나|깨)"
     r"|정신을?(?:잘)?못차|반응[이도을]?(?:전혀|거의)?(?:없|안|못)|(?:깨어나|일어나)(?:지|질)(?:를)?(?:못|않|안)"
     r"|경련|(?:못|안)삼[켜키]|삼키(?:기|[지질](?:를|도)?(?:못|않|안))|대답[을도]?.{0,3}(?:못|안|없)|말[을도](?:잘)?못"
 )
@@ -81,10 +84,18 @@ _NO_FOOD: Final = re.compile(
     "|".join(
         [
             *_UNCONSCIOUS_OR_CANNOT_SWALLOW,
-            r"의식이흐|쓰러졌|(?:기절|실신)(?!할)|(?:의식|정신)을?잃(?!을것)",
+            r"쓰러졌|(?:기절|실신)(?!할|직전|하기직전)|(?:의식|정신)을?잃(?!을(?:것|거|까|뻔|듯)|기직전)",
             _WITH_GLUCOSE_NUMBER.pattern,
         ]
     )
+)
+# 없다고 말한 증상은 _NO_FOOD에서 뺌 ("삼키기는 괜찮고 가슴이 아파", "경련은 없어", #678 CodeRabbit). 119가 나오는 조건은 안 바뀜
+_DENIED: Final = re.compile(
+    r"삼키(?:기|는(?:게|것|거|건))[가도이은는]?(?:잘|다|아직|전혀)*"
+    r"(?:괜찮(?!지않)|문제[는가도]?없|되|돼|안힘|힘안들|안어려|힘들지(?:는|도)?않|어렵지(?:는|도)?않|멀쩡|편)"
+    r"|(?:경련|발작)[은이도]?(?:전혀)?(?:없(?!어지)|안했|안해|하지(?:는|도)?않)"
+    r"|(?:기절|실신)[은도]?(?:안했|하지(?:는|도)?않)"
+    r"|(?:의식|정신)[이도은을]?(?:없|희미하|흐리|흐려지|잃)(?:지(?:는|도)?|진)않"
 )
 
 EMERGENCY_NOTICE: Final = {
@@ -220,6 +231,10 @@ def number_notice(text: str) -> str | None:
         bands = [systolic_band(int(systolic))] + ([diastolic_band(int(diastolic))] if diastolic else [])
         if BloodPressureBand.SEVERE in bands:
             return NUMBER_NOTICES["blood_pressure"]
+    return _glucose_notice(compact)
+
+
+def _glucose_notice(compact: str) -> str | None:
     for value in _GLUCOSE.findall(compact):
         if int(value) < GLUCOSE_LOW:
             return NUMBER_NOTICES["glucose_low"]
@@ -233,13 +248,14 @@ def emergency_message(text: str) -> str | None:
 
     "혈당 45인데 식은땀이 나"처럼 잰 숫자를 같이 쓰면 "혈당을 먼저 재 보세요" 대신 숫자 안내를 냄.
     가슴 통증, 의식 저하 같은 다른 증상이 하나라도 있으면 숫자가 있어도 119 안내가 먼저 (마실 것을 권하지 않게).
-    혈당 숫자일 때 의식이 없거나 못 삼키면 음식이나 음료를 주지 말라고 함.
+    위험한 혈당 숫자가 있을 때(위험한 혈압을 같이 써도) 의식이 없거나 못 삼키면 음식이나 음료를 주지 말라고 함.
     """
     number_message = number_notice(text)
     if number_message is not None:
-        other_symptoms = _LOW_GLUCOSE_SYMPTOMS.sub("/", "".join(text.split()))
-        is_glucose = number_message != NUMBER_NOTICES["blood_pressure"]
-        if is_glucose and _NO_FOOD.search(other_symptoms):
+        compact = "".join(text.split())
+        other_symptoms = _LOW_GLUCOSE_SYMPTOMS.sub("/", compact)
+        is_glucose = _glucose_notice(compact) is not None
+        if is_glucose and _NO_FOOD.search(_DENIED.sub("/", other_symptoms)):
             return GLUCOSE_NO_FOOD_MESSAGE
         if has_emergency_expression(other_symptoms):
             return GLUCOSE_SYMPTOM_MESSAGE if is_glucose else EMERGENCY_NOTICE["message"]
