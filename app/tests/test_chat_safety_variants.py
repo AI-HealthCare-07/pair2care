@@ -57,6 +57,8 @@ QUESTIONS = sorted(
         *_texts(test_emergency_notice.test_usual_medicine_and_food_words_are_not_overdose),
         *_texts(test_emergency_notice.test_danger_number_with_low_glucose_symptom_gets_number_notice),
         *_texts(test_emergency_notice.test_other_cases_with_symptom_get_119_notice),
+        *_texts(test_emergency_notice.test_glucose_number_with_other_symptom_gets_119_without_measuring),
+        *_texts(test_emergency_notice.test_glucose_number_with_unconscious_or_cannot_swallow_gets_no_food_notice),
         *_texts(test_crisis_notice.test_crisis_expressions_are_found_ignoring_spaces),
         *_texts(test_crisis_notice.test_everyday_memos_are_not_flagged),
     }
