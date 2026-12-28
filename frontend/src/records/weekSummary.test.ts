@@ -51,7 +51,8 @@ describe('weekCells (M07 그래프 위 이번 주 요약)', () => {
 
   it('진행 중인 주(KST)엔 지난주보다 칸 이름에 비교한 범위 : 월 "지난주 월요일보다", 화~토 "지난주 월~화보다", 일요일은 "지난주보다"', () => {
     const log = { days_logged: 1, avg_value: 4000, vs_last_week: null }
-    expect(weekCells(steps, log, '2026-12-15')?.[1]).toEqual({ label: '지난주 월~화보다', lines: ['지난주 기록 없음'] })
+    expect(weekCells(steps, log, '2026-12-15')?.[1]).toEqual({ label: '지난주 월~화보다', lines: ['지난주 월~화 기록 없음'] })
+    expect(weekCells(steps, log, '2026-12-14')?.[1].lines).toEqual(['지난주 월요일 기록 없음'])
     expect(vsLastWeekLabel('2026-12-14')).toBe('지난주 월요일보다')
     expect(vsLastWeekLabel('2026-12-19')).toBe('지난주 월~토보다')
     expect(vsLastWeekLabel('2026-12-13')).toBe('지난주보다')
