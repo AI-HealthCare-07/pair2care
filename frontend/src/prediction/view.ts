@@ -65,7 +65,7 @@ export interface GeneralCheckup {
 }
 
 export type PredictionView =
-  | { kind: 'GENERAL'; reason: SkippedReason; checkup: GeneralCheckup | null; metabolic: MetabolicView | null } // M04-b 일반 안내
+  | { kind: 'GENERAL'; reason: SkippedReason; isDiagnosed: boolean; checkup: GeneralCheckup | null; metabolic: MetabolicView | null } // M04-b 일반 안내
   | { kind: 'FAILED' } // 예측 실패: 5-2를 다시 불러도 그대로라 "다시 계산"(5-5) 버튼
   | { kind: 'RESULT'; cards: DiseaseCard[]; metabolic: MetabolicView | null; checkedOn: string | null } // M04
 
@@ -163,10 +163,12 @@ export function buildPredictionView(latest: LatestPredictionsResponse): Predicti
     bands ? (latest.predictions.find((p) => p.disease === disease && p.method === 'CHECKUP_CRITERIA') ?? null) : null
 
   if (latest.skipped_reason) {
-    if (latest.skipped_reason === 'PREGNANT') return { kind: 'GENERAL', reason: 'PREGNANT', checkup: null, metabolic: null }
+    const isDiagnosed = latest.managed_diseases.length > 0
+    if (latest.skipped_reason === 'PREGNANT') return { kind: 'GENERAL', reason: 'PREGNANT', isDiagnosed, checkup: null, metabolic: null }
     return {
       kind: 'GENERAL',
       reason: latest.skipped_reason,
+      isDiagnosed,
       checkup: generalCheckup(bands, criteriaOf),
       metabolic: metabolicView(latest.metabolic_syndrome),
     }

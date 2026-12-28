@@ -245,7 +245,7 @@ export default function PredictionPage() {
             <h2 className="pred-title">{`지금은 ${INDEX_NAME} 대신\n일반 건강 안내를 보여 드려요`}</h2>
             {state.view.checkup && <GeneralCheckupCard checkup={state.view.checkup} />}
             {state.view.metabolic && <MetabolicCard metabolic={state.view.metabolic} />}
-            <GeneralGuide reason={state.view.reason} />
+            <GeneralGuide reason={state.view.reason} isDiagnosed={state.view.isDiagnosed} />
             <MedicalNotice />
             {inviteCard}
             <div className="pred-actions">

@@ -91,7 +91,7 @@ const age = (decade: number | null, out_of_range: HealthAge['out_of_range'], act
 
 describe('buildPredictionView (5-2 → 화면 상태)', () => {
   it('임신·나이 범위 밖은 일반 안내 (M04-b)', () => {
-    const none = { checkup: null, metabolic: null }
+    const none = { isDiagnosed: false, checkup: null, metabolic: null }
     expect(buildPredictionView(latest({ skipped_reason: 'PREGNANT' }))).toEqual({ kind: 'GENERAL', reason: 'PREGNANT', ...none })
     expect(buildPredictionView(latest({ skipped_reason: 'AGE_OUT_OF_RANGE' }))).toEqual({
       kind: 'GENERAL',
@@ -777,7 +777,7 @@ describe('검진 줄 (api.md 5-1 #208, 5-2 checkup_bands #205)', () => {
         checkup_bands: bands({ blood_pressure: bp('HIGH') }),
       }),
     )
-    expect(view).toEqual({ kind: 'GENERAL', reason: 'PREGNANT', checkup: null, metabolic: null })
+    expect(view).toEqual({ kind: 'GENERAL', reason: 'PREGNANT', isDiagnosed: false, checkup: null, metabolic: null })
   })
 
   it('checkup_bands 키가 없는 응답(#205 전 서버)은 null과 같음', () => {
