@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
 from redis.asyncio import Redis
+from redis.asyncio.client import Pipeline
 from redis.exceptions import ConnectionError as RedisConnectionError
 from tortoise.contrib.test import TruncationTestCase
 
@@ -172,6 +173,28 @@ class TestCheckupOcr(TruncationTestCase):
         body = (await self.client.get(f"{OCR}/{task_id}")).json()
         assert (body["reason"], body["found_count"]) == ("PDF_LOCKED", 0)
         assert await self.redis.get(self.count_key) == b"0"  # 열지도 못한 PDF는 하루 횟수에서 뺌
+
+    async def test_count_is_given_back_once_when_reply_is_lost(self) -> None:
+        """Redis가 처리하고 응답만 잃어도 하루 횟수는 한 번만 되돌림 (#669 CodeRabbit)"""
+        import fitz  # type: ignore[import-untyped]
+
+        locked = fitz.open(stream=text_pdf(ROWS), filetype="pdf").tobytes(
+            encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="1234", owner_pw="owner"
+        )
+        _, message_id, fields = await self.upload(bytes(locked), "locked.pdf", "application/pdf")
+        run = Pipeline._execute_transaction
+        lost: list[bool] = []
+
+        async def lose_first_reply(pipe: Pipeline, *args: object) -> object:
+            done = await run(pipe, *args)  # type: ignore[arg-type]
+            if not lost:
+                lost.append(True)
+                raise RedisConnectionError("응답을 잃음")
+            return done
+
+        with patch.object(Pipeline, "_execute_transaction", lose_first_reply):
+            assert await self.process(message_id, fields, FakeReader(ROWS), FakeExtractor({})) == "COMPLETED"
+        assert lost and await self.redis.get(self.count_key) == b"0"
 
     async def test_pdf_password_opens_and_is_removed(self) -> None:
         import fitz  # type: ignore[import-untyped]

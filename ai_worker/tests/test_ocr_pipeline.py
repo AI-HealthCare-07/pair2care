@@ -147,7 +147,14 @@ class LayoutMaskRegexTests(TestCase):
         for word in ("정 상", "목 표", "기 준"):  # 한 번에 넣으면 쌍이 여럿이라 비워져서 따로 봄
             assert read(f"{word} 120/80 mmHg") == (None, None), word
         assert read("118 / 76 mmHg ■ 정 상") == (118, 76)
-        assert read("측정 상태 118/76 mmHg") == (118, 76)
+        for state in ("측정 상태", "측 정 상태", "측정상태"):
+            assert read(f"{state} 118/76 mmHg") == (118, 76), state
+        # 안내어와 숫자가 두 줄로 나뉜 것 (#669 CodeRabbit). 값 뒤에 붙은 판정 다음 줄은 안내로 안 봄
+        for guide in ("정상", "정 상", "목표 혈압", "판정 기준:"):
+            assert read(guide, "120/80 mmHg") == (None, None), guide
+            assert read(guide, "120/80 mmHg", "134/86 mmHg") == (134, 86), guide
+        assert read("공복혈당 99 ■ 정상", "118/76 mmHg ■ 정상") == (118, 76)
+        assert read("■ 정상", "118/76 mmHg") == (118, 76)
 
     def test_blood_pressure_without_a_name_keeps_other_values(self) -> None:
         """이름 없는 줄에서 혈압을 채워도 먼저 읽은 날짜와 수치는 그대로 (#669 CodeRabbit)"""

@@ -10,6 +10,8 @@ from decimal import Decimal
 from typing import Any
 
 from redis.asyncio import Redis
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
 from tortoise import Tortoise
 
 from ai_worker.core import config, default_logger
@@ -24,8 +26,9 @@ from app.services.llm_usage import save_usage_log
 from shared.tasks import KST, TaskMessage
 
 
-def _redis() -> Redis:
-    return Redis(host=config.REDIS_HOST, port=config.REDIS_PORT, socket_timeout=5, socket_connect_timeout=2)
+def _redis(can_retry: bool = True) -> Redis:
+    options: dict[str, Any] = {} if can_retry else {"retry": Retry(NoBackoff(), 0)}
+    return Redis(host=config.REDIS_HOST, port=config.REDIS_PORT, socket_timeout=5, socket_connect_timeout=2, **options)
 
 
 def _json_value(value: Any) -> Any:
@@ -77,12 +80,15 @@ async def run_checkup_ocr(
         "found_count": result.found_count,
         "reason": result.reason,
     }
+    # 열지도 못한 PDF는 하루 횟수에서 빼 줌 (4-6-3 2번)
+    is_unopened = result.reason in ("PDF_LOCKED", "PDF_WRONG_PASSWORD")
     # 한 번에 실행 : 결과만 쓰고 멈추면 다시 온 메시지는 끝난 작업으로 봐서 횟수를 못 되돌림 (#669 CodeRabbit)
-    async with _redis() as redis, redis.pipeline(transaction=True) as pipe:
+    # 횟수를 되돌릴 땐 redis 자동 재시도를 끔 : 응답만 잃으면 두 번 되돌림. 실패는 run_with_retry가 다시 처리함
+    async with _redis(can_retry=not is_unopened) as redis, redis.pipeline(transaction=True) as pipe:
         pipe.set(result_key(task.task_id), json.dumps(body), ex=OCR_TTL_SEC, xx=True)
         # 결과를 쓰면 바로 지움 (재시도 때 다시 읽어야 해서 읽은 직후엔 안 지움)
         pipe.delete(image_key(task.task_id), password_key(task.task_id))
-        if result.reason in ("PDF_LOCKED", "PDF_WRONG_PASSWORD"):  # 열지도 못한 PDF는 하루 횟수에서 빼 줌 (4-6-3 2번)
+        if is_unopened:
             pipe.decr(daily_count_key(task.user_id, task.created_at))
         await pipe.execute()
 
