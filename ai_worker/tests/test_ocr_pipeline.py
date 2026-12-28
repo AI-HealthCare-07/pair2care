@@ -143,6 +143,17 @@ class LayoutMaskRegexTests(TestCase):
         assert read("정상 120/80 mmHg", "목표는 130/80 mmHg 입니다", "판정 기준: 140/90 mmHg") == (None, None)
         assert read("정상 120/80 mmHg", "134/86 mmHg") == (134, 86)
         assert read("118 / 76 mmHg ■ 정상 □ 고혈압 전단계") == (118, 76)
+        # OCR이 글자를 띄워 읽은 안내어 (#669 CodeRabbit). "측정 상태"는 "정 상"이 아님
+        for word in ("정 상", "목 표", "기 준"):  # 한 번에 넣으면 쌍이 여럿이라 비워져서 따로 봄
+            assert read(f"{word} 120/80 mmHg") == (None, None), word
+        assert read("118 / 76 mmHg ■ 정 상") == (118, 76)
+        assert read("측정 상태 118/76 mmHg") == (118, 76)
+
+    def test_blood_pressure_without_a_name_keeps_other_values(self) -> None:
+        """이름 없는 줄에서 혈압을 채워도 먼저 읽은 날짜와 수치는 그대로 (#669 CodeRabbit)"""
+        found = extract(["검진일 2026-12-20", "공복혈당 99", "134/86 mmHg"])
+        assert (found["checked_on"], found["fasting_glucose"]) == (date(2026, 12, 20), 99)
+        assert (found["systolic_bp"], found["diastolic_bp"]) == (134, 86)
 
     def test_regex_two_items_per_line_and_reference_first(self) -> None:
         # 좌우 두 표 : 한 줄에 항목이 둘. 참고치가 앞 : "90 미만"은 값이 아님 (12/12 벤치에서 찾은 실패)

@@ -77,13 +77,14 @@ async def run_checkup_ocr(
         "found_count": result.found_count,
         "reason": result.reason,
     }
-    async with _redis() as redis:
-        await redis.set(result_key(task.task_id), json.dumps(body), ex=OCR_TTL_SEC, xx=True)
-        await redis.delete(
-            image_key(task.task_id), password_key(task.task_id)
-        )  # 결과를 쓰면 바로 지움 (재시도 때 다시 읽어야 해서 읽은 직후엔 안 지움)
+    # 한 번에 실행 : 결과만 쓰고 멈추면 다시 온 메시지는 끝난 작업으로 봐서 횟수를 못 되돌림 (#669 CodeRabbit)
+    async with _redis() as redis, redis.pipeline(transaction=True) as pipe:
+        pipe.set(result_key(task.task_id), json.dumps(body), ex=OCR_TTL_SEC, xx=True)
+        # 결과를 쓰면 바로 지움 (재시도 때 다시 읽어야 해서 읽은 직후엔 안 지움)
+        pipe.delete(image_key(task.task_id), password_key(task.task_id))
         if result.reason in ("PDF_LOCKED", "PDF_WRONG_PASSWORD"):  # 열지도 못한 PDF는 하루 횟수에서 빼 줌 (4-6-3 2번)
-            await redis.decr(daily_count_key(task.user_id, task.created_at))
+            pipe.decr(daily_count_key(task.user_id, task.created_at))
+        await pipe.execute()
 
 
 async def _save_usage(task: TaskMessage, result: OcrResult) -> None:
