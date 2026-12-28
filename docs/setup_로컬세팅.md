@@ -1,6 +1,6 @@
 # 로컬 개발 환경 세팅 (팀원용)
 
-> 공식 가이드(노션 Project Setup Guide)를 우리 레포 기준으로 줄인 문서. 11/16 팀장이 직접 해보고 막힌 점까지 정리함.  
+> 공식 가이드(노션 Project Setup Guide)를 우리 레포 기준으로 줄인 문서. 11/16 팀장이 직접 해보고 막힌 점까지 정리함 (12/28 워커 안내 갱신).  
 > 템플릿 일반 설명은 [README.md](../README.md) 참고.
 
 ## 0. 준비물
@@ -74,8 +74,9 @@ docker compose up --build -d
 docker ps
 ```
 
-- `nginx`, `fastapi` → Up / `mysql`, `redis` → Up (healthy) 이면 정상
-- `ai-worker` → Restarting 반복은 **정상** (아직 워커 코드가 없음)
+- `nginx`, `fastapi`, `ai-worker` → Up / `mysql`, `redis` → Up (healthy) 이면 정상
+- `ai-worker`가 Restarting을 반복하면 `docker logs ai-worker`로 이유를 확인함
+- 식단 분류 모델 파일(`ml_models/`)은 레포에 없음. 파일이 없어도 워커는 뜨고 식단 사진 분류만 실패함
 - 브라우저에서 http://localhost/api/docs 열리면 성공
 - 끌 때: `docker compose down` (DB까지 지우려면 `-v`)
 

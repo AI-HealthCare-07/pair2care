@@ -61,7 +61,7 @@
 | 문서 | 내용 |
 |---|---|
 | [mentoring/week1_사전보고.md](mentoring/week1_사전보고.md) | 1주차 멘토링 사전 보고 |
-| [링크 모음 : 멘토링](https://claude.ai/artifact/YQzTCo6Zb9XvCHTcxLn5cX) | 2~4주차 멘토링 사전 보고와 결과, Talos 특강 정리 (아티팩트) |
+| [링크 모음 : 멘토링](https://claude.ai/artifact/YQzTCo6Zb9XvCHTcxLn5cX) | 1~6주차 멘토링 사전 보고와 결과, Talos 특강 정리 (아티팩트) |
 
 ## 🖼 이미지
 - `images/` README 배너, ERD 그림 등 문서용 이미지, `images/readme/`는 README 화면 캡처 (가짜 데이터 모드)
