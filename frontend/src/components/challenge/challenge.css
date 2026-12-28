@@ -56,13 +56,13 @@
 .challenge-record__total { font-size: 17px; font-weight: 700; }
 .challenge-record__total .challenge-muted { font-weight: 400; }
 .challenge-record__head,
-.challenge-record__week { display: grid; grid-template-columns: 64px repeat(7, 1fr); align-items: center; gap: 6px; }
+.challenge-record__week { display: grid; grid-template-columns: 64px repeat(7, minmax(0, 1fr)); align-items: center; gap: 6px; }
 .challenge-record__head span { font-size: 13px; text-align: center; color: var(--color-muted); }
 .challenge-record { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .challenge-record__week { padding: 4px 6px; border: 1px solid transparent; border-radius: 10px; }
 .challenge-record__week.is-met { border-color: var(--color-primary); }
 .challenge-record__label { font-size: 13px; color: var(--color-muted); }
-.challenge-record__day { justify-self: center; width: 22px; height: 22px; border-radius: 6px; background: #e8eaf8; }
+.challenge-record__day { justify-self: center; box-sizing: border-box; width: min(22px, 100%); aspect-ratio: 1; border-radius: 6px; background: #e8eaf8; }
 .challenge-record__day.is-checked { background: var(--color-primary); }
 .challenge-record__day.is-out { background: transparent; border: 1px dashed var(--color-line); }
 
