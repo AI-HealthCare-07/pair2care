@@ -9,6 +9,7 @@
 //    인식 뒤 "확인 필요 N개"와 첫 칸 이동, 확인 안 한 칸이 남으면 저장 전에 한 번 더 물음 (막지는 않음, 현영 제안)
 //    확인 필요 칸 안의 체크를 누르면 노란 표시가 꺼지고 저장 때 안 물음. 풀면 다시 켜짐 (12/22 지연 QA)
 //  - "결과지 사진 찍기, PDF 올리기" : 4-6으로 읽은 값을 칸에 채움. 확인 필요 칸은 안내를 붙이고, 사용자가 고친 뒤 저장하면 source OCR (12/12)
+//    비밀번호가 걸린 PDF면 비밀번호 칸이 나오고 같은 파일을 다시 올림. 비밀번호는 화면을 떠나거나 열리면 버림 (12/26)
 //    두 번째부터는 빈 칸만 채움 : 종합검진은 수치가 여러 쪽에 흩어져 있어 쪽마다 캡처해 올림
 // 빠진 것: 지난 검진 고치기(4-2·4-4, 마이)
 
@@ -24,6 +25,8 @@ import Input from '../components/common/Input'
 import TopBar from '../components/common/TopBar'
 import { useConfirm } from '../components/common/useConfirm'
 import { AlertIcon, CameraIcon, LockIcon } from '../components/common/UiIcons'
+import CheckupGuide from '../components/record/CheckupGuide'
+import PdfPasswordField from '../components/record/PdfPasswordField'
 import '../components/record/record.css'
 import { CHECKUP_FIELDS, checkCheckup, isCheckupKey, type CheckupField, type CheckupKey } from '../checkup/checkupFields'
 import { firstToCheck, uncheckedConfirmText } from '../checkup/needsCheck'
@@ -68,6 +71,7 @@ export default function CheckupPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [reading, setReading] = useState(false)
   const [photoMessage, setPhotoMessage] = useState<{ text: string; isError: boolean } | null>(null)
+  const [locked, setLocked] = useState<{ file: File; isWrong: boolean } | null>(null) // 비밀번호를 기다리는 PDF
   const [needsCheck, setNeedsCheck] = useState<ReadonlySet<OcrKey>>(new Set())
   const [askedKeys, setAskedKeys] = useState<ReadonlySet<OcrKey>>(new Set()) // 칸 안에 체크를 보일 칸. 체크해도 남아 있어 되돌릴 수 있음
   const [isDateUnread, setIsDateUnread] = useState(false)
@@ -132,18 +136,25 @@ export default function CheckupPage() {
     setPhotoMessage(photoNote(foundCount, newKeys.size, hasEmpty))
   }
 
-  async function readPhoto(event: ChangeEvent<HTMLInputElement>) {
+  function pickPhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     event.target.value = '' // 같은 사진을 다시 골라도 change가 오게
     if (!file || reading) return
+    setLocked(null)
+    void readPhoto(file)
+  }
+
+  async function readPhoto(file: File, pdfPassword?: string) {
+    if (reading) return
     setReading(true)
     setPhotoMessage(null)
     setFieldError(null)
     reader.current = new AbortController()
     try {
-      const read = await readCheckupPhoto(file, reader.current.signal)
+      const read = await readCheckupPhoto(file, reader.current.signal, pdfPassword)
+      setLocked(read.kind === 'locked' ? { file, isWrong: read.isWrong } : null)
       if (read.kind === 'done') fillFromPhoto(read.values, read.needsCheck, read.foundCount)
-      else setPhotoMessage({ text: read.message, isError: true })
+      else if (read.kind === 'failed') setPhotoMessage({ text: read.message, isError: true })
     } catch (error) {
       if (reader.current.signal.aborted) return
       setPhotoMessage({ text: uploadErrorText(error), isError: true })
@@ -260,7 +271,7 @@ export default function CheckupPage() {
           hidden
           aria-hidden="true"
           tabIndex={-1}
-          onChange={(event) => void readPhoto(event)}
+          onChange={pickPhoto}
         />
         <section className="checkup-photo" aria-label="결과지로 채우기">
           <p className="checkup-photo__lead">결과지가 있으면 사진이 제일 빨라요</p>
@@ -268,11 +279,13 @@ export default function CheckupPage() {
             {!reading && <CameraIcon size={20} />}
             {reading ? '결과지를 읽고 있어요' : '결과지 사진 찍기, PDF 올리기'}
           </Button>
+          {locked && <PdfPasswordField isWrong={locked.isWrong} reading={reading} onSubmit={(password) => void readPhoto(locked.file, password)} />}
           <p className="checkup-photo__hint">
             <LockIcon size={14} />
             {/* span : flex 안 맨글자는 text-wrap이 안 먹어서 "몇 초 / 걸려요"처럼 끊김 (12/17) */}
             <span>사진은 글자만 읽고 저장하지 않아요. 읽는 데 몇 초 걸려요</span>
           </p>
+          <CheckupGuide />
         </section>
         {photoMessage && (
           <p className={photoMessage.isError ? 'record-form__error' : 'checkup-photo-note'} role={photoMessage.isError ? 'alert' : 'status'}>

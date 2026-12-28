@@ -49,7 +49,18 @@ describe('readCheckupPhoto (4-6-1, 4-6-2)', () => {
     expect(apiFetch).toHaveBeenCalledTimes(1 + MAX_CHECKS)
   })
 
-  it.each(['PDF_LOCKED', 'PDF_UNREADABLE'])('%s PDF는 캡처해서 올리라는 문장', async (reason) => {
+  it('잠긴 PDF는 비밀번호를 묻게 알리고, 비밀번호는 같은 요청에 실어 보냄', async () => {
+    const pdf = new File(['%PDF-'], 'r.pdf', { type: 'application/pdf' })
+    vi.mocked(apiFetch).mockResolvedValueOnce(json(202, { task_id: 't1' })).mockResolvedValueOnce(result('COMPLETED', {}, 'PDF_LOCKED'))
+    expect(await readCheckupPhoto(pdf)).toEqual({ kind: 'locked', isWrong: false })
+    expect((vi.mocked(apiFetch).mock.calls[0][1]?.body as FormData).has('pdf_password')).toBe(false)
+
+    vi.mocked(apiFetch).mockReset().mockResolvedValueOnce(json(202, { task_id: 't1' })).mockResolvedValueOnce(result('COMPLETED', {}, 'PDF_WRONG_PASSWORD'))
+    expect(await readCheckupPhoto(pdf, undefined, '1234')).toEqual({ kind: 'locked', isWrong: true })
+    expect((vi.mocked(apiFetch).mock.calls[0][1]?.body as FormData).get('pdf_password')).toBe('1234')
+  })
+
+  it.each(['PDF_UNREADABLE'])('%s PDF는 캡처해서 올리라는 문장', async (reason) => {
     vi.mocked(apiFetch)
       .mockResolvedValueOnce(json(202, { task_id: 't1' }))
       .mockResolvedValueOnce(result('COMPLETED', {}, reason))

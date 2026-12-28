@@ -3,7 +3,7 @@
 - 사진 : CLOVA OCR
 - 텍스트 PDF(건강in 등에서 받은 것) : OCR 없이 PDF 안의 글자와 좌표를 그대로 꺼냄 → 더 정확하고 CLOVA 비용 없음
 - 스캔 PDF(글자 없이 그림만) : 쪽을 그림으로 바꿔 쪽마다 CLOVA
-- 비밀번호 걸린 PDF : PdfLockedError
+- 비밀번호 걸린 PDF : 사용자가 넣은 비밀번호로 엶. 없으면 PdfLockedError, 틀리면 PdfWrongPasswordError
 - 글자가 깨진 쪽 : 화면엔 멀쩡히 보여도 폰트의 글자 대응표가 빠져 꺼내면 엉뚱한 글자가 나옴 (실제 병원 종합검진 PDF에서 확인).
   그 쪽은 버리고, 남은 쪽에서 아무것도 못 찾으면 reason PDF_UNREADABLE로 캡처를 부탁함 (쪽마다 OCR은 비용 때문에 안 함)
 쪽이 바뀌면 y에 쪽 높이를 더해서 다른 쪽 글자가 한 줄로 묶이지 않게 함.
@@ -29,6 +29,10 @@ MAX_RENDER_SIDE: Final = 3000  # 픽셀. A4 200dpi는 약 2339
 
 class PdfLockedError(Exception):
     """비밀번호가 걸린 PDF. 다시 해도 같아서 재시도하지 않고 reason PDF_LOCKED로 알림."""
+
+
+class PdfWrongPasswordError(PdfLockedError):
+    """사용자가 넣은 비밀번호로 안 열림. reason PDF_WRONG_PASSWORD로 알려 다시 넣게 함."""
 
 
 @dataclass
@@ -60,7 +64,7 @@ def _render(page: Any) -> tuple[bytes, float]:
     return page.get_pixmap(matrix=fitz.Matrix(zoom, zoom)).tobytes("jpg"), zoom
 
 
-def _pdf_words(data: bytes) -> tuple[ReadWords, list[tuple[float, bytes, float]]]:
+def _pdf_words(data: bytes, password: str | None = None) -> tuple[ReadWords, list[tuple[float, bytes, float]]]:
     """(글자가 있는 쪽의 글자, OCR할 스캔 쪽 [(y 오프셋, jpg, 배율)]). 쪽마다 따로 판정 (#382 CodeRabbit).
 
     스캔 쪽(글자가 거의 없고 그림이 있는 쪽)은 앞 MAX_SCAN_PAGES쪽 안에서만, 깨진 쪽이 없을 때만 OCR
@@ -70,7 +74,10 @@ def _pdf_words(data: bytes) -> tuple[ReadWords, list[tuple[float, bytes, float]]
 
     with fitz.open(stream=data, filetype="pdf") as document:
         if document.needs_pass:
-            raise PdfLockedError
+            if password is None:
+                raise PdfLockedError
+            if not document.authenticate(password):
+                raise PdfWrongPasswordError
         words: list[OcrWord] = []
         has_garbled_pages = False
         scan_pages: list[tuple[float, Any]] = []
@@ -90,10 +97,10 @@ def _pdf_words(data: bytes) -> tuple[ReadWords, list[tuple[float, bytes, float]]
         return ReadWords(words, has_garbled_pages), [(at, *_render(page)) for at, page in scan_pages]
 
 
-async def read_words(data: bytes, reader: OcrReader) -> ReadWords:
+async def read_words(data: bytes, reader: OcrReader, password: str | None = None) -> ReadWords:
     if not data.startswith(PDF_MAGIC):
         return ReadWords(await reader.read(data))
-    read, scan_pages = await asyncio.to_thread(_pdf_words, data)  # PDF 열기, 그리기는 CPU 일이라 스레드로
+    read, scan_pages = await asyncio.to_thread(_pdf_words, data, password)  # PDF 열기, 그리기는 CPU 일이라 스레드로
     for offset, page_image, zoom in scan_pages:
         # OCR 좌표는 픽셀이라 pt로 되돌려 그 쪽 자리에 둠 (다른 쪽 글자와 한 줄로 묶이지 않게)
         read.words += [

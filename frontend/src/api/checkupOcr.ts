@@ -16,12 +16,12 @@ export type OcrValues = Partial<Record<OcrKey, string | number | null>>
 export type OcrRead =
   | { kind: 'done'; values: OcrValues; needsCheck: OcrKey[]; foundCount: number }
   | { kind: 'failed'; message: string }
+  | { kind: 'locked'; isWrong: boolean } // 비밀번호가 걸린 PDF. isWrong이면 넣은 비밀번호로 안 열림
 
 export const READ_FAILED = '사진을 읽지 못했어요. 다시 올리거나 직접 입력해 주세요.'
 export const READ_LATE = '사진을 읽는 데 오래 걸리고 있어요. 잠시 뒤 다시 올리거나 직접 입력해 주세요.'
-// 4-6-2 reason별 문장 (비밀번호 걸린 PDF는 열 수 없음)
+// 4-6-2 reason별 문장 (비밀번호 걸린 PDF는 문장 대신 비밀번호 칸을 보여 줌, kind locked)
 export const REASON_TEXT: Record<string, string> = {
-  PDF_LOCKED: '비밀번호가 걸린 PDF는 열 수 없어요. 결과지 화면을 캡처해서 올려 주세요.',
   PDF_UNREADABLE: '이 PDF는 글자를 꺼낼 수 없게 만들어져 있어요. 수치 표가 있는 쪽을 캡처해서 한 장씩 올려 주세요.',
 }
 
@@ -34,10 +34,11 @@ interface OcrBody {
 }
 
 /** 4-6-1 올리기 → 같은 작업 ID로 4-6-2 결과를 기다림. 413, 422, 429, 503은 ApiError(서버 문구) */
-export async function readCheckupPhoto(image: File, signal?: AbortSignal): Promise<OcrRead> {
-  if (useMock) return MOCK_READ
+export async function readCheckupPhoto(image: File, signal?: AbortSignal, pdfPassword?: string): Promise<OcrRead> {
+  if (useMock) return mockRead(image, pdfPassword)
   const form = new FormData()
   form.append('image', image)
+  if (pdfPassword) form.append('pdf_password', pdfPassword)
   const res = await apiFetch('/checkup-records/ocr', { method: 'POST', body: form, signal })
   if (!res.ok) throw await toApiError(res)
   const { task_id: taskId } = (await res.json()) as { task_id: string }
@@ -50,12 +51,19 @@ export async function readCheckupPhoto(image: File, signal?: AbortSignal): Promi
     if (!next.ok) throw await toApiError(next)
     const body = (await next.json()) as OcrBody
     if (body.status === 'FAILED' || (body.status === 'COMPLETED' && !body.values)) return { kind: 'failed', message: READ_FAILED }
+    if (body.reason === 'PDF_LOCKED' || body.reason === 'PDF_WRONG_PASSWORD') return { kind: 'locked', isWrong: body.reason === 'PDF_WRONG_PASSWORD' }
     if (body.status === 'COMPLETED' && body.reason) return { kind: 'failed', message: REASON_TEXT[body.reason] ?? READ_FAILED }
     if (body.status === 'COMPLETED' && body.values) {
       return { kind: 'done', values: body.values, needsCheck: body.needs_check, foundCount: body.found_count }
     }
   }
   return { kind: 'failed', message: READ_LATE }
+}
+
+// 가짜 모드 : 이름에 locked가 있는 파일은 잠긴 PDF, 비밀번호는 1234
+function mockRead(image: File, pdfPassword?: string): OcrRead {
+  if (!image.name.includes('locked') || pdfPassword === '1234') return MOCK_READ
+  return { kind: 'locked', isWrong: pdfPassword !== undefined }
 }
 
 // 가짜 모드 : api.md 4-6-2 예시 (당화혈색소는 확인 필요)
