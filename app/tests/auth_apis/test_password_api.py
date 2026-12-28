@@ -4,11 +4,17 @@ import asyncio
 import re
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from httpx import ASGITransport, AsyncClient, Response
+from pydantic import TypeAdapter, ValidationError
 from starlette import status
 from tortoise.contrib.test import TestCase
 
 from app.core.jwt.tokens import AccessToken, RefreshToken
+from app.core.utils.security import hash_password, verify_password
+from app.core.validators import Email, validate_password
+from app.dtos.auth import LoginRequest, PasswordResetConfirmRequest, PasswordResetRequest, SignUpRequest
+from app.dtos.pairs import PairInviteRequest
 from app.main import app
 from app.models.users import User
 from app.services.events import redis_client
@@ -23,6 +29,26 @@ SEND_MAIL = "app.services.password.send_mail"
 EMAIL = "reset@example.com"
 UNKNOWN = "nobody@example.com"
 NEW_PASSWORD = "NewPair2care!"
+
+
+def test_every_email_field_rejects_non_ascii() -> None:
+    for address in ("réset@example.com", "ｒeset@example.com", "reset@exámple.com", "reset@xn--exmple-qta.com"):
+        with pytest.raises(ValidationError):
+            TypeAdapter(Email).validate_python(address)
+    for model in (SignUpRequest, LoginRequest, PasswordResetRequest, PasswordResetConfirmRequest, PairInviteRequest):
+        with pytest.raises(ValidationError) as error:
+            model.model_validate({"email": "réset@example.com"})
+        assert ("email",) in [item["loc"] for item in error.value.errors()], model.__name__
+
+
+def test_password_length_limit_and_unusable_values_are_just_wrong() -> None:
+    assert validate_password("Aa1!" * 32) == "Aa1!" * 32
+    with pytest.raises(ValueError, match="128자까지"):
+        validate_password("Aa1!" * 32 + "a")
+    hashed = hash_password(DEFAULT_PASSWORD)
+    assert verify_password(DEFAULT_PASSWORD, hashed)
+    for bad in ("a" * 5000, "Pair2care!\x00"):  # 500이 나면 가입한 이메일인지 드러남
+        assert not verify_password(bad, hashed)
 
 
 class PasswordTestCase(TestCase):

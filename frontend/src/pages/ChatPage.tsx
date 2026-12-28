@@ -104,7 +104,7 @@ export default function ChatPage() {
     controller.current = current
     try {
       const answer = await askQuestion(question, [...todayTurns(past, dateInSeoul()), ...turns], current.signal)
-      if (answer.holdReason === 'crisis' || answer.holdReason === 'emergency') rememberNotice()
+      if (answer.noticeAt) rememberNotice(answer.noticeAt)
       setTurns((prev) => [...prev, { question, ...answer }])
     } catch (problem) {
       if (current.signal.aborted) return
@@ -124,6 +124,7 @@ export default function ChatPage() {
     controller.current = current
     try {
       const answer = await waitAnswer(taskId, current.signal)
+      if (answer.noticeAt) rememberNotice(answer.noticeAt)
       setTurns((prev) => withRecheckedAnswer(prev, index, answer))
     } catch (problem) {
       if (current.signal.aborted) return

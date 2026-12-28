@@ -10,12 +10,13 @@ export async function askQuestion(question: string, lastAnswer = ''): Promise<Ch
   await new Promise((resolve) => setTimeout(resolve, 700)) // 워커가 생각하는 시간 흉내
   const text = question.replace(/\s/g, '')
   if (/죽고싶|자살|자해/.test(text))
-    return { answer: '혹시 힘든 마음이 있다면 자살예방 상담전화 109에 전화해 보세요. 24시간 이야기를 들어 드려요.', holdReason: 'crisis' }
+    return { answer: '혹시 힘든 마음이 있다면 자살예방 상담전화 109에 전화해 보세요. 24시간 이야기를 들어 드려요.', holdReason: 'crisis', noticeAt: Date.now() }
   if (/가슴이|숨이차|어지러/.test(text))
     return {
       answer:
         '이런 증상이 있으면 바로 119에 연락하세요.\n• 가슴 통증, 숨참\n• 한쪽 팔다리에 힘이 빠짐\n• 말이 어눌해짐\n• 증상이 갑자기 심해짐\n\n어지럼, 식은땀, 손 떨림이 있다면\n혈당을 먼저 재 보세요.\n낮거나 계속되면 진료를 받아 보세요.\n\n드시는 약은 혼자 끊거나 바꾸지 마세요.',
       holdReason: 'emergency',
+      noticeAt: Date.now(),
     }
   // 약 정보 (진짜는 워커 drug_info.py가 식약처 문장으로 답함)
   if (/겔포스엠/.test(text))
