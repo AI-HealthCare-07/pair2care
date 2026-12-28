@@ -49,17 +49,19 @@ export function weekCells(type: RecordType, log: SummaryLog | undefined, today: 
     log.avg_value2 != null ? `${round(log.avg_value)}/${round(log.avg_value2)}` : round(isTotal ? log.total_value! : log.avg_value)
   const cells: WeekCell[] = [{ label: isTotal ? '이번 주 합계' : '이번 주 평균', lines: [`${main} ${type.unit}`] }]
 
-  // undefined = 배포 전 응답이라 칸을 안 그림, null = 지난주에 같은 기록이 없음
+  // undefined = 배포 전 응답이라 칸을 안 그림, null = 비교한 범위(지난주 같은 요일까지)에 같은 기록이 없음
   if (log.vs_last_week !== undefined) {
     const vs = log.vs_last_week
+    const label = vsLastWeekLabel(today)
+    const noRecord = `${label.replace(/보다$/, '')} 기록 없음` // 지난주 다른 요일엔 기록이 있을 수 있어서 범위를 적음 (12/28 현지 E2E)
     const lines =
       vs === null
-        ? ['지난주 기록 없음']
+        ? [noRecord]
         : type.logType === 'BLOOD_PRESSURE'
           ? [change('수축기', vs.systolic), change('이완기', vs.diastolic)]
           : [change('', TOTAL_TYPES.has(type.logType) ? vs.total : vs.average, type.unit)] // 혈압은 '수축기'가 앞에 있어 단위 없이도 읽힘 (#426 현영 리뷰)
     const shown = lines.filter((line): line is string => line !== null)
-    cells.push({ label: vsLastWeekLabel(today), lines: shown.length > 0 ? shown : ['지난주 기록 없음'] })
+    cells.push({ label, lines: shown.length > 0 ? shown : [noRecord] })
   }
 
   const days = log.days_logged ?? log.count
