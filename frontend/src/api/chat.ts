@@ -24,6 +24,8 @@ export interface ChatAnswer {
   lateTaskId?: string
   /** 다음 질문 history에 넣을 답 (13-2 history_answer, #498). 서버가 DB 값으로 쓴 글(설문 진단 등)은 빠지거나 한 줄로 바뀜. 없으면 history에서 뺌 */
   historyAnswer?: string | null
+  /** 109, 119 안내를 받은 서버 시각 (응답 Date 헤더). 지난 대화의 created_at과 비교해서 기기 시계를 쓰지 않음 */
+  noticeAt?: number
 }
 
 export interface ChatTurn extends ChatAnswer {
@@ -76,9 +78,12 @@ const RECHECK_MS = 3000 // SSE 알림을 놓쳐도 이만큼마다 13-2를 직�
 export const MAX_CHECKS = 20 // 3초 x 20 = 1분. 워커는 LLM 2번이라 보통 몇 초, 재시도까지 가면 더 걸림
 export const MAX_WAIT_MS = 60_000 // 조회가 느려도 1분을 넘기지 않게 경과 시간으로도 끊음 (#381 CodeRabbit)
 
-function toAnswer(body: AnswerBody): ChatAnswer {
-  if (body.status === 'COMPLETED' && body.answer !== null)
-    return { answer: body.answer, holdReason: body.hold_reason, tools: body.tools ?? [], logType: body.log_type ?? null, historyAnswer: body.history_answer ?? null }
+function toAnswer(body: AnswerBody, response: Response): ChatAnswer {
+  if (body.status === 'COMPLETED' && body.answer !== null) {
+    const answer: ChatAnswer = { answer: body.answer, holdReason: body.hold_reason, tools: body.tools ?? [], logType: body.log_type ?? null, historyAnswer: body.history_answer ?? null }
+    const isNotice = body.hold_reason === 'crisis' || body.hold_reason === 'emergency'
+    return isNotice ? { ...answer, noticeAt: Date.parse(response.headers.get('Date') ?? '') || Date.now() } : answer
+  }
   return { answer: FAILED_TEXT, holdReason: 'llm_error' } // 서버가 확정한 FAILED
 }
 
@@ -100,7 +105,7 @@ export async function waitAnswer(taskId: string, signal?: AbortSignal): Promise<
     if (response.status === 404) return { answer: (await toApiError(response)).message, holdReason: 'llm_error' }
     if (!response.ok) return late
     const body: AnswerBody = await response.json()
-    if (body.status !== 'PENDING') return toAnswer(body)
+    if (body.status !== 'PENDING') return toAnswer(body, response)
   }
   return late
 }
@@ -116,7 +121,7 @@ export async function askQuestion(question: string, turns: ChatTurn[], signal?: 
   })
   if (!response.ok) throw await toApiError(response)
   const body: AnswerBody = await response.json()
-  if (body.status !== 'PENDING' || !body.task_id) return toAnswer(body)
+  if (body.status !== 'PENDING' || !body.task_id) return toAnswer(body, response)
   return waitAnswer(body.task_id, signal)
 }
 
