@@ -208,6 +208,40 @@ def test_usual_numbers_get_no_notice(text: str) -> None:
         ("혈당 60 나왔는데 저혈당인가?", "glucose_low"),
         ("혈당 320인데 어지러워", "glucose_high"),
         ("혈당 45인데 물은 잘 삼키지만 배가 고파", "glucose_low"),
+        # 아직 안 먹은 것이면 주스 안내가 필요함 (#678)
+        ("혈당 45인데 밥을 못 먹었어", "glucose_low"),
+        ("혈당 45인데 주스가 없어서 못 마셨어", "glucose_low"),
+        ("혈당 45인데 물은 잘 넘어가", "glucose_low"),
+        ("혈당 45인데 일을 못 넘겨", "glucose_low"),  # 물, 음식이 앞에 있을 때만 (#678 지연 리뷰)
+        # 마실 것이 없거나 바빠서 못 마신 말 (#680 CodeRabbit)
+        ("혈당 45인데 주스가 없어서 못 마셔", "glucose_low"),
+        ("혈당 45인데 주스가 없어서 마시지 못했어", "glucose_low"),
+        ("혈당 45인데 마실 게 없어서 아무것도 못 마시고 있어", "glucose_low"),
+        ("혈당 45인데 바빠서 물도 못 마셔", "glucose_low"),
+        # 삼킬 수 있는데 다른 까닭으로 못 마시는 말 (#680 지연 리뷰)
+        ("혈당 45인데 지금 회의 중이라 못 마셔", "glucose_low"),
+        ("혈당 45인데 회의 중이라 물을 못 마셔", "glucose_low"),
+        ("혈당 45인데 우유를 못 마셔서 뭘 마셔야 해?", "glucose_low"),
+        ("혈당 45인데 술은 잘 못 마셔", "glucose_low"),
+        ("혈당 45인데 커피는 못 마셔", "glucose_low"),
+        ("혈당 45인데 물 마시기 어렵진 않아", "glucose_low"),
+        ("혈당 45인데 물 마시는 게 힘든 건 아니야", "glucose_low"),
+        ("혈당 45인데 삼키기 어렵진 않아", "glucose_low"),
+        # #680 현영 리뷰
+        ("혈당 45인데 탄산은 못 마셔서", "glucose_low"),
+        ("혈당 45인데 차가운 건 못 마셔", "glucose_low"),
+        ("혈당 45인데 빨대가 없어서 못 마셔", "glucose_low"),
+        ("혈당 45인데 검사 때문에 금식이라 못 마셔", "glucose_low"),
+        ("혈당 45인데 금식이라 물도 못 마셔", "glucose_low"),
+        ("혈당 45인데 아까 사레 들렸는데 지금은 괜찮아", "glucose_low"),
+        ("혈당 45인데 사레 안 들리게 천천히 마시면 돼?", "glucose_low"),
+        ("혈당 45인데 밥이 안 넘어가", "glucose_low"),
+        ("혈당 45인데 입맛이 없어서 밥이 안 넘어가", "glucose_low"),
+        # 없다고 말한 증상 (#680 CodeRabbit)
+        ("혈당 45인데 사레는 없고 물은 잘 넘어가", "glucose_low"),
+        ("혈당 45인데 사레 걸린 적은 없어", "glucose_low"),
+        ("혈당 45인데 목에 걸린 건 없어", "glucose_low"),
+        ("혈당 45인데 물을 못 마시는 건 아니야", "glucose_low"),
         ("혈압 190/120인데 어지러워", "blood_pressure"),
         ("요즘 정신이 없어서 못 쟀는데 혈압 190/120이야", "blood_pressure"),  # "정신이 없어"는 혈당 숫자일 때만 119
     ],
@@ -227,6 +261,12 @@ def test_danger_number_with_low_glucose_symptom_gets_number_notice(text: str, ki
 )
 def test_other_cases_with_symptom_get_119_notice(text: str) -> None:
     assert emergency_message(text) == EMERGENCY_NOTICE["message"]
+
+
+@pytest.mark.parametrize("text", ["삼키는 게 잘 안 돼", "물을 못 마셔", "목으로 안 넘어가", "자꾸 사레가 들려"])
+def test_cannot_drink_without_glucose_number_is_unchanged(text: str) -> None:
+    # 위험한 혈당 숫자와 같이 쓸 때만 봄 (#680 CodeRabbit)
+    assert emergency_message(text) is None
 
 
 @pytest.mark.parametrize(
@@ -277,6 +317,31 @@ def test_glucose_number_with_other_symptom_gets_119_without_measuring(text: str)
         "혈당 45인데 정신이 점점 흐려져",
         "혈당 45인데 경련은 없는데 의식이 없어",
         "혈당 45인데 경련이 없어지지 않아",
+        # 삼키기 어렵다는 다른 말 (#678 현지, 지연 리뷰)
+        "혈당 45인데 삼키는 게 안 돼",
+        "혈당 45인데 삼키는 게 잘 안 돼",
+        "혈당 45인데 물을 못 넘겨",
+        "혈당 45인데 물도 못 마셔",
+        "혈당 45인데 물을 못 마셔",
+        "혈당 45인데 물을 마시지 못해",
+        "혈당 45인데 물 마시는 게 힘들어",
+        "혈당 45인데 목으로 안 넘어가",
+        "혈당 45인데 물이 안 넘어가",
+        "혈당 45인데 음식을 못 넘겨",
+        "혈당 45인데 자꾸 사레가 들려",
+        "혈당 320인데 물을 못 마시겠어",
+        # 마실 것이 없다거나 한 증상이 없다고 해도, 못 삼키는 말이 따로 있으면 그대로 119 (#680 CodeRabbit)
+        "혈당 45인데 힘이 없어서 물을 못 마셔",
+        "혈당 45인데 물을 잘 못 마셔",
+        "혈당 45인데 물을 한 모금도 못 마셔",
+        "혈당 45인데 아무것도 못 마셔",
+        "혈당 45인데 물을 넘기기 어려워",
+        "혈당 45인데 숟가락으로 줘도 다 흘려",
+        "혈당 45인데 밥이 목으로 안 넘어가",
+        "혈당 45인데 아까 사레 들렸는데 지금은 안 괜찮아",
+        "혈당 45인데 사레는 없는데 물을 못 마셔",
+        "혈당 45인데 주스가 없어서 못 마시고 의식이 없어",
+        "혈당 45인데 목에 뭐가 걸린 것 같고 물이 안 넘어가",
         # 의식이 흐리거나 삼키기 어려우면 주스를 권하지 않게 (#654 지연 리뷰)
         "혈당 45인데 식은땀 나고 의식이 없어",
         "혈당 45인데 식은땀 흘리고 깨워도 안 일어나",
