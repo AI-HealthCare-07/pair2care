@@ -1,9 +1,9 @@
 from datetime import date
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, EmailStr, Field
+from pydantic import AfterValidator, BaseModel, Field
 
-from app.core.validators import validate_password
+from app.core.validators import Email, validate_password
 from app.dtos.users import UserInfoResponse
 from app.models.user_consents import Agreement
 from app.models.users import Gender
@@ -22,7 +22,7 @@ def _no_duplicate_agreement(consents: list[ConsentItem]) -> list[ConsentItem]:
 
 
 class SignUpRequest(BaseModel):
-    email: Annotated[EmailStr, Field(max_length=255)]
+    email: Email
     password: Annotated[str, AfterValidator(validate_password)]
     nickname: Annotated[str, Field(min_length=2, max_length=20)]
     gender: Gender
@@ -33,7 +33,7 @@ class SignUpRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    email: Email
     password: Annotated[str, Field(min_length=8)]
 
 
@@ -43,7 +43,7 @@ class PasswordChangeRequest(BaseModel):
 
 
 class PasswordResetRequest(BaseModel):
-    email: Annotated[EmailStr, Field(max_length=255)]
+    email: Email
 
 
 class PasswordResetConfirmRequest(PasswordResetRequest):

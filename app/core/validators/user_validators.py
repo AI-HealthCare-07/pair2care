@@ -1,11 +1,24 @@
 import re
 from datetime import date, datetime
+from typing import Annotated
 
 from dateutil.relativedelta import relativedelta
+from pydantic import AfterValidator, EmailStr, Field
 
 from app.core import config
 
 SPECIAL_CHARS = r"!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~"  # string.punctuation과 같은 32자
+
+
+def validate_ascii_email(email: str) -> str:
+    # DB는 악센트를 무시하고 같은 글자로 봐서, 주소 하나가 Redis 횟수 키에서는 여러 개로 갈리지 않게 함
+    if not email.isascii():
+        raise ValueError("이메일에는 영문, 숫자, 기호만 쓸 수 있어요.")
+    return email
+
+
+# 이메일을 받는 요청은 모두 이 타입을 씀
+Email = Annotated[EmailStr, Field(max_length=255), AfterValidator(validate_ascii_email)]
 
 
 def validate_password(password: str) -> str:

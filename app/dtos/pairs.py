@@ -2,7 +2,9 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.core.validators import Email
 
 INVITE_TOKEN_MAX_LENGTH = 128  # 토큰은 token_urlsafe(32) 43자. 넉넉히 두되 아주 긴 값은 해시하기 전에 거절
 
@@ -15,7 +17,7 @@ class PairInviteRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    email: Annotated[EmailStr, Field(max_length=255)] | None = None
+    email: Email | None = None
 
     @field_validator("email", mode="before")
     @classmethod
