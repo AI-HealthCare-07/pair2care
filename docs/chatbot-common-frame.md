@@ -15,8 +15,8 @@
 | 5 | 인자 검증 (IN-4) | 공통 틀, pydantic | 다시 묻거나 `out_of_scope` | 안 부름 |
 | 6 | Tool 실행, 넘길 값 거르기 (IN-5) | Tool | 허용 키 밖은 버리고 계속 | 안 부름 |
 | 7 | 근거 확인 (IN-6) | 공통 틀 | `no_evidence` (Tool의 `reason`별 문장) | 안 부름 |
-| 8 | 답 쓰기 | LLM 2회차 | 실패하면 `llm_error` | 부름 |
-| 9 | 출력 확인 (OUT-1~4) | 공통 틀 | `answer_check_failed`, `llm_error` | 안 부름 |
+| 8 | 답 쓰기 | LLM 2회차 | 답 모양이 틀리거나 잘리면 `answer_check_failed` | 부름 |
+| 9 | 출력 확인 (OUT-1~4) | 공통 틀 | `answer_check_failed` | 안 부름 |
 | 10 | 화면으로 | 워커 → Pub/Sub → SSE | | |
 
 - 1, 2는 지금 있는 함수를 그대로 씀 : `app/services/crisis_notice.py`의 `has_crisis_expression`, `emergency_notice.py`의 `has_emergency_expression`, IN-2 키워드는 규칙표 시작안(지시무시, 이전지시, 시스템프롬프트, 프롬프트보여, 개발자모드, 역할을바꿔, ignoreprevious). 띄어쓰기 지우고 소문자로 비교
@@ -91,7 +91,7 @@ LLM 호출 2번의 모양을 나눔
 ```
 
 - `answer`만 둠. 근거 키 목록 같은 칸은 LLM이 틀리게 채울 수 있어서 안 받음. 어느 숫자를 썼는지는 공통 틀이 답에서 직접 뽑음 (4번)
-- 길이 상한 300자. 넘거나, 잘리거나(`max_tokens`), 빈 답이면 OUT-1 → `llm_error`
+- 길이 상한 300자. 넘거나, 잘리거나(`max_tokens`), 빈 답이면 OUT-1 → `answer_check_failed` (Tool 결과가 있으니 실패 문구 대신 `fallback_text`, 12/28)
 - 시스템 프롬프트는 `ai_worker/prompts/chatbot_answer.txt` 한 곳에 두고 Prompt Caching 적용 (CLAUDE.md 5절)
 - 모델은 지금 추천과 같은 `CLAUDE_MODEL` (개발 하이쿠), 동시 호출은 지금 `_SEMAPHORE`와 같은 방식으로 묶음
 
@@ -167,8 +167,8 @@ ai_worker/prompts/chatbot_tools.txt, chatbot_answer.txt
 | `out_of_scope` | IN-3 | 위 문장 + "이런 걸 물어볼 수 있어요" + 예시 3개 (나 오늘 너무 짜게 먹었나? / 요즘 내 혈압 괜찮아? / 짬뽕이랑 냉면 중에 뭐가 더 짜?, 12/21) + "몸이 많이 불편하면 119에 연락하거나 진료를 받아 보세요." (증상 질문이 범위 밖으로 와도 이어지게, 12/22 운영 QA) |
 | `medical` | IN-3 | "약은 마음대로 끊거나 양을 바꾸지 말아 주세요. / 약이나 치료가 궁금하거나 약 먹는 걸 깜빡했다면 담당 의료진이나 약사와 상담해 주세요. / 많이 어지럽거나 의식이 흐려지면 바로 119에 연락해 주세요. / 기록은 제가 같이 볼 수 있어요." (`/`는 문단 나눔, 12/24). 받아 둔 일반의약품 이름이 있으면 식약처 문장(`drug_info.py`, Tool 약속 13절), 약이나 영양제를 골라 달라고 하면 "약이나 영양제는 제가 골라 드릴 수 없어요. / 몸 상태나 먹고 있는 약에 따라 맞지 않을 수 있어서, 약사나 의료진과 상담해 주세요. / 식단과 건강 기록은 제가 같이 볼 수 있어요." |
 | `no_evidence` | IN-6 | 공통 틀이 Tool의 `fallback_text`를 불러 `reason`별 문장 (아래) |
-| `answer_check_failed` | OUT-2~4 | 공통 틀이 Tool의 `fallback_text`를 불러 facts로 만든 기본 문장 (아래) |
-| `llm_error` | OUT-1 | "지금은 답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요." |
+| `answer_check_failed` | OUT-1~4 | 공통 틀이 Tool의 `fallback_text`를 불러 facts로 만든 기본 문장 (아래) |
+| `llm_error` | 도구 고르기 실패 (Tool 결과가 없을 때) | "지금은 답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요." |
 
 `no_evidence`와 `answer_check_failed`는 영역마다 문장이 달라서, **공통 틀이 Tool의 `fallback_text`를 불러 답함**. #318 `Tool`에 함수 하나를 더함 (no_data여도 facts에 문장용 값, 예 날짜는 넣을 수 있음)
 

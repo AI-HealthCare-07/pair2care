@@ -281,21 +281,26 @@ class PipelineTests(IsolatedAsyncioTestCase):
         assert llm.classified == ["내일 날씨 어때?"]
         assert llm.seen_history == []
 
-    async def test_format_error_and_too_long_are_llm_error(self) -> None:
+    async def test_unusable_llm_answer_falls_back_to_tool_text(self) -> None:
+        # Tool 결과가 있으면 "지금은 답을 만들지 못했어요" 대신 기본 문장 (12/28 현지 님)
+        expected = (await self.ask("오늘 나트륨?", StubLLM([ToolCall("meal_record")], "나트륨은 999mg이에요."))).answer
         error = ChatFormatError("x")
         error.usage = Usage(input_tokens=3)
-        result = await self.ask("오늘 나트륨?", StubLLM([ToolCall("meal_record")], error=error))
-        assert result.hold_reason == "llm_error"
-        assert result.usages[-1].input_tokens == 3  # 부른 건 기록
-        result = await self.ask("오늘 나트륨?", StubLLM([ToolCall("meal_record")], "가" * 301))
-        assert result.hold_reason == "llm_error"
+        broken = await self.ask("오늘 나트륨?", StubLLM([ToolCall("meal_record")], error=error))
+        assert broken.usages[-1].input_tokens == 3  # 부른 건 기록
+        too_long = await self.ask("오늘 나트륨?", StubLLM([ToolCall("meal_record")], "가" * 301))
+        empty = await self.ask("오늘 나트륨?", StubLLM([ToolCall("meal_record")], ""))
+        for result in (broken, too_long, empty):
+            assert (result.hold_reason, result.answer) == ("answer_check_failed", expected)
+            assert result.answer != FIXED_ANSWERS["llm_error"]
+        assert [g.detail for g in too_long.guardrails if g.outcome == "blocked"] == [("length",)]
 
     async def test_max_tokens_is_logged_apart_from_format(self) -> None:
         # 잘린 것은 형식 오류와 따로 로그 (12/17 현영)
         cut = ChatFormatError("max_tokens로 잘림")
         cut.reason = "max_tokens"
         result = await self.ask("오늘 나트륨?", StubLLM([ToolCall("meal_record")], error=cut))
-        assert result.hold_reason == "llm_error"
+        assert result.hold_reason == "answer_check_failed"
         assert [g.detail for g in result.guardrails if g.outcome == "blocked"] == [("max_tokens",)]
 
     async def test_pick_tools_cut_is_llm_error_not_out_of_scope(self) -> None:
@@ -337,7 +342,9 @@ class PipelineTests(IsolatedAsyncioTestCase):
         out_of_scope = await self.ask("날씨 어때?", StubLLM())
         assert out_of_scope.history_answer == FIXED_ANSWERS["out_of_scope"]  # 이어 묻기 문맥 (전과 같음)
         crisis = await self.ask("죽고 싶어", StubLLM())
-        llm_error = await self.ask("나트륨은?", StubLLM([ToolCall("meal_record")], ""))
+        llm = StubLLM([ToolCall("meal_record")], "x")
+        with patch.object(llm, "pick_tools", side_effect=ChatFormatError("x")):
+            llm_error = await self.ask("나트륨은?", llm)
         assert (crisis.hold_reason, llm_error.hold_reason) == ("crisis", "llm_error")
         assert crisis.history_answer is None and llm_error.history_answer is None
 
