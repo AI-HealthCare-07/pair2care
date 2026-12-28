@@ -6,7 +6,7 @@
 
 | 번호 | 항목 | 근거 | 볼 곳 |
 |---|---|---|---|
-| 1-1 | 문제 정의 | 당뇨 진단을 받지 않은 30~69세 9,256명을 분석해 보니 41.7%가 이미 혈당이 경계 이상 (국민건강영양조사 2022~2024) | [README](../README.md), [model-comparison.md](model-comparison.md) |
+| 1-1 | 문제 정의 | 당뇨 진단을 받지 않은 30 ~ 69세 9,256명을 분석해 보니 41.7%가 이미 혈당이 경계 이상 (국민건강영양조사 2022 ~ 2024) | [README](../README.md), [model-comparison.md](model-comparison.md) |
 | 1-2 | 요구사항 분석 | 기능과 비기능 구분, 우선순위, 상태, 담당자 | [requirements.md](requirements.md) |
 | 1-3 | 기획 문서 | 화면 흐름도, 기능 정의, 데이터 흐름, ERD, API 명세 | [wireframe.md](wireframe.md), [00_프로젝트_정리.md](00_프로젝트_정리.md) 6장, [erd.md](erd.md), [api.md](api.md) |
 | 2-1 | 기술 스택 | 영역마다 고른 이유와 비교한 대안 | [00_프로젝트_정리.md](00_프로젝트_정리.md) 5장 |
