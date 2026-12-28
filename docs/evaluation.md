@@ -13,7 +13,7 @@
 | 2-2 | 확장성 | AI 작업 4종이 같은 작업 줄을 쓰고, 새 작업은 종류와 처리 함수를 더하는 구조 | [shared/tasks.py](../shared/tasks.py), [ai_worker/main.py](../ai_worker/main.py) |
 | 2-3 | 아키텍처 | 라우터, 서비스, 규칙, 저장소 계층 분리. 서버와 AI 워커 분리 | [system-design.md](system-design.md), [infra-architecture.md](infra-architecture.md) |
 | 3-1 | 모델 성능 검증 | 학습 80, 평가 20 분리. AUROC 당뇨 0.743, 고혈압 0.722. 단순 기준 2개, XGBoost와 신뢰구간까지 비교 | [model-comparison.md](model-comparison.md), [meal-model-evaluation.md](meal-model-evaluation.md) |
-| 3-2 | 비동기 추론 | 식단 사진 접수 P95 130ms, 분류 완료까지 중앙값 3.1초 (로컬, 5~20명). 동기 방식과의 비교는 재지 않음 | [load-test.md](load-test.md) |
+| 3-2 | 비동기 추론 | 식단 사진 접수 P95 130ms, 분류 완료까지 중앙값 3.1초 (로컬, 5~20명). 동기 방식과도 로컬에서 비교해 봤지만 회차마다 값이 크게 달라 개선 폭은 적지 않음 (12/28) | [load-test.md](load-test.md) |
 | 3-3 | 결과 일관성 | 예측은 같은 입력 100번 모두 같은 결과. LLM 추천은 10번 반복 일관성 0.99, 후보가 여럿이면 0.93 | [test_consistency.py](../app/tests/prediction/test_consistency.py), [추천 반복 결과](../ai_worker/evaluation/bench/results/bench_table_1207_105726.md) |
 | 3-4 | 피드백 반영 | "별로예요"를 남긴 추천은 다음 오늘의 한 가지를 고를 때 반영함. 예측 모델은 동의, 저장, 재학습, 안전 검사 8개까지 구현. 실제 사용자가 없어 가상 데이터로만 확인 | [recommendation_runner.py](../ai_worker/tasks/recommendation_runner.py), [feedback-loop.md](feedback-loop.md), [ml/retrain.py](../ml/retrain.py) |
 | 4-1 | 화면 흐름 | 설문, 관리 지수, 오늘의 한 가지, 챌린지, 추이로 이어지는 흐름 | [wireframe.md](wireframe.md) |
