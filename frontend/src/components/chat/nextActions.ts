@@ -1,7 +1,7 @@
 // 챗봇 답 아래 다음 행동 (12/15 멘토링 : 기록을 찾아 주는 데서 끝내지 말고 다음 행동과 근거 화면까지)
 // 13-2 tools(이번 답에 쓴 Tool), hold_reason, log_type만 보고 화면이 정함. 서버는 그대로
 import type { ChatAnswer } from '../../api/chat'
-import { RECORD_TYPES } from '../../records/recordTypes'
+import { MEALS_TAB, RECORD_TYPES } from '../../records/recordTypes'
 import { RECORD_CARD_ID } from '../../records/recordView'
 
 export interface NextLink {
@@ -18,12 +18,15 @@ export interface NextActions {
 /** 오늘의 한 가지 Tool(daily_action) 설명 예시("오늘 뭐 하라고 했지?", "이걸 왜 하라는 거야?")와 같은 뜻. 근거와 출처까지 옴 */
 export const DAILY_ACTION_QUESTION = '오늘의 한 가지랑 그 이유 알려 줘'
 
+// 기록 탭은 위에 카드가 많아서 식단 카드로 바로 내려감 (12/28 현지)
+const MEAL_LINK: NextLink = { label: '식단 화면 가기', to: `${MEALS_TAB.path}#${RECORD_CARD_ID}` }
+
 // 기록이 없을 때 : 그 자리에서 기록하러 가게 (12/15 멘토링)
 const EMPTY_LINKS: Record<string, NextLink> = {
   record_review: { label: '기록하러 가기', to: '/records' },
   // 식단은 둘 다 "식단 화면 가기" : 분석 중, 음식 안 고름도 no_evidence라 "기록하러"면 같은 사진을 또 올릴 수 있고,
   // 이 링크는 오늘 식단을 열어서 어제 답의 근거로 "보기"라 하면 안 맞음 (#448 현지 리뷰, CodeRabbit)
-  meal_record: { label: '식단 화면 가기', to: '/records/meals' },
+  meal_record: MEAL_LINK,
   challenge_progress: { label: '챌린지 만들러 가기', to: '/challenges/new' },
   risk_explain: { label: '결과 화면 가기', to: '/prediction' },
   // 설문 답은 설문 전체, 진단 여부를 LLM 없이 서버 글로 답해서 no_evidence로 옴 (12/16). 설문이 없는 사람은 가입 설문 가드가 먼저 보냄
@@ -33,7 +36,7 @@ const EMPTY_LINKS: Record<string, NextLink> = {
 // 답이 있을 때 : 숫자의 근거 화면으로
 const SOURCE_LINKS: Record<string, NextLink> = {
   record_review: { label: '기록 탭에서 보기', to: '/records' },
-  meal_record: { label: '식단 화면 가기', to: '/records/meals' },
+  meal_record: MEAL_LINK,
   challenge_progress: { label: '챌린지 보기', to: '/challenges' },
   risk_explain: { label: '결과 화면에서 보기', to: '/prediction' },
   daily_action: { label: '홈 카드에서 보기', to: '/home' },

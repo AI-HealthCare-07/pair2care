@@ -22,6 +22,8 @@ import TodayChallenges from '../components/home/TodayChallenges'
 import MedicalNotice from '../components/common/MedicalNotice'
 import { EMPTY_CHALLENGE_ACTION, homeDateLabel, homeHeadline, type TodayProgress } from '../home/homeView'
 import { useReceivedInvites } from '../pair/useReceivedInvites'
+import { MEALS_TAB } from '../records/recordTypes'
+import { toRecordCard } from '../records/recordView'
 import '../components/home/home.css'
 import { ShieldIcon } from '../components/common/Icons'
 import { CameraIcon, GameIcon } from '../components/common/UiIcons'
@@ -71,7 +73,7 @@ export default function HomePage() {
         applyCheck(challenge)
         setChecks((count) => count + 1)
       }} onProgress={setProgress} />
-      <Link className="ui-btn ui-btn--secondary ui-btn--full home-meal" to="/records/meals">
+      <Link className="ui-btn ui-btn--secondary ui-btn--full home-meal" to={toRecordCard(MEALS_TAB.path)}>
         <span className="ui-icon-label">
           <CameraIcon />
           오늘 식단 기록하기

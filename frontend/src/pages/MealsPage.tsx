@@ -22,6 +22,7 @@ import { IMAGE_TYPES, photoFilesError } from '../components/meal/mealPhotoFile'
 import PhotoCropModal from '../components/meal/PhotoCropModal'
 import { afterUpload, isUploadMissing, uploadMeals, uploadNotice } from '../components/meal/uploadMeals'
 import '../components/meal/meal.css'
+import { RECORD_CARD_ID } from '../records/recordView'
 import { CameraIcon } from '../components/common/UiIcons'
 import Skeleton from '../components/common/Skeleton'
 
@@ -189,7 +190,7 @@ export default function MealsPage() {
 
   return (
     <div className="meal-page" ref={pageRef} style={{ minHeight, boxSizing: 'border-box' }}>
-      <section className="meal-card" aria-labelledby="meal-day-title">
+      <section id={RECORD_CARD_ID} className="meal-card" aria-labelledby="meal-day-title">
         <MealDayNav
           id="meal-day-title"
           day={date}

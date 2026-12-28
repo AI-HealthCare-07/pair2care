@@ -11,7 +11,7 @@ describe('nextActions', () => {
 
   it('기록 답 뒤엔 근거 화면과 오늘의 한 가지 꼬리 질문', () => {
     expect(nextActions({ holdReason: null, tools: ['meal_record'] })).toEqual({
-      links: [{ label: '식단 화면 가기', to: '/records/meals' }],
+      links: [{ label: '식단 화면 가기', to: '/records/meals#record-card' }],
       followUps: [DAILY_ACTION_QUESTION],
     })
   })
@@ -23,7 +23,7 @@ describe('nextActions', () => {
   it('토닥이 되물었으면 오늘의 한 가지 대신 그 대답을 누르게 함 (12/25 멘토링)', () => {
     const answer = '나트륨은 1,820mg이에요.\n나트륨 줄이는 방법도 알려 드릴까요?'
     expect(nextActions({ answer, holdReason: null, tools: ['meal_record'] })).toEqual({
-      links: [{ label: '식단 화면 가기', to: '/records/meals' }],
+      links: [{ label: '식단 화면 가기', to: '/records/meals#record-card' }],
       followUps: ['나트륨 줄이는 방법도 알려 주세요'],
     })
     expect(nextActions({ answer, holdReason: 'medical', tools: [] }).followUps).toEqual([])
@@ -64,7 +64,7 @@ describe('nextActions', () => {
 
   it('식단은 기록이 없거나 분석 중이어도 같은 "식단 화면 가기"', () => {
     expect(nextActions({ holdReason: 'no_evidence', tools: ['meal_record'] }).links).toEqual([
-      { label: '식단 화면 가기', to: '/records/meals' },
+      { label: '식단 화면 가기', to: '/records/meals#record-card' },
     ])
   })
 
@@ -94,7 +94,7 @@ describe('nextActions', () => {
   it('log_type은 기록 Tool 버튼에만 씀 (같은 답의 식단 버튼은 그대로)', () => {
     expect(nextActions({ holdReason: null, tools: ['record_review', 'meal_record'], logType: 'WEIGHT' }).links).toEqual([
       { label: '기록 탭에서 보기', to: '/records/weight#record-card' },
-      { label: '식단 화면 가기', to: '/records/meals' },
+      { label: '식단 화면 가기', to: '/records/meals#record-card' },
     ])
   })
 })
