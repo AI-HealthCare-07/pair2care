@@ -59,6 +59,8 @@
 .start__actions { display: flex; flex-direction: column; gap: 16px; padding-top: 16px; }
 .start .ui-btn--ghost { font-weight: 700; }
 .start__note { margin: 0; font-size: 14px; line-height: 20px; color: var(--color-muted); text-align: center; }
+.start__policy { align-self: center; margin-top: -12px; padding: 6px 12px; font-size: 14px; line-height: 20px; color: var(--color-muted); text-decoration: underline; text-underline-offset: 3px; } /* 안내 문장과 가깝게, 누르는 곳은 넓게 */
+.start__policy:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; border-radius: 4px; }
 
 /* ───── 약관 전문 (TermDocumentView, TermsModal, TermsPage, 12/17) ───── */
 .terms-doc { display: grid; gap: 20px; font-size: 15px; line-height: 1.6; color: var(--color-text); }

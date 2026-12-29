@@ -7,7 +7,8 @@ import { getLatestCheckup, type CheckupRecord } from '../api/checkups'
 import { ApiError } from '../api/client'
 import type { HealthProfile } from '../api/healthProfiles'
 import { healthProfilesApi } from '../api/healthProfilesApi'
-import { termsPath } from '../auth/termsRoute'
+import { PRIVACY_POLICY } from '../auth/privacyPolicy'
+import { PRIVACY_POLICY_PATH, termsPath } from '../auth/termsRoute'
 import { TERMS_TEXT } from '../auth/termsText'
 import { useAuth } from '../auth/useAuth'
 import { useLogout } from '../auth/useLogout'
@@ -33,6 +34,14 @@ const PUSH_NOTICE_TEXT: Record<Exclude<PushNotice, 'guide'>, string> = {
   disabled: '이 기기 알림을 껐어요.',
   error: '알림 설정을 바꾸지 못했어요. 잠시 뒤 다시 시도해 주세요.',
 }
+
+const TERMS_LINKS = [
+  { to: PRIVACY_POLICY_PATH, title: PRIVACY_POLICY.title },
+  ...(['TERMS', 'PRIVACY', 'SENSITIVE_HEALTH', 'MODEL_IMPROVEMENT', 'USAGE_ANALYTICS'] as const).map((agreement) => ({
+    to: termsPath(agreement),
+    title: TERMS_TEXT[agreement].title,
+  })),
+]
 
 export default function MyPage() {
   const { state } = useAuth()
@@ -260,16 +269,16 @@ export default function MyPage() {
         </h2>
         <DataConsents />
       </section>
-      {/* 가입 때 동의한 약관 전문을 다시 보기 (12/17) */}
+      {/* 가입 때 동의한 약관 전문을 다시 보기 (12/17), 개인정보 처리방침 (12/29) */}
       <section className="home-card" aria-labelledby="my-terms-title">
         <h2 id="my-terms-title" className="home-section-title">
           약관
         </h2>
         <ul className="my-terms">
-          {(['TERMS', 'PRIVACY', 'SENSITIVE_HEALTH', 'MODEL_IMPROVEMENT', 'USAGE_ANALYTICS'] as const).map((agreement) => (
-            <li key={agreement}>
-              <Link to={termsPath(agreement)}>
-                {TERMS_TEXT[agreement].title}
+          {TERMS_LINKS.map(({ to, title }) => (
+            <li key={to}>
+              <Link to={to}>
+                {title}
                 {/* 꺽쇠 모양은 기록 탭 힌트 버튼(RecordTabs)과 같음 */}
                 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                   <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />

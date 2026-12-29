@@ -11,6 +11,10 @@ const SLUGS: Record<Agreement, string> = {
   USAGE_ANALYTICS: 'usage-analytics',
 }
 
+/** 개인정보 처리방침 주소 조각. 동의를 받는 글이 아니라서 Agreement에 넣지 않음 (12/29) */
+export const PRIVACY_POLICY_SLUG = 'privacy-policy'
+export const PRIVACY_POLICY_PATH = `/terms/${PRIVACY_POLICY_SLUG}`
+
 export const termsPath = (agreement: Agreement) => `/terms/${SLUGS[agreement]}`
 
 /** 주소 조각 → 약관 종류. 모르는 주소면 undefined */
