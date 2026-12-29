@@ -1,0 +1,409 @@
+/* frontend/src/components/common/common.css
+   공통 컴포넌트(Button·Chip·TopBar·Input·ChallengeRow) 스타일. 클래스는 모두 ui- 로 시작.
+   수치는 Figma 컴포넌트 시트 기준: Button 56px · Input 56px · Chip 48px · TopBar 56px · 화면 좌우 여백 24px.
+   (시트의 '반경 5px·패딩 16px'은 변형 묶음 프레임의 기본값이라 쓰지 않음)
+   모서리: Button 14px · Chip 24px · Input 12px / 버튼 좌우 패딩 24px
+   색: index.css 토큰(--color-*) 사용. --color-accent(#5B5BE8)·--color-surface(#FFFFFF)는 index.css에 있음.
+   토큰에 없는 연한 파랑·오류 색은 var(--x, 기본값)로 둠. */
+
+/* ───── Button ───── */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 14px;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none; /* <Link className="ui-btn">도 버튼처럼 */
+  cursor: pointer;
+}
+
+.ui-btn { height: 56px; padding: 0 24px; font-size: 17px; } /* 높이 56px(접근성 기준), 좌우 패딩 24px */
+.ui-btn--full { display: flex; width: 100%; }
+
+.ui-btn--primary { border: 0; background: var(--color-primary); color: #fff; }
+.ui-btn--secondary { border: 1.5px solid var(--color-primary); background: #fff; color: var(--color-primary); }
+.ui-btn--accent { border: 0; background: var(--color-accent); color: #fff; } /* 짝꿍 관련 */
+.ui-btn--ghost { border: 0; background: none; color: var(--color-muted); }
+
+.ui-btn:disabled { opacity: 0.4; cursor: default; } /* 비활성 투명도 40% */
+
+/* ───── Chip ───── */
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 48px;
+  padding: 0 20px;
+  border: 1px solid var(--color-line);
+  border-radius: 24px;
+  background: #fff;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.ui-chip.is-selected {
+  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 0.5px var(--color-primary); /* 테두리가 두꺼워 보이게 하되 크기는 그대로 */
+  background: var(--color-primary-weak, #eef0ff);
+  color: var(--color-primary);
+  font-weight: 700;
+}
+
+/* ───── TopBar ───── */
+.ui-topbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-content);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: content-box; /* 높이 56px은 그대로 두고, 노치 영역만큼 위로 늘어남 */
+  height: 56px;
+  padding: env(safe-area-inset-top, 0px) 12px 0;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+/* 오른쪽 아이콘 버튼(홈 등)도 뒤로 가기와 같은 40px 터치 영역 */
+.ui-topbar__back,
+.ui-topbar__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ui-topbar__title { margin: 0; flex: 1; font-size: 18px; font-weight: 700; }
+/* 뒤로 가기가 없으면 제목을 본문 왼쪽 선(24px)에 맞춤 (12/4 위험도 화면) */
+.ui-topbar__title:first-child { padding-left: 12px; }
+.ui-topbar__right { flex-shrink: 0; }
+
+/* ───── Input ───── */
+.ui-field { display: block; }
+.ui-field__label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 15px;      /* 시트: P2C/caption-strong — Noto Sans KR Medium 15px / 행간 22px */
+  font-weight: 500;
+  line-height: 22px;
+  color: var(--color-text);
+}
+
+.ui-field__input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 56px; /* 시트: 라벨 + 56px 입력칸, 간격 8px */
+  padding: 0 16px;
+  border: 1.5px solid var(--color-line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 18px; /* 16px 이상이라 iOS 입력 확대 없음 */
+  line-height: 27px;
+}
+
+/* 입력한 글자와 헷갈리지 않게 연하게. 흰 바탕 대비 4.5:1을 지키는 가장 연한 쪽 (12/21 QA) */
+.ui-field__input::placeholder { color: #6f7594; opacity: 1; }
+/* iOS Safari는 날짜 칸에 자체 최소 폭을 줘서 width 100%를 넘어 화면 밖으로 삐져나감 (12/8 챌린지 만들기에서 확인)
+   → 기본 모양을 끄고 최소 폭 0, 글자는 다른 칸처럼 왼쪽 */
+.ui-field__input[type='date'],
+.ui-field__input[type='datetime-local'] { -webkit-appearance: none; appearance: none; min-width: 0; display: block; text-align: left; line-height: 53px; }
+/* line-height 53px : 기본 모양을 끄면 iOS Safari가 날짜 글자를 칸 위쪽에 붙임 (12/8 폰 확인). 칸 높이 56px에서 테두리 3px을 뺀 값 */
+.ui-field__input[type='date']::-webkit-date-and-time-value,
+.ui-field__input[type='datetime-local']::-webkit-date-and-time-value { text-align: left; }
+.ui-field__control { position: relative; }
+.ui-field__input.has-trailing { padding-right: 56px; } /* 오른쪽 버튼 자리 */
+.ui-field__trailing { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); display: flex; }
+.ui-field__toggle {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px; /* 터치 영역 */
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+.ui-field__toggle[aria-pressed='true'] { color: var(--color-primary); }
+.ui-field__toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.ui-field__input.has-error { border-color: var(--ui-error, #b3261e); }
+.ui-field__note { margin: 8px 0 0; font-size: 15px; line-height: 22px; color: var(--color-muted); white-space: pre-line; } /* 안내 글의 \n에서 줄 바꿈 */
+.ui-field .ui-field__note { margin-top: 8px; } /* 화면 CSS(.pair-page p { margin: 0 } 등)가 입력칸과의 간격을 지우지 않게 */
+.ui-field__note.is-error { color: var(--ui-error, #b3261e); }
+
+/* ───── ChallengeRow ───── */
+.ui-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--color-text);
+}
+
+.ui-row__toggle {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.ui-row__circle {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--color-line);
+  border-radius: 50%;
+  background: #fff;
+}
+
+.ui-row__circle.is-checked { border-color: var(--color-primary); background: var(--color-primary); }
+.ui-row__mark { stroke: var(--color-line); }
+.ui-row__circle.is-checked .ui-row__mark { stroke: #fff; }
+.ui-row__toggle:hover .ui-row__circle:not(.is-checked) { border-color: var(--color-primary); }
+.ui-row__toggle:hover .ui-row__circle:not(.is-checked) .ui-row__mark { stroke: var(--color-primary); opacity: 0.5; }
+
+.ui-row__body {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.ui-row__body { cursor: pointer; }
+
+.ui-row__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ui-row__title { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.ui-row__sub { font-size: 14px; color: var(--color-muted); word-break: keep-all; }
+.ui-row__meta { flex-shrink: 0; font-size: 15px; font-weight: 700; color: var(--color-muted); }
+.ui-row__meta.is-checked { color: var(--color-primary); }
+
+/* ───── Checkbox ───── (Figma M01 약관 동의: 26px, 반경 7px, 테두리 2px, 체크 18px) */
+.ui-check { display: flex; align-items: center; gap: 12px; min-width: 0; cursor: pointer; }
+.ui-check__input { position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0; } /* 진짜 체크박스는 숨기고 상태만 씀 */
+.ui-check__box {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--color-line);
+  border-radius: 7px;
+  background: #fff;
+}
+.ui-check__box img { visibility: hidden; }
+.ui-check__input:checked + .ui-check__box { border-color: var(--color-primary); background: var(--color-primary); }
+.ui-check__input:checked + .ui-check__box img { visibility: visible; }
+.ui-check__input:focus-visible + .ui-check__box { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.ui-check__label { flex: 1; min-width: 0; font-size: 18px; line-height: 27px; color: var(--color-text); }
+.ui-check--strong .ui-check__label { font-weight: 700; }
+
+/* ───── Switch ───── (글자 왼쪽, 토글 오른쪽. 끔 색은 흰 바탕과 3:1 이상) */
+.ui-switch { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 44px; cursor: pointer; }
+.ui-switch:has(.ui-check__input:disabled) { cursor: default; }
+.ui-switch__track { position: relative; flex-shrink: 0; width: 52px; height: 32px; border-radius: 16px; background: #868ca8; transition: background 0.15s; }
+.ui-switch__track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.ui-check__input:checked + .ui-switch__track { background: var(--color-primary); }
+.ui-check__input:checked + .ui-switch__track::after { transform: translateX(20px); }
+.ui-check__input:disabled + .ui-switch__track { opacity: 0.4; }
+.ui-check__input:focus-visible + .ui-switch__track { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .ui-switch__track, .ui-switch__track::after { transition: none; } }
+
+/* ───── Select ───── (Figma "Select": 56px, 반경 12px, 테두리 1.5px, 왼쪽 16px·오른쪽 12px) */
+.ui-select { position: relative; min-width: 0; }
+.ui-select__control {
+  box-sizing: border-box;
+  width: 100%;
+  height: 56px;
+  padding: 0 40px 0 16px; /* 오른쪽은 chevron(20px) + 여백 12px 자리 */
+  border: 1.5px solid var(--color-line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 18px;
+  line-height: 27px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  appearance: none;
+  cursor: pointer;
+}
+.ui-select__control.is-empty { color: var(--color-muted); }
+.ui-select__control.has-error { border-color: var(--ui-error, #b3261e); }
+.ui-select__control:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.ui-select__icon { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); pointer-events: none; }
+/* 직접 그린 목록: 6줄 남짓(264px)만 보이고 안에서 스크롤. 뒤 페이지까지 같이 스크롤되지 않게 overscroll-behavior */
+.ui-select__list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: var(--z-popup);
+  box-sizing: border-box;
+  min-width: 100%;
+  max-height: 264px;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  border: 1.5px solid var(--color-line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(20, 26, 64, 0.12);
+}
+.ui-select__list.is-upward { top: auto; bottom: calc(100% + 6px); }
+.ui-select__option { padding: 10px 12px; border-radius: 8px; font-size: 17px; line-height: 24px; white-space: nowrap; cursor: pointer; }
+.ui-select__option.is-active { background: #eef0fc; }
+.ui-select__option[aria-selected='true'] { color: var(--color-primary); font-weight: 600; }
+
+/* ───── 키보드 포커스 ───── */
+.ui-btn:focus-visible,
+.ui-chip:focus-visible,
+.ui-topbar__back:focus-visible,
+.ui-topbar__icon:focus-visible,
+.ui-field__input:focus-visible,
+.ui-row__toggle:focus-visible,
+button.ui-row__body:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* ───── 의료 안내 (C-01) ───── MedicalNotice. 식단·예측 결과 화면 공통 (meal.css의 .meal-notice에서 옮김)
+   노랑 계열은 아직 index.css 토큰이 없어서 기본값을 같이 적음 */
+.ui-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-warn-line, #f1dd90);
+  border-radius: 12px;
+  background: var(--color-warn-bg, #fff6d6);
+  color: var(--color-warn-text, #6b4a00);
+}
+
+.ui-notice__icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ui-notice__text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* ───── 확인 모달 (useConfirm, 12/17) ───── */
+.ui-confirm { box-sizing: border-box; width: min(327px, calc(100% - 48px)); margin: auto; padding: 24px 20px 20px; border: 0; border-radius: 20px; background: var(--color-surface); color: var(--color-text); box-shadow: 0 16px 40px -12px rgba(20, 26, 64, 0.35); }
+/* 간격은 margin 대신 gap : 화면 CSS(.pair-page p { margin: 0 } 등)가 덮어써도 같게. 닫힌 dialog는 display: none 그대로 */
+.ui-confirm:focus { outline: none; } /* 창 자체는 누르는 것이 아니라 테두리 없음 */
+.ui-confirm[open] { display: grid; gap: 20px; }
+.ui-confirm::backdrop { background: rgba(20, 26, 64, 0.45); }
+.ui-confirm__message { display: grid; gap: 6px; margin: 0; font-size: 17px; line-height: 1.5; text-align: center; text-wrap: balance; }
+.ui-confirm__detail { color: var(--color-muted); font-size: 15px; white-space: pre-line; } /* 설명의 \n에서 줄 바꿈 */
+.ui-confirm__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ui-confirm__actions .ui-btn { height: 48px; padding: 0 12px; }
+
+/* ───── 불러오는 동안 자리 (Skeleton, 12/17) ───── */
+.ui-skeleton { display: grid; gap: 10px; }
+.ui-skeleton--card { padding: 18px 16px; border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-surface); }
+.ui-skeleton__bar { position: relative; display: block; overflow: hidden; height: 14px; border-radius: 7px; background: var(--color-line); opacity: 0.6; }
+.ui-skeleton__bar::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent); transform: translateX(-100%); animation: ui-skeleton-shine 1.6s ease-in-out infinite; }
+@keyframes ui-skeleton-shine { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .ui-skeleton__bar::after { animation: none; } }
+
+
+/* ───── 화면에서만 숨김 ───── (스크린리더는 읽음. 예: Input hideLabel)
+   .ui-field__label 등 다른 ui- 클래스와 같이 붙어도 이기도록 파일 맨 끝에 둠 */
+/* 하단 메뉴가 있는 탭의 제목도 여기 : 메뉴가 어디인지 알려 줘서 눈에는 안 보이고 화면 낭독기만 읽음 (12/23, 6주차 멘토링) */
+.ui-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* C-03 홈 화면 추가 안내: 반경 16px, 패딩 18px, 연한 파랑 바탕 */
+.home-screen-guide { display: flex; flex-direction: column; gap: 8px; padding: 18px; border-radius: 16px; background: #eef0fd; }
+.home-screen-guide__title { margin: 0; word-break: keep-all; font-size: 17px; font-weight: 700; line-height: 24px; color: var(--color-text); }
+.home-screen-guide__why { margin: 0; word-break: keep-all; font-size: 15px; line-height: 21px; color: var(--color-muted); }
+.home-screen-guide__hint { display: block; word-break: keep-all; font-size: 14px; line-height: 20px; color: var(--color-muted); }
+.home-screen-guide__steps { margin: 0 0 8px; padding-left: 20px; font-size: 15px; line-height: 21px; color: var(--color-text); }
+
+/* UiIcons (화면 이모지 대신 쓰는 선 아이콘, 12/3) */
+.ui-icon { flex: none; }
+.ui-icon-label { display: inline-flex; align-items: center; gap: 8px; }
+.ui-icon--inline { vertical-align: -0.2em; margin-right: 4px; }
+
+/* ComingSoon (아직 만들지 않은 탭, 12/3) */
+.coming-soon { display: grid; gap: 16px; padding: 24px 16px 32px; }
+.coming-soon__page-title { margin: 0; font-size: 24px; line-height: 1.4; }
+.coming-soon__body { display: grid; justify-items: center; gap: 12px; padding: 48px 20px; border: 1px solid var(--color-line); border-radius: 20px; background: var(--color-surface); text-align: center; }
+.coming-soon__badge { display: grid; place-items: center; width: 80px; height: 80px; border-radius: 50%; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); }
+.coming-soon__headline { margin: 4px 0 0; font-size: 20px; font-weight: 700; }
+.coming-soon__text { margin: 0 0 8px; font-size: 16px; line-height: 1.6; color: var(--color-muted); }
+
+/* ───── 달라진 응답 (ChangeList, 12/4) ───── */
+.change-list { margin-top: 8px; }
+.change-list__title { margin: 0 0 4px; font-size: 14px; color: var(--color-muted); }
+.change-list dl { margin: 0; }
+.change-list__row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--color-line); font-size: 15px; line-height: 1.5; }
+.change-list__row dt { flex-shrink: 0; color: var(--color-muted); }
+.change-list__row dd { margin: 0; text-align: right; color: var(--color-text); }
+.change-list__value { white-space: nowrap; } /* 값 안에서 안 끊기고 화살표 뒤에서만 줄바꿈 (#266) */

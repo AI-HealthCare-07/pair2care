@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pair n Care 관리 지수 예측 흐름</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Noto+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper: #ffffff;
+      --color-ink: #141a40;
+      --color-muted: #575d7c;
+      --font-sans: 'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', system-ui, sans-serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--color-paper); color: var(--color-ink); padding: 3rem 2rem; display: flex; justify-content: center; }
+    .frame { max-width: 1000px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.5rem; }
+    h1 { font-size: clamp(1.5rem, 2.4vw + 0.75rem, 1.75rem); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin-bottom: 0.5rem; word-break: keep-all; }
+    .lead { color: var(--color-muted); font-size: 0.95rem; line-height: 1.6; margin-bottom: 1.5rem; word-break: keep-all; }
+    svg { width: 100%; min-width: 1000px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Flowchart</p>
+    <h1>관리 지수 예측 흐름</h1>
+    <p class="lead">설문(3-1)이나 검진(4-1, 4-4)을 저장하면 FastAPI 안에서 바로 계산함 (워커 안 거침, 몇 ms). 질환마다 모델 점수와 검진 기준표 판정을 따로 만들고, 질환 전부를 한 번에 저장함. 저장이 실패하면 아무것도 안 남고 화면의 "다시 계산"(5-5)으로 다시 함 (api.md 5-0, 5-1, 5-5, 12/16 기준).</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1000 850" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="prediction-flow-title prediction-flow-desc">
+        <title id="prediction-flow-title">관리 지수 예측 흐름</title>
+        <desc id="prediction-flow-desc">설문이나 검진을 저장하면 임신 중인지, 모델 대상인지(30~69세, 관리 중인 질환 아님) 보고, 대상이면 로지스틱 회귀로 관리 지수를 계산함. 설문 기준 1년 안 검진 수치가 있으면 기준표 판정을 더하고, 질환 전부를 한 번에 저장하는 흐름.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#575d7c"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5b5be8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#ffffff"/>
+
+        <g font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif">
+<line x1="440" y1="88" x2="440" y2="116" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="540" y1="168" x2="676" y2="168" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="440" y1="216" x2="440" y2="248" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="540" y1="300" x2="676" y2="300" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="440" y1="348" x2="440" y2="380" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="440" y1="436" x2="440" y2="468" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M770 336 V512 Q770 520 762 520 H544" fill="none" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="440" y1="568" x2="440" y2="600" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M340 520 H268 Q260 520 260 528 V716 Q260 724 268 724 H336" fill="none" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="440" y1="656" x2="440" y2="692" stroke="#5b5be8" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+<rect x="586" y="142" width="44" height="16" rx="2" fill="#ffffff"/>
+<text x="608.0" y="154" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">예</text>
+<rect x="448" y="224" width="44" height="16" rx="2" fill="#ffffff"/>
+<text x="452" y="236" fill="#575d7c" font-size="12" font-weight="500" text-anchor="start">아니오</text>
+<rect x="586" y="274" width="44" height="16" rx="2" fill="#ffffff"/>
+<text x="608.0" y="286" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">아니오</text>
+<rect x="448" y="356" width="20" height="16" rx="2" fill="#ffffff"/>
+<text x="452" y="368" fill="#575d7c" font-size="12" font-weight="500" text-anchor="start">예</text>
+<rect x="448" y="576" width="20" height="16" rx="2" fill="#ffffff"/>
+<text x="452" y="588" fill="#575d7c" font-size="12" font-weight="500" text-anchor="start">예</text>
+<rect x="278" y="496" width="44" height="16" rx="2" fill="#ffffff"/>
+<text x="300.0" y="508" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">아니오</text>
+<rect x="600" y="494" width="140" height="16" rx="2" fill="#ffffff"/>
+<text x="670.0" y="506" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">모델 없는 질환도</text>
+<text x="324" y="288" fill="#575d7c" font-size="12" text-anchor="end">질환(혈당, 혈압)마다 따로 봄</text>
+<text x="324" y="306" fill="#575d7c" font-size="12" text-anchor="end">30~69세이고 관리 중인 질환 아님</text>
+<text x="324" y="404" fill="#575d7c" font-size="12" text-anchor="end">입력 12개를 학습과 같은 함수로 변환</text>
+<text x="324" y="422" fill="#575d7c" font-size="12" text-anchor="end">30점 미만 낮음, 60점 이상 높음</text>
+<text x="556" y="556" fill="#575d7c" font-size="12">1년 안 검진만 (기준일 : 설문 저장은</text>
+<text x="556" y="574" fill="#575d7c" font-size="12">설문 날짜, 검진 저장은 오늘)</text>
+<rect x="360" y="40" width="160" height="48" rx="20" fill="#f4f5fc" stroke="rgba(20,26,64,0.30)" stroke-width="1"/>
+<text x="440" y="69" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">설문, 검진 저장</text>
+<polygon points="440,120 540,168 440,216 340,168" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+<text x="440" y="173" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">임신 중?</text>
+<rect x="680" y="140" width="180" height="56" rx="20" fill="#f4f5fc" stroke="#b3261e" stroke-width="1.4"/>
+<text x="770.0" y="164.0" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">예측 안 함</text>
+<text x="770.0" y="183.0" fill="#575d7c" font-size="12" text-anchor="middle">임신 중 안내만</text>
+<polygon points="440,252 540,300 440,348 340,300" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+<text x="440" y="305" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">모델 대상?</text>
+<rect x="680" y="264" width="180" height="72" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+<text x="770.0" y="287.0" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">모델 점수 없음</text>
+<text x="770.0" y="306.0" fill="#575d7c" font-size="12" text-anchor="middle">나이 밖 : 일반 안내</text>
+<text x="770.0" y="324.0" fill="#575d7c" font-size="12" text-anchor="middle">관리 중 : 관리 중 카드</text>
+<rect x="352" y="384" width="176" height="52" rx="6" fill="#eef0ff" stroke="#5b5be8" stroke-width="1.4"/>
+<text x="440.0" y="406.0" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">관리 지수 계산</text>
+<text x="440.0" y="425.0" fill="#3f3fc4" font-size="12" text-anchor="middle">로지스틱 회귀, 0~100점</text>
+<polygon points="440,472 540,520 440,568 340,520" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+<text x="440" y="525" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">검진 수치 있음?</text>
+<rect x="352" y="604" width="176" height="52" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+<text x="440.0" y="626.0" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">기준표 판정 추가</text>
+<text x="440.0" y="645.0" fill="#575d7c" font-size="12" text-anchor="middle">검진 수치로 단계</text>
+<rect x="340" y="696" width="200" height="56" rx="20" fill="#eef0ff" stroke="#5b5be8" stroke-width="1.4"/>
+<text x="440.0" y="720.0" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">관리 지수 저장</text>
+<text x="440.0" y="739.0" fill="#3f3fc4" font-size="12" text-anchor="middle">한 번에 저장, 실패면 다시 계산</text>
+<line x1="40" y1="796" x2="960" y2="796" stroke="rgba(20,26,64,0.12)" stroke-width="0.8"/>
+<text x="40" y="820" fill="#575d7c" font-size="12" font-weight="500">범례</text>
+<rect x="88" y="810" width="28" height="14" rx="7" fill="#f4f5fc" stroke="rgba(20,26,64,0.30)" stroke-width="1"/>
+<text x="124" y="822" fill="#575d7c" font-size="12">시작</text>
+<rect x="176" y="810" width="28" height="14" rx="2" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+<text x="212" y="822" fill="#575d7c" font-size="12">처리</text>
+<polygon points="276,810 288,817 276,824 264,817" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+<text x="296" y="822" fill="#575d7c" font-size="12">판단</text>
+<rect x="344" y="810" width="28" height="14" rx="2" fill="#eef0ff" stroke="#5b5be8" stroke-width="1.4"/>
+<text x="380" y="822" fill="#575d7c" font-size="12">모델 계산 (핵심)</text>
+<rect x="492" y="810" width="28" height="14" rx="7" fill="#eef0ff" stroke="#5b5be8" stroke-width="1.4"/>
+<text x="528" y="822" fill="#575d7c" font-size="12">기록이 남는 곳</text>
+<rect x="640" y="810" width="28" height="14" rx="7" fill="#f4f5fc" stroke="#b3261e" stroke-width="1.4"/>
+<text x="676" y="822" fill="#575d7c" font-size="12">멈춤 (저장 안 함)</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

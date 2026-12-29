@@ -1,0 +1,106 @@
+/* S-13 챌린지 목록, S-14 챌린지 만들기 (Figma M21, M06) */
+.challenge-page { display: grid; gap: 16px; padding: 24px 16px 32px; }
+.challenge-page h1 { margin: 0; font-size: 24px; line-height: 1.4; }
+.challenge-page p { margin: 0; }
+.challenge-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.challenge-empty { display: grid; justify-items: center; gap: 12px; padding: 40px 20px; border: 1px solid var(--color-line); border-radius: 20px; background: var(--color-surface); text-align: center; }
+.challenge-muted { font-size: 15px; line-height: 1.5; color: var(--color-muted); }
+.challenge-alert { font-size: 15px; line-height: 1.5; color: var(--color-warn); }
+.challenge-retry { display: grid; justify-items: start; gap: 8px; }
+
+.challenge-form-screen { max-width: var(--app-width); min-height: 100dvh; margin: 0 auto; background: var(--color-bg); } /* PC에서도 폰 폭으로 가운데 (meal-screen과 같음) */
+.challenge-form { display: flex; flex-direction: column; gap: 24px; padding: 24px 16px 32px; }
+.challenge-form fieldset { display: grid; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.challenge-form legend { padding: 0; margin-bottom: 12px; font-size: 18px; font-weight: 700; }
+
+.habit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.habit-tile { display: grid; justify-items: center; gap: 10px; padding: 18px 8px; border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 16px; cursor: pointer; }
+.habit-tile[aria-checked='true'] { border: 2px solid var(--color-primary); padding: 17px 7px; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); font-weight: 700; }
+.habit-tile:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
+.habit-badge { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); }
+.habit-badge.is-selected { background: var(--color-primary); color: #fff; }
+
+.times-stepper { display: grid; grid-template-columns: 56px minmax(0, 1fr) 56px; align-items: center; gap: 12px; }
+.times-stepper button { height: 56px; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-surface); color: var(--color-primary); font: inherit; font-size: 24px; cursor: pointer; }
+.times-stepper button:disabled { color: var(--color-muted); cursor: not-allowed; }
+.times-stepper output { text-align: center; font-size: 22px; font-weight: 700; }
+
+.mode-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.mode-choices .ui-chip { min-width: 0; padding: 0 8px; }
+
+/* S-13 목록: 진행 중 / 해 볼 수 있는 챌린지 (12/4) */
+.challenge-section { display: grid; gap: 12px; }
+.challenge-section__title { margin: 0; font-size: 18px; font-weight: 700; }
+.habit-grid--list { margin: 0; padding: 0; list-style: none; }
+.habit-grid--list .habit-tile { height: 100%; box-sizing: border-box; text-decoration: none; text-align: center; }
+.habit-tile__sub { font-size: 13px; color: var(--color-muted); }
+
+/* S-15 챌린지 상세 (12/4): 상단 바 + 카드 사이 간격. 109 안내 카드와 상세 카드가 붙지 않게 */
+.challenge-detail__body { display: grid; gap: 16px; padding: 16px 16px 32px; }
+.challenge-detail__card { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--color-line); border-radius: 20px; background: var(--color-surface); }
+.challenge-detail__card p { margin: 0; }
+.challenge-detail__title { margin: 0; font-size: 22px; line-height: 1.4; }
+/* 습관을 고른 뒤 내려 줄 자리 : 위 고정 바(TopBar)에 이름 칸이 가리지 않게 여백 */
+.challenge-step-title { margin: 0; font-size: 18px; font-weight: 700; }
+/* S-14 ② 맨 위 고른 습관 한 줄 */
+.habit-picked { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 2px solid var(--color-primary); border-radius: 16px; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); font-size: 17px; }
+.habit-picked strong { flex: 1; min-width: 0; }
+.habit-picked__change { flex-shrink: 0; color: var(--color-muted); font-size: 15px; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+.habit-picked__change[aria-disabled='true'] { opacity: 0.4; pointer-events: none; } /* 저장 중엔 못 누름 */
+
+/* 상세 기간과 설정, 내 기록 (12/10) */
+.challenge-facts { display: grid; gap: 10px; margin: 0; }
+.challenge-facts div { display: flex; justify-content: space-between; gap: 12px; }
+.challenge-facts dt { color: var(--color-muted); }
+.challenge-facts dd { margin: 0; font-weight: 600; text-align: right; }
+.challenge-record__total { font-size: 17px; font-weight: 700; }
+.challenge-record__total .challenge-muted { font-weight: 400; }
+.challenge-record__head,
+.challenge-record__week { display: grid; grid-template-columns: 64px repeat(7, minmax(0, 1fr)); align-items: center; gap: 6px; }
+.challenge-record__head span { font-size: 13px; text-align: center; color: var(--color-muted); }
+.challenge-record { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.challenge-record__week { padding: 4px 6px; border: 1px solid transparent; border-radius: 10px; }
+.challenge-record__week.is-met { border-color: var(--color-primary); }
+.challenge-record__label { font-size: 13px; color: var(--color-muted); }
+.challenge-record__day { justify-self: center; box-sizing: border-box; width: min(22px, 100%); aspect-ratio: 1; border-radius: 6px; background: #e8eaf8; }
+.challenge-record__day.is-checked { background: var(--color-primary); }
+.challenge-record__day.is-out { background: transparent; border: 1px dashed var(--color-line); }
+
+/* S-13 지난 챌린지 : 주마다 칸, 목표 채운 주만 칠함 */
+.week-meter { display: grid; justify-items: end; gap: 4px; }
+.week-meter__cells { display: flex; align-items: center; gap: 4px; }
+.week-meter__cell { width: 12px; height: 18px; border-radius: 3px; border: 1px solid var(--color-line); }
+.week-meter__cell.is-met { border-color: var(--color-primary); background: var(--color-primary); }
+.week-meter__bar { display: block; width: 72px; height: 8px; border-radius: 4px; background: var(--color-line); overflow: hidden; }
+.week-meter__bar > span { display: block; height: 100%; background: var(--color-primary); }
+.week-meter__text { font-size: 13px; color: var(--color-muted); font-weight: 400; white-space: nowrap; }
+.week-meter__cell--now:not(.is-met) { border-color: var(--color-primary); background: var(--color-primary); animation: week-meter-blink 1.2s ease-in-out infinite; }
+@keyframes week-meter-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { .week-meter__cell--now:not(.is-met) { animation: none; opacity: 0.5; } }
+.challenge-more { justify-self: end; padding: 8px 4px; color: var(--color-primary); font-size: 15px; font-weight: 600; text-decoration: none; }
+
+/* 화면 개선안 M06 (12/15) : 시작 버튼 위 한 줄 요약 */
+.create-summary { display: flex; gap: 10px; align-items: flex-start; padding: 14px 16px; border-radius: 14px; background: #eef1ff; color: var(--color-primary); }
+.create-summary .ui-icon { flex: none; margin-top: 2px; }
+.create-summary p { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.create-summary strong { font-size: 16px; color: var(--color-text); }
+.create-summary span { font-size: 14px; color: var(--color-muted); }
+
+/* 초대받은 챌린지 (8-8 join, decline), 계속할지 고르기 (continue-solo) 버튼 두 개 (12/17) */
+.challenge-invite { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-surface); }
+.challenge-invite p { margin: 0; }
+.challenge-invite__title { font-size: 17px; font-weight: 700; }
+.challenge-invite__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* 그룹 호스트가 나갈 때 새 호스트 고르기 (확인 창 안, 12/24) */
+.ui-confirm .challenge-owner__note { margin: -12px 0 0; color: var(--color-muted); font-size: 15px; line-height: 1.5; text-align: center; text-wrap: balance; word-break: keep-all; }
+.survey-options.challenge-owner { gap: 8px; margin: 0; }
+
+/* 이번 주 목표를 채웠을 때 화면 안 안내 (12/23) */
+.challenge-goal { display: grid; gap: 8px; padding: 14px 16px; border-radius: 14px; background: var(--color-primary-weak, #eef0ff); font-size: 15px; line-height: 1.5; word-break: keep-all; }
+.challenge-goal p { margin: 0; }
+.challenge-goal strong { color: var(--color-primary); font-size: 17px; }
+
+/* 상세의 관리 지수와 이어지는 점 (12/23) */
+.challenge-index-link { padding: 12px 14px; border-radius: 12px; background: var(--color-primary-weak, #eef0ff); font-size: 15px; line-height: 1.5; word-break: keep-all; }
+.challenge-index-link strong { display: block; color: var(--color-primary); font-size: 14px; }

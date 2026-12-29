@@ -41,6 +41,39 @@ jobs:
       - name: Run Ruff Format Check
         run: uv run ruff format . --check
 
+  # 프론트(React+Vite) 검사: eslint + tsc 타입 검사 + vite 빌드 (빌드가 깨진 PR을 막기 위함)
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Type check + build
+        run: npm run build
+
+      # 가짜 식단 데이터(meals.mock.ts)가 운영 번들에 섞이면 실패 (VITE_USE_MOCK 없이 빌드했을 때)
+      - name: Check mock data is not in the build
+        run: "! grep -rq '육개장_간편조리세트' dist"
+
   test:
     runs-on: ubuntu-latest
     services:
@@ -51,6 +84,22 @@ jobs:
           MYSQL_DATABASE: ai_health
         ports:
           - 3306:3306
+        # MySQL이 접속 가능해질 때까지 기다린 뒤 테스트 시작 (없으면 Can't connect to MySQL server로 실패)
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -ppw1234"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      # 로그인 실패 잠금(api.md 2-2)이 Redis에 횟수를 저장해서 테스트에도 필요함
+      redis:
+        image: redis:alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -68,6 +117,9 @@ jobs:
       - name: Install dependencies
         run: uv sync --group app --frozen
 
+      - name: Apply Aerich migrations
+        run: uv run --group app aerich upgrade
+
       - name: Check if tests exist
         id: check_tests
         # tests 폴더나 test_*.py 파일이 있는지 확인
@@ -81,5 +133,59 @@ jobs:
       - name: Run Tests with Coverage
         if: steps.check_tests.outputs.has_tests == 'true'
         run: |
-          uv run coverage run -m pytest app
+          uv run coverage run -m pytest app ai_worker/tests
           uv run coverage report -m
+
+  # ml 학습 테스트(app/tests/ml_training)는 numpy, sklearn이 있는 ml 그룹이 필요해서 따로 돌림
+  # (test 작업은 app 그룹만 설치해서 이 테스트들이 importorskip으로 건너뛰어짐)
+  test-ml:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: pw1234
+          MYSQL_DATABASE: ai_health
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -ppw1234"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      redis:
+        image: redis:alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      # app/tests 공통 설정(conftest)이 DB, Redis를 쓰므로 app 그룹도 같이 설치. torch 등 ai 그룹은 뺌
+      - name: Install dependencies
+        run: uv sync --group app --group ml --frozen
+
+      - name: Apply Aerich migrations
+        run: uv run --group app aerich upgrade
+
+      # 건너뛴 테스트가 하나라도 있으면 실패 (shell: bash가 있어야 테스트 실패도 그대로 실패로 잡힘)
+      - name: Run ML tests (fail if any skipped)
+        shell: bash
+        run: |
+          uv run --group app --group ml pytest app/tests/ml_training -rs | tee ml_test.log
+          tail -n 1 ml_test.log | grep -qi skipped && exit 1 || true

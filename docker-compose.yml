@@ -54,11 +54,23 @@ services:
         - linux/arm64
     image: ${DOCKER_USER}/${DOCKER_REPOSITORY}:app-${APP_VERSION}  # APP_VERSION은 빌드된 이미지의 버전관리를 위함입니다. v1.0.0 형식으로 사용합니다.
     env_file: .env
+    environment:
+      REDIS_HOST: redis  # 컨테이너 안에서는 localhost가 아니라 redis 컨테이너 이름으로 접속
+      REDIS_PORT: 6379
+      DB_HOST: mysql
     command: | 
       sh -c "uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     volumes:
       - ./app:/app/app  # 로컬의 app 디렉토리를 컨테이너의 /app/app에 마운트(수정사항 즉시 반영)
       - static_volume:/app/templates
+      - meal_media:/app/media  # 식단 사진 (MEAL_STORAGE=local, MEAL_LOCAL_DIR). ai-worker와 같은 볼륨·경로 (api.md 10-1)
+    healthcheck:
+      # 15-1 헬스 체크 (DB, Redis를 2초 안에 확인). 503이나 응답 없음이면 unhealthy. 이미지에 curl이 없어 파이썬 표준 라이브러리로 부름
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=5)"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 30s  # 켜지는 동안(마이그레이션, 모델 파일 읽기) 실패는 세지 않음
     restart: always
     ports:
       - "8000:8000"
@@ -81,6 +93,14 @@ services:
         - linux/arm64
     image: ${DOCKER_USER}/${DOCKER_REPOSITORY}:ai-${AI_WORKER_VERSION}  # AI_WORKER_VERSION은 빌드된 이미지의 버전관리를 위함입니다. V1.0.0 형식으로 사용합니다.
     env_file: .env
+    environment:
+      REDIS_HOST: redis  # 컨테이너 안에서는 localhost가 아니라 redis 컨테이너 이름으로 접속
+      REDIS_PORT: 6379
+      DB_HOST: mysql
+    volumes:
+      - ./ml_models:/app/ml_models:ro  # 식단 분류 모델 파일 (MEAL_MODEL_PATH). S3로 정해지면 받아 오는 단계만 추가
+      - hf_cache:/app/.cache/huggingface  # HF_HOME, DINOv3 백본 캐시
+      - meal_media:/app/media  # 식단 사진: fastapi가 저장한 걸 워커가 get으로 읽음 (같은 볼륨·경로)
     restart: always
     mem_limit: 4G
     networks:
@@ -94,7 +114,7 @@ services:
   # 5. Nginx (웹 서버 - 요청 리버스 프록시로 전달)
   nginx:
     container_name: nginx
-    image: nginx:latest
+    image: nginx:1.31.10
     volumes:
       - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf
       - static_volume:/vol/web/static
@@ -108,6 +128,8 @@ services:
 volumes:
   mysql_data:
   static_volume:
+  hf_cache:
+  meal_media:
 
 networks:
   ws:

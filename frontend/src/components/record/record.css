@@ -1,0 +1,265 @@
+/* frontend/src/components/record/record.css — 기록 탭 (Figma M07·M07-c). 색은 index.css 토큰 */
+
+.record-page {
+  padding: 24px 16px 16px; /* 하단 탭(홈, 챌린지, 짝꿍, 마이)과 같은 여백 → 탭을 오가도 제목 위치가 안 튐 */
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--color-text);
+  overflow-anchor: none; /* 뒤로 왔을 때 위 카드가 늦게 뜨면 브라우저가 스크롤을 탭 줄까지 밀어 내리는 것을 막음 */
+}
+
+.record-title { margin: 0 0 4px; font-size: 24px; line-height: 1.4; }
+.trend-loading { box-sizing: border-box; min-height: 256px; } /* 막대 카드와 같은 높이 */
+
+/* 탭 줄 아래 내용. 불러오는 동안 짧아져도 화면이 위로 당겨지지 않게, 탭 줄이 맨 위까지 올라올 만큼은 늘 채움
+   (124px : 탭 줄, 간격, 하단 메뉴와 아래 여백) */
+.record-body { display: flex; flex-direction: column; gap: 16px; min-height: calc(100dvh - 124px); }
+
+/* ───── 항목 탭 (가로 스크롤) ───── */
+/* 옆에 탭이 더 있으면 그쪽 끝을 흐리게 + 오른쪽 › 버튼 (12/10 멘토링 "오른쪽에 더 있는지 모르겠다") */
+.record-tabs-wrap { position: relative; }
+.record-tabs-wrap::before,
+.record-tabs-wrap::after { content: ""; position: absolute; top: 0; bottom: 0; width: 48px; pointer-events: none; opacity: 0; transition: opacity 0.15s; }
+.record-tabs-wrap::before { left: 0; border-radius: 14px 0 0 14px; background: linear-gradient(to right, #e8eaf8 20%, rgba(232, 234, 248, 0)); }
+.record-tabs-wrap::after { right: 0; border-radius: 0 14px 14px 0; background: linear-gradient(to left, #e8eaf8 40%, rgba(232, 234, 248, 0)); }
+.record-tabs-wrap.has-left::before,
+.record-tabs-wrap.has-right::after { opacity: 1; }
+.record-tabs__more { position: absolute; z-index: var(--z-content); top: 50%; right: 6px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--color-surface); color: var(--color-primary); box-shadow: 0 1px 4px rgba(24, 33, 77, 0.18); transform: translateY(-50%); cursor: pointer; }
+.record-tabs__more--left { right: auto; left: 6px; }
+.record-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #e8eaf8;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.record-tabs::-webkit-scrollbar { display: none; }
+
+.record-tab {
+  flex: 0 0 auto;
+  min-width: 64px; /* Figma 탭 폭 64 */
+  padding: 10px 12px;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 16px;
+  color: var(--color-muted);
+  text-decoration: none;
+}
+.record-tab--active {
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-weight: 700;
+}
+.record-tab:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+/* ───── 카드 ───── */
+.record-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  background: var(--color-surface);
+}
+.record-card__head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.record-card__head > .record-muted { flex-shrink: 0; } /* 제목이 길어도 "이번 주"가 두 줄로 안 끊기게 (12/22 QA) */
+.record-card__title { margin: 0; font-size: 18px; font-weight: 700; }
+
+.record-muted { margin: 0; color: var(--color-muted); font-size: 15px; }
+.record-card > .ui-btn { text-decoration: none; } /* Link에 버튼 모양을 입힌 것 → 밑줄 없앰 */
+.record-link { padding: 0; border: 0; background: none; color: var(--color-primary); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* ───── 맨 위 "나에게 맞춘 카드" (S-18 질환별, FocusCard) ───── */
+.focus-card__message { margin: 0; }
+.focus-card__extra { margin: 0; font-weight: 600; }
+.focus-card__lines { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 18px; line-height: 1.5; word-break: keep-all; }
+.focus-card__link { align-self: flex-start; color: var(--color-primary); font-weight: 600; text-decoration: none; }
+.focus-card__notice { margin: 0; font-size: 13px; word-break: keep-all; }
+
+/* ───── 그래프 ───── */
+.record-chart { margin: 0; }
+.record-chart svg { display: block; width: 100%; height: 120px; overflow: visible; }
+.record-chart__plot { display: flex; gap: 8px; }
+.record-chart__canvas { position: relative; flex: 1; min-width: 0; }
+/* 평소 범위를 크게 벗어난 점 (멘토링 8번) : 빨간 점 + 점 위 값 */
+.record-chart__dot-mark.is-unusual { stroke: #b3261e; stroke-width: 9; }
+.record-chart__flag { position: absolute; transform: translate(-50%, -150%); padding: 0 4px; border-radius: 4px; background: var(--color-bg); color: #b3261e; font-size: 12px; font-weight: 700; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
+.record-chart__flag.is-end { transform: translate(calc(-100% - 8px), -50%); } /* 오른쪽 끝 점은 왼쪽 옆에 (위로 올리면 카드 제목 줄에 붙음) */
+.record-chart__note { margin: 8px 0 0; font-size: 13px; color: #b3261e; }
+/* 세로축 숫자: svg 높이 120px 안에서 위·아래 8px(PAD)에 가운데 맞춤 */
+.record-chart__axis { display: flex; flex-direction: column; justify-content: space-between; height: 120px; padding: 0; font-size: 12px; line-height: 16px; color: var(--color-muted); text-align: right; font-variant-numeric: tabular-nums; }
+.record-chart__axis > span { display: block; }
+.record-chart__axis.is-single { justify-content: center; }
+.record-chart__grid { stroke: var(--color-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.record-chart__line { stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.record-chart__series--0 { stroke: var(--color-primary); fill: var(--color-primary); }
+.record-chart__series--1 { stroke: var(--color-accent); fill: var(--color-accent); }
+.record-chart__line { fill: none; }
+.record-chart__dot-mark { stroke-width: 7; stroke-linecap: round; vector-effect: non-scaling-stroke; } /* 지름 7px 점, 폭이 늘어나도 동그랗게 */
+.record-chart__legend { display: flex; gap: 16px; margin-top: 8px; font-size: 14px; color: var(--color-muted); }
+.record-chart__dot { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; vertical-align: middle; }
+.record-chart__dot--0 { background: var(--color-primary); }
+.record-chart__dot--1 { background: var(--color-accent); }
+
+/* ───── 최근 기록 목록 ───── */
+.record-list { margin: 0; padding: 0; list-style: none; }
+.record-list__row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--color-line); font-size: 16px; }
+.record-list__row:first-child { border-top: 0; }
+/* 기록 줄을 누르면 고치기 : 링크는 값 하나이고, ::after로 줄 전체를 누를 수 있게 함 */
+.record-list__hint { font-size: 14px; }
+.record-list__hint + .record-list { margin-top: -8px; }
+.record-list__row:has(.record-list__edit) { position: relative; box-sizing: border-box; min-height: 48px; align-items: center; }
+.record-list__edit { display: inline-flex; align-items: center; gap: 6px; color: var(--color-text); text-decoration: none; white-space: nowrap; }
+.record-list__edit::after { content: ''; position: absolute; inset: 0; border-radius: 10px; }
+.record-list__edit svg { flex: none; color: var(--color-muted); }
+.record-list__edit:focus-visible { outline: none; }
+.record-list__edit:focus-visible::after { outline: 2px solid var(--color-primary); }
+
+/* ───── 입력 화면 (M07-c, 하단 탭 없음) ───── */
+.record-form-screen { max-width: var(--app-width); min-height: 100dvh; margin: 0 auto; background: var(--color-bg); } /* PC에서도 폰 폭으로 가운데 (12/4) */
+.record-form { display: flex; flex-direction: column; gap: 16px; padding: 24px; }
+.record-form__title { margin: 0; font-size: 24px; font-weight: 700; }
+.record-form__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.record-form__error { margin: 0; color: #b3261e; font-size: 15px; }
+.record-form__confirm { margin: 0; padding: 12px 14px; border-radius: 12px; background: #fdecea; color: #8c1d18; font-size: 15px; line-height: 1.5; } /* 평소 범위 밖 값 확인 (멘토링 8번) */
+
+/* 기록 지우기 : 식단 지우기(.meal-delete)처럼 맨 아래에 글자로만 */
+.record-form__delete { align-self: center; min-height: 44px; padding: 0 16px; border: 0; background: none; color: #b3261e; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.record-form__delete:disabled { color: var(--color-muted); cursor: default; }
+.record-form__delete:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+/* 식단 탭(현지 님 MealsPage)은 flex 간격이 없어서 탭 아래만 띄움 */
+.meal-page > .record-tabs-wrap { margin-bottom: 16px; }
+.meal-page > .record-card { margin-bottom: 16px; } /* 식단 탭 위 챌린지 달성률 카드 (기록 탭은 flex gap) */
+
+/* S-07 검진 "더 입력하기" (CheckupPage) */
+.checkup-more summary { cursor: pointer; padding: 8px 0; font-size: 15px; font-weight: 600; color: var(--color-primary); }
+.checkup-more__fields { display: flex; flex-direction: column; gap: 16px; padding-top: 8px; }
+
+/* ───── 위험도 추이 막대 (Figma M07) ───── */
+.trend-bars { display: flex; justify-content: space-around; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.trend-bars__item { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 1; }
+.trend-bars__track { display: flex; align-items: flex-end; width: 44px; height: 88px; border-radius: 8px; background: #eceefa; overflow: hidden; }
+.trend-bars__bar { width: 100%; border-radius: 8px; }
+.trend-bars__bar--LOW { background: #c9cff3; }
+.trend-bars__bar--CAUTION { background: #8a96ea; }
+.trend-bars__bar--HIGH { background: var(--color-primary); }
+.trend-bars__label { font-size: 14px; color: var(--color-muted); }
+.trend-bars__track--empty { background: transparent; border: 1.5px dashed #d3d7ea; }
+.trend-bars__level { font-size: 13px; font-weight: 700; line-height: 1.2; color: #6b75c9; white-space: nowrap; }
+.trend-bars__level--CAUTION { color: #5a68d8; }
+.trend-bars__level--HIGH { color: var(--color-primary); }
+.trend-bars__level--NONE { font-weight: 500; color: var(--color-muted); }
+.trend-age { margin: 0; font-size: 15px; line-height: 1.5; color: var(--color-text); }
+.trend-note { margin: 0; padding: 12px; border-radius: 12px; background: #eef0ff; font-size: 15px; line-height: 1.5; }
+
+/* 이번 주 챌린지 달성률 카드 */
+.challenge-rate__percent { font-size: 22px; font-weight: 700; color: var(--color-primary); }
+.challenge-rate__track { height: 10px; border-radius: 999px; background: #eceefa; overflow: hidden; }
+.challenge-rate__bar { display: block; height: 100%; border-radius: 999px; background: var(--color-primary); }
+
+/* 기록 탭 "이번 주 설문" 카드 (S-11 진입) */
+.weekly-survey__done { font-size: 14px; font-weight: 700; color: var(--color-primary); }
+.trend-note__title { margin: 0; font-weight: 700; color: var(--color-primary); } /* 낮아졌을 때만 나오는 문구라 파랑 (12/4) */
+.trend-note .change-list__row { border-top-color: rgba(0, 0, 0, 0.08); }
+
+/* S-07 결과지 사진으로 채우기 (4-6) : 읽은 결과 안내, 원본과 확인할 칸 */
+.checkup-photo-note { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--color-surface); border: 1px solid var(--color-line); color: var(--color-text); font-size: 15px; line-height: 1.5; word-break: keep-all; }
+.checkup-field--check .ui-field__input { border-color: var(--color-warn-line); background: var(--color-warn-bg); }
+.checkup-field--check .ui-field__note { color: var(--color-warn-text); }
+/* 확인 필요 칸 안의 "결과지와 같아요" 체크 (12/22). 글자는 화면 읽기에만, 누르는 자리는 44px */
+.checkup-same { position: relative; justify-content: center; gap: 0; width: 44px; height: 44px; }
+.checkup-same .ui-check__label { display: none; }
+.checkup-field--check .checkup-same .ui-check__box { border-color: var(--color-warn-text); }
+/* 화면 개선안 M03 (12/15) : 결과지 버튼 묶음, 확인 필요 요약, 직접 입력 구분 */
+.checkup-photo { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 16px; background: #eef1ff; border: 1px solid var(--color-line); }
+.checkup-photo__lead { margin: 0; font-size: 15px; font-weight: 700; color: var(--color-primary); word-break: keep-all; }
+.checkup-photo .ui-btn { gap: 8px; }
+.checkup-photo__hint { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--color-muted); word-break: keep-all; }
+.checkup-photo__hint .ui-icon { flex: none; }
+.checkup-check-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--color-warn-bg); border: 1px solid var(--color-warn-line); color: var(--color-warn-text); font-size: 15px; font-weight: 700; }
+.checkup-check-summary__go { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.checkup-divider { margin: 4px 0 0; font-size: 14px; font-weight: 700; color: var(--color-muted); }
+
+/* 그래프 위 이번 주 요약 세 줄 (M07 개선안 1번). 지난주보다는 늘었다, 줄었다만이라 좋고 나쁨 색을 쓰지 않음 */
+.record-week { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+/* 한 줄에 한 항목 : 왼쪽 이름, 오른쪽 값 (12/15 지연, 세 칸으로 나누면 혈압 평균이 칸에 안 들어감) */
+.record-week__cell { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; align-items: baseline; padding: 10px 12px; border-radius: 10px; background: var(--color-bg); }
+.record-week dt { grid-column: 1; color: var(--color-muted); font-size: 13px; white-space: nowrap; }
+.record-week dd { grid-column: 2; margin: 0; color: var(--color-text); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.record-week dd + dd { margin-top: 2px; }
+.record-chip { align-self: flex-start; text-decoration: none; }
+/* 맨 위 카드 링크로 내려올 때 위의 항목 탭 줄도 보이게 (12/15) */
+#record-card { scroll-margin-top: 72px; }
+
+/* 오늘은 점 크기와 흰 테두리로 구분하고 기존 경고색을 유지함 */
+.record-chart__today-guide {
+  position: absolute;
+  inset-block: 0;
+  border-right: 1px dashed var(--color-primary);
+  opacity: 0.4;
+  pointer-events: none;
+}
+.record-chart__today-guide + svg { position: relative; }
+.record-chart__today .record-chart__dot-mark { stroke-width: 11; }
+.record-chart__today .record-chart__ring { stroke: var(--color-surface); stroke-width: 15; }
+.record-chart__legend:has(.record-chart__today-average) { flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.record-chart__today-average { margin-left: auto; color: var(--color-primary); font-variant-numeric: tabular-nums; }
+.record-chart__today-average strong { margin-left: 3px; }
+.record-list__row.is-today {
+  align-items: center;
+  padding-inline: 10px;
+  margin-inline: -10px;
+  background: var(--color-bg);
+  border-radius: 10px;
+  border-top: 0;
+  font-variant-numeric: tabular-nums;
+}
+.record-list__row.is-today + .record-list__row { border-top: 0; }
+.record-list__row.is-today + .is-today { margin-top: 4px; }
+.record-list__row.is-today time { color: var(--color-text); white-space: nowrap; }
+.record-list__row.is-today strong { color: var(--color-primary); }
+.record-list__today {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+  background: var(--color-primary);
+  color: var(--color-surface);
+}
+
+/* 결과지 : 잠긴 PDF 비밀번호, 공단에서 받는 법 (12/26) */
+.pdf-password { display: flex; flex-direction: column; gap: 10px; }
+.checkup-guide { border-top: 1px solid var(--color-line); font-size: 15px; line-height: 1.5; word-break: keep-all; }
+.checkup-guide summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 8px 0; font-weight: 600; cursor: pointer; list-style: none; }
+.checkup-guide summary::-webkit-details-marker { display: none; }
+.checkup-guide summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: 0 4px 4px 0; border: solid var(--color-muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.checkup-guide[open] summary::after { margin-bottom: -4px; transform: rotate(-135deg); }
+.checkup-guide ol { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 10px; padding-left: 20px; }
+.checkup-guide p { margin: 0; color: var(--color-muted); }
+.checkup-guide a { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-primary); font-weight: 600; }
+
+/* ───── 맨 위 세 칸 : 지금 어때요 → 무엇이 달라졌나요 → 이것 하나 (12/26) ───── */
+.story-step { display: block; margin: 0 0 4px; color: var(--color-primary); font-size: 14px; font-weight: 700; }
+.record-card__title { word-break: keep-all; }
+.story-changes { gap: 8px; }
+.story-changes .change-list { margin: 0; }
+.story-week { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; padding-top: 12px; line-height: 1.5; word-break: keep-all; border-top: 1px solid var(--color-line); font-size: 15px; }
+.story-week__value { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.story-week__value .record-muted { font-size: 14px; }
+.next-step { border: 1.5px solid var(--color-primary); }
+.next-step__detail { margin: 4px 0 0; font-size: 16px; }
+.next-step__bars { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.next-step__bars > div { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; font-size: 14px; color: var(--color-muted); }
+.next-step__bars dd { margin: 0; }
+.next-step__track { display: block; height: 12px; border-radius: 6px; background: #eceefa; overflow: hidden; }
+.next-step__bar { display: block; height: 100%; border-radius: 6px; background: #8a96ea; }
+.next-step__bar.is-after { background: var(--color-primary); }
+.next-step__note { font-size: 14px; word-break: keep-all; }

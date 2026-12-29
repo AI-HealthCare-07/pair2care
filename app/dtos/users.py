@@ -1,41 +1,28 @@
 from datetime import date, datetime
 from typing import Annotated
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
 from app.dtos.base import BaseSerializerModel
-from app.models.users import Gender
-from app.core.validators import optional_after_validator
-from app.core.validators import validate_birthday, validate_phone_number
+from app.models.users import AdminRole, Gender, Region
 
 
 class UserUpdateRequest(BaseModel):
-    name: Annotated[str | None, Field(None, min_length=2, max_length=20)]
-    email: Annotated[
-        EmailStr | None,
-        Field(None, max_length=40),
-    ]
-    phone_number: Annotated[
-        str | None,
-        Field(None, description="Available Format: +8201011112222, 01011112222, 010-1111-2222"),
-        optional_after_validator(validate_phone_number),
-    ]
-    birthday: Annotated[
-        date | None,
-        Field(None, description="Date Format: YYYY-MM-DD"),
-        optional_after_validator(validate_birthday),
-    ]
-    gender: Annotated[
-        Gender | None,
-        Field(None, description="'MALE' or 'FEMALE'"),
-    ]
+    nickname: Annotated[str | None, Field(None, min_length=2, max_length=20)]
+    # 성별·생년월일은 예측 입력이라 직접 수정 불가 → 보내면 서비스에서 422 (api.md 2-5)
+    gender: Annotated[Gender | None, Field(None, description="수정 불가, 보내면 422")]
+    birthday: Annotated[date | None, Field(None, description="수정 불가, 보내면 422")]
+    # null을 보내면 선택 해제(날씨 안 씀). 17개 밖의 값은 422 (api.md 2-5·11-7)
+    region: Annotated[Region | None, Field(None, description="시·도, null이면 선택 해제")]
 
 
 class UserInfoResponse(BaseSerializerModel):
     id: int
-    name: str
+    nickname: str
     email: str
-    phone_number: str
     birthday: date
     gender: Gender
+    region: Region | None
+    has_health_profile: bool = False  # 가입 설문을 했는지 (api.md 2-5), 라우터에서 채움
+    admin_role: AdminRole | None = None  # 백오피스 역할, 일반 회원은 null. 화면은 마이 링크에만 씀 (api.md 2-5, 14장)
     created_at: datetime

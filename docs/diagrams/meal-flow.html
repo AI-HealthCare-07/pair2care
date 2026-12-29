@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pair n Care 식단 사진 기록 흐름</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Noto+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper: #ffffff;
+      --color-ink: #141a40;
+      --color-muted: #575d7c;
+      --font-sans: 'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', system-ui, sans-serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--color-paper); color: var(--color-ink); padding: 3rem 2rem; display: flex; justify-content: center; }
+    .frame { max-width: 1000px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.5rem; }
+    h1 { font-size: clamp(1.5rem, 2.4vw + 0.75rem, 1.75rem); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin-bottom: 0.5rem; word-break: keep-all; }
+    .lead { color: var(--color-muted); font-size: 0.95rem; line-height: 1.6; margin-bottom: 1.5rem; word-break: keep-all; }
+    svg { width: 100%; min-width: 1000px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Flowchart</p>
+    <h1>식단 사진 기록 흐름</h1>
+    <p class="lead">사진은 먼저 서버에서 점검하고, 통과하면 R2에 저장한 뒤 바로 202로 돌려줌. 분류는 AI 워커가 하고, 사용자는 후보 5개 중에서 고르고 인분을 정해 저장함. 직접 검색(10-8)과 다시 분석(10-6)은 서버에 아직 없어서 (예정)으로 표시함 (api.md 10장, 12/16 기준).</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1000 820" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="meal-flow-title meal-flow-desc">
+        <title id="meal-flow-title">식단 사진 기록 흐름</title>
+        <desc id="meal-flow-desc">사진을 올리면 사전 점검, 저장과 작업 등록, AI 워커 분류, 후보 보기를 거쳐 음식과 인분을 골라 저장하고, 분류가 실패하거나 후보에 없으면 직접 검색해 고르는 식단 기록 흐름. 직접 검색과 다시 분석은 예정.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#575d7c"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5b5be8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#ffffff"/>
+
+        <g font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif">
+
+        <line x1="440" y1="88" x2="440" y2="116" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="540" y1="168" x2="676" y2="168" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="440" y1="216" x2="440" y2="244" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="440" y1="304" x2="440" y2="324" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="540" y1="376" x2="676" y2="376" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="440" y1="424" x2="440" y2="452" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="440" y1="512" x2="440" y2="532" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="540" y1="584" x2="676" y2="584" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="440" y1="632" x2="440" y2="660" stroke="#5b5be8" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+        <path d="M770 608 V684 Q770 692 762 692 H544" fill="none" stroke="#575d7c" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <rect x="586" y="142" width="44" height="16" rx="2" fill="#ffffff"/>
+        <text x="608" y="154" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">아니오</text>
+        <rect x="448" y="222" width="20" height="16" rx="2" fill="#ffffff"/>
+        <text x="452" y="234" fill="#575d7c" font-size="12" font-weight="500">예</text>
+        <rect x="586" y="350" width="44" height="16" rx="2" fill="#ffffff"/>
+        <text x="608" y="362" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">아니오</text>
+        <text x="608" y="396" fill="#575d7c" font-size="12" text-anchor="middle">다시 분석 (예정)</text>
+        <rect x="448" y="430" width="20" height="16" rx="2" fill="#ffffff"/>
+        <text x="452" y="442" fill="#575d7c" font-size="12" font-weight="500">예</text>
+        <rect x="586" y="558" width="44" height="16" rx="2" fill="#ffffff"/>
+        <text x="608" y="570" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">아니오</text>
+        <rect x="448" y="638" width="20" height="16" rx="2" fill="#ffffff"/>
+        <text x="452" y="650" fill="#5b5be8" font-size="12" font-weight="600">예</text>
+        <rect x="604" y="668" width="60" height="16" rx="2" fill="#ffffff"/>
+        <text x="634" y="680" fill="#575d7c" font-size="12" font-weight="500" text-anchor="middle">고른 음식</text>
+
+        <text x="324" y="164" fill="#575d7c" font-size="12" text-anchor="end">서버가 먼저 점검</text>
+        <text x="324" y="182" fill="#575d7c" font-size="12" text-anchor="end">형식, 크기, 흐림, 밝기, 얼굴</text>
+        <text x="324" y="372" fill="#575d7c" font-size="12" text-anchor="end">AI 워커, DINOv3</text>
+        <text x="324" y="390" fill="#575d7c" font-size="12" text-anchor="end">일시 오류는 자동으로 3번까지 시도</text>
+
+        <rect x="360" y="40" width="160" height="48" rx="20" fill="#f4f5fc" stroke="rgba(20,26,64,0.30)" stroke-width="1"/>
+        <text x="440" y="69" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">사진 올림</text>
+
+        <polygon points="440,120 540,168 440,216 340,168" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="440" y="173" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">사진 괜찮음?</text>
+
+        <rect x="680" y="140" width="180" height="56" rx="20" fill="#f4f5fc" stroke="#b3261e" stroke-width="1.4"/>
+        <text x="770" y="164" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">다시 찍기 안내</text>
+        <text x="770" y="183" fill="#575d7c" font-size="12" text-anchor="middle">저장 안 함, 이유 문장</text>
+
+        <rect x="352" y="248" width="176" height="56" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="440" y="272" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">R2 저장, 작업 넣기</text>
+        <text x="440" y="291" fill="#575d7c" font-size="12" text-anchor="middle">바로 202, 분석 중</text>
+
+        <polygon points="440,328 540,376 440,424 340,376" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="440" y="381" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">분류 성공?</text>
+
+        <rect x="352" y="456" width="176" height="56" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="440" y="480" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">후보 5개 보기</text>
+        <text x="440" y="499" fill="#575d7c" font-size="12" text-anchor="middle">SSE 신호, 놓치면 10초</text>
+
+        <polygon points="440,536 540,584 440,632 340,584" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="440" y="589" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">후보에 있음?</text>
+
+        <rect x="680" y="352" width="180" height="256" rx="6" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="770" y="470" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">직접 고르기</text>
+        <text x="770" y="489" fill="#575d7c" font-size="12" text-anchor="middle">음식 검색 (예정, 18가지)</text>
+        <text x="770" y="507" fill="#575d7c" font-size="12" text-anchor="middle">분석 실패여도 가능</text>
+
+        <rect x="340" y="664" width="200" height="56" rx="20" fill="#eef0ff" stroke="#5b5be8" stroke-width="1.4"/>
+        <text x="440" y="688" fill="#141a40" font-size="13" font-weight="600" text-anchor="middle">인분 고르고 저장</text>
+        <text x="440" y="707" fill="#3f3fc4" font-size="12" font-weight="500" text-anchor="middle">영양 계산, 피드백</text>
+
+        <line x1="40" y1="760" x2="960" y2="760" stroke="rgba(20,26,64,0.12)" stroke-width="0.8"/>
+        <text x="40" y="784" fill="#575d7c" font-size="12" font-weight="500">범례</text>
+        <rect x="88" y="774" width="28" height="14" rx="7" fill="#f4f5fc" stroke="rgba(20,26,64,0.30)" stroke-width="1"/>
+        <text x="124" y="786" fill="#575d7c" font-size="12">시작, 끝</text>
+        <rect x="200" y="774" width="28" height="14" rx="2" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="236" y="786" fill="#575d7c" font-size="12">처리, 화면</text>
+        <polygon points="324,774 336,781 324,788 312,781" fill="#ffffff" stroke="#141a40" stroke-width="1"/>
+        <text x="344" y="786" fill="#575d7c" font-size="12">판단</text>
+        <rect x="392" y="774" width="28" height="14" rx="7" fill="#eef0ff" stroke="#5b5be8" stroke-width="1.4"/>
+        <text x="428" y="786" fill="#575d7c" font-size="12">음식과 영양이 저장되는 곳</text>
+        <rect x="612" y="774" width="28" height="14" rx="7" fill="#f4f5fc" stroke="#b3261e" stroke-width="1.4"/>
+        <text x="648" y="786" fill="#575d7c" font-size="12">멈춤 (저장 안 함)</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

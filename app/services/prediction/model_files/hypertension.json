@@ -1,0 +1,68 @@
+{
+  "model_version": "hypertension_risk:v4",
+  "mlflow_run_id": "ffb6ea3f9b664fa9ae51239a2c349d19",
+  "disease": "HYPERTENSION",
+  "features": [
+    "sex",
+    "age",
+    "bmi",
+    "father_diabetes_history",
+    "mother_diabetes_history",
+    "sibling_diabetes_history",
+    "father_hypertension_history",
+    "mother_hypertension_history",
+    "sibling_hypertension_history",
+    "alcohol_frequency",
+    "alcohol_amount",
+    "smoking_current"
+  ],
+  "intercept": -5.578078601279582,
+  "coefficients": {
+    "sex": -0.6384075774889911,
+    "age": 0.041458451991634206,
+    "bmi": 0.12201446003790489,
+    "father_diabetes_history": 0.0,
+    "mother_diabetes_history": 0.0,
+    "sibling_diabetes_history": 0.0,
+    "father_hypertension_history": 0.21621975327840406,
+    "mother_hypertension_history": 0.3279131097095843,
+    "sibling_hypertension_history": 0.2886980516368577,
+    "alcohol_frequency": 0.11767731537543831,
+    "alcohol_amount": 0.0992950098080482,
+    "smoking_current": 0.07463722502262335
+  },
+  "means": {
+    "sex": 1.6005823829167678,
+    "age": 49.784396991021595,
+    "bmi": 23.75715845668527,
+    "father_diabetes_history": 0.15276761708323225,
+    "mother_diabetes_history": 0.15884536520262074,
+    "sibling_diabetes_history": 0.08461771414705169,
+    "father_hypertension_history": 0.24148434845911187,
+    "mother_hypertension_history": 0.27614426110167434,
+    "sibling_hypertension_history": 0.09955782577044407,
+    "alcohol_frequency": 3.027784518320796,
+    "alcohol_amount": 1.8482164523173987,
+    "smoking_current": 0.18587721426838147
+  },
+  "means_by_sex": {
+    "MALE": {
+      "bmi": 24.69529161603889,
+      "father_hypertension_history": 0.2283428007290394,
+      "mother_hypertension_history": 0.22099198055893107,
+      "sibling_hypertension_history": 0.06556148238153112,
+      "alcohol_frequency": 3.549210206561361,
+      "alcohol_amount": 2.6339611178614826,
+      "smoking_current": 0.3827460510328068
+    },
+    "FEMALE": {
+      "bmi": 23.13325252525255,
+      "father_hypertension_history": 0.250224141414141,
+      "mother_hypertension_history": 0.31282331313131384,
+      "sibling_hypertension_history": 0.12216711111111107,
+      "alcohol_frequency": 2.681010101010101,
+      "alcohol_amount": 1.3256565656565658,
+      "smoking_current": 0.05494949494949495
+    }
+  }
+}

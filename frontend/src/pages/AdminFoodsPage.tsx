@@ -1,0 +1,65 @@
+// frontend/src/pages/AdminFoodsPage.tsx
+// 백오피스 새 음식 후보 (api.md 14-3, 14-4, 12/17 결정 "영양 정보는 음식마다 한 번, 식약처 코드로")
+// 사진 라벨 중 분류 음식 밖 이름마다 식약처 식품코드와 1인분 영양값을 넣음. 총괄, 운영 관리자만 (서버가 403이면 대시보드로)
+import { useCallback, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import type { FoodCandidateItem } from '../api/admin'
+import { adminApi } from '../api/adminApi'
+import TopBar from '../components/common/TopBar'
+import AdminTabs from '../components/admin/AdminTabs'
+import FoodCandidateCard from '../components/admin/FoodCandidateCard'
+import { useAdminError } from '../components/admin/useAdminError'
+import '../components/meal/meal.css'
+import '../components/admin/admin.css'
+
+export default function AdminFoodsPage() {
+  const navigate = useNavigate()
+  const toMessage = useAdminError()
+  const [items, setItems] = useState<FoodCandidateItem[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let ignore = false
+    adminApi.listFoodCandidates().then(
+      (list) => {
+        if (!ignore) setItems(list)
+      },
+      (err: unknown) => {
+        if (ignore) return
+        setError(toMessage(err, '후보를 불러오지 못했어요.'))
+      },
+    )
+    return () => {
+      ignore = true
+    }
+  }, [toMessage])
+
+  const handleSaved = useCallback((name: string, nutrition: FoodCandidateItem['nutrition']) => {
+    setItems((prev) => prev?.map((item) => (item.name === name ? { ...item, nutrition } : item)) ?? prev)
+  }, [])
+
+  return (
+    <div className="meal-screen admin-screen">
+      <TopBar title="백오피스" onBack={() => navigate('/home')} />
+      <main className="meal-page admin-page">
+        <AdminTabs />
+        <p className="admin-page__intro">
+          사진 라벨 중 모델이 모르는 음식이에요. 식약처 식품코드와 1인분 영양값을 음식마다 한 번 넣어 두면, 모델을
+          다시 학습할 때 새 음식으로 넣는 근거가 돼요. 아직 서비스 화면에는 쓰지 않아요.
+        </p>
+        {error && (
+          <p className="meal-status meal-status--error" role="alert">
+            {error}
+          </p>
+        )}
+        {items === null && !error && <p className="meal-status">불러오고 있어요.</p>}
+        {items?.length === 0 && <p className="meal-status">아직 모델이 모르는 음식 라벨이 없어요.</p>}
+        <div className="admin-grid">
+          {items?.map((item) => (
+            <FoodCandidateCard key={item.name} item={item} onSaved={handleSaved} />
+          ))}
+        </div>
+      </main>
+    </div>
+  )
+}

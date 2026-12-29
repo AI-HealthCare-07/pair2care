@@ -12,6 +12,7 @@ wheels/
 .coverage
 *.coverage
 .coverage.*
+.DS_Store
 
 # 학습 데이터·모델 가중치
 data/
@@ -23,3 +24,12 @@ data/
 *.onnx
 *.joblib
 mlruns/
+
+# 국민건강영양조사 원본 (레포·클라우드·AI 공유 금지)
+*.sav
+*.sas7bdat
+*.xpt
+*.zip
+
+# 개인 작업 계획 (AGENTS.md 6장, 커밋 안 함)
+/plan.md

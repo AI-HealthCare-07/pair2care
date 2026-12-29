@@ -24,6 +24,15 @@ echo ""
 echo "${COLOR_BLUE}EC2 인스턴스의 IP를 입력하세요.${COLOR_NC}"
 read -p "EC2-IP: " ec2_ip
 echo ""
+# Let's Encrypt는 kro.kr처럼 여럿이 나눠 쓰는 도메인에서 주 50장 한도에 걸림 (12/16) → ZeroSSL로 받을 수 있게
+echo "${COLOR_BLUE}ZeroSSL로 받으려면 EAB KID를 입력하세요. Let's Encrypt면 비워 두세요.${COLOR_NC}"
+read -p "ZeroSSL EAB KID: " eab_kid
+eab_hmac=""
+if [[ -n "$eab_kid" ]]; then
+  read -s -p "ZeroSSL EAB HMAC 키(화면에 안 보임): " eab_hmac
+  echo ""
+fi
+echo ""
 
 # ---------- default.conf 파일의 server_name 자동 수정 ----------
 sed -i '' "s/server_name .*/server_name ${domain};/g" infra/nginx/prod_http.conf
@@ -37,9 +46,16 @@ chmod 400 ~/.ssh/${ssh_key_file}
 ssh -i ~/.ssh/${ssh_key_file} ubuntu@${ec2_ip} \
   "CERT_EMAIL=${email} \
    CERT_DOMAIN=${domain} \
+   CERT_EAB_KID=${eab_kid} \
+   CERT_EAB_HMAC=${eab_hmac} \
    bash -s" << 'EOF'
   set -e
   cd project
+  # EAB가 있으면 ZeroSSL. 계정은 certbot-conf에 남아서 갱신(auto-certbot)은 EAB 없이 같은 곳에서 함
+  server_args=()
+  if [ -n "${CERT_EAB_KID}" ]; then
+    server_args=(--server https://acme.zerossl.com/v2/DV90 --eab-kid "${CERT_EAB_KID}" --eab-hmac-key "${CERT_EAB_HMAC}")
+  fi
 
   docker compose up -d nginx
 
@@ -48,6 +64,7 @@ ssh -i ~/.ssh/${ssh_key_file} ubuntu@${ec2_ip} \
     -v certbot-conf:/etc/letsencrypt \
     -v certbot-www:/var/www/certbot \
     certbot/certbot certonly \
+    "${server_args[@]}" \
     --webroot \
     --webroot-path=/var/www/certbot \
     -d ${CERT_DOMAIN} \
@@ -76,12 +93,17 @@ if [[ "$apply_https" == "y" || "$apply_https" == "yes" ]]; then
       set -e
       cd project
 
-      sudo wget https://raw.githubusercontent.com/certbot/certbot/master/certbot-nginx/certbot_nginx/_internal/tls_configs/options-ssl-nginx.conf \
-        -O /var/lib/docker/volumes/certbot-conf/_data/options-ssl-nginx.conf
-      sudo wget https://raw.githubusercontent.com/certbot/certbot/master/certbot/certbot/ssl-dhparams.pem \
-        -O /var/lib/docker/volumes/certbot-conf/_data/ssl-dhparams.pem
+      # certbot 저장소 구조가 바뀌어 옛 주소는 404 (wget -O가 빈 파일을 남겨 nginx가 못 뜸, 12/16)
+      # → 버전 고정 주소(v5.0.0, #463 현지 리뷰), curl -f로 실패하면 멈춤
+      certbot_tag=https://raw.githubusercontent.com/certbot/certbot/v5.0.0
+      sudo curl -fsSL ${certbot_tag}/certbot-nginx/src/certbot_nginx/_internal/tls_configs/options-ssl-nginx.conf \
+        -o /var/lib/docker/volumes/certbot-conf/_data/options-ssl-nginx.conf
+      sudo curl -fsSL ${certbot_tag}/certbot/src/certbot/ssl-dhparams.pem \
+        -o /var/lib/docker/volumes/certbot-conf/_data/ssl-dhparams.pem
 
-      docker restart nginx
+      # 설정 검사가 통과할 때만 적용 (실패하면 지금 설정 그대로 떠 있음)
+      docker exec nginx nginx -t
+      docker exec nginx nginx -s reload
       docker compose up -d certbot
 EOF
   echo "${COLOR_GREEN} https를 적용한 서버 배포 완료!${COLOR_NC}"

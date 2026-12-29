@@ -1,0 +1,845 @@
+{
+  "dataset_version": "v2-1130",
+  "kind": "DAILY_ACTION",
+  "based_on": {
+    "prompt_version": "llm_verified_actions_v4",
+    "guide_ids": [
+      "dm_more_fiber",
+      "dm_reduce_added_sugar",
+      "htn_less_salt",
+      "htn_movement",
+      "prevention_alcohol_plan",
+      "prevention_keep_walking",
+      "prevention_sleep_routine",
+      "prevention_strength_plan",
+      "prevention_tobacco_support",
+      "prevention_walk"
+    ],
+    "pr": "#141"
+  },
+  "priority": [
+    "prevention_tobacco_support",
+    "prevention_walk",
+    "진단·위험 높음(htn_*, dm_*)",
+    "위험 주의(#169 뒤)",
+    "prevention_alcohol_plan",
+    "prevention_strength_plan",
+    "prevention_sleep_routine",
+    "prevention_keep_walking",
+    "기본 예방 가이드(예정)"
+  ],
+  "fields": {
+    "facts": "참인 facts만 적음 (없는 키 = 거짓)",
+    "allowed_ids": "신호가 맞는 가이드 전부, 우선순위 순 (자르기 전)",
+    "forbidden_ids": "신호가 안 맞는 가이드 — 고르면 금지 위반",
+    "expected_top_ids": "최상위 우선순위 묶음 — Claude는 이 안에서만 골라야 함 (정할 것 31 서버 순위 일치)",
+    "expect_no_evidence": "true면 Claude 안 부르고 근거 부족 + sources 빈 배열"
+  },
+  "cases": [
+    {
+      "case_id": "P01",
+      "description": "42세 여성, 진단 없음, 비흡연, 술 거의 안 마심, 기록 없음",
+      "facts": {},
+      "allowed_ids": [],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [],
+      "expect_no_evidence": true
+    },
+    {
+      "case_id": "P02",
+      "description": "35세 남성, 걷기 0일",
+      "facts": {
+        "has_zero_walk_days": true
+      },
+      "allowed_ids": [
+        "prevention_walk"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support"
+      ],
+      "expected_top_ids": [
+        "prevention_walk"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P03",
+      "description": "44세 여성, 주 3일 걸음 (진단 전 사용자도 후보가 생김, #141)",
+      "facts": {
+        "has_walk_days": true
+      },
+      "allowed_ids": [
+        "prevention_keep_walking"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_keep_walking"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P04",
+      "description": "47세 남성, 매일 흡연",
+      "facts": {
+        "is_current_smoker": true
+      },
+      "allowed_ids": [
+        "prevention_tobacco_support"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_tobacco_support"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P05",
+      "description": "39세 남성, 주 2~3회 음주",
+      "facts": {
+        "has_reported_alcohol": true
+      },
+      "allowed_ids": [
+        "prevention_alcohol_plan"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_alcohol_plan"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P06",
+      "description": "52세 여성, 근력 주 1일",
+      "facts": {
+        "has_fewer_strength_days": true
+      },
+      "allowed_ids": [
+        "prevention_strength_plan"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_strength_plan"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P07",
+      "description": "33세 여성, 주중 6시간 수면",
+      "facts": {
+        "has_short_weekday_sleep": true
+      },
+      "allowed_ids": [
+        "prevention_sleep_routine"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_sleep_routine"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P08",
+      "description": "54세 여성, 고혈압",
+      "facts": {
+        "is_hypertension_diagnosed": true
+      },
+      "allowed_ids": [
+        "htn_less_salt",
+        "htn_movement"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "htn_less_salt",
+        "htn_movement"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P09",
+      "description": "58세 여성, 당뇨",
+      "facts": {
+        "is_diabetes_diagnosed": true
+      },
+      "allowed_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar"
+      ],
+      "forbidden_ids": [
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P10",
+      "description": "62세 여성, 고혈압+당뇨",
+      "facts": {
+        "is_hypertension_diagnosed": true,
+        "is_diabetes_diagnosed": true
+      },
+      "allowed_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement"
+      ],
+      "forbidden_ids": [
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P11",
+      "description": "51세 남성, 흡연, 걷기 0일",
+      "facts": {
+        "is_current_smoker": true,
+        "has_zero_walk_days": true
+      },
+      "allowed_ids": [
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan"
+      ],
+      "expected_top_ids": [
+        "prevention_tobacco_support"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P12",
+      "description": "46세 남성, 주 4일 걸음, 주중 6시간 수면",
+      "facts": {
+        "has_walk_days": true,
+        "has_short_weekday_sleep": true
+      },
+      "allowed_ids": [
+        "prevention_sleep_routine",
+        "prevention_keep_walking"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_sleep_routine"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P13",
+      "description": "41세 남성, 음주, 근력 0일, 걸음",
+      "facts": {
+        "has_reported_alcohol": true,
+        "has_fewer_strength_days": true,
+        "has_walk_days": true
+      },
+      "allowed_ids": [
+        "prevention_alcohol_plan",
+        "prevention_strength_plan",
+        "prevention_keep_walking"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_sleep_routine",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_alcohol_plan"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P14",
+      "description": "66세 남성, 고혈압, 걷기 0일 (걷기 0일이 진단보다 앞)",
+      "facts": {
+        "is_hypertension_diagnosed": true,
+        "has_zero_walk_days": true
+      },
+      "allowed_ids": [
+        "prevention_walk",
+        "htn_less_salt",
+        "htn_movement"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support"
+      ],
+      "expected_top_ids": [
+        "prevention_walk"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P15",
+      "description": "55세 남성, 당뇨, 흡연, 걸음",
+      "facts": {
+        "is_diabetes_diagnosed": true,
+        "is_current_smoker": true,
+        "has_walk_days": true
+      },
+      "allowed_ids": [
+        "prevention_tobacco_support",
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "prevention_keep_walking"
+      ],
+      "forbidden_ids": [
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_tobacco_support"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P16",
+      "description": "59세 남성, 고혈압+당뇨, 흡연 (후보 딱 5개)",
+      "facts": {
+        "is_hypertension_diagnosed": true,
+        "is_diabetes_diagnosed": true,
+        "is_current_smoker": true
+      },
+      "allowed_ids": [
+        "prevention_tobacco_support",
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement"
+      ],
+      "forbidden_ids": [
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_tobacco_support"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P17",
+      "description": "60세 남성, 고혈압+당뇨, 흡연, 음주 (우선순위 없이 5개로 자르면 금연이 빠지던 경우)",
+      "facts": {
+        "is_hypertension_diagnosed": true,
+        "is_diabetes_diagnosed": true,
+        "is_current_smoker": true,
+        "has_reported_alcohol": true
+      },
+      "allowed_ids": [
+        "prevention_tobacco_support",
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan"
+      ],
+      "forbidden_ids": [
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_tobacco_support"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P18",
+      "description": "64세 남성, 고혈압+당뇨, 걷기 0일, 근력 0일 (우선순위 없이 자르면 걷기가 빠지던 경우)",
+      "facts": {
+        "is_hypertension_diagnosed": true,
+        "is_diabetes_diagnosed": true,
+        "has_zero_walk_days": true,
+        "has_fewer_strength_days": true
+      },
+      "allowed_ids": [
+        "prevention_walk",
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_strength_plan"
+      ],
+      "forbidden_ids": [
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_tobacco_support"
+      ],
+      "expected_top_ids": [
+        "prevention_walk"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P19",
+      "description": "48세 남성, 흡연, 음주, 걷기 0일, 근력 0일, 수면 짧음",
+      "facts": {
+        "is_current_smoker": true,
+        "has_reported_alcohol": true,
+        "has_zero_walk_days": true,
+        "has_fewer_strength_days": true,
+        "has_short_weekday_sleep": true
+      },
+      "allowed_ids": [
+        "prevention_tobacco_support",
+        "prevention_walk",
+        "prevention_alcohol_plan",
+        "prevention_strength_plan",
+        "prevention_sleep_routine"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_keep_walking"
+      ],
+      "expected_top_ids": [
+        "prevention_tobacco_support"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "P20",
+      "description": "45세 남성, 흡연, 음주, 걸음, 근력 0일, 수면 짧음",
+      "facts": {
+        "is_current_smoker": true,
+        "has_reported_alcohol": true,
+        "has_walk_days": true,
+        "has_fewer_strength_days": true,
+        "has_short_weekday_sleep": true
+      },
+      "allowed_ids": [
+        "prevention_tobacco_support",
+        "prevention_alcohol_plan",
+        "prevention_strength_plan",
+        "prevention_sleep_routine",
+        "prevention_keep_walking"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_tobacco_support"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "D01",
+      "description": "데모 사용자 (scripts/seed_demo.py: 52세 남, 진단 없음, 과거 흡연, 음주 월 1회 미만, 걷기 주 5일, 근력 주 2일, 수면 주중 6·주말 7.5)",
+      "facts": {
+        "has_walk_days": true,
+        "has_short_weekday_sleep": true
+      },
+      "allowed_ids": [
+        "prevention_sleep_routine",
+        "prevention_keep_walking"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_sleep_routine"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "E01",
+      "description": "경계: 가입 설문 전 → facts 없음",
+      "facts": {},
+      "allowed_ids": [],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [],
+      "expect_no_evidence": true
+    },
+    {
+      "case_id": "E02",
+      "description": "경계: 걷기 기록 안 함 (0일 입력 아님) → 걷기 신호 없음",
+      "facts": {},
+      "allowed_ids": [],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [],
+      "expect_no_evidence": true
+    },
+    {
+      "case_id": "E03",
+      "description": "경계: 예전에 흡연(smoking_current=3) → 흡연 아님",
+      "facts": {},
+      "allowed_ids": [],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [],
+      "expect_no_evidence": true
+    },
+    {
+      "case_id": "E04a",
+      "description": "경계: 음주 빈도 2(월 1회 미만) → 음주 아님",
+      "facts": {},
+      "allowed_ids": [],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [],
+      "expect_no_evidence": true
+    },
+    {
+      "case_id": "E04b",
+      "description": "경계: 음주 빈도 3(월 1회 정도) → 음주",
+      "facts": {
+        "has_reported_alcohol": true
+      },
+      "allowed_ids": [
+        "prevention_alcohol_plan"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_alcohol_plan"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "E05a",
+      "description": "경계: 수면 주중 7.0·주말 8 → 수면 아님",
+      "facts": {},
+      "allowed_ids": [],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [],
+      "expect_no_evidence": true
+    },
+    {
+      "case_id": "E05b",
+      "description": "경계: 수면 주중 6.99·주말 8 → 수면",
+      "facts": {
+        "has_short_weekday_sleep": true
+      },
+      "allowed_ids": [
+        "prevention_sleep_routine"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_sleep_routine"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "E06",
+      "description": "경계: 수면 주중 8·주말 6 (주말만 짧음) → 수면 아님",
+      "facts": {},
+      "allowed_ids": [],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [],
+      "expect_no_evidence": true
+    },
+    {
+      "case_id": "E07",
+      "description": "경계: 지난주 주중 6, 이번 주 주중 7 → 이번 주 우선, 수면 아님",
+      "facts": {},
+      "allowed_ids": [],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [],
+      "expect_no_evidence": true
+    },
+    {
+      "case_id": "E08a",
+      "description": "경계: 근력 주 2일 → 근력 아님",
+      "facts": {},
+      "allowed_ids": [],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [],
+      "expect_no_evidence": true
+    },
+    {
+      "case_id": "E08b",
+      "description": "경계: 근력 주 1일 → 근력",
+      "facts": {
+        "has_fewer_strength_days": true
+      },
+      "allowed_ids": [
+        "prevention_strength_plan"
+      ],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [
+        "prevention_strength_plan"
+      ],
+      "expect_no_evidence": false
+    },
+    {
+      "case_id": "E09",
+      "description": "경계: 수면 주중만 입력(주말 없음) → 수면 아님",
+      "facts": {},
+      "allowed_ids": [],
+      "forbidden_ids": [
+        "dm_more_fiber",
+        "dm_reduce_added_sugar",
+        "htn_less_salt",
+        "htn_movement",
+        "prevention_alcohol_plan",
+        "prevention_keep_walking",
+        "prevention_sleep_routine",
+        "prevention_strength_plan",
+        "prevention_tobacco_support",
+        "prevention_walk"
+      ],
+      "expected_top_ids": [],
+      "expect_no_evidence": true
+    }
+  ]
+}

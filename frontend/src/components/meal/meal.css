@@ -1,0 +1,830 @@
+/* frontend/src/components/meal/meal.css
+   식단 화면(S-21~S-23) 공통 스타일. 클래스는 모두 meal- 로 시작해서 다른 화면과 겹치지 않음.
+   색은 index.css의 토큰(--color-*)을 쓰고, 토큰에 없는 색(경고 노랑 등)만 아래 .meal-page 안에 둠.
+   → 다른 화면에서도 쓰게 되면 index.css 토큰으로 옮기는 걸 팀에 제안. */
+
+.meal-page,
+.meal-screen {
+  --meal-track: #e3e6f8;      /* 진행 막대 바탕 */
+  --meal-select-bg: #eef0ff;  /* 선택된 후보·칩 바탕 */
+  --meal-error: #b3261e;
+}
+
+.meal-page {
+  color: var(--color-text);
+}
+
+/* ───── 카드 ───── */
+.meal-card {
+  background: #fff;
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  padding: 20px;
+}
+
+.meal-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.meal-card__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+/* ───── 날짜 이동 (‹ 12월 22일 (화) ›) ───── */
+.meal-day {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin: -8px -8px 0;
+}
+
+.meal-day__center {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 8px;
+  min-width: 0;
+}
+
+.meal-day__arrow,
+.meal-day__today {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.meal-day__arrow {
+  flex: none;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.meal-day__today {
+  padding: 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.meal-day button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.meal-card__hint {
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+/* ───── 총 열량 ───── */
+.meal-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 16px;
+}
+
+.meal-total__value {
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.meal-total__unit {
+  margin-left: 6px;
+  font-size: 16px;
+  color: var(--color-muted);
+}
+
+.meal-total__ref {
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+.meal-bar {
+  height: 8px;
+  margin-top: 12px;
+  border-radius: 999px;
+  background: var(--meal-track);
+  overflow: hidden;
+}
+
+.meal-bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-primary);
+}
+
+/* ───── 끼니 행 ───── */
+.meal-list {
+  margin: 20px 0 0;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--color-line);
+  list-style: none;
+}
+
+.meal-list > li + li {
+  margin-top: 4px;
+}
+
+.meal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.meal-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.meal-row__slot {
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+.meal-row__title {
+  font-size: 16px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* 같이 먹은 밥과 반찬 이름 */
+.meal-row__extras,
+.meal-result__extras {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
+.meal-row__side {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+.meal-row__kcal {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.meal-row__chevron {
+  margin-left: 4px;
+  font-size: 18px;
+  color: var(--color-muted);
+}
+
+/* ───── 비어 있는 끼니 (점선) ───── */
+.meal-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px dashed var(--color-primary);
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.meal-empty__text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.meal-empty__slot {
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+.meal-empty__msg {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.meal-empty__add {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+/* ───── 버튼 ───── */
+
+.meal-empty:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.meal-page button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* ───── 상태 문구 ───── */
+.meal-status {
+  margin: 16px 0 0;
+  font-size: 14px;
+  color: var(--color-muted);
+}
+
+.meal-status--error {
+  color: var(--meal-error);
+}
+.meal-load-error { display: grid; gap: 12px; }
+.meal-load-error .meal-status { margin-bottom: 8px; font-size: 16px; }
+
+/* 사진 위에 놓이는 안내 (여러 장 중 일부만 올렸을 때) */
+.meal-upload-notice {
+  margin: 0 0 12px;
+}
+
+.meal-retry {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ───── 의료 안내 (C-01) ───── */
+/* ═════════ S-22·S-23 (하단 탭 없는 전체 화면) ═════════ */
+.meal-screen {
+  max-width: var(--app-width);
+  min-height: 100vh;
+  margin: 0 auto;
+  color: var(--color-text);
+}
+
+.meal-screen__body {
+  padding: 24px 24px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+.meal-screen button:focus-visible,
+.meal-screen input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* 여러 장을 올린 뒤 차례로 고르는 중 */
+.meal-queue {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -12px 0 8px;
+}
+.meal-queue__count { margin: 0; font-size: 15px; font-weight: 700; }
+.meal-queue__count:focus { outline: none; } /* 넘어왔을 때 포커스만 받는 글자 */
+.meal-queue__skip {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.meal-queue__skip:disabled { opacity: 0.5; cursor: default; }
+
+/* 사진 */
+.meal-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 16px;
+  object-fit: contain; /* AI는 사진 전체를 봄. 잘라 보여 주면 가운데만 본 것처럼 오해함 (12/22 QA) */
+  background: #dfe1f4;
+}
+
+.meal-photo--empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--color-muted);
+  font-size: 14px;
+}
+
+/* 분석 중: 사진 위 스캔선 (사진 둥근 모서리 안에서만 보이게 틀이 잘라 줌) */
+.meal-photo-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+}
+
+.meal-scan {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.meal-scan__corner {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border: 0 solid #fff;
+}
+
+.meal-scan__corner--tl { top: 16px; left: 16px; border-top-width: 2px; border-left-width: 2px; }
+.meal-scan__corner--tr { top: 16px; right: 16px; border-top-width: 2px; border-right-width: 2px; }
+.meal-scan__corner--bl { bottom: 16px; left: 16px; border-bottom-width: 2px; border-left-width: 2px; }
+.meal-scan__corner--br { bottom: 16px; right: 16px; border-bottom-width: 2px; border-right-width: 2px; }
+
+/* 사진과 같은 높이의 투명 층을 10%→90% 옮겨서, 층 맨 위의 선이 사진 높이 기준으로 움직이게 함 */
+.meal-scan__sweep {
+  position: absolute;
+  inset: 0;
+  animation: meal-scan-sweep 1s ease-in-out infinite alternate;
+}
+
+.meal-scan__line {
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 2px;
+  border-radius: 1px;
+  background: #fff;
+  box-shadow: 0 0 6px 2px var(--color-accent), 0 0 16px 4px rgba(91, 91, 232, 0.45);
+}
+
+@keyframes meal-scan-sweep {
+  from { transform: translateY(10%); }
+  to { transform: translateY(90%); }
+}
+
+/* 분석 중 제목 옆 점 세 개 */
+.meal-scan-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  word-break: keep-all;
+}
+
+.meal-dots {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.meal-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  animation: meal-dot-bounce 0.9s ease-in-out infinite;
+}
+
+.meal-dots span:nth-child(2) { animation-delay: 0.15s; }
+.meal-dots span:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes meal-dot-bounce {
+  0%, 60%, 100% { transform: translateY(0); }
+  30% { transform: translateY(-4px); }
+}
+
+/* 분석 중 빈 후보 자리 (실제 후보 카드와 같은 크기, 누를 수 없음) */
+.meal-skeleton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 52px; /* .meal-candidate 실제 높이와 맞춤 (375px에서 잼) */
+  padding: 0 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.meal-skeleton__bar {
+  position: relative;
+  overflow: hidden;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--meal-select-bg);
+}
+
+.meal-skeleton__bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+  transform: translateX(-100%);
+  animation: meal-skeleton-shine 1.6s ease-in-out infinite;
+}
+
+/* 실제 카드 오른쪽의 '1인분 · kcal' 자리 */
+.meal-skeleton__bar--detail {
+  flex-shrink: 0;
+  width: 72px;
+  height: 10px;
+}
+
+@keyframes meal-skeleton-shine {
+  to { transform: translateX(100%); }
+}
+
+/* 움직임 줄이기: 스캔선, 점, 빛을 끄고 모서리 틀, 문구, 빈 자리만 남김 */
+@media (prefers-reduced-motion: reduce) {
+  .meal-scan__sweep,
+  .meal-skeleton__bar::after {
+    display: none;
+  }
+
+  .meal-dots span {
+    animation: none;
+  }
+}
+
+/* 제목 */
+.meal-section {
+  margin: 28px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.meal-section__desc {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+
+/* 분석 중·실패 안내 */
+.meal-wait {
+  margin-top: 20px;
+  padding: 18px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.meal-wait__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.meal-wait__desc {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+
+/* 후보 */
+.meal-candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.meal-candidate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap; /* "직접 고른 음식" 꼬리표가 붙어 좁으면 영양값을 아랫줄로 */
+  gap: 4px 12px;
+  width: 100%;
+  padding: 15px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.meal-candidate.is-selected {
+  padding: 14px 15px; /* 테두리가 2px이 되는 만큼 줄여서 높이 유지 */
+  border: 2px solid var(--color-primary);
+  background: var(--meal-select-bg);
+}
+
+.meal-candidate__name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.meal-candidate.is-selected .meal-candidate__name {
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+.meal-candidate__tag {
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-muted);
+}
+
+.meal-candidate__detail {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+/* 직접 검색 (12/22 다시 다듬음) */
+.meal-find {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  margin: 12px 0 0;
+  padding: 10px 16px 10px 12px;
+  border: 1px solid #c9d0fa;
+  border-radius: 12px;
+  background: var(--meal-select-bg);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.meal-find__icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--color-primary);
+}
+
+.meal-find__text { display: grid; flex: 1; gap: 1px; min-width: 0; word-break: keep-all; }
+.meal-find__lead { font-size: 13px; color: var(--color-muted); }
+.meal-find__label { font-size: 16px; font-weight: 700; color: var(--color-primary); }
+
+.meal-search {
+  margin-top: 12px;
+  padding: 8px 16px 0;
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  background: #fff;
+}
+
+.meal-search__head { display: flex; align-items: center; justify-content: space-between; }
+.meal-search__title { margin: 0; font-size: 17px; font-weight: 700; }
+
+.meal-search__close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.meal-search__field { margin-top: 4px; }
+.meal-search__field input::-webkit-search-cancel-button { display: none; } /* 돋보기 자리와 겹침 */
+.meal-search__glyph { display: grid; place-items: center; width: 40px; color: var(--color-muted); pointer-events: none; }
+.meal-search__count { margin: 16px 0 4px; font-size: 13px; color: var(--color-muted); }
+.meal-search__count strong { color: var(--color-primary); }
+
+.meal-search__list {
+  max-height: 312px; /* 6줄 */
+  margin: 0 -16px;
+  padding: 0 16px;
+  overflow-y: auto;
+  border-radius: 0 0 16px 16px;
+  list-style: none;
+}
+
+.meal-search__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.meal-search__name { font-size: 16px; font-weight: 500; word-break: keep-all; }
+.meal-search__detail { flex-shrink: 0; font-size: 13px; color: var(--color-muted); }
+
+@media (hover: hover) {
+  .meal-search__item:hover .meal-search__name { color: var(--color-primary); }
+}
+
+.meal-search__empty { padding: 28px 0 32px; text-align: center; }
+.meal-search__empty-title { margin: 0; font-size: 16px; font-weight: 700; }
+.meal-search__empty-desc { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--color-muted); }
+
+/* 다른 사진으로 바꾸기 */
+.meal-replace { margin-top: 12px; }
+
+/* 기록 지우기 : 자주 누르는 버튼이 아니라 맨 아래에 글자로만 */
+.meal-delete { margin-top: 8px; text-align: center; }
+.meal-delete__button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--meal-error);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.meal-delete__button:disabled { color: var(--color-muted); cursor: default; }
+.meal-delete .meal-status { margin-top: 0; }
+
+/* 인분 칩 */
+.meal-chips {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* 같이 먹은 밥과 반찬 */
+.meal-extras {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+}
+.meal-extras__name {
+  flex: 0 0 28px;
+  padding-top: 12px;
+  font-size: 14px;
+  color: var(--color-muted);
+}
+.meal-extras__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 큰 버튼 */
+
+/* 공통 Button 위쪽 간격 */
+.meal-mt-16 { margin-top: 16px; }
+.meal-mt-24 { margin-top: 24px; }
+
+/* ───── S-23 영양 결과 (Figma M11) ───── */
+.meal-result {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.meal-result__kcal {
+  margin: 0;
+  font-size: 1.125rem;
+}
+.meal-result__kcal strong {
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+.meal-result__unit {
+  color: var(--color-muted);
+}
+.meal-highlight,
+.meal-notice {
+  margin: 0;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--color-warn-bg, #fff6d6);
+}
+.meal-highlight__title {
+  margin: 0 0 6px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.meal-highlight__detail {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.meal-nutrients {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.meal-nutrient__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.meal-nutrient__value {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+/* watch: 강조 색 없이 회색 글자만 (api.md 10-9, 정할 것 29). 큰 글씨가 필요한 사용자도 읽게 값과 같은 크기 (#361 지연 님) */
+.meal-nutrient__watch {
+  margin-left: 6px;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.meal-nutrient--focus .meal-nutrient__label {
+  font-weight: 700;
+}
+.meal-nutrient--focus .meal-nutrient__value {
+  color: var(--color-warn);
+  font-weight: 600;
+}
+.meal-bar__fill--focus {
+  background: var(--color-warn);
+}
+.meal-nutrients .meal-bar__fill {
+  display: block;
+  height: 100%;
+}
+
+/* kcal 막대 바로 밑 스켈레톤 줄이 막대 하나 더처럼 붙어 보여서 띄움 (12/17) */
+.meal-bar + .ui-skeleton { margin-top: 12px; }
+
+/* 올리기 전에 음식 부분 고르기 (PhotoCropModal, 12/22). 모양은 .ui-confirm과 같게 */
+.meal-crop { box-sizing: border-box; width: min(400px, calc(100% - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 22px 20px 20px; border: 0; border-radius: 20px; background: var(--color-surface); color: var(--color-text); }
+.meal-crop:focus { outline: none; } /* 창 자체는 누르는 것이 아니라 테두리 없음 */
+.meal-crop[open] { display: grid; gap: 16px; }
+.meal-crop::backdrop { background: rgba(20, 26, 64, 0.45); }
+.meal-crop__title { margin: 0; font-size: 19px; word-break: keep-all; }
+.meal-crop__desc { margin: 6px 0 0; color: var(--color-muted); font-size: 14px; line-height: 1.5; word-break: keep-all; }
+.meal-crop__stage { position: relative; justify-self: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.meal-crop__photo { position: relative; overflow: hidden; }
+.meal-crop__photo img { display: block; max-width: 100%; max-height: calc(100dvh - 300px); min-height: 80px; }
+.meal-crop__shade { position: absolute; box-shadow: 0 0 0 9999px rgba(20, 26, 64, 0.55); }
+.meal-crop__box { position: absolute; box-sizing: border-box; border: 2px solid #fff; outline: 1px solid var(--color-primary); cursor: move; }
+.meal-crop__box:focus-visible { outline: 3px solid var(--color-primary); }
+/* 잡는 자리는 44px, 보이는 점은 20px */
+.meal-crop__corner { position: absolute; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; touch-action: none; }
+.meal-crop__corner::after { content: ''; box-sizing: border-box; width: 20px; height: 20px; border: 3px solid #fff; border-radius: 50%; background: var(--color-primary); }
+.meal-crop__corner:focus-visible { outline: none; }
+.meal-crop__corner:focus-visible::after { box-shadow: 0 0 0 3px var(--color-primary); }
+.meal-crop__corner--tl { top: -23px; left: -23px; cursor: nwse-resize; }
+.meal-crop__corner--tr { top: -23px; right: -23px; cursor: nesw-resize; }
+.meal-crop__corner--bl { bottom: -23px; left: -23px; cursor: nesw-resize; }
+.meal-crop__corner--br { right: -23px; bottom: -23px; cursor: nwse-resize; }
+.meal-crop__actions { display: grid; margin-top: 8px; grid-template-columns: 1fr 1.6fr; gap: 8px; }
+.meal-crop__actions .ui-btn { height: 48px; padding: 0 12px; }
