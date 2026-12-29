@@ -15,7 +15,7 @@
 
 ### 1-1. 받기 (담당 : 김지연)
 
-- 삭제 요청은 메일 발송에 쓰는 팀 Gmail(`pairncare@gmail.com`)로 받음. 약관과 처리방침의 안내 문구도 이 주소 (`frontend/src/auth/termsText.ts`의 `DELETION_CONTACT`, 바꾸면 두 곳 같이)
+- 삭제 요청은 메일 발송에 쓰는 팀 Gmail(`pairncare@gmail.com`)로 받음. 약관과 처리방침의 안내 문구도 이 주소 (`frontend/src/auth/termsText.ts`의 `DELETION_CONTACT`. 처리방침 `privacyPolicy.ts`도 이 값을 가져다 써서 한 곳만 바꾸면 됨)
 - 마이 화면의 "계정 삭제 요청"을 누르면 백오피스 목록에 쌓이고, 같은 Gmail로 `user_id`가 적힌 메일이 옴 (api.md 2-9). 로그인한 사람만 보낼 수 있음
 - 끝난 뒤 알릴 이메일은 1-2의 4번(계정 가리기) **전에** 확인해 둠. 가린 뒤에는 `users`에서 찾을 수 없음
 - 요청한 사람이 가입한 이메일로 `users.id`를 찾음. 이메일, 이름 같은 개인정보는 이 문서와 로그, 디스코드에 남기지 않고 `user_id`로만 부름
