@@ -19,6 +19,7 @@
 |---|---|
 | [topic_talos.md](topic_talos.md) | 참여기업(Talos) 주제 안내 원문 |
 | [evaluation.md](evaluation.md) | 참여기업 평가 항목 20개마다 우리 근거와 볼 곳 (12/28) |
+| [regulation.md](regulation.md) | 의료 분야 법적 근거와 규제 (의료법 27조, 비의료 건강관리서비스 가이드라인, 웰니스 판단기준, 디지털의료제품법)와 지키는 곳 (12/30) |
 | [requirements.md](requirements.md) | 요구사항 정의서 (`REQ-USER-001` 형식) |
 | [wireframe.md](wireframe.md) | 와이어프레임 화면 목록 (S-01~S-27) + [Figma](https://www.figma.com/design/MFg6KUvPm3vyVEW3Xkd88M) |
 | [diagrams/README.md](diagrams/README.md) | 플로우차트, 구조 그림 그리는 법 (Diagram Design 스킬, 팀 공통 색 프로필) |
