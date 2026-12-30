@@ -57,7 +57,7 @@ export default function ChallengeRow({ title, sub, who, meta, checked = false, o
   return (
     <div className="ui-row">
       {onToggle ? (
-        <button type="button" className="ui-row__toggle" onClick={onToggle} aria-pressed={checked} aria-label={`${title} 체크`}>
+        <button type="button" className="ui-row__toggle" onClick={onToggle} aria-pressed={checked} aria-label={who ? `${title} 체크, ${who}` : `${title} 체크`}>
           <CheckCircle checked={checked} hint />
         </button>
       ) : (
