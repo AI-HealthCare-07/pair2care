@@ -14,6 +14,7 @@ import { MEDICAL_NOTICE_LINES } from '../components/common/medicalNoticeText'
 import TopBar from '../components/common/TopBar'
 import { useConfirm } from '../components/common/useConfirm'
 import BotText from '../components/chat/BotText'
+import Todak from '../components/chat/Todak'
 import { nextActions } from '../components/chat/nextActions'
 import { rememberNotice, todayTurns, withDayLabels, withoutShown } from '../components/chat/pastChat'
 import { CHAT_WAIT_STEPS } from '../components/chat/waitSteps'
@@ -198,7 +199,7 @@ export default function ChatPage() {
         {turns.length === 0 && !pending && past.length === 0 && pastState !== 'loading' && (
           <>
             <div className="chat-welcome">
-              <img src="/todak.svg" alt="" width="104" height="95" />
+              <Todak width={104} wave="once" />
               <strong>안녕하세요, 토닥이에요!</strong>
             </div>
             <p className="chat-intro">
@@ -347,7 +348,7 @@ function PastChat({ turns, state, hasMore, onLoad }: PastChatProps) {
 function BotRow({ children }: { children: ReactNode }) {
   return (
     <div className="chat-reply">
-      <img src="/todak-icon.svg" alt="" width="34" height="34" />
+      <img src="/todak-face.webp" alt="" width="34" height="34" />
       {children}
     </div>
   )
