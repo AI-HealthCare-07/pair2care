@@ -51,6 +51,8 @@ export default function ChallengeCreatePage() {
   const presetId = isCustom ? null : Number(searchParams.get('template')) || null
   const presetTimes = Number(searchParams.get('times')) || null // 다시 도전하기 : 지난 챌린지의 주 목표 (#354)
   const presetPartner = (isPairChallengeEnabled && Number(searchParams.get('partner'))) || null
+  // 짝꿍 화면의 "같이 챌린지 만들기"로 왔고 짝꿍이 여러 명 : 짝꿍 고르기를 맨 위로 올려 놓치지 않게 (#693 현지 님)
+  const isPairFirst = isPairChallengeEnabled && searchParams.get('with') === 'pair'
   const [partners, setPartners] = useState<Pair[] | null>(null)
   const [partnersError, setPartnersError] = useState<string | null>(null)
   // 보내고 아직 수락 전인 초대 수 (현지 의견, 12/11). 불러오는 중 undefined, 못 불러왔으면 null
@@ -79,12 +81,13 @@ export default function ChallengeCreatePage() {
       mounted.current = false
     }
   }, [])
-  /** ①, ② 주소. ?partner는 늘 그대로 넘김 */
+  /** ①, ② 주소. ?partner, ?with는 늘 그대로 넘김 */
   function createPath(templateId: number | 'custom' | null): string {
     const params = new URLSearchParams()
     if (templateId !== null) params.set('template', String(templateId))
     const partner = searchParams.get('partner')
     if (partner) params.set('partner', partner)
+    if (isPairFirst) params.set('with', 'pair')
     const query = params.toString()
     return '/challenges/new' + (query ? '?' + query : '')
   }
@@ -217,6 +220,7 @@ export default function ChallengeCreatePage() {
           <h2 id="habit-heading" className="challenge-step-title">
             어떤 습관을 만들까요?
           </h2>
+          {isPairFirst && <p className="challenge-muted">함께할 짝꿍은 습관을 고른 다음에 골라요.</p>}
           {loading}
           {retry}
           {templates && (
@@ -242,6 +246,73 @@ export default function ChallengeCreatePage() {
       </div>
     )
 
+  // 짝꿍 칸 (12/11 팀 의견) : "혼자"를 고르는 칩 없이, 짝꿍이 있을 때만 고르기 (안 고르면 그대로 시작)
+  // 불러오는 중엔 아무것도 안 보이고, 실패하면 실패 문구만 (짝꿍 없음 안내가 잘못 뜨지 않게, 현지 의견)
+  const partnerField = (
+    <>
+      {isPairChallengeEnabled && (partnersError || (partners?.length === 0 && pendingCount === null)) && (
+        <p className="challenge-alert" role="alert">
+          {partnersError || '짝꿍 목록을 불러오지 못했어요.'}
+        </p>
+      )}
+      {isPairChallengeEnabled && !partnersError && partners && partners.length > 0 && (
+        <fieldset>
+          <legend>
+            {isPairFirst ? (
+              '함께할 짝꿍을 골라 주세요'
+            ) : (
+              <>
+                짝꿍과 함께할까요? <span className="challenge-muted">(선택)</span>
+              </>
+            )}
+          </legend>
+          <div className="mode-choices" role="group" aria-label="함께할 짝꿍">
+            {partners.map((pair) =>
+              pair.partner ? (
+                <Chip
+                  key={pair.pair_id}
+                  selected={partnerIds.includes(pair.partner.user_id)}
+                  onClick={() => pair.partner && pickPartner(pair.partner.user_id)}
+                >
+                  {pair.partner.nickname}
+                </Chip>
+              ) : null,
+            )}
+          </div>
+          {errors.partner && (
+            <p className="challenge-alert" role="alert">
+              {errors.partner}
+            </p>
+          )}
+          <p className="challenge-muted">
+            3명까지 고를 수 있어요.
+            <br />
+            {isPairFirst ? '고르지 않으면 나만 하는 챌린지로 시작해요.' : '고르지 않아도 바로 시작할 수 있어요.'}
+            <br />
+            함께하는 사람에게는 닉네임, 챌린지 이름, 주간 목표 횟수, 날짜별 완료 여부가 보여요. 건강 수치는 보이지 않아요.
+          </p>
+        </fieldset>
+      )}
+      {isPairChallengeEnabled && !partnersError && partners?.length === 0 && typeof pendingCount === 'number' && (
+        <p className="challenge-muted">
+          {pendingCount > 0 ? (
+            <>
+              보낸 초대를 기다리고 있어요.
+              <br />
+              짝꿍이 수락하면 함께하는 챌린지도 만들 수 있어요.
+            </>
+          ) : (
+            <>
+              짝꿍이 생기면 함께하는 챌린지도 만들 수 있어요.
+              <br />
+              서로 완료한 날을 볼 수 있어요.
+            </>
+          )}
+        </p>
+      )}
+    </>
+  )
+
   return (
     <div className="challenge-form-screen">
       <TopBar title="챌린지 만들기" onBack={back} />
@@ -263,6 +334,8 @@ export default function ChallengeCreatePage() {
                 다른 습관
               </Link>
             </div>
+
+            {isPairFirst && partnerField}
 
             <Input
               label="챌린지 이름"
@@ -325,62 +398,7 @@ export default function ChallengeCreatePage() {
               error={errors.endsOn}
             />
 
-            {/* 짝꿍 칸 (12/11 팀 의견) : "혼자"를 고르는 칩 없이, 짝꿍이 있을 때만 고르기 (안 고르면 그대로 시작)
-                불러오는 중엔 아무것도 안 보이고, 실패하면 실패 문구만 (짝꿍 없음 안내가 잘못 뜨지 않게, 현지 의견) */}
-            {isPairChallengeEnabled && (partnersError || (partners?.length === 0 && pendingCount === null)) && (
-              <p className="challenge-alert" role="alert">
-                {partnersError || '짝꿍 목록을 불러오지 못했어요.'}
-              </p>
-            )}
-            {isPairChallengeEnabled && !partnersError && partners && partners.length > 0 && (
-              <fieldset>
-                <legend>
-                  짝꿍과 함께할까요? <span className="challenge-muted">(선택)</span>
-                </legend>
-                <div className="mode-choices" role="group" aria-label="함께할 짝꿍">
-                  {partners.map((pair) =>
-                    pair.partner ? (
-                      <Chip
-                        key={pair.pair_id}
-                        selected={partnerIds.includes(pair.partner.user_id)}
-                        onClick={() => pair.partner && pickPartner(pair.partner.user_id)}
-                      >
-                        {pair.partner.nickname}
-                      </Chip>
-                    ) : null,
-                  )}
-                </div>
-                {errors.partner && (
-                  <p className="challenge-alert" role="alert">
-                    {errors.partner}
-                  </p>
-                )}
-                <p className="challenge-muted">
-                  3명까지 고를 수 있어요.
-                  <br />
-                  고르지 않아도 바로 시작할 수 있어요.
-                  <br />
-                  함께하는 사람에게는 닉네임, 챌린지 이름, 주간 목표 횟수, 날짜별 완료 여부가 보여요. 건강 수치는 보이지 않아요.
-                </p>
-              </fieldset>
-            )}
-            {isPairChallengeEnabled && !partnersError && partners?.length === 0 && typeof pendingCount === 'number' && (
-              <p className="challenge-muted">
-                {pendingCount > 0 ? (
-                  <>
-                    보낸 초대를 기다리고 있어요.
-                    <br />
-                    짝꿍이 수락하면 함께하는 챌린지도 만들 수 있어요.
-                  </>
-                ) : (
-                  <>
-                    짝꿍이 생기면 함께하는 챌린지도 만들 수 있어요.
-                    <br />
-                    서로 완료한 날을 볼 수 있어요.
-                  </>
-                )}
-              </p>
-            )}
+            {!isPairFirst && partnerField}
 
             {(() => {
               const partnerNames = partnerIds.flatMap((id) => partners?.find((pair) => pair.partner?.user_id === id)?.partner?.nickname ?? [])
