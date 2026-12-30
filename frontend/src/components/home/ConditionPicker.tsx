@@ -3,34 +3,27 @@
 // 저장이 실패하면 고르기 전 값으로 되돌리고 안내
 
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
+import { preload } from 'react-dom'
 import { getTodayCondition, saveCondition, type ConditionValue } from '../../api/healthLogs'
 import Chip from '../common/Chip'
-import Mallangi, { MallangiPop } from './Mallangi'
+import Mallangi from './Mallangi'
+import TodakDuo from './TodakDuo'
 
 const OPTIONS: { value: ConditionValue; label: string }[] = [
   { value: 2, label: '좋음' },
   { value: 1, label: '보통' },
   { value: 0, label: '나쁨' },
 ]
-const POP = 122 // 확대한 말랑이 크기 (home.css .mallangi-pop과 같게)
-
-/** 누른 버튼 가운데에 맞춰 카드 바로 위. 카드 좌우와 화면 위로는 나가지 않게 함 */
-function popPlace(button: HTMLElement) {
-  const box = button.getBoundingClientRect()
-  const card = button.closest('.home-card')?.getBoundingClientRect() ?? box
-  return {
-    left: Math.max(0, Math.min(card.width - POP, box.left + box.width / 2 - card.left - POP / 2)),
-    top: Math.max(-POP - 3, 30 - card.top), // 30은 폴짝 뛰는 높이
-  }
-}
 
 export default function ConditionPicker() {
   const [selected, setSelected] = useState<ConditionValue | null>(null)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const saved = useRef<ConditionValue | null>(null)
-  const [pop, setPop] = useState<{ value: ConditionValue; key: number; left: number; top: number } | null>(null)
+  const [pop, setPop] = useState<{ value: ConditionValue; key: number } | null>(null)
   const endPop = useCallback(() => setPop(null), [])
+
+  preload('/mallangi.webp', { as: 'image' }) // 처음 누를 때 늦게 나오지 않게
 
   useEffect(() => {
     const controller = new AbortController()
@@ -48,9 +41,13 @@ export default function ConditionPicker() {
 
   async function choose(value: ConditionValue, event: MouseEvent<HTMLButtonElement>) {
     if (saving) return
-    const place = popPlace(event.currentTarget)
-    setPop((before) => ({ value, key: (before?.key ?? 0) + 1, ...place }))
-    if (value === saved.current) return // 다시 누르면 말랑이만 움직이고 저장은 안 함
+    setPop((before) => ({ value, key: (before?.key ?? 0) + 1 }))
+    // 카드가 화면 맨 위에 붙어 둘이 나올 자리가 없을 때만 그만큼 내려 줌 (home.css scroll-margin-top)
+    event.currentTarget.closest('.home-card')?.scrollIntoView({
+      block: 'nearest',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    })
+    if (value === saved.current) return // 다시 누르면 움직이기만 하고 저장은 안 함
     setSelected(value)
     setSaving(true)
     setMessage(null)
@@ -88,7 +85,7 @@ export default function ConditionPicker() {
           </Chip>
         ))}
       </div>
-      {pop && <MallangiPop key={pop.key} value={pop.value} left={pop.left} top={pop.top} onEnd={endPop} />}
+      {pop && <TodakDuo key={pop.key} value={pop.value} onEnd={endPop} />}
       {message && (
         <p className="home-muted" role="status">
           {message}
