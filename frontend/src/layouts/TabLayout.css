@@ -1,0 +1,18 @@
+/* 탭 화면의 틀. 폰은 한 줄, 태블릿(768px)부터 홈만 넓게, PC(1024px)부터 메뉴가 왼쪽 (wireframe.md 1장) */
+.tab-layout { --side-nav: 0px; --tab-width: var(--app-width); --tab-bottom: var(--phone-tab-bottom); padding-left: var(--side-nav); }
+.tab-layout__main {
+  box-sizing: border-box; /* 아래 여백을 100dvh 안에 넣음. content-box면 내용이 짧아도 여백만큼 빈 스크롤이 생김 (12/17 멘토 피드백) */
+  max-width: var(--tab-width);
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding-bottom: calc(var(--tab-bottom) + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 768px) {
+  .tab-layout { --tab-bottom: 60px; } /* 토닥이 메뉴 안에 있어 하단 메뉴 높이만 비움 */
+  .tab-layout--home { --tab-width: 840px; }
+}
+@media (min-width: 1024px) {
+  .tab-layout { --side-nav: 220px; --tab-bottom: 24px; }
+  .tab-layout--home { --tab-width: 1040px; }
+}

@@ -10,6 +10,7 @@ export default function ChatButton() {
   return (
     <Link className="chat-fab" to="/chat" aria-label="토닥에게 물어보기">
       <img src="/todak-icon.svg" alt="" width="48" height="48" />
+      <span className="chat-fab__label">토닥에게 물어보기</span>
     </Link>
   )
 }
