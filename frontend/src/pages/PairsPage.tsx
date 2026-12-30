@@ -113,7 +113,7 @@ function Pairs() {
       setMessage(
         isCopied
           ? { text: '초대 링크를 만들고 복사했어요. 짝꿍에게 보내 주세요.', isError: false }
-          : { text: '초대 링크를 만들었어요. 아래 링크 복사를 눌러 보내 주세요.', isError: false },
+          : { text: '초대 링크를 만들었어요. 링크 복사를 눌러 보내 주세요.', isError: false },
       )
     } catch (problem) {
       setMessage({ text: errorText(problem, '초대 링크를 만들지 못했어요. 잠시 후 다시 시도해 주세요.'), isError: true })
