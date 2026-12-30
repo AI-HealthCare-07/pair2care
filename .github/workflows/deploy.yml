@@ -121,6 +121,7 @@ jobs:
       - name: 설정 파일과 버전 반영
         env:
           SERVER_NAME: ${{ vars.SERVER_NAME }}
+          OLD_SERVER_NAME: ${{ vars.OLD_SERVER_NAME }}  # 새 주소로 보낼 옛 도메인. 없으면 비움
           FRONTEND: ${{ inputs.frontend }}
         run: |
           set -e
@@ -134,6 +135,15 @@ jobs:
                 -e "s|/etc/letsencrypt/live/[^/]*|/etc/letsencrypt/live/${SERVER_NAME}|g" \
                 infra/nginx/prod_https.conf > ~/project/nginx/default.conf
             echo "nginx : https (${SERVER_NAME})"
+            # 옛 도메인은 그 인증서가 남아 있을 때만 붙임 (없는 파일을 적으면 nginx가 안 떠서 새 주소까지 멈춤)
+            if [[ -n "$OLD_SERVER_NAME" && "$OLD_SERVER_NAME" != "$SERVER_NAME" ]]; then
+              if docker exec nginx test -s "$le/live/${OLD_SERVER_NAME}/fullchain.pem"; then
+                sed -e "s/옛도메인/${OLD_SERVER_NAME}/g" -e "s/새도메인/${SERVER_NAME}/g" infra/nginx/old_domain.conf >> ~/project/nginx/default.conf
+                echo "nginx : ${OLD_SERVER_NAME} → ${SERVER_NAME}"
+              else
+                echo "nginx : ${OLD_SERVER_NAME} 인증서가 없어 옛 주소는 안 보냄"
+              fi
+            fi
           else
             sed "s/server_name .*/server_name ${SERVER_NAME};/g" infra/nginx/prod_http.conf > ~/project/nginx/default.conf
             echo "nginx : http (${SERVER_NAME} 인증서 없음)"

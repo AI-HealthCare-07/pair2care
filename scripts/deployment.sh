@@ -137,6 +137,11 @@ else
   sed -e "s/server_name .*/server_name ${domain};/g" \
       -e "s|/etc/letsencrypt/live/[^/]*|/etc/letsencrypt/live/${domain}|g" \
       infra/nginx/prod_https.conf > "${nginx_conf}"
+  echo "${COLOR_BLUE} 새 주소로 보낼 옛 도메인을 입력하세요. 서버에 그 인증서가 있어야 해요. 없으면 비워 두세요.${COLOR_NC}"
+  read -p "Old domain: " old_domain
+  if [[ -n "$old_domain" ]]; then
+    sed -e "s/옛도메인/${old_domain}/g" -e "s/새도메인/${domain}/g" infra/nginx/old_domain.conf >> "${nginx_conf}"
+  fi
   scp -i ~/.ssh/${ssh_key_file} "${nginx_conf}" ubuntu@${ec2_ip}:~/project/nginx/default.conf
 fi
 

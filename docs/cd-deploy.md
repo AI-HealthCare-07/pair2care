@@ -26,6 +26,7 @@
 | Variable | `DOCKER_USER` | 서버 `.env`의 `DOCKER_USER`와 같은 값 |
 | Variable | `DOCKER_REPOSITORY` | 서버 `.env`의 `DOCKER_REPOSITORY`와 같은 값 |
 | Variable | `SERVER_NAME` | nginx `server_name`이자 인증서 도메인 (12/16부터 `pairncare.kro.kr`) |
+| Variable | `OLD_SERVER_NAME` | 새 주소로 보낼 옛 도메인. 도메인을 바꿨을 때만 넣음 (아래 "도메인 바꾸기") |
 
 ### 2. production 환경 (Settings → Environments → New environment)
 
@@ -51,6 +52,21 @@
    ```
 4. `ubuntu` 사용자가 sudo 없이 `docker`를 쓸 수 있는지 확인 (`docker ps`가 되면 됨. 지금 수동 배포도 이렇게 돌고 있음)
 5. 저장소 Runners 목록에 `pair2care-ec2`가 **Idle**로 보이면 끝
+
+## 도메인 바꾸기
+
+순서를 지키면 옛 주소가 끊기지 않음. 옛 주소로 들어온 사람은 새 주소의 같은 화면으로 감 (`infra/nginx/old_domain.conf`)
+
+1. 새 도메인의 A 레코드를 서버 IP로 넣음. Cloudflare면 프록시를 끔(DNS only). 켜면 모든 요청이 Cloudflare IP로 보여서 nginx의 IP별 횟수 제한에 다 같이 걸림
+2. 서버에서 새 도메인 인증서만 받음. `scripts/certbot.sh`는 먼저 http 설정으로 덮어써서 https가 끊기니 운영 중에는 쓰지 않음
+   ```bash
+   docker run --rm -v certbot-conf:/etc/letsencrypt -v certbot-www:/var/www/certbot certbot/certbot certonly --webroot -w /var/www/certbot -d 새도메인 --agree-tos --email 운영메일 --non-interactive
+   ```
+3. 저장소 변수 : `SERVER_NAME`은 새 도메인, `OLD_SERVER_NAME`은 옛 도메인, `HEALTH_URL`은 새 주소
+4. 서버 `~/project/.env` : `FRONTEND_BASE_URL`(초대 링크)과 `COOKIE_DOMAIN`(로그인 쿠키, 비어 있으면 그대로)을 새 도메인으로. fastapi를 다시 만들어야 반영됨
+5. 배포한 뒤 로그인, 초대 링크, 옛 주소로 들어가기를 확인함. 옛 주소는 **써 본 폰**(홈 화면에 추가한 앱도)으로 확인함. 처음 여는 브라우저는 저장된 화면이 없어서 문제가 안 보임
+
+로그인과 알림 허용, 홈 화면에 추가한 앱은 주소마다 따로라서 쓰던 사람은 새 주소에서 한 번 다시 해야 함
 
 ## 쓸 때 주의
 
