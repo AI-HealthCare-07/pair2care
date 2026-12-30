@@ -207,6 +207,10 @@ class TestJoinAndDecline(TestCase):
         async with new_client() as host, new_client() as guest:
             me = await login(host, "who-host@example.com")
             partner = await login(guest, "who-guest@example.com")
+            # 가입하면 닉네임이 같아서, 내 이름이 나와도 통과하지 않게 다르게 (#694 CodeRabbit, 지희 님)
+            me.nickname, partner.nickname = "지우", "민수"
+            await me.save(update_fields=["nickname"])
+            await partner.save(update_fields=["nickname"])
             await make_pair(me, partner)
             solo = await host.post(URL, json=body("SOLO", []))
             joined_id = await create_pair_challenge(host, partner)
