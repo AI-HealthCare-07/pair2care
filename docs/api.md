@@ -835,7 +835,7 @@ S-19(일일 기록), S-11 뒷부분(주간 기록 6종), S-12 컨디션 · REQ-D
 | BLOOD_PRESSURE | 수축기 | 이완기 (필수) | `mmHg` | 60~260 / 30~160 | 수시 (하루 여러 번 가능) |
 | BLOOD_GLUCOSE | 혈당 | — | `mg/dL` | 40~600 | 수시 |
 | ALCOHOL | 마신 잔 수, 술 종류 상관없이 한 칸 (안내: "술 종류 상관없이 마신 잔 수로 넣어 주세요 (캔맥주 1개는 1.5잔)", 설문 12번 v1.2와 같은 기준, 12/1) | — | `drinks` | 0~50 | 하루 1행 권장 |
-| EXERCISE | 운동 시간 | — | `minutes` | 1~600 | 수시 |
+| EXERCISE | 운동 시간 | — | `minutes` | 1~600 | 수시. 강도 `intensity`는 선택 (6-0-1) |
 | STEPS | 걸음 수 (직접 입력) | — | `steps` | 0~100000 | 하루 1행, 다시 입력하면 덮어씀 |
 | CONDITION | 좋음 2 · 보통 1 · 나쁨 0 | — | null | 0~2 | 하루 1행, 덮어씀 |
 | WEIGHT | 체중 | — | `kg` | 25~300 | 수시 |
@@ -853,6 +853,28 @@ S-19(일일 기록), S-11 뒷부분(주간 기록 6종), S-12 컨디션 · REQ-D
 - 혈압은 수축기 > 이완기 (4-1과 같음) → 아니면 422 `"수축기 혈압(높은 값)이 이완기 혈압(낮은 값)보다 커야 해요."`
 - 실천 기록만으로 "위험이 줄었다"는 문구를 만들지 않음 (REQ-NFR-003). 이 API는 값만 저장
 
+### 6-0-1. 운동 강도와 칼로리 어림값 (12/28 팀 합의, 데모 뒤 구현)
+운동 기록에 강도를 고르면 칼로리를 어림해서 보여 줌. 심박수 없이 강도·체중·시간만 씀
+- `intensity`: `LIGHT`(가볍게) / `MODERATE`(보통) / `VIGOROUS`(힘들게), 선택. 운동이 아닌 기록에 보내면 422 `"운동 기록에만 강도를 넣을 수 있어요."`. 모르는 값은 FastAPI 기본 422
+- 강도는 `value2`가 아니라 따로 둔 칸에 저장 (`value2`는 "있으면 필수, 평균, 값/값 표시"로 묶여 있어서 강도 없는 예전 운동 기록을 고칠 때 422가 남, 12/28 지연)
+- 강도별 계수(MET): 미국스포츠의학회 기준 범위 안에서 칼로리를 부풀리지 않는 값을 씀. 보통·힘들게는 범위 하한 쪽(3.5, 6.0), 가볍게는 범위 안의 흔한 가벼운 활동 값(2.5, 2024 목록의 느리게 걷기 2.3(17151, 시속 3.2km 미만)과 2.8(17152, 시속 3.2~3.9km) 사이 값. 하한 1.6은 앉아 있기에 가까워 운동으로 적는 값과 안 맞음). 계수는 `app/services/health_log_rules.py` 한 곳에만 둠
+
+| intensity | 화면 | MET 범위 | 쓰는 값 |
+|---|---|---|---|
+| LIGHT | 가볍게 | 1.6~2.9 | 2.5 |
+| MODERATE | 보통 | 3.0~5.9 | 3.5 |
+| VIGOROUS | 힘들게 | 6.0 이상 | 6.0 |
+
+  - 출처: ACSM's Guidelines for Exercise Testing and Prescription 12판 1장(강도 범위), 2024 Adult Compendium of Physical Activities (Herrmann et al., J Sport Health Sci 2024, 활동별 MET)
+- 계산: `estimated_kcal = MET × 체중(kg) × 운동 시간(분) ÷ 60`, 정수로 반올림, 0.5는 올림 (예: 보통 3.5 × 70kg × 30분 ÷ 60 = 122.5 → 123)
+- 체중은 **운동한 날(KST)까지**의 값만 씀 (운동한 날 뒤의 주간 설문이나 체중 기록으로 예전 칼로리가 바뀌지 않게, 12/28 현지). 다만 운동한 날까지의 체중 기록을 나중에 넣거나 고치면 그 값으로 다시 계산됨 (6-1은 지난 시각 기록도 받음)
+  1. 그날까지의 체중 기록(`WEIGHT`) 중 가장 최근
+  2. 없으면 그날까지의 설문(가입·주간·수정) 중 가장 최근 몸무게
+  3. 둘 다 없으면 `estimated_kcal: null` (화면은 시간만)
+- 강도가 없는 기록(예전 기록 포함)도 `estimated_kcal: null`
+- 칼로리는 **저장하지 않고** 조회할 때 서버가 계산 (계수나 체중 규칙이 바뀌어도 데이터를 고치지 않게)
+- 어림값이라 화면은 "약 120kcal"처럼 "약"과 "참고값"을 함께 표시. 챌린지 체크, 물방울 보상과는 연결하지 않음 (스스로 적는 값이라 부풀릴 수 있음)
+
 ### 6-1. 일일 기록 저장 `POST /api/v1/health-logs`
 ```json
 { "log_type": "BLOOD_PRESSURE", "value": 132, "value2": 84, "measured_at": "2026-11-19T07:40:00+09:00", "memo": "아침 약 먹기 전" }
@@ -860,23 +882,26 @@ S-19(일일 기록), S-11 뒷부분(주간 기록 6종), S-12 컨디션 · REQ-D
 - 주간 6종(`WALK_DAYS` 등)을 여기로 보내면 422 `"주간 기록은 주간 기록 API로 저장해 주세요."`
 - `measured_at` 미래 불가(5분 여유) → 422 `"아직 오지 않은 시각으로는 기록할 수 없어요."`, 생략하면 지금, 시간대가 없으면 KST로 봄
 - STEPS·CONDITION은 같은 날(KST)에 이미 있으면 **덮어쓰고 200**, 없으면 201. 덮어쓸 때 `memo`를 **안 보내면 기존 메모 유지**, 보내면(`null` 포함) 그 값으로 바뀜 (#281: 걸음 수만 다시 저장해도 메모가 안 지워지게)
-- 응답: 저장된 행 `{ id, log_type, value, value2, unit, measured_at, memo, created_at, crisis_notice }`
+- 운동은 `intensity`를 같이 보낼 수 있음 (6-0-1). 예: `{ "log_type": "EXERCISE", "value": 30, "intensity": "MODERATE" }`
+- 응답: 저장된 행 `{ id, log_type, value, value2, intensity, estimated_kcal, unit, measured_at, memo, created_at, crisis_notice }` (`intensity`·`estimated_kcal`은 운동이 아니면 늘 null)
 - `crisis_notice` (REQ-NFR-015, 12/3): 메모에 자해·자살 관련 표현이 있으면 서버 키워드 목록(`app/services/crisis_notice.py`, 띄어쓰기 무시)으로 찾아 안내를 붙임, 없으면 `null`. LLM을 거치지 않음
   - 메모는 그대로 저장함 (막거나 지우지 않음). 화면은 저장 완료와 함께 안내 카드를 띄움 (강조 색·경고 말투 없이)
   - 값: `{ "title": "혹시 마음이 힘드신가요?", "message": "혹시 힘든 마음이 있다면 자살예방 상담전화 109에 전화해 보세요. 24시간 이야기를 들어 드려요.", "phone": "109" }`. "피곤해 죽겠다" 같은 일상 표현에 걸려도 어색하지 않게 막는 느낌 없이 (12/3 지연 님)
   - "위기 표현 있음"은 **DB에 저장하지 않고 응답에만** (그 자체가 민감정보). 로그엔 내용·기록 id 없이 건수만. 6-2 조회 응답에는 붙이지 않음 (저장할 때 한 번만 안내)
   - 검사는 공통 모듈 `app/services/crisis_notice.py` 하나로: 나중에 식단 챗봇·짝꿍 응원 메시지도 LLM에 보내기 전에 같은 함수로 검사
 
-### 6-2. 기록 조회 `GET /api/v1/health-logs?log_type=BLOOD_PRESSURE&from=2026-11-01&to=2026-11-19`
+### 6-2. 기록 조회 `GET /api/v1/health-logs?log_type=BLOOD_PRESSURE,EXERCISE&from=2026-11-01&to=2026-11-19`
 - `log_type` 필수(여러 개는 쉼표), `from`·`to`는 KST 날짜(양끝 포함), 최대 366일
 - `measured_at` 오름차순(그래프용), 최대 1000건 → 넘으면 422으로 기간 줄이기 안내
 - 422 문구: 모르는 종류 `"알 수 없는 기록 종류예요."` / from > to `"시작 날짜가 끝 날짜보다 늦어요."` / 366일 초과 `"한 번에 366일까지 조회할 수 있어요."` / 1000건 초과 `"기록이 너무 많아요. 기간을 줄여 주세요."`
 ```json
-{ "items": [ { "id": 901, "log_type": "BLOOD_PRESSURE", "value": 132, "value2": 84, "unit": "mmHg", "measured_at": "2026-11-19T07:40:00+09:00", "memo": "아침 약 먹기 전" } ] }
+{ "items": [ { "id": 901, "log_type": "BLOOD_PRESSURE", "value": 132, "value2": 84, "intensity": null, "estimated_kcal": null, "unit": "mmHg", "measured_at": "2026-11-19T07:40:00+09:00", "memo": "아침 약 먹기 전" },
+             { "id": 902, "log_type": "EXERCISE", "value": 30, "value2": null, "intensity": "MODERATE", "estimated_kcal": 123, "unit": "minutes", "measured_at": "2026-11-19T19:10:00+09:00", "memo": null } ] }
 ```
+- `estimated_kcal`: 6-0-1 계산. 강도나 체중이 없으면 null
 
 ### 6-3. 수정 `PATCH /api/v1/health-logs/{id}` / 삭제 `DELETE /api/v1/health-logs/{id}` → 204
-- 수정 가능: `value`, `value2`, `measured_at`, `memo` (`log_type`은 못 바꿈 → 지우고 새로)
+- 수정 가능: `value`, `value2`, `intensity`(운동만, `null`을 보내면 강도를 지움), `measured_at`, `memo` (`log_type`은 못 바꿈 → 지우고 새로)
 - 수정 허용 (**정할 것 4번**, 11/23 확정) → ERD `health_logs.updated_at` 추가
 - 보낸 필드만 바꾸고, 기존 값과 합친 뒤 6-0 규칙 검사. 응답 200: 6-1과 같은 행 (`crisis_notice` 포함, 저장된 메모 기준)
 - 수정에서 `measured_at: null`은 422 `"측정 시각을 입력해 주세요."` (6-1처럼 "지금"으로 바꾸지 않음 → 기록이 조용히 오늘로 옮겨지지 않게)
@@ -971,6 +996,7 @@ S-18, S-12 일부 · REQ-DASH-002·003·004
 - `logs`: 이번 주(월 00:00 ~ 다음 주 월 00:00, KST) 일일 기록. 기록이 없는 종류는 뺌
   - 걸음 수·컨디션(하루 1행): `{ "days_logged", "avg_value" }`
   - 나머지: `{ "count", "avg_value", "last_measured_at" }` + 혈압 `avg_value2`, 음주·운동 `total_value`(주간 합계)
+  - 운동은 `estimated_kcal`(칼로리를 낼 수 있는 기록의 합, 6-0-1)과 `kcal_log_count`(그 기록 수)도. 합은 **기록마다 반올림한 `estimated_kcal`(6-2 목록 값)을 더한 것** (목록 숫자를 더한 값과 요약이 같게, 12/28 지연). 낼 수 있는 기록이 없으면 `estimated_kcal: null`, `kcal_log_count: 0`. 화면은 `kcal_log_count`가 `count`와 다를 때만 "강도와 체중이 있어 계산할 수 있는 기록만 더했어요"를 띄움 (강도를 골라도 그날까지 체중이 없으면 빠짐)
   - `vs_last_week` (12/15 추가, M07 "지난주보다", 지연): 그 전 주와 비교. 챗봇 기록 Tool(record_review)과 같은 함수라 그래프 위 숫자와 챗봇 답이 같음
     - 값 이름: 혈압 `systolic`·`diastolic`, 음주·운동 `total`(합계), 나머지 `average`(평균). 값마다 `{ "direction": "UP" | "DOWN" | "SAME", "difference" }` (차이는 부호 없이 소수 첫째 자리)
     - 진행 중인 주(이번 주)는 그 전 주도 **같은 요일까지만** 비교 (수요일이면 월~수끼리). 다 끝난 주는 그 전 주 7일 전체. 두 주 모두 오늘 이후 기록은 뺌
