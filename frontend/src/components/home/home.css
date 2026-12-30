@@ -5,14 +5,15 @@
   padding: 24px 16px 16px;
 }
 .home-col { display: grid; align-content: start; gap: inherit; min-width: 0; }
-/* 태블릿부터 카드를 두 줄로 (HomePage.tsx의 useIsWide와 같은 폭). 제목, 초대, 의료 안내는 두 줄에 걸쳐서 */
+/* 태블릿부터 카드를 두 줄로 (HomePage.tsx의 useIsWide와 같은 폭). 제목, 초대, 의료 안내는 두 줄에 걸쳐서.
+   마이도 .home-page 틀을 써서 홈에서만 (.tab-layout--home) */
 @media (min-width: 768px) {
-  .home-page { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; gap: 20px; padding: 32px 24px 24px; }
-  .home-page > :not(.home-col) { grid-column: 1 / -1; }
-  .home-page .home-header__title { font-size: 26px; }
+  .tab-layout--home .home-page { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; gap: 20px; padding: 32px 24px 24px; }
+  .tab-layout--home .home-page > :not(.home-col) { grid-column: 1 / -1; }
+  .tab-layout--home .home-page .home-header__title { font-size: 26px; }
 }
 @media (min-width: 1024px) {
-  .home-page { gap: 24px; padding: 40px 32px 24px; }
+  .tab-layout--home .home-page { gap: 24px; padding: 40px 32px 24px; }
 }
 .home-page h2 { margin: 0; }
 .home-page p { margin: 0; }
