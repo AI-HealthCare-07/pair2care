@@ -290,10 +290,10 @@ function Pairs() {
                   ))}
                 </ul>
                 {isPairChallengeEnabled && (
-                  // 한 명이면 그 짝꿍을 골라 둔 채로, 여러 명이면 만들기 화면에서 고름
+                  // 한 명이면 그 짝꿍을 골라 둔 채로, 여러 명이면 만들기 화면 맨 위에서 고름
                   <Link
                     className="ui-btn ui-btn--accent ui-btn--full"
-                    to={partners.items.length === 1 ? `/challenges/new?partner=${partners.items[0].partner?.user_id}` : '/challenges/new'}
+                    to={partners.items.length === 1 ? `/challenges/new?partner=${partners.items[0].partner?.user_id}` : '/challenges/new?with=pair'}
                   >
                     같이 챌린지 만들기
                   </Link>

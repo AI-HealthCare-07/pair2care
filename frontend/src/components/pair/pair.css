@@ -49,7 +49,7 @@
 .pair-toast { position: fixed; left: calc(50% + var(--side-nav, 0px) / 2); bottom: calc(76px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: var(--z-popup); width: max-content; max-width: calc(100% - 32px); padding: 12px 18px; border-radius: 12px; background: var(--color-text, #1d1f2c); color: #fff; font-size: 15px; line-height: 1.4; box-shadow: 0 8px 24px -8px rgba(20, 26, 64, 0.35); }
 @media (prefers-reduced-motion: no-preference) { .pair-toast { animation: pair-toast-in 0.2s ease-out; } }
 @keyframes pair-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
-/* 오른쪽 버튼은 작게 (왼쪽 날짜 줄이 한 줄에 들어가게), 높이는 터치 최소 44px. 아래 줄 챌린지 버튼은 그대로 */
+/* 오른쪽 버튼은 작게 (왼쪽 날짜 줄이 한 줄에 들어가게), 높이는 터치 최소 44px */
 .pair-row--side > .ui-btn { height: 44px; padding: 0 14px; font-size: 15px; white-space: nowrap; }
 /* 보낸 초대 줄 : 왼쪽(아이콘과 글)을 누르면 링크 복사. p 대신 span이라 블록으로 */
 .pair-row__main { grid-column: 1 / 3; display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 44px; padding: 0; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
