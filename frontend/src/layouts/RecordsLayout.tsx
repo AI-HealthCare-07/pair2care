@@ -23,6 +23,7 @@ import { buildFocusCard } from '../records/focusCard'
 import { topTrendDisease } from '../records/riskTrend'
 import { RECORD_CARD_ID, seoulDate } from '../records/recordView'
 import type { RecordsOutlet } from './recordsOutlet'
+import { useIsWide } from './useIsWide'
 
 function useSeoulDay() {
   const [today, setToday] = useState(() => seoulDate(new Date()))
@@ -78,29 +79,37 @@ export default function RecordsLayout() {
   const isStoryEnough = summary !== null && buildFocusCard(summary)?.kind === 'ELEVATED'
   const topTrend = summary ? topTrendDisease(summary) : hasFailed ? null : undefined
 
+  const isWide = useIsWide()
   return (
     <main ref={pageRef} className="record-page">
       <header>
         <h1 className="record-title">내 건강 대시보드</h1>
         <p className="record-muted">기록과 관리 지수의 변화를 한눈에 봐요</p>
       </header>
-      {/* key의 today : 날짜가 바뀌면 요약과 같이 추이도 다시 불러옴. 요약만 높음으로 바뀌면 맞춤 카드가 빠져 병원 안내가 안 보임 (REQ-NFR-004) */}
-      {topTrend !== null && (
-        <RiskTrendCard
-          key={`${topTrend}-${today}`}
-          disease={topTrend}
-          story={{ week: topTrend && summary && <WeekRecordLine disease={topTrend} summary={summary} today={today} />, fallback: isStoryEnough && <FocusCard summary={summary} /> }}
-        />
-      )}
-      {topTrend && <NextStepCard key={`next-${topTrend}-${today}`} disease={topTrend} />}
-      {!isStoryEnough && <FocusCard summary={summary} />}
-      <WeeklySurveyCard done={summary?.weekly_survey_done ?? null} />
-      <ChallengeRateCard />
-      <RecordTabs />
-      <div className="record-body">
-        <Outlet context={{ summary, today, topTrend } satisfies RecordsOutlet} />
-        <MedicalNotice />
+      <div className="wide-grid wide-grid--side-big">
+        <div className="wide-main">
+          {/* key의 today : 날짜가 바뀌면 요약과 같이 추이도 다시 불러옴. 요약만 높음으로 바뀌면 맞춤 카드가 빠져 병원 안내가 안 보임 (REQ-NFR-004) */}
+          {topTrend !== null && (
+            <RiskTrendCard
+              key={`${topTrend}-${today}`}
+              disease={topTrend}
+              story={{ week: topTrend && summary && <WeekRecordLine disease={topTrend} summary={summary} today={today} />, fallback: isStoryEnough && <FocusCard summary={summary} /> }}
+            />
+          )}
+          {topTrend && <NextStepCard key={`next-${topTrend}-${today}`} disease={topTrend} />}
+          {!isStoryEnough && <FocusCard summary={summary} />}
+          <WeeklySurveyCard done={summary?.weekly_survey_done ?? null} />
+          <ChallengeRateCard />
+        </div>
+        <div className="wide-side">
+          <RecordTabs />
+          <div className="record-body">
+            <Outlet context={{ summary, today, topTrend } satisfies RecordsOutlet} />
+            {!isWide && <MedicalNotice />}
+          </div>
+        </div>
       </div>
+      {isWide && <MedicalNotice />} {/* 넓은 창에서는 두 줄에 걸쳐 맨 아래 */}
     </main>
   )
 }

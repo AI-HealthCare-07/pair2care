@@ -131,189 +131,195 @@ export default function MyPage() {
       <h1 id="my-title" className="ui-visually-hidden">
         마이
       </h1>
-      <section className="home-card" aria-labelledby="my-profile-title">
-        <div className="my-profile__head">
-          <h2 id="my-profile-title" className="home-section-title">
-            내 건강 정보
-          </h2>
-          {profile && <p className="home-muted">마지막 설문 {answeredOn(profile.created_at)}</p>}
-        </div>
-        {!profile && !profileError && <p className="home-muted" role="status">설문 답을 불러오고 있어요.</p>}
-        {profileError && (
-          <p className="ui-field__note is-error" role="alert">
-            {profileError}
-          </p>
-        )}
-        {summary && (
-          <>
-            <ul className="my-profile__tiles" aria-label="키, 몸무게, BMI">
-              <li>
-                <small>키</small>
-                <strong>{summary.height}</strong>
-              </li>
-              <li>
-                <small>몸무게</small>
-                <strong>{summary.weight}</strong>
-              </li>
-              <li>
-                <small>BMI</small>
-                <strong>{summary.bmi ?? '없음'}</strong>
-              </li>
-            </ul>
-            <dl className="my-profile__facts">
-              <div>
-                <dt>진단받은 병</dt>
-                <dd className={summary.diagnosed.length ? 'is-on' : undefined}>{summary.diagnosed.join(', ') || '없음'}</dd>
-              </div>
-              <div>
-                <dt>가족력</dt>
-                <dd>{summary.family.join(', ') || '없음'}</dd>
-              </div>
-              <div>
-                <dt>흡연</dt>
-                <dd>{breakSmoking(summary.smoking)}</dd>
-              </div>
-              <div>
-                <dt>음주</dt>
-                <dd>{summary.drinking}</dd>
-              </div>
-              {checkup && (
-                <div className="my-profile__checkup">
-                  <dt>
-                    최근 검진
-                    <small>{answeredOn(checkup.checked_on)}</small>
-                  </dt>
-                  <dd>
-                    {checkupValueTexts(checkup).map((value) => (
-                      <span key={value}>{value}</span>
-                    ))}
-                  </dd>
-                </div>
-              )}
-            </dl>
-            <button
-              type="button"
-              className="my-profile__toggle"
-              aria-expanded={isAllOpen}
-              aria-controls="my-profile-all"
-              onClick={() => setIsAllOpen((open) => !open)}
-            >
-              {isAllOpen ? '설문 답변 접기' : '설문 답변 보기'}
-            </button>
-            {isAllOpen && profile && (
-              <div id="my-profile-all" className="my-profile__all">
-                {profileAnswers(profile, me?.gender ?? null).map((group) => (
-                  <section key={group.title} aria-label={group.title}>
-                    <h3>{group.title}</h3>
-                    <dl>
-                      {group.rows.map((row) => (
-                        <div key={row.name}>
-                          <dt>{row.name}</dt>
-                          <dd>{breakSmoking(row.value)}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </section>
-                ))}
-              </div>
+      <div className="wide-grid">
+        <div className="wide-main">
+          <section className="home-card" aria-labelledby="my-profile-title">
+            <div className="my-profile__head">
+              <h2 id="my-profile-title" className="home-section-title">
+                내 건강 정보
+              </h2>
+              {profile && <p className="home-muted">마지막 설문 {answeredOn(profile.created_at)}</p>}
+            </div>
+            {!profile && !profileError && <p className="home-muted" role="status">설문 답을 불러오고 있어요.</p>}
+            {profileError && (
+              <p className="ui-field__note is-error" role="alert">
+                {profileError}
+              </p>
             )}
-          </>
-        )}
-        <Link className="my-profile__edit" to="/survey/edit">
-          건강 설문 수정
-        </Link>
-      </section>
-      <section className="home-card" aria-labelledby="my-health-title">
-        <h2 id="my-health-title" className="home-section-title">
-          검진 수치
-        </h2>
-        <p className="home-muted">검진 결과를 넣으면 수치로도 확인할 수 있어요.</p>
-        <Link className="ui-btn ui-btn--secondary" to="/checkup">
-          검진 수치 입력하기
-        </Link>
-      </section>
-      <section className="home-card" aria-labelledby="my-notify-title">
-        <h2 id="my-notify-title" className="home-section-title">
-          알림
-        </h2>
-        <p className="home-muted">앱을 닫아 두어도 챌린지와 짝꿍 소식을 알려 드려요.</p>
-        {/* 권한을 거절했거나 홈 화면 앱이 아니면 켜지지 않고 아래에 이유를 보여 줌 (checked는 실제 상태만 따름) */}
-        <Switch ref={pushSwitchRef} checked={isPushOn} disabled={pushBusy} onChange={() => void handlePushChange()}>
-          알림 받기
-        </Switch>
-        {pushNotice === 'guide' && (
-          <HomeScreenGuide
-            openInSafariFirst={needsSafariFirst(navigator.userAgent)}
-            onClose={() => {
-              setPushNotice(null)
-              pushSwitchRef.current?.focus()
-            }}
-          />
-        )}
-        <p className="home-muted home-live" role="status">
-          {pushNotice && pushNotice !== 'guide' ? PUSH_NOTICE_TEXT[pushNotice] : ''}
-        </p>
-        {isPushOn && <ReminderSetting />}
-        {installable && (
-          <>
-            <p className="home-muted">홈 화면에 앱으로 설치하면 바로 열 수 있어요.</p>
-            <Button variant="secondary" onClick={() => void promptInstall()}>
-              홈 화면에 앱 설치
-            </Button>
-          </>
-        )}
-      </section>
-      <section className="home-card" aria-labelledby="my-data-title">
-        <h2 id="my-data-title" className="home-section-title">
-          데이터 활용
-        </h2>
-        <DataConsents />
-      </section>
-      {/* 가입 때 동의한 약관 전문을 다시 보기 (12/17), 개인정보 처리방침 (12/29) */}
-      <section className="home-card" aria-labelledby="my-terms-title">
-        <h2 id="my-terms-title" className="home-section-title">
-          약관
-        </h2>
-        <ul className="my-terms">
-          {TERMS_LINKS.map(({ to, title }) => (
-            <li key={to}>
-              <Link to={to}>
-                {title}
-                {/* 꺽쇠 모양은 기록 탭 힌트 버튼(RecordTabs)과 같음 */}
-                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                  <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section className="home-card" aria-labelledby="my-account-title">
-        <h2 id="my-account-title" className="home-section-title">
-          계정
-        </h2>
-        {me && (
-          <dl className="my-profile__facts">
-            <div>
-              <dt>닉네임</dt>
-              <dd>{me.nickname}</dd>
-            </div>
-            <div>
-              <dt>이메일</dt>
-              <dd className="my-account__email">{me.email}</dd>
-            </div>
-          </dl>
-        )}
-        <div className="my-account__menu">
-          <Link className="my-account__row" to="/my/password">
-            비밀번호 변경
-          </Link>
-          <button type="button" className="my-account__row" disabled={loggingOut} aria-busy={loggingOut || undefined} onClick={() => void handleLogout()}>
-            {loggingOut ? '로그아웃하고 있어요' : '로그아웃'}
-          </button>
-          <AccountDeletionRequest />
+            {summary && (
+              <>
+                <ul className="my-profile__tiles" aria-label="키, 몸무게, BMI">
+                  <li>
+                    <small>키</small>
+                    <strong>{summary.height}</strong>
+                  </li>
+                  <li>
+                    <small>몸무게</small>
+                    <strong>{summary.weight}</strong>
+                  </li>
+                  <li>
+                    <small>BMI</small>
+                    <strong>{summary.bmi ?? '없음'}</strong>
+                  </li>
+                </ul>
+                <dl className="my-profile__facts">
+                  <div>
+                    <dt>진단받은 병</dt>
+                    <dd className={summary.diagnosed.length ? 'is-on' : undefined}>{summary.diagnosed.join(', ') || '없음'}</dd>
+                  </div>
+                  <div>
+                    <dt>가족력</dt>
+                    <dd>{summary.family.join(', ') || '없음'}</dd>
+                  </div>
+                  <div>
+                    <dt>흡연</dt>
+                    <dd>{breakSmoking(summary.smoking)}</dd>
+                  </div>
+                  <div>
+                    <dt>음주</dt>
+                    <dd>{summary.drinking}</dd>
+                  </div>
+                  {checkup && (
+                    <div className="my-profile__checkup">
+                      <dt>
+                        최근 검진
+                        <small>{answeredOn(checkup.checked_on)}</small>
+                      </dt>
+                      <dd>
+                        {checkupValueTexts(checkup).map((value) => (
+                          <span key={value}>{value}</span>
+                        ))}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+                <button
+                  type="button"
+                  className="my-profile__toggle"
+                  aria-expanded={isAllOpen}
+                  aria-controls="my-profile-all"
+                  onClick={() => setIsAllOpen((open) => !open)}
+                >
+                  {isAllOpen ? '설문 답변 접기' : '설문 답변 보기'}
+                </button>
+                {isAllOpen && profile && (
+                  <div id="my-profile-all" className="my-profile__all">
+                    {profileAnswers(profile, me?.gender ?? null).map((group) => (
+                      <section key={group.title} aria-label={group.title}>
+                        <h3>{group.title}</h3>
+                        <dl>
+                          {group.rows.map((row) => (
+                            <div key={row.name}>
+                              <dt>{row.name}</dt>
+                              <dd>{breakSmoking(row.value)}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </section>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+            <Link className="my-profile__edit" to="/survey/edit">
+              건강 설문 수정
+            </Link>
+          </section>
+          <section className="home-card" aria-labelledby="my-health-title">
+            <h2 id="my-health-title" className="home-section-title">
+              검진 수치
+            </h2>
+            <p className="home-muted">검진 결과를 넣으면 수치로도 확인할 수 있어요.</p>
+            <Link className="ui-btn ui-btn--secondary" to="/checkup">
+              검진 수치 입력하기
+            </Link>
+          </section>
         </div>
-      </section>
+        <div className="wide-side">
+          <section className="home-card" aria-labelledby="my-notify-title">
+            <h2 id="my-notify-title" className="home-section-title">
+              알림
+            </h2>
+            <p className="home-muted">앱을 닫아 두어도 챌린지와 짝꿍 소식을 알려 드려요.</p>
+            {/* 권한을 거절했거나 홈 화면 앱이 아니면 켜지지 않고 아래에 이유를 보여 줌 (checked는 실제 상태만 따름) */}
+            <Switch ref={pushSwitchRef} checked={isPushOn} disabled={pushBusy} onChange={() => void handlePushChange()}>
+              알림 받기
+            </Switch>
+            {pushNotice === 'guide' && (
+              <HomeScreenGuide
+                openInSafariFirst={needsSafariFirst(navigator.userAgent)}
+                onClose={() => {
+                  setPushNotice(null)
+                  pushSwitchRef.current?.focus()
+                }}
+              />
+            )}
+            <p className="home-muted home-live" role="status">
+              {pushNotice && pushNotice !== 'guide' ? PUSH_NOTICE_TEXT[pushNotice] : ''}
+            </p>
+            {isPushOn && <ReminderSetting />}
+            {installable && (
+              <>
+                <p className="home-muted">홈 화면에 앱으로 설치하면 바로 열 수 있어요.</p>
+                <Button variant="secondary" onClick={() => void promptInstall()}>
+                  홈 화면에 앱 설치
+                </Button>
+              </>
+            )}
+          </section>
+          <section className="home-card" aria-labelledby="my-data-title">
+            <h2 id="my-data-title" className="home-section-title">
+              데이터 활용
+            </h2>
+            <DataConsents />
+          </section>
+          {/* 가입 때 동의한 약관 전문을 다시 보기 (12/17), 개인정보 처리방침 (12/29) */}
+          <section className="home-card" aria-labelledby="my-terms-title">
+            <h2 id="my-terms-title" className="home-section-title">
+              약관
+            </h2>
+            <ul className="my-terms">
+              {TERMS_LINKS.map(({ to, title }) => (
+                <li key={to}>
+                  <Link to={to}>
+                    {title}
+                    {/* 꺽쇠 모양은 기록 탭 힌트 버튼(RecordTabs)과 같음 */}
+                    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                      <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section className="home-card" aria-labelledby="my-account-title">
+            <h2 id="my-account-title" className="home-section-title">
+              계정
+            </h2>
+            {me && (
+              <dl className="my-profile__facts">
+                <div>
+                  <dt>닉네임</dt>
+                  <dd>{me.nickname}</dd>
+                </div>
+                <div>
+                  <dt>이메일</dt>
+                  <dd className="my-account__email">{me.email}</dd>
+                </div>
+              </dl>
+            )}
+            <div className="my-account__menu">
+              <Link className="my-account__row" to="/my/password">
+                비밀번호 변경
+              </Link>
+              <button type="button" className="my-account__row" disabled={loggingOut} aria-busy={loggingOut || undefined} onClick={() => void handleLogout()}>
+                {loggingOut ? '로그아웃하고 있어요' : '로그아웃'}
+              </button>
+              <AccountDeletionRequest />
+            </div>
+          </section>
+        </div>
+      </div>
     </section>
   )
 }
