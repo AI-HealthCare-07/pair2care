@@ -43,6 +43,7 @@ export default function TodakDuo({ value, onEnd }: { value: ConditionValue; onEn
     let isGone = false
     loadImages().then((loaded) => {
       if (isGone) return
+      if (stage.current) stage.current.style.visibility = 'visible' // 그림을 받기 전에는 안 보이는 흰 바탕이 응원 버튼을 막지 않게
       const start = performance.now()
       const tick = (now: number) => {
         const t = Math.max(0, now - start) / 1000
