@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Challenge, ChallengeTemplate } from '../api/challenges'
-import { applyTodayCheck, availableTemplates, challengeSubText, clampTimesPerWeek, pastChallengeText,
+import { applyTodayCheck, availableTemplates, challengeSubText, challengeWho, clampTimesPerWeek, pastChallengeText,
   retryChallengePath, formErrors, toCreateRequest, togglePartner, type ChallengeForm, formSummary } from './challengeForm'
 
 const TODAY = '2026-12-03'
@@ -94,6 +94,25 @@ describe('목록 한 줄 문구 (8-9)', () => {
 
   it('값이 없는 예전 응답이면 주 횟수만', () => {
     expect(challengeSubText(challenge)).toBe('주 3회')
+  })
+})
+
+describe('누구와 하는지 (12/30)', () => {
+  const base: Challenge = { id: 1, title: '10분 걷기', status: 'ACTIVE', my_status: 'JOINED', this_week: { checked: 1, target: 3 }, checked_today: false, decision_required: false }
+  const joined = (nickname: string) => ({ nickname, status: 'JOINED' as const })
+  const invited = (nickname: string) => ({ nickname, status: 'INVITED' as const })
+
+  it.each([
+    ['아무도 없음', { partners: [] }, undefined],
+    ['한 명', { partners: [joined('민수')] }, '민수님과 둘이'],
+    ['세 명', { partners: [joined('민수'), joined('영희'), joined('철수')] }, '민수님 외 2명과 함께'],
+    ['수락한 사람만 셈', { partners: [invited('영희'), joined('민수')] }, '민수님과 둘이'],
+    ['아직 수락 전', { partners: [invited('민수')] }, '짝꿍의 수락을 기다리고 있어요'],
+    ['예전 서버, 짝꿍', { mode: 'PAIR' as const }, '짝꿍과 함께'],
+    ['예전 서버, 나만', { mode: 'SOLO' as const }, undefined],
+    ['짝꿍이 나가 고르는 중', { mode: 'PAIR' as const, partners: [], decision_required: true }, undefined],
+  ])('%s', (_name, extra, text) => {
+    expect(challengeWho({ ...base, ...extra })).toBe(text)
   })
 })
 

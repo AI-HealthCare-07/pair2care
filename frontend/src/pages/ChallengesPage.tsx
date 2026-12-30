@@ -22,7 +22,7 @@ import HabitIcon from '../components/challenge/HabitIcon'
 import PastChallengeRow from '../components/challenge/PastChallengeRow'
 import WeekMeter from '../components/challenge/WeekMeter'
 import '../components/challenge/challenge.css'
-import { applyTodayCheck, availableTemplates, challengeSubText, templateLabel } from '../challenges/challengeForm'
+import { applyTodayCheck, availableTemplates, challengeSubText, challengeWho, templateLabel } from '../challenges/challengeForm'
 import { useSeoulToday } from '../challenges/seoulToday'
 import Skeleton from '../components/common/Skeleton'
 
@@ -179,6 +179,7 @@ export default function ChallengesPage() {
                 <ChallengeRow
                   title={challenge.title}
                   sub={challenge.decision_required ? '짝꿍이 나갔어요. 계속할지 골라 주세요' : challengeSubText(challenge)}
+                  who={challengeWho(challenge)}
                   meta={
                     // 지난 주들 달성 칸은 서버가 total_weeks를 줄 때만 (#354), 그 전엔 이번 주 횟수만
                     challenge.total_weeks === undefined || challenge.achieved_weeks === undefined ? (

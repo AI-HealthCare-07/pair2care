@@ -7,11 +7,14 @@
 // ⚠️ 원을 눌러 체크하는지, 줄 전체가 상세 이동인지는 화면 Figma로 확인 필요 (둘 다 열어 둠)
 
 import type { ReactNode } from 'react'
+import { PairIcon } from './Icons'
 import './common.css'
 
 interface Props {
   title: string
   sub?: string
+  /** 누구와 하는지 ("민수님과 둘이"). 나만 하는 챌린지엔 안 줌 (12/30) */
+  who?: string
   /** 오른쪽 작은 정보 (🔥 4일, 2/3 등) */
   meta?: ReactNode
   checked?: boolean
@@ -34,12 +37,18 @@ function CheckCircle({ checked, hint = false }: { checked: boolean; hint?: boole
   )
 }
 
-export default function ChallengeRow({ title, sub, meta, checked = false, onToggle, onOpen, showCircle = true }: Props) {
+export default function ChallengeRow({ title, sub, who, meta, checked = false, onToggle, onOpen, showCircle = true }: Props) {
   const body = (
     <>
       <span className="ui-row__text">
         <span className="ui-row__title">{title}</span>
         {sub && <span className="ui-row__sub">{sub}</span>}
+        {who && (
+          <span className="ui-row__who">
+            <PairIcon size={16} />
+            {who}
+          </span>
+        )}
       </span>
       {meta != null && <span className={`ui-row__meta${checked ? ' is-checked' : ''}`}>{meta}</span>}
     </>
