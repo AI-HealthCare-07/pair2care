@@ -25,7 +25,7 @@
 | Secret | `DISCORD_ALERT_WEBHOOK` | 디스코드 웹훅 주소. 장애 알림(`uptime.yml`)과 같이 씀. **저장소 시크릿**에 둠 (notify는 production 환경을 안 씀) |
 | Variable | `DOCKER_USER` | 서버 `.env`의 `DOCKER_USER`와 같은 값 |
 | Variable | `DOCKER_REPOSITORY` | 서버 `.env`의 `DOCKER_REPOSITORY`와 같은 값 |
-| Variable | `SERVER_NAME` | nginx `server_name`이자 인증서 도메인 (12/16부터 `pairncare.kro.kr`) |
+| Variable | `SERVER_NAME` | nginx `server_name`이자 인증서 도메인 (`pair-n-care.com`) |
 | Variable | `OLD_SERVER_NAME` | 새 주소로 보낼 옛 도메인. 도메인을 바꿨을 때만 넣음 (아래 "도메인 바꾸기") |
 
 ### 2. production 환경 (Settings → Environments → New environment)

@@ -66,7 +66,7 @@
 
 <rect x="215" y="400" width="160" height="68" rx="12" fill="#fff" stroke="#5b6070" stroke-dasharray="5 4"/>
 <text x="295" y="428" text-anchor="middle" font-size="15" font-weight="700">certbot</text>
-<text x="295" y="450" text-anchor="middle" fill="#5b6070">HTTPS 인증서 (ZeroSSL)</text>
+<text x="295" y="450" text-anchor="middle" fill="#5b6070">인증서 (Let's Encrypt)</text>
 
 <!-- 바깥 서비스 -->
 <text x="880" y="56" font-size="15" font-weight="800">바깥 서비스</text>
