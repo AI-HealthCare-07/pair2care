@@ -8,6 +8,12 @@
 .pair-alert { font-size: 15px; line-height: 1.5; color: var(--color-warn); }
 .pair-card { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--color-line); border-radius: 20px; background: var(--color-surface); }
 .pair-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+/* 내 짝꿍 : 카드 하나에 줄로 (12/30) */
+.pair-list--joined { gap: 0; padding: 0 16px; border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-surface); }
+.pair-list--joined .pair-row { padding: 14px 0; border: 0; border-radius: 0; background: none; }
+.pair-list--joined .pair-row + .pair-row { border-top: 1px solid var(--color-line); }
+.pair-row__more { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -10px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--color-muted); cursor: pointer; }
+.pair-row__more:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .pair-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 12px; padding: 16px; border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-surface); }
 .pair-row__actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
 .pair-row__name { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; } /* 긴 이메일 */
