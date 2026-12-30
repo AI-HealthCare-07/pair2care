@@ -577,12 +577,19 @@ Enum health_log_type {
   STRESS          // 거의 안 느낌 0 · 조금 1 · 많이 2 · 대단히 많이 3 / - / null
 }
 
+Enum health_log_intensity {
+  LIGHT     // 가볍게 (MET 2.5)
+  MODERATE  // 보통 (MET 3.5)
+  VIGOROUS  // 힘들게 (MET 6.0)
+}
+
 Table health_logs {
   id bigint [pk, increment]
   user_id bigint [not null, ref: > users.id]
   log_type health_log_type [not null]
   value decimal(10,2) [not null]
   value2 decimal(10,2) [null]
+  intensity health_log_intensity [null]       // 운동(EXERCISE) 강도만. 다른 종류는 항상 null, 예전 운동 기록도 null (api.md 6-0-1)
   unit varchar(20) [null]
   measured_at datetime [not null]
   memo varchar(500) [null]
