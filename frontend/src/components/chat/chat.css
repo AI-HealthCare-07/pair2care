@@ -1,31 +1,39 @@
 /* 챗봇 버튼과 화면 (12/11) */
 .chat-fab {
   position: fixed;
-  /* 화면 열(--app-width)의 오른쪽 안쪽 16px, 하단 탭(60px) 위 12px */
-  right: max(16px, calc(50% - var(--app-width) / 2 + 16px));
-  bottom: calc(72px + env(safe-area-inset-bottom));
+  /* 화면 열(--app-width)의 오른쪽 안쪽 12px, 하단 탭(60px) 위 10px. 배경 동그라미 없이 토닥만 (12/30 지연) */
+  right: max(12px, calc(50% - var(--app-width) / 2 + 12px));
+  bottom: calc(70px + env(safe-area-inset-bottom));
   z-index: var(--z-fab);
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: var(--color-surface);
-  box-shadow: 0 0 0 1px var(--color-line), 0 8px 20px -6px rgba(20, 26, 64, 0.45); /* 흰 카드 위에서도 버튼 가장자리가 보이게 */
+  width: 56px;
+  border-radius: 16px;
   transition: transform 0.2s ease;
 }
-.chat-fab img { margin-top: -6px; } /* 잎이 동그라미 위로 살짝 나옴 */
+/* 카드나 글자 위에서도 묻히지 않게 얇은 흰 테두리와 그림자 */
+.chat-fab .todak { width: 100%; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1.5px #fff) drop-shadow(0 5px 6px rgba(20, 26, 64, 0.28)); }
 .chat-fab:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 3px; }
 .chat-fab__label { display: none; }
 /* 태블릿 : 카드의 버튼을 안 가리게 하단 메뉴 오른쪽 끝 안에 */
 @media (min-width: 768px) {
-  .chat-fab { right: 24px; bottom: calc(6px + env(safe-area-inset-bottom)); z-index: calc(var(--z-nav) + 1); box-shadow: 0 0 0 1px var(--color-line); }
+  .chat-fab { right: 24px; bottom: calc(5px + env(safe-area-inset-bottom)); z-index: calc(var(--z-nav) + 1); width: 48px; }
+  .chat-fab .todak { width: 42px; margin: 0 auto; filter: none; }
 }
 /* PC : 왼쪽 메뉴 맨 아래에 글자와 함께 */
 @media (min-width: 1024px) {
-  .chat-fab { right: auto; left: 12px; bottom: 24px; display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: calc(var(--side-nav) - 24px); height: 60px; padding: 0 14px; border-radius: 16px; color: var(--color-text); text-decoration: none; }
-  .chat-fab img { width: 40px; height: 40px; }
+  .chat-fab { right: auto; left: 12px; bottom: 24px; display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: calc(var(--side-nav) - 24px); height: 60px; padding: 0 14px; background: var(--color-surface); box-shadow: 0 0 0 1px var(--color-line); color: var(--color-text); text-decoration: none; }
+  .chat-fab .todak { margin: 0; }
   .chat-fab__label { display: block; font-size: 14px; font-weight: 600; }
+}
+
+.todak { position: relative; display: block; flex: none; aspect-ratio: 320 / 380; }
+.todak img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.todak__arm { transform-origin: 18.4% 74.5%; } /* 손목 */
+.todak--often .todak__arm { animation: todak-wave 8s ease-in-out infinite; }
+.todak--once .todak__arm { animation: todak-wave 8s ease-in-out 0.6s; }
+@keyframes todak-wave {
+  0%, 2%, 21%, 100% { transform: none; }
+  5%, 11%, 17% { transform: rotate(-24deg); }
+  8%, 14% { transform: rotate(14deg); }
 }
 
 .chat-page { max-width: var(--app-width); margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; background: var(--color-bg); }
@@ -36,7 +44,7 @@
 .chat-bubble { max-width: 80%; margin: 0; padding: 10px 14px; border-radius: 16px; line-height: 1.55; white-space: pre-line; word-break: keep-all; }
 /* 토닥 얼굴(34px) + 말풍선. 답 아래 버튼도 말풍선 왼쪽 줄에 맞춤 */
 .chat-reply { display: flex; align-items: flex-start; gap: 8px; }
-.chat-reply img { flex: none; }
+.chat-reply img { flex: none; border-radius: 50%; background: #e4eeff; }
 .chat-reply .chat-bubble { min-width: 0; overflow-wrap: anywhere; }
 .chat-next, .ui-btn.chat-recheck { margin-left: 42px; }
 .chat-bubble--me { align-self: flex-end; background: var(--color-primary); color: #fff; border-bottom-right-radius: 4px; }
@@ -84,6 +92,7 @@
 @keyframes chat-breathe { 0%, 100% { opacity: 0.3333; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .chat-fab { transition: none; }
+  .todak .todak__arm { animation: none; }
   .chat-dots span { animation: none; }
   .chat-wait::after { animation: none; opacity: 0.3333; }
 }
