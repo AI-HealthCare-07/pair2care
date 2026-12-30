@@ -92,6 +92,16 @@ export function challengeSubText(challenge: Challenge): string {
   return parts.join(', ')
 }
 
+/** 카드에 누구와 하는지 (12/30). 나만 하는 챌린지엔 안 적고, 짝꿍이 나가 고르는 중일 때도 안 적음 */
+export function challengeWho(challenge: Challenge): string | undefined {
+  if (challenge.decision_required) return undefined
+  if (!challenge.partners) return challenge.mode && challenge.mode !== 'SOLO' ? '짝꿍과 함께' : undefined // 예전 서버
+  const joined = challenge.partners.filter(({ status }) => status === 'JOINED')
+  if (joined.length === 1) return `${joined[0].nickname}님과 둘이`
+  if (joined.length > 1) return `${joined[0].nickname}님 외 ${joined.length - 1}명과 함께`
+  return challenge.partners.length > 0 ? '짝꿍의 수락을 기다리고 있어요' : undefined
+}
+
 /** 실제로 끝난 날 (KST): 직접 끝냈으면 ended_at 날짜, 아니면 ends_on (8-9 PAST 정렬과 같은 기준, #354) */
 export function pastEndDay(item: PastChallenge): string {
   if (!item.ended_at) return item.ends_on ?? ''

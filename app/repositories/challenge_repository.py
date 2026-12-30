@@ -85,11 +85,12 @@ class ChallengeRepository:
         ).order_by("checked_on")
 
     async def list_participants_by_challenge(self, challenge_ids: list[int]) -> dict[int, list[ChallengeParticipant]]:
-        """8-9 목록용. 여러 챌린지의 참여자를 한 번에 (챌린지마다 따로 부르지 않게, #235). 닉네임은 안 씀."""
+        """8-9 목록용. 여러 챌린지의 참여자와 닉네임을 한 번에 (챌린지마다 따로 부르지 않게, #235)."""
         grouped: dict[int, list[ChallengeParticipant]] = defaultdict(list)
         if not challenge_ids:
             return grouped
-        for participant in await ChallengeParticipant.filter(challenge_id__in=challenge_ids).order_by("id"):
+        rows = await ChallengeParticipant.filter(challenge_id__in=challenge_ids).select_related("user").order_by("id")
+        for participant in rows:
             grouped[participant.challenge_id].append(participant)
         return grouped
 

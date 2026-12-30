@@ -20,6 +20,8 @@ export interface Challenge {
   // 8-9 목록에 같이 오는 값 (S-13 챌린지 목록에서 씀). 가짜 데이터나 예전 응답엔 없을 수 있어 선택
   challenge_template_id?: number | null // 기본 습관(8-1)으로 만들었으면 그 id, 직접 만들었으면 null (12/4)
   mode?: 'SOLO' | 'PAIR' | 'GROUP'
+  /** 8-9 나를 뺀 참여 중, 초대 중인 사람 (12/30). 예전 서버 응답엔 없음 */
+  partners?: { nickname: string; status: 'JOINED' | 'INVITED' }[]
   starts_on?: string
   total_checked?: number
   streak_weeks?: number
