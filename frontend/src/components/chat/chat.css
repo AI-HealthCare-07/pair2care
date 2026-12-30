@@ -16,6 +16,17 @@
 }
 .chat-fab img { margin-top: -6px; } /* 잎이 동그라미 위로 살짝 나옴 */
 .chat-fab:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 3px; }
+.chat-fab__label { display: none; }
+/* 태블릿 : 카드의 버튼을 안 가리게 하단 메뉴 오른쪽 끝 안에 */
+@media (min-width: 768px) {
+  .chat-fab { right: 24px; bottom: calc(6px + env(safe-area-inset-bottom)); z-index: calc(var(--z-nav) + 1); box-shadow: 0 0 0 1px var(--color-line); }
+}
+/* PC : 왼쪽 메뉴 맨 아래에 글자와 함께 */
+@media (min-width: 1024px) {
+  .chat-fab { right: auto; left: 12px; bottom: 24px; display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: calc(var(--side-nav) - 24px); height: 60px; padding: 0 14px; border-radius: 16px; color: var(--color-text); text-decoration: none; }
+  .chat-fab img { width: 40px; height: 40px; }
+  .chat-fab__label { display: block; font-size: 14px; font-weight: 600; }
+}
 
 .chat-page { max-width: var(--app-width); margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; background: var(--color-bg); }
 .chat-page__body { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 16px; }

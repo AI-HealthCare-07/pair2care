@@ -15,9 +15,11 @@
     transition: transform 0.2s ease;
 }
 
-/* 내릴 때 숨기기 (layouts/navScroll.ts). 키보드로 메뉴를 고르는 중에는 안 숨김 */
-.tab-layout--nav-hidden:not(:has(.bottom-nav :focus-visible)) .bottom-nav { transform: translate(-50%, 100%); }
-.tab-layout--nav-hidden:not(:has(.bottom-nav :focus-visible)) .chat-fab { transform: translateY(56px); } /* 비는 자리로 같이 내려옴, 맨 아래 위 16px */
+/* 폰에서 내릴 때 숨기기 (layouts/navScroll.ts). 키보드로 메뉴를 고르는 중에는 안 숨김 */
+@media (max-width: 767.98px) {
+  .tab-layout--nav-hidden:not(:has(.bottom-nav :focus-visible)) .bottom-nav { transform: translate(-50%, 100%); }
+  .tab-layout--nav-hidden:not(:has(.bottom-nav :focus-visible)) .chat-fab { transform: translateY(56px); } /* 비는 자리로 같이 내려옴, 맨 아래 위 16px */
+}
 @media (prefers-reduced-motion: reduce) {
   .bottom-nav { transition: none; }
 }
@@ -37,4 +39,34 @@
 .tab--active {
   color: var(--color-primary);
   font-weight: 500;
+}
+
+.bottom-nav__brand { display: none; }
+
+/* 태블릿 : 메뉴는 아래, 창 폭을 채우고 탭은 가운데로 모음 (오른쪽 끝은 토닥 자리, chat.css) */
+@media (min-width: 768px) {
+  .bottom-nav { max-width: none; justify-content: center; }
+  .tab { flex: 0 1 110px; }
+}
+
+/* PC : 메뉴를 왼쪽으로. 창이 낮으면 메뉴 안에서 스크롤하고, 맨 아래 100px은 토닥 자리 */
+@media (min-width: 1024px) {
+  .bottom-nav {
+    top: 0;
+    left: 0;
+    transform: none;
+    width: var(--side-nav);
+    height: auto;
+    padding: 24px 12px 100px;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 4px;
+    overflow-y: auto;
+    border-top: 0;
+    border-right: 1px solid var(--color-line);
+  }
+  .bottom-nav__brand { display: block; padding: 0 16px 20px; color: var(--color-primary); font-size: 20px; font-weight: 700; }
+  .tab { flex: none; flex-direction: row; justify-content: flex-start; gap: 12px; min-height: 48px; padding: 0 16px; border-radius: 12px; font-size: 16px; }
+  .tab:hover { background: var(--color-bg); }
+  .tab--active, .tab--active:hover { background: var(--color-primary-weak, #e7eaff); font-weight: 700; }
 }
