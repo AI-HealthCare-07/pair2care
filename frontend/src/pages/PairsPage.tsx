@@ -67,6 +67,7 @@ function Pairs() {
   const [sending, setSending] = useState(false)
   const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(null)
   const [failedCopy, setFailedCopy] = useState<string | null>(null) // 복사 못 한 링크 : 직접 고를 수 있게 보여 줌
+  const [openPairId, setOpenPairId] = useState<number | null>(null) // ⋯를 눌러 "짝꿍 해제"를 펼친 짝꿍
   const canceled = useRef(new Set<string>()) // 취소한 초대 링크 : 늦게 끝난 복사 실패가 다시 보여 주지 않게
   const reload = () => setReloadKey((key) => key + 1)
 
@@ -251,7 +252,8 @@ function Pairs() {
               <p className="pair-muted">아래에서 초대 링크를 만들어 보내면, 받은 사람이 수락하는 순간 짝꿍이 돼요.</p>
             </div>
           ) : (
-            <ul className="pair-list">
+            <>
+            <ul className="pair-list pair-list--joined">
               {partners.items.map((pair) => (
                 <li key={pair.pair_id} className="pair-row pair-row--side">
                   <span className="pair-avatar" aria-hidden="true">
@@ -261,19 +263,40 @@ function Pairs() {
                     <p className="pair-row__name">{pair.partner?.nickname}</p>
                     {pair.accepted_at && <p className="pair-muted">{monthDay(pair.accepted_at)}부터 짝꿍</p>}
                   </div>
-                  <Button variant="secondary" aria-label={`${pair.partner?.nickname}님과 짝꿍 해제`} onClick={() => void end(pair)}>
-                    해제
-                  </Button>
-                  {isPairChallengeEnabled && (
+                  {/* 거의 안 쓰는 해제는 ⋯ 안에. 큰 버튼이 짝꿍 수만큼 반복돼 어지러워서 목록 아래 하나로 모음 (12/30) */}
+                  <button
+                    type="button"
+                    className="pair-row__more"
+                    aria-label={`${pair.partner?.nickname}님 더보기`}
+                    aria-expanded={openPairId === pair.pair_id}
+                    onClick={() => setOpenPairId((current) => (current === pair.pair_id ? null : pair.pair_id))}
+                  >
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <circle cx="5" cy="12" r="1.8" />
+                      <circle cx="12" cy="12" r="1.8" />
+                      <circle cx="19" cy="12" r="1.8" />
+                    </svg>
+                  </button>
+                  {openPairId === pair.pair_id && (
                     <div className="pair-row__actions">
-                      <Link className="ui-btn ui-btn--accent ui-btn--full" to={`/challenges/new?partner=${pair.partner?.user_id}`}>
-                        같이 챌린지 만들기
-                      </Link>
+                      <Button variant="secondary" fullWidth aria-label={`${pair.partner?.nickname}님과 짝꿍 해제`} onClick={() => void end(pair)}>
+                        짝꿍 해제
+                      </Button>
                     </div>
                   )}
                 </li>
               ))}
             </ul>
+            {isPairChallengeEnabled && (
+              // 한 명이면 그 짝꿍을 골라 둔 채로, 여러 명이면 만들기 화면 맨 위에서 고름
+              <Link
+                className="ui-btn ui-btn--accent ui-btn--full"
+                to={partners.items.length === 1 ? `/challenges/new?partner=${partners.items[0].partner?.user_id}` : '/challenges/new?with=pair'}
+              >
+                같이 챌린지 만들기
+              </Link>
+            )}
+            </>
           )}
         </div>
       )}
