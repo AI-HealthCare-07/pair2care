@@ -109,6 +109,10 @@
   gap: 6px;
 }
 
+.mallangi { flex: none; display: block; overflow: visible; transform-origin: 50% 90%; }
+.home-card--condition { position: relative; }
+.mallangi-pop { position: absolute; z-index: 5; width: 122px; height: 122px; pointer-events: none; transform-origin: 50% 95%; }
+
 .home-muted {
   font-size: 15px;
   line-height: 1.5;
