@@ -4,6 +4,7 @@ import { isChatEnabled } from '../api/chat'
 import ChatButton from '../components/chat/ChatButton'
 import BottomNav from '../components/common/BottomNav'
 import { navScrollAt, nextNavScroll } from './navScroll'
+import { isTwoColumn } from './twoColumn'
 import './TabLayout.css'
 
 const NAV_HEIGHT = 60
@@ -16,7 +17,7 @@ export default function TabLayout() {
   const isNavHidden = useNavHidden()
   const { pathname } = useLocation()
   const bottomSpace = NAV_HEIGHT + (isChatEnabled && !isChatOverlapOk(pathname) ? CHAT_SPACE : 0)
-  const className = ['tab-layout', pathname === '/home' && 'tab-layout--home', isNavHidden && 'tab-layout--nav-hidden'].filter(Boolean).join(' ')
+  const className = ['tab-layout', isTwoColumn(pathname) && 'tab-layout--wide', isNavHidden && 'tab-layout--nav-hidden'].filter(Boolean).join(' ')
   return (
     <div className={className} style={{ '--phone-tab-bottom': `${bottomSpace}px` } as CSSProperties}>
       <main className="tab-layout__main">

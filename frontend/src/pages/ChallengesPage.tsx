@@ -147,131 +147,137 @@ export default function ChallengesPage() {
   return (
     <section className="challenge-page" aria-labelledby="challenge-title">
       <h1 id="challenge-title" className="ui-visually-hidden">챌린지</h1>
-      <ChallengeInvites items={invites} loadFailed={invitesFailed} onChanged={() => setInvitesKey((key) => key + 1)} />
-      {view.kind === 'loading' && <Skeleton card label="챌린지를 불러오고 있어요." lines={[55, 35]} />}
-      {view.kind === 'error' && (
-        <p className="challenge-alert" role="alert">
-          {view.message}
-        </p>
-      )}
-      {view.kind === 'ready' && view.items.length === 0 && (
-        <div className="challenge-empty">
-          <span className="habit-badge" aria-hidden="true">
-            <ChallengeIcon />
-          </span>
-          <p>
-            <strong>아직 진행 중인 챌린지가 없어요</strong>
-          </p>
-          <p className="challenge-muted">아래에서 작은 습관 하나부터 시작해 볼까요?</p>
-        </div>
-      )}
-      {view.kind === 'ready' && view.items.length > 0 && (
-        <div className="challenge-section">
-          <h2 className="challenge-section__title">진행 중 {view.items.length}개</h2>
-          {checkError && (
+      <div className="wide-grid">
+        <div className="wide-main">
+          <ChallengeInvites items={invites} loadFailed={invitesFailed} onChanged={() => setInvitesKey((key) => key + 1)} />
+          {view.kind === 'loading' && <Skeleton card label="챌린지를 불러오고 있어요." lines={[55, 35]} />}
+          {view.kind === 'error' && (
             <p className="challenge-alert" role="alert">
-              {checkError}
+              {view.message}
             </p>
           )}
-          <ul className="challenge-list">
-            {view.items.map((challenge) => (
-              <li key={challenge.id}>
-                <ChallengeRow
-                  title={challenge.title}
-                  sub={challenge.decision_required ? '짝꿍이 나갔어요. 계속할지 골라 주세요' : challengeSubText(challenge)}
-                  who={challengeWho(challenge)}
-                  meta={
-                    // 지난 주들 달성 칸은 서버가 total_weeks를 줄 때만 (#354), 그 전엔 이번 주 횟수만
-                    challenge.total_weeks === undefined || challenge.achieved_weeks === undefined ? (
-                      `${challenge.this_week.checked}/${challenge.this_week.target}`
-                    ) : (
-                      <WeekMeter
-                        total={challenge.total_weeks}
-                        achieved={challenge.achieved_weeks}
-                        current={challenge.this_week}
-                        label={`지난 ${challenge.total_weeks}주 중 ${challenge.achieved_weeks}주 달성, 이번 주 ${challenge.this_week.target}번 중 ${challenge.this_week.checked}번`}
-                      />
-                    )
-                  }
-                  checked={challenge.checked_today}
-                  // 저장 중 두 번 눌러도 checkInFlight가 막음 (원 모양이 깜빡이지 않게 버튼은 그대로 둠)
-                  onToggle={
-                    !challenge.decision_required && listDay === today
-                      ? () => {
-                          void toggleCheck(challenge)
-                        }
-                      : undefined
-                  }
-                  onOpen={() => navigate(`/challenges/${challenge.id}`)}
-                />
-              </li>
-            ))}
-          </ul>
-          {/* 오늘 받은 목록일 때만. 켜 둔 채 새 주가 되면 지난주 달성과 설문 완료가 남지 않게 (#616 CodeRabbit) */}
-          {listDay === today && view.items.some((item) => item.this_week.checked >= item.this_week.target) && (
-            <GoalSurveyNote title="이번 주 목표를 채운 챌린지가 있어요" />
+          {view.kind === 'ready' && view.items.length === 0 && (
+            <div className="challenge-empty">
+              <span className="habit-badge" aria-hidden="true">
+                <ChallengeIcon />
+              </span>
+              <p>
+                <strong>아직 진행 중인 챌린지가 없어요</strong>
+              </p>
+              <p className="challenge-muted">작은 습관 하나부터 시작해 볼까요?</p>
+            </div>
+          )}
+          {view.kind === 'ready' && view.items.length > 0 && (
+            <div className="challenge-section">
+              <h2 className="challenge-section__title">진행 중 {view.items.length}개</h2>
+              {checkError && (
+                <p className="challenge-alert" role="alert">
+                  {checkError}
+                </p>
+              )}
+              <ul className="challenge-list">
+                {view.items.map((challenge) => (
+                  <li key={challenge.id}>
+                    <ChallengeRow
+                      title={challenge.title}
+                      sub={challenge.decision_required ? '짝꿍이 나갔어요. 계속할지 골라 주세요' : challengeSubText(challenge)}
+                      who={challengeWho(challenge)}
+                      meta={
+                        // 지난 주들 달성 칸은 서버가 total_weeks를 줄 때만 (#354), 그 전엔 이번 주 횟수만
+                        challenge.total_weeks === undefined || challenge.achieved_weeks === undefined ? (
+                          `${challenge.this_week.checked}/${challenge.this_week.target}`
+                        ) : (
+                          <WeekMeter
+                            total={challenge.total_weeks}
+                            achieved={challenge.achieved_weeks}
+                            current={challenge.this_week}
+                            label={`지난 ${challenge.total_weeks}주 중 ${challenge.achieved_weeks}주 달성, 이번 주 ${challenge.this_week.target}번 중 ${challenge.this_week.checked}번`}
+                          />
+                        )
+                      }
+                      checked={challenge.checked_today}
+                      // 저장 중 두 번 눌러도 checkInFlight가 막음 (원 모양이 깜빡이지 않게 버튼은 그대로 둠)
+                      onToggle={
+                        !challenge.decision_required && listDay === today
+                          ? () => {
+                              void toggleCheck(challenge)
+                            }
+                          : undefined
+                      }
+                      onOpen={() => navigate(`/challenges/${challenge.id}`)}
+                    />
+                  </li>
+                ))}
+              </ul>
+              {/* 오늘 받은 목록일 때만. 켜 둔 채 새 주가 되면 지난주 달성과 설문 완료가 남지 않게 (#616 CodeRabbit) */}
+              {listDay === today && view.items.some((item) => item.this_week.checked >= item.this_week.target) && (
+                <GoalSurveyNote title="이번 주 목표를 채운 챌린지가 있어요" />
+              )}
+            </div>
           )}
         </div>
-      )}
-
-      <div className="challenge-section">
-        <h2 className="challenge-section__title">해 볼 수 있는 챌린지</h2>
-        {(templates.kind === 'loading' || (templates.kind === 'ready' && waitingMine)) && (
-          <Skeleton card label="습관 목록을 불러오고 있어요." lines={[40, 60, 40]} />
-        )}
-        {templates.kind === 'error' && (
-          <>
-            <p className="challenge-alert" role="alert">
-              습관 목록을 불러오지 못했어요.
-            </p>
-            <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/challenges/new">
-              새 챌린지 만들기
-            </Link>
-          </>
-        )}
-        {templates.kind === 'ready' && !waitingMine && offered.length === 0 && (
-          <p className="challenge-muted">기본 습관을 모두 하고 있어요. 멋져요!</p>
-        )}
-        {templates.kind === 'ready' && !waitingMine && (
-          <ul className="habit-grid habit-grid--list">
-            {/* 직접 만들기를 맨 앞에 (S-14와 같게, 하단 탭으로 와도 보이게 12/18) */}
-            <li>
-              <Link className="habit-tile" to="/challenges/new?template=custom">
-                <HabitIcon category={null} />
-                <span>직접 만들기</span>
-                <span className="habit-tile__sub">이름과 횟수를 정해요</span>
-              </Link>
-            </li>
-            {offered.map((template) => (
-              <li key={template.id}>
-                <Link className="habit-tile" to={`/challenges/new?template=${template.id}`}>
-                  <HabitIcon category={template.category} />
-                  <span>{templateLabel(template)}</span>
-                  <span className="habit-tile__sub">기본 주 {template.default_times_per_week}회</span>
+        <div className="wide-side">
+          <div className="challenge-section">
+            <h2 className="challenge-section__title">해 볼 수 있는 챌린지</h2>
+            {(templates.kind === 'loading' || (templates.kind === 'ready' && waitingMine)) && (
+              <Skeleton card label="습관 목록을 불러오고 있어요." lines={[40, 60, 40]} />
+            )}
+            {templates.kind === 'error' && (
+              <>
+                <p className="challenge-alert" role="alert">
+                  습관 목록을 불러오지 못했어요.
+                </p>
+                <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/challenges/new">
+                  새 챌린지 만들기
                 </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {past.length > 0 && (
-        <div className="challenge-section">
-          <h2 className="challenge-section__title">지난 챌린지</h2>
-          <ul className="challenge-list">
-            {past.slice(0, RECENT_PAST).map((item) => (
-              <li key={item.id}>
-                <PastChallengeRow item={item} />
-              </li>
-            ))}
-          </ul>
-          {past.length > RECENT_PAST && (
-            <Link className="challenge-more" to="/challenges/past">
-              지난 챌린지 모두 보기 ({past.length}) →
-            </Link>
+              </>
+            )}
+            {templates.kind === 'ready' && !waitingMine && offered.length === 0 && (
+              <p className="challenge-muted">기본 습관을 모두 하고 있어요. 멋져요!</p>
+            )}
+            {templates.kind === 'ready' && !waitingMine && (
+              <ul className="habit-grid habit-grid--list">
+                {/* 직접 만들기를 맨 앞에 (S-14와 같게, 하단 탭으로 와도 보이게 12/18) */}
+                <li>
+                  <Link className="habit-tile" to="/challenges/new?template=custom">
+                    <HabitIcon category={null} />
+                    <span>직접 만들기</span>
+                    <span className="habit-tile__sub">이름과 횟수를 정해요</span>
+                  </Link>
+                </li>
+                {offered.map((template) => (
+                  <li key={template.id}>
+                    <Link className="habit-tile" to={`/challenges/new?template=${template.id}`}>
+                      <HabitIcon category={template.category} />
+                      <span>{templateLabel(template)}</span>
+                      <span className="habit-tile__sub">기본 주 {template.default_times_per_week}회</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+        <div className="wide-below">
+          {past.length > 0 && (
+            <div className="challenge-section">
+              <h2 className="challenge-section__title">지난 챌린지</h2>
+              <ul className="challenge-list">
+                {past.slice(0, RECENT_PAST).map((item) => (
+                  <li key={item.id}>
+                    <PastChallengeRow item={item} />
+                  </li>
+                ))}
+              </ul>
+              {past.length > RECENT_PAST && (
+                <Link className="challenge-more" to="/challenges/past">
+                  지난 챌린지 모두 보기 ({past.length}) →
+                </Link>
+              )}
+            </div>
           )}
         </div>
-      )}
+      </div>
     </section>
   )
 }
