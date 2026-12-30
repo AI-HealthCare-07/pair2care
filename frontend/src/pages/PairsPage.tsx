@@ -67,6 +67,7 @@ function Pairs() {
   const [sending, setSending] = useState(false)
   const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(null)
   const [failedCopy, setFailedCopy] = useState<string | null>(null) // 복사 못 한 링크 : 직접 고를 수 있게 보여 줌
+  const [openPairId, setOpenPairId] = useState<number | null>(null) // ⋯를 눌러 "짝꿍 해제"를 펼친 짝꿍
   const canceled = useRef(new Set<string>()) // 취소한 초대 링크 : 늦게 끝난 복사 실패가 다시 보여 주지 않게
   const reload = () => setReloadKey((key) => key + 1)
 
@@ -112,7 +113,7 @@ function Pairs() {
       setMessage(
         isCopied
           ? { text: '초대 링크를 만들고 복사했어요. 짝꿍에게 보내 주세요.', isError: false }
-          : { text: '초대 링크를 만들었어요. 아래 링크 복사를 눌러 보내 주세요.', isError: false },
+          : { text: '초대 링크를 만들었어요. 링크 복사를 눌러 보내 주세요.', isError: false },
       )
     } catch (problem) {
       setMessage({ text: errorText(problem, '초대 링크를 만들지 못했어요. 잠시 후 다시 시도해 주세요.'), isError: true })
@@ -228,154 +229,182 @@ function Pairs() {
         <input className="pair-link" readOnly value={failedCopy} aria-label="초대 링크" onFocus={(event) => event.currentTarget.select()} />
       )}
 
-      {partners.kind === 'loading' && <Skeleton card label="짝꿍 목록을 불러오고 있어요." lines={[45, 70]} />}
-      {partners.kind === 'error' && (
-        <div className="pair-card">
-          <p className="pair-alert" role="alert">
-            {partners.message}
-          </p>
-          <Button variant="secondary" onClick={reload}>
-            다시 시도
-          </Button>
-        </div>
-      )}
-
-      {partners.kind === 'ready' && (
-        <div className="pair-section">
-          <h2 className="pair-section__title">내 짝꿍 {partners.items.length > 0 && partners.items.length}</h2>
-          {partners.items.length === 0 ? (
+      <div className="wide-grid">
+        <div className="wide-main">
+          {partners.kind === 'loading' && <Skeleton card label="짝꿍 목록을 불러오고 있어요." lines={[45, 70]} />}
+          {partners.kind === 'error' && (
             <div className="pair-card">
-              <p>
-                <strong>아직 짝꿍이 없어요</strong>
+              <p className="pair-alert" role="alert">
+                {partners.message}
               </p>
-              <p className="pair-muted">아래에서 초대 링크를 만들어 보내면, 받은 사람이 수락하는 순간 짝꿍이 돼요.</p>
+              <Button variant="secondary" onClick={reload}>
+                다시 시도
+              </Button>
             </div>
-          ) : (
-            <ul className="pair-list">
-              {partners.items.map((pair) => (
-                <li key={pair.pair_id} className="pair-row pair-row--side">
-                  <span className="pair-avatar" aria-hidden="true">
-                    {pair.partner?.nickname.slice(0, 1)}
-                  </span>
-                  <div>
-                    <p className="pair-row__name">{pair.partner?.nickname}</p>
-                    {pair.accepted_at && <p className="pair-muted">{monthDay(pair.accepted_at)}부터 짝꿍</p>}
-                  </div>
-                  <Button variant="secondary" aria-label={`${pair.partner?.nickname}님과 짝꿍 해제`} onClick={() => void end(pair)}>
-                    해제
-                  </Button>
-                  {isPairChallengeEnabled && (
-                    <div className="pair-row__actions">
-                      <Link className="ui-btn ui-btn--accent ui-btn--full" to={`/challenges/new?partner=${pair.partner?.user_id}`}>
-                        같이 챌린지 만들기
-                      </Link>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
           )}
-        </div>
-      )}
 
-      <div className="pair-section">
-        <h2 className="pair-section__title">짝꿍 초대하기</h2>
-        <div className="pair-card">
-          <p className="pair-muted">링크는 7일 동안 쓸 수 있어요.</p>
-          {newLink ? (
-            <>
-              <p className="pair-link">{newLink}</p>
-              <div className="pair-actions">
-                <Button variant="accent" onClick={() => void copy(newLink)}>
-                  링크 복사
-                </Button>
-                {canShare && (
-                  <Button variant="secondary" onClick={() => void share(newLink)}>
-                    공유하기
-                  </Button>
-                )}
-              </div>
-            </>
-          ) : (
-            <Button variant="accent" fullWidth loading={creating} onClick={() => void makeInvite()}>
-              {creating ? '초대 링크를 만들고 있어요' : '초대 링크 만들기'}
-            </Button>
-          )}
-        </div>
-        <form className="pair-card" noValidate onSubmit={(event) => void sendEmailInvite(event)}>
-          <Input
-            label="이메일로 초대하기"
-            type="email"
-            name="invite-email"
-            autoComplete="off"
-            inputMode="email"
-            maxLength={255}
-            placeholder="example@email.com"
-            hint={'아직 가입 전인 사람도 초대할 수 있어요.\n메일의 링크로 가입하면 초대가 이어져요.\n메일이 안 보이면 스팸함도 확인해 달라고 전해 주세요.'}
-            value={email}
-            error={emailError}
-            onChange={(event) => {
-              setEmail(event.target.value)
-              setEmailError(undefined)
-            }}
-          />
-          <Button type="submit" variant="secondary" fullWidth loading={sending}>
-            {sending ? '초대 메일을 보내고 있어요' : '초대 메일 보내기'}
-          </Button>
-        </form>
-      </div>
-
-      {sent.kind === 'loading' && partners.kind !== 'loading' && <Skeleton card label="보낸 초대를 불러오고 있어요." lines={[50, 30]} />}
-
-      {sent.kind === 'error' && (
-        <div className="pair-card">
-          <p className="pair-alert" role="alert">
-            {sent.message}
-          </p>
-          <Button variant="secondary" onClick={reload}>
-            다시 시도
-          </Button>
-        </div>
-      )}
-
-      {sent.kind === 'ready' && sent.items.length > 0 && (
-        <div className="pair-section">
-          <h2 className="pair-section__title">보낸 초대 {sent.items.length}</h2>
-          <ul className="pair-list">
-            {sent.items.map((pair) => (
-              <li key={pair.pair_id} className="pair-row pair-row--side">
-                {/* 줄을 누르면 그 초대 링크 복사 (나갔다 와도 예전 초대를 다시 보낼 수 있게), 취소는 오른쪽 */}
-                <button
-                  type="button"
-                  className="pair-row__main"
-                  disabled={!pair.invite_url}
-                  onClick={() => pair.invite_url && void copy(pair.invite_url)}
-                >
-                  <span className="pair-avatar" aria-hidden="true">
-                    ?
-                  </span>
-                  <span>
-                    <span className="pair-row__name">{sentEmails[pair.pair_id] ?? (pair.invite_url ? '초대 링크' : '이메일로 보낸 초대')}</span>
-                    {pair.created_at && (
-                      <span className="pair-muted">
-                        {dayTime(pair.created_at)}에 {pair.invite_url ? '만듦' : '초대함'}
+          {partners.kind === 'ready' && (
+            <div className="pair-section">
+              <h2 className="pair-section__title">내 짝꿍 {partners.items.length > 0 && partners.items.length}</h2>
+              {partners.items.length === 0 ? (
+                <div className="pair-card">
+                  <p>
+                    <strong>아직 짝꿍이 없어요</strong>
+                  </p>
+                  <p className="pair-muted">초대 링크를 만들어 보내면, 받은 사람이 수락하는 순간 짝꿍이 돼요.</p>
+                </div>
+              ) : (
+                <>
+                <ul className="pair-list pair-list--joined">
+                  {partners.items.map((pair) => (
+                    <li key={pair.pair_id} className="pair-row pair-row--side">
+                      <span className="pair-avatar" aria-hidden="true">
+                        {pair.partner?.nickname.slice(0, 1)}
                       </span>
-                    )}
-                    {pair.created_at && <span className="pair-muted">{monthDay(pair.created_at, 7)}까지 쓸 수 있어요</span>}
-                    {pair.invite_url && <span className="pair-row__hint">눌러서 링크 복사</span>}
-                  </span>
-                </button>
-                <Button
-                  variant="secondary"
-                  aria-label={`${sentEmails[pair.pair_id] ?? (pair.created_at ? `${dayTime(pair.created_at)}에 보낸` : '보낸')} 초대 취소`}
-                  onClick={() => void end(pair)}>
-                  취소
-                </Button>
-              </li>
-            ))}
-          </ul>
+                      <div>
+                        <p className="pair-row__name">{pair.partner?.nickname}</p>
+                        {pair.accepted_at && <p className="pair-muted">{monthDay(pair.accepted_at)}부터 짝꿍</p>}
+                      </div>
+                      {/* 거의 안 쓰는 해제는 ⋯ 안에. 큰 버튼이 짝꿍 수만큼 반복돼 어지러워서 목록 아래 하나로 모음 (12/30) */}
+                      <button
+                        type="button"
+                        className="pair-row__more"
+                        aria-label={`${pair.partner?.nickname}님 더보기`}
+                        aria-expanded={openPairId === pair.pair_id}
+                        onClick={() => setOpenPairId((current) => (current === pair.pair_id ? null : pair.pair_id))}
+                      >
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <circle cx="5" cy="12" r="1.8" />
+                          <circle cx="12" cy="12" r="1.8" />
+                          <circle cx="19" cy="12" r="1.8" />
+                        </svg>
+                      </button>
+                      {openPairId === pair.pair_id && (
+                        <div className="pair-row__actions">
+                          <Button variant="secondary" fullWidth aria-label={`${pair.partner?.nickname}님과 짝꿍 해제`} onClick={() => void end(pair)}>
+                            짝꿍 해제
+                          </Button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {isPairChallengeEnabled && (
+                  // 한 명이면 그 짝꿍을 골라 둔 채로, 여러 명이면 만들기 화면 맨 위에서 고름
+                  <Link
+                    className="ui-btn ui-btn--accent ui-btn--full"
+                    to={partners.items.length === 1 ? `/challenges/new?partner=${partners.items[0].partner?.user_id}` : '/challenges/new?with=pair'}
+                  >
+                    같이 챌린지 만들기
+                  </Link>
+                )}
+                </>
+              )}
+            </div>
+          )}
         </div>
-      )}
+        <div className="wide-side">
+          <div className="pair-section">
+            <h2 className="pair-section__title">짝꿍 초대하기</h2>
+            <div className="pair-card">
+              <p className="pair-muted">링크는 7일 동안 쓸 수 있어요.</p>
+              {newLink ? (
+                <>
+                  <p className="pair-link">{newLink}</p>
+                  <div className="pair-actions">
+                    <Button variant="accent" onClick={() => void copy(newLink)}>
+                      링크 복사
+                    </Button>
+                    {canShare && (
+                      <Button variant="secondary" onClick={() => void share(newLink)}>
+                        공유하기
+                      </Button>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <Button variant="accent" fullWidth loading={creating} onClick={() => void makeInvite()}>
+                  {creating ? '초대 링크를 만들고 있어요' : '초대 링크 만들기'}
+                </Button>
+              )}
+            </div>
+            <form className="pair-card" noValidate onSubmit={(event) => void sendEmailInvite(event)}>
+              <Input
+                label="이메일로 초대하기"
+                type="email"
+                name="invite-email"
+                autoComplete="off"
+                inputMode="email"
+                maxLength={255}
+                placeholder="example@email.com"
+                hint={'아직 가입 전인 사람도 초대할 수 있어요.\n메일의 링크로 가입하면 초대가 이어져요.\n메일이 안 보이면 스팸함도 확인해 달라고 전해 주세요.'}
+                value={email}
+                error={emailError}
+                onChange={(event) => {
+                  setEmail(event.target.value)
+                  setEmailError(undefined)
+                }}
+              />
+              <Button type="submit" variant="secondary" fullWidth loading={sending}>
+                {sending ? '초대 메일을 보내고 있어요' : '초대 메일 보내기'}
+              </Button>
+            </form>
+          </div>
+        </div>
+        <div className="wide-below">
+          {sent.kind === 'loading' && partners.kind !== 'loading' && <Skeleton card label="보낸 초대를 불러오고 있어요." lines={[50, 30]} />}
+
+          {sent.kind === 'error' && (
+            <div className="pair-card">
+              <p className="pair-alert" role="alert">
+                {sent.message}
+              </p>
+              <Button variant="secondary" onClick={reload}>
+                다시 시도
+              </Button>
+            </div>
+          )}
+
+          {sent.kind === 'ready' && sent.items.length > 0 && (
+            <div className="pair-section">
+              <h2 className="pair-section__title">보낸 초대 {sent.items.length}</h2>
+              <ul className="pair-list">
+                {sent.items.map((pair) => (
+                  <li key={pair.pair_id} className="pair-row pair-row--side">
+                    {/* 줄을 누르면 그 초대 링크 복사 (나갔다 와도 예전 초대를 다시 보낼 수 있게), 취소는 오른쪽 */}
+                    <button
+                      type="button"
+                      className="pair-row__main"
+                      disabled={!pair.invite_url}
+                      onClick={() => pair.invite_url && void copy(pair.invite_url)}
+                    >
+                      <span className="pair-avatar" aria-hidden="true">
+                        ?
+                      </span>
+                      <span>
+                        <span className="pair-row__name">{sentEmails[pair.pair_id] ?? (pair.invite_url ? '초대 링크' : '이메일로 보낸 초대')}</span>
+                        {pair.created_at && (
+                          <span className="pair-muted">
+                            {dayTime(pair.created_at)}에 {pair.invite_url ? '만듦' : '초대함'}
+                          </span>
+                        )}
+                        {pair.created_at && <span className="pair-muted">{monthDay(pair.created_at, 7)}까지 쓸 수 있어요</span>}
+                        {pair.invite_url && <span className="pair-row__hint">눌러서 링크 복사</span>}
+                      </span>
+                    </button>
+                    <Button
+                      variant="secondary"
+                      aria-label={`${sentEmails[pair.pair_id] ?? (pair.created_at ? `${dayTime(pair.created_at)}에 보낸` : '보낸')} 초대 취소`}
+                      onClick={() => void end(pair)}>
+                      취소
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
       {confirmDialog}
     </section>
   )

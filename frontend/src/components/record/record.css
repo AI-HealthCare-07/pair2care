@@ -55,6 +55,12 @@
 }
 .record-tab:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 
+/* 넓은 창 : 항목 7개를 한 줄에 다 보이게. 왼쪽 카드들이 높이를 잡아 줘서 내용 칸을 창만큼 채우지 않음 */
+@media (min-width: 768px) {
+  .record-tab { flex: 1 0 auto; min-width: 0; padding: 10px 4px; }
+  .record-body { min-height: 0; }
+}
+
 /* ───── 카드 ───── */
 .record-card {
   display: flex;

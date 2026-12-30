@@ -12,7 +12,8 @@ const TABS = [
 
 export default function BottomNav() {
   return (
-    <nav className="bottom-nav" aria-label="하단 메뉴">
+    <nav className="bottom-nav" aria-label="주 메뉴">
+      <span className="bottom-nav__brand" aria-hidden="true">Pair n Care</span>
       {TABS.map(({ to, label, Icon }) => (
         <NavLink
           key={to}

@@ -3,6 +3,7 @@
 //  - 화면 개선안 M05 (12/15) : 오늘 할 일(한 가지, 챌린지)을 맨 위로. 접는 "더 보기"는 12/24에 없앰 (컨디션, 미니게임도 바로 보임)
 //  - 처음 보는 사람도 무엇을 하는 앱인지 알게 내 상태(건강 나이) → 오늘 할 일 → 짝꿍 → 정원과 게임 순서 (12/25 멘토링)
 //  - 🔔 알림(12장)은 화면이 생기면 붙임
+//  - 태블릿(768px)부터 두 줄 : 왼쪽은 오늘 할 일(한 가지, 챌린지, 식단, 컨디션), 오른쪽은 건강 나이, 짝꿍, 정원, 미니게임 (12/30 지연)
 //  - 의료 안내(C-01)는 맨 아래 한 번
 // 카드마다 따로 불러오고 따로 실패해서, 한 API가 안 돼도 나머지는 보임
 
@@ -21,6 +22,7 @@ import PendingInviteCard from '../components/home/PendingInviteCard'
 import TodayChallenges from '../components/home/TodayChallenges'
 import MedicalNotice from '../components/common/MedicalNotice'
 import { EMPTY_CHALLENGE_ACTION, homeDateLabel, homeHeadline, type TodayProgress } from '../home/homeView'
+import { useIsWide } from '../layouts/useIsWide'
 import { useReceivedInvites } from '../pair/useReceivedInvites'
 import { MEALS_TAB } from '../records/recordTypes'
 import { toRecordCard } from '../records/recordView'
@@ -38,6 +40,36 @@ export default function HomePage() {
 
   const [progress, setProgress] = useState<TodayProgress | null>(null)
   const date = homeDateLabel(new Date())
+
+  // 폰은 한 줄, 태블릿부터 두 줄. CSS로만 옮기면 보이는 순서와 키보드 순서가 달라져서 그리는 순서를 바꿈
+  const isWide = useIsWide()
+  const todo = (
+    <>
+      <DailyActionCard />
+      <TodayChallenges onToggled={(challenge) => {
+        applyCheck(challenge)
+        setChecks((count) => count + 1)
+      }} onProgress={setProgress} />
+      <Link className="ui-btn ui-btn--secondary ui-btn--full home-meal" to={toRecordCard(MEALS_TAB.path)}>
+        <span className="ui-icon-label">
+          <CameraIcon />
+          오늘 식단 기록하기
+        </span>
+      </Link>
+    </>
+  )
+  const pair = isPairEnabled && <PairCard key={today} refreshKey={checks} hasInvite={invites.length > 0} />
+  const play = (
+    <>
+      {state.status === 'authed' && <HomeGardenCard key={state.me.id} walk={walk} />}
+      <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/games">
+        <span className="ui-icon-label">
+          <GameIcon />
+          미니게임 둘러보기
+        </span>
+      </Link>
+    </>
+  )
 
   return (
     <section className="home-page" aria-labelledby="home-title">
@@ -67,27 +99,27 @@ export default function HomePage() {
         )}
       </header>
       <PendingInviteCard links={invites} />
-      <HealthAgeCard />
-      <DailyActionCard />
-      <TodayChallenges onToggled={(challenge) => {
-        applyCheck(challenge)
-        setChecks((count) => count + 1)
-      }} onProgress={setProgress} />
-      <Link className="ui-btn ui-btn--secondary ui-btn--full home-meal" to={toRecordCard(MEALS_TAB.path)}>
-        <span className="ui-icon-label">
-          <CameraIcon />
-          오늘 식단 기록하기
-        </span>
-      </Link>
-      {isPairEnabled && <PairCard key={today} refreshKey={checks} hasInvite={invites.length > 0} />}
-      <ConditionPicker />
-      {state.status === 'authed' && <HomeGardenCard key={state.me.id} walk={walk} />}
-      <Link className="ui-btn ui-btn--secondary ui-btn--full" to="/games">
-        <span className="ui-icon-label">
-          <GameIcon />
-          미니게임 둘러보기
-        </span>
-      </Link>
+      {isWide ? (
+        <>
+          <div className="home-col">
+            {todo}
+            <ConditionPicker />
+          </div>
+          <div className="home-col">
+            <HealthAgeCard />
+            {pair}
+            {play}
+          </div>
+        </>
+      ) : (
+        <>
+          <HealthAgeCard />
+          {todo}
+          {pair}
+          <ConditionPicker />
+          {play}
+        </>
+      )}
       {/* 추천·건강 나이가 어떤 상태든 항상 보이게 한 번 (C-01) */}
       <MedicalNotice />
     </section>

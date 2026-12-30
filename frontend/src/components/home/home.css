@@ -4,6 +4,14 @@
   gap: 16px;
   padding: 24px 16px 16px;
 }
+.home-col { display: grid; align-content: start; gap: inherit; min-width: 0; }
+/* 태블릿부터 카드를 두 줄로 (HomePage.tsx의 useIsWide와 같은 폭). 제목, 초대, 의료 안내는 두 줄에 걸쳐서. 여백은 TabLayout.css
+   마이도 .home-page 틀을 써서 두 줄 칸(.home-col)이 있을 때만 */
+@media (min-width: 768px) {
+  .home-page:has(> .home-col) { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
+  .home-page:has(> .home-col) > :not(.home-col) { grid-column: 1 / -1; }
+  .home-page .home-header__title { font-size: 26px; }
+}
 .home-page h2 { margin: 0; }
 .home-page p { margin: 0; }
 

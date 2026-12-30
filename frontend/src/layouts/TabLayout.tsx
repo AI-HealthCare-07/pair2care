@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { isChatEnabled } from '../api/chat'
 import ChatButton from '../components/chat/ChatButton'
 import BottomNav from '../components/common/BottomNav'
 import { navScrollAt, nextNavScroll } from './navScroll'
+import { isTwoColumn } from './twoColumn'
+import './TabLayout.css'
 
 const NAV_HEIGHT = 60
 // 챗봇 버튼(48px, 탭 위 12px)이 맨 아래 카드의 버튼을 가리지 않게 그 위로 16px 더 비움 (#387 현지 님)
@@ -15,10 +17,10 @@ export default function TabLayout() {
   const isNavHidden = useNavHidden()
   const { pathname } = useLocation()
   const bottomSpace = NAV_HEIGHT + (isChatEnabled && !isChatOverlapOk(pathname) ? CHAT_SPACE : 0)
+  const className = ['tab-layout', isTwoColumn(pathname) && 'tab-layout--wide', isNavHidden && 'tab-layout--nav-hidden'].filter(Boolean).join(' ')
   return (
-    <div className={isNavHidden ? 'tab-layout tab-layout--nav-hidden' : 'tab-layout'}>
-      {/* border-box: 아래 여백을 100vh 안에 넣음. content-box면 내용이 짧아도 여백만큼 빈 스크롤이 생김 (12/17 멘토 피드백) */}
-      <main style={{ boxSizing: 'border-box', maxWidth: 'var(--app-width)', margin: '0 auto', minHeight: '100dvh', paddingBottom: `calc(${bottomSpace}px + env(safe-area-inset-bottom))` }}>
+    <div className={className} style={{ '--phone-tab-bottom': `${bottomSpace}px` } as CSSProperties}>
+      <main className="tab-layout__main">
         <Outlet />   {/* 지금 주소에 맞는 자식 페이지가 여기에 그려짐 */}
       </main>
       <ChatButton />

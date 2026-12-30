@@ -202,6 +202,38 @@ async def create_pair_challenge(host: AsyncClient, partner: User, **extra: Any) 
 class TestJoinAndDecline(TestCase):
     """I2·I3·I4 : 초대받은 사람만 수락·거절, 만들기 → 수락 → 체크."""
 
+    async def test_list_shows_partners_except_me_and_those_who_left(self) -> None:
+        """목록 partners : 나를 뺀 초대 중, 참여 중인 사람. 거절한 사람은 빠지고 혼자 하는 챌린지는 빈 목록 (12/30)."""
+        async with new_client() as host, new_client() as guest:
+            me = await login(host, "who-host@example.com")
+            partner = await login(guest, "who-guest@example.com")
+            # 가입하면 닉네임이 같아서, 내 이름이 나와도 통과하지 않게 다르게 (#694 CodeRabbit, 지희 님)
+            me.nickname, partner.nickname = "지우", "민수"
+            await me.save(update_fields=["nickname"])
+            await partner.save(update_fields=["nickname"])
+            await make_pair(me, partner)
+            solo = await host.post(URL, json=body("SOLO", []))
+            joined_id = await create_pair_challenge(host, partner)
+            declined_id = await create_pair_challenge(host, partner)
+
+            async def partners(client: AsyncClient) -> dict[int, list[dict[str, str]]]:
+                return {item["id"]: item["partners"] for item in (await client.get(URL)).json()["items"]}
+
+            before = await partners(host)
+            await guest.post(f"{URL}/{joined_id}/join", json={})
+            await guest.post(f"{URL}/{declined_id}/decline")
+            after = await partners(host)
+            seen_by_guest = await partners(guest)
+
+        invited = [{"nickname": partner.nickname, "status": "INVITED"}]
+        assert before == {solo.json()["id"]: [], joined_id: invited, declined_id: invited}
+        assert after == {
+            solo.json()["id"]: [],
+            joined_id: [{"nickname": partner.nickname, "status": "JOINED"}],
+            declined_id: [],
+        }
+        assert seen_by_guest == {joined_id: [{"nickname": me.nickname, "status": "JOINED"}]}
+
     async def test_create_join_check_flow_with_personal_target(self) -> None:
         async with new_client() as host, new_client() as guest:
             me = await login(host, "flow-host@example.com")
