@@ -9,7 +9,7 @@
 ## 한눈에
 - 서버 한 대(EC2 t3.small)에 컨테이너 6개 : nginx, FastAPI, Redis, AI 워커, MySQL, certbot
 - 몇 초 걸리는 작업(챗봇, 오늘의 한 가지, 결과지 OCR, 식단 분류)만 Redis Stream으로 AI 워커에 넘김. 예측은 FastAPI에서 바로 계산
-- **HTTPS** : https://pairncare.kro.kr (12/16 v1.5.17, ZeroSSL, 2027-03-16까지). http로 오면 https로 넘김. 예전 IP 주소로 오면 인증서가 맞지 않아 브라우저 경고 (IP는 도메인으로 넘기기 예정)
+- **HTTPS** : https://pair-n-care.com (Let's Encrypt, 2027-03-30까지). 옛 주소 `pairncare.kro.kr`(2027-03-16까지)로 오면 새 주소의 같은 화면으로 보냄. http로 오면 https로 넘김. 예전 IP 주소로 오면 인증서가 맞지 않아 브라우저 경고 (IP는 도메인으로 넘기기 예정)
 
 ![인프라 아키텍처](images/infra-architecture.svg)
 
@@ -74,7 +74,7 @@ GitHub(develop, main) → Actions에서 이미지와 화면 빌드 → Docker Hu
 - [x] 무료 도메인 연결 + HTTPS (#463, #466, 12/16 배포)
 - [x] ai-worker `mem_limit` 4G → 1G (#464)
 - [x] 운영 compose 컨테이너 6개 모두 `restart: always` (#455)
-- [ ] 예전 IP 주소로 오면 `https://pairncare.kro.kr`로 넘기기 (지금은 인증서 경고)
+- [ ] 예전 IP 주소로 오면 `https://pair-n-care.com`으로 넘기기 (지금은 인증서 경고)
 
 ## 알려진 한계, 확장 계획
 - **서버 한 대** : EC2가 멈추면 서비스 전체가 멈춤

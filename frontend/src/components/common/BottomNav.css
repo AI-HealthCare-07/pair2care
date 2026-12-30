@@ -20,7 +20,7 @@
   .tab-layout--nav-hidden:not(:has(.bottom-nav :focus-visible)) .bottom-nav { transform: translate(-50%, 100%); }
 }
 @media (max-width: 767.98px) {
-  .tab-layout--nav-hidden:not(:has(.bottom-nav :focus-visible)) .chat-fab { transform: translateY(56px); } /* 비는 자리로 같이 내려옴, 맨 아래 위 16px */
+  .tab-layout--nav-hidden:not(:has(.bottom-nav :focus-visible)) .chat-fab { transform: translateY(56px); } /* 비는 자리로 같이 내려옴, 맨 아래 위 14px */
 }
 @media (prefers-reduced-motion: reduce) {
   .bottom-nav { transition: none; }

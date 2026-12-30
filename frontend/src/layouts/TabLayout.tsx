@@ -8,8 +8,8 @@ import { isTwoColumn } from './twoColumn'
 import './TabLayout.css'
 
 const NAV_HEIGHT = 60
-// 챗봇 버튼(48px, 탭 위 12px)이 맨 아래 카드의 버튼을 가리지 않게 그 위로 16px 더 비움 (#387 현지 님)
-const CHAT_SPACE = 12 + 48 + 16
+// 챗봇 버튼(높이 67px, 탭 위 10px)이 맨 아래 카드의 버튼을 가리지 않게 그 위로 16px 더 비움 (#387, #700 현지 님)
+const CHAT_SPACE = 10 + 67 + 16
 // 맨 아래가 안내 글이거나 왼쪽 링크라 챗봇 버튼과 겹쳐도 되는 화면은 비우지 않음 (12/24 지연). 맨 아래 오른쪽에 누를 것을 두면 여기서 빼기
 const isChatOverlapOk = (pathname: string) => /^\/(home|my|records)(\/|$)/.test(pathname)
 
