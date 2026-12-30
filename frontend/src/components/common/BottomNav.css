@@ -15,9 +15,11 @@
     transition: transform 0.2s ease;
 }
 
-/* 폰에서 내릴 때 숨기기 (layouts/navScroll.ts). 키보드로 메뉴를 고르는 중에는 안 숨김 */
-@media (max-width: 767.98px) {
+/* 폰에서 내릴 때 숨기기 (layouts/navScroll.ts). 가로로 돌린 폰처럼 낮은 창도 (#695 현지 님). 키보드로 메뉴를 고르는 중에는 안 숨김 */
+@media (max-width: 767.98px), (max-width: 1023.98px) and (max-height: 500px) {
   .tab-layout--nav-hidden:not(:has(.bottom-nav :focus-visible)) .bottom-nav { transform: translate(-50%, 100%); }
+}
+@media (max-width: 767.98px) {
   .tab-layout--nav-hidden:not(:has(.bottom-nav :focus-visible)) .chat-fab { transform: translateY(56px); } /* 비는 자리로 같이 내려옴, 맨 아래 위 16px */
 }
 @media (prefers-reduced-motion: reduce) {
