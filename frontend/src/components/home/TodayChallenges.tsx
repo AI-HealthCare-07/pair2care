@@ -15,6 +15,7 @@ import {
   type NextChallenge,
 } from '../../api/challenges'
 import { ApiError } from '../../api/client'
+import { challengeWho } from '../../challenges/challengeForm'
 import { useSeoulToday } from '../../challenges/seoulToday'
 import Button from '../common/Button'
 import ChallengeRow from '../common/ChallengeRow'
@@ -170,6 +171,7 @@ export default function TodayChallenges({ onToggled, onProgress }: Props) {
           key={challenge.id}
           title={challenge.title}
           sub={`이번 주 ${challenge.this_week.checked}/${challenge.this_week.target}회`}
+          who={challengeWho(challenge)}
           checked={challenge.checked_today}
           meta={checking === challenge.id ? '저장 중' : undefined}
           onToggle={

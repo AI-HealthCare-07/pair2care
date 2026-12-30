@@ -372,6 +372,12 @@ class ChallengeService:
                 # 어느 기본 습관(8-1)으로 만들었는지. S-13이 진행 중인 습관을 "해 볼 수 있는 챌린지"에서 뺄 때 씀 (12/4)
                 "challenge_template_id": challenge.challenge_template_id,
                 "mode": challenge_mode(challenge, participants),
+                # 카드에 누구와 하는지 보여 줌 (12/30). 나를 뺀 참여 중, 초대 중인 사람만 (나간 사람은 뺌)
+                "partners": [
+                    {"nickname": p.user.nickname, "status": str(p.status)}
+                    for p in participants
+                    if p.user_id != user.id and p.status in (ParticipantStatus.INVITED, ParticipantStatus.JOINED)
+                ],
                 "status": str(challenge.status),
                 "my_status": str(me.status),
                 "my_times_per_week": target,

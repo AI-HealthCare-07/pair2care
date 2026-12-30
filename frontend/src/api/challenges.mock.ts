@@ -35,7 +35,8 @@ export function listChallenges(): Challenge[] {
       // 상세 기록과 같은 계산, 이번 주는 빼고 (#354)
       const detail = readChallenge(challenge.id)
       const weeks = recordWeeks(detail.startsOn, detail.endsOn, detail.myChecks, detail.timesPerWeek, dateInSeoul()).filter((week) => week.weekStart !== monday)
-      return { ...challenge, total_weeks: weeks.length, achieved_weeks: weeks.filter((week) => week.isMet).length }
+      const others = (partners[challenge.id] ?? []).map(({ nickname }) => ({ nickname, status: 'JOINED' as const }))
+      return { ...challenge, partners: others, total_weeks: weeks.length, achieved_weeks: weeks.filter((week) => week.isMet).length }
     })
 }
 
