@@ -249,15 +249,24 @@ a.my-account__row::after { content: ''; width: 8px; height: 8px; margin-right: 4
 .home-garden__link {
   display: inline-flex;
   align-items: center;
-  min-height: 38px;
-  padding: 6px 10px;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid #1e3bd6;
   border-radius: 8px;
   background: #1e3bd6;
   color: #fff;
+  font: inherit;
   font-weight: 700;
   font-size: 14px;
   text-decoration: none;
+  cursor: pointer;
 }
+.home-garden__link--quiet { background: #fff; color: #1e3bd6; }
+.home-garden__link:disabled { opacity: .4; cursor: default; }
+.home-garden__actions { display: flex; flex: 1 0 230px; gap: 8px; }
+.home-garden__actions > * { flex: 1; }
 .home-garden__link:focus-visible { outline: 2px solid #255f91; outline-offset: 2px; }
 .home-garden__trees { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
 .home-garden__trees figure { display: flex; flex-direction: column; min-width: 0; margin: 0; }
