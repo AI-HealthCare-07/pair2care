@@ -101,7 +101,9 @@ class HealthLogService:
         rows = await self.log_repo.list_in_range(user.id, types, start, end, MAX_ITEMS + 1)
         if len(rows) > MAX_ITEMS:
             raise unprocessable(TOO_MANY_DETAIL)
-        return {"items": [serialize(row) for row in rows]}
+        # 체중은 목록 한 번에 묶어 조회 (기록마다 쿼리 안 함). 같이 받은 WEIGHT 행은 조회 기간 전 체중이 없어서 따로 씀
+        weights = await weights_by_log_id(user.id, rows)
+        return {"items": [serialize(row, weights.get(row.id)) for row in rows]}
 
     async def update(self, user: User, log_id: int, data: HealthLogUpdateRequest) -> dict[str, Any]:
         """6-3. 보낸 필드만, 합친 값으로 규칙 검사. 종류는 못 바꿈, 주간 기록은 6-4로."""

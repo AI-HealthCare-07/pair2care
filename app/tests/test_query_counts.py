@@ -28,6 +28,7 @@ READ_PATHS = (
     "/api/v1/checkup-records?limit=20",
     "/api/v1/risk-predictions/latest",
     "/api/v1/health-logs?log_type=BLOOD_PRESSURE&from={month_ago}&to={today}",
+    "/api/v1/health-logs?log_type=EXERCISE&from={month_ago}&to={today}",  # 칼로리용 체중 조회 (6-0-1)
     "/api/v1/dashboard/risk-trend?weeks=12",
     "/api/v1/dashboard/logs?log_type=BLOOD_PRESSURE&from={month_ago}&to={today}&bucket=day",
     "/api/v1/dashboard/summary",
@@ -94,7 +95,8 @@ async def query_counts(client: AsyncClient, paths: list[str]) -> tuple[dict[str,
 
 
 async def add_more_data(client: AsyncClient, today: Any) -> None:
-    """재설문 1건, 검진 2건(예측도 같이 쌓임), 혈압 기록 3건(기록 없던 날), 챌린지 1개와 체크 1건을 더 넣음."""
+    """재설문 1건, 검진 2건(예측도 같이 쌓임), 혈압 기록 3건(기록 없던 날), 강도 있는 운동 2건과 체중 1건,
+    챌린지 1개와 체크 1건을 더 넣음."""
     response = await client.post("/api/v1/health-profiles", json=WEEKLY_SURVEY)
     assert response.status_code == status.HTTP_201_CREATED
     for days_ago, systolic in ((3, 128), (1, 134)):
@@ -124,6 +126,19 @@ async def add_more_data(client: AsyncClient, today: Any) -> None:
             },
         )
         assert response.status_code == status.HTTP_201_CREATED
+    # 칼로리를 낼 수 있는 운동 (기록마다 체중을 따로 조회하면 쿼리 수가 늘어남)
+    for days_ago, intensity in ((2, "MODERATE"), (1, "VIGOROUS")):
+        day = today - timedelta(days=days_ago)
+        response = await client.post(
+            "/api/v1/health-logs",
+            json={"log_type": "EXERCISE", "value": 40, "intensity": intensity, "measured_at": f"{day}T19:00:00+09:00"},
+        )
+        assert response.status_code == status.HTTP_201_CREATED
+    response = await client.post(
+        "/api/v1/health-logs",
+        json={"log_type": "WEIGHT", "value": 72.5, "measured_at": f"{today - timedelta(days=2)}T07:00:00+09:00"},
+    )
+    assert response.status_code == status.HTTP_201_CREATED
     response = await client.post("/api/v1/challenges", json={"title": "물 6잔", "times_per_week": 3, "mode": "SOLO"})
     assert response.status_code == status.HTTP_201_CREATED
     response = await client.post(f"/api/v1/challenges/{response.json()['id']}/checks", json={})

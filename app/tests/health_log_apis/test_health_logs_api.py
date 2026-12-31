@@ -246,6 +246,27 @@ class TestHealthLogsAPI(TestCase):
         items = response.json()["items"]
         assert [(item["log_type"], item["value"]) for item in items] == [("BLOOD_PRESSURE", 130), ("WEIGHT", 71)]
 
+    async def test_list_shows_intensity_and_kcal(self) -> None:
+        """6-2: 행마다 intensity, estimated_kcal. 강도 없는 예전 기록은 null. 그날까지 체중을 나중에 넣으면 다시 계산됨."""
+        async with new_client() as client:
+            await self.login(client, "hl-list-kcal@example.com")
+            await self.post(client, log_type="WEIGHT", value=80, measured_at=at(3, 8))
+            await self.post(client, log_type="EXERCISE", value=60, intensity="MODERATE", measured_at=at(2, 19))
+            await self.post(client, log_type="EXERCISE", value=30, measured_at=at(1, 19))  # 강도 없음
+            params = {"log_type": "EXERCISE,WEIGHT", "from": str(at(2, 0))[:10], "to": str(kst_now().date())}
+            before = await client.get(URL, params=params)
+            await self.post(
+                client, log_type="WEIGHT", value=70, measured_at=at(2, 7)
+            )  # 운동한 날 아침 체중을 나중에 넣음
+            after = await client.get(URL, params=params)
+
+        exercises = [item for item in before.json()["items"] if item["log_type"] == "EXERCISE"]
+        assert [(item["intensity"], item["estimated_kcal"]) for item in exercises] == [("MODERATE", 280), (None, None)]
+        recalculated = [item for item in after.json()["items"] if item["log_type"] == "EXERCISE"]
+        assert recalculated[0]["estimated_kcal"] == 245  # 3.5 × 70 × 60 ÷ 60
+        weights = [item for item in after.json()["items"] if item["log_type"] == "WEIGHT"]
+        assert [(item["intensity"], item["estimated_kcal"]) for item in weights] == [(None, None)]
+
     async def test_list_validation(self) -> None:
         today = kst_now().date()
         async with new_client() as client:
