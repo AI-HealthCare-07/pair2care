@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from tortoise import BaseDBAsyncClient
@@ -22,6 +23,15 @@ class HealthProfileRepository:
     async def get_latest_as_of(self, user_id: int, as_of: datetime) -> HealthProfile | None:
         """그 시각까지의 최신 설문 행 (지난 날짜 추천·식단 신호용, 그 뒤에 한 설문은 안 봄)."""
         return await self._model.filter(user_id=user_id, created_at__lte=as_of).order_by("-created_at", "-id").first()
+
+    async def list_weights_before(self, user_id: int, end: datetime) -> list[tuple[datetime, Decimal]]:
+        """end 전 설문 몸무게 (created_at, kg) 전부, 오래된 순 (운동 칼로리 6-0-1, 가입·주간·수정 모두)."""
+        rows = (
+            await self._model.filter(user_id=user_id, created_at__lt=end)
+            .order_by("created_at", "id")
+            .values_list("created_at", "weight_kg")
+        )
+        return [(created_at, weight_kg) for created_at, weight_kg in rows]
 
     async def has_kind_in_range(self, user_id: int, kinds: list[SurveyKind], start: datetime, end: datetime) -> bool:
         """[start, end)에 그 종류 설문을 한 번이라도 했는지 (7-3 weekly_survey_done)."""

@@ -3,6 +3,7 @@
 from tortoise.fields import DecimalField
 
 from app.models.checkup_records import CheckupRecord, CheckupSource
+from app.models.health_logs import HealthLog, HealthLogIntensity
 from app.models.health_profiles import HealthProfile, SurveyKind
 
 
@@ -40,3 +41,10 @@ def test_checkup_defaults_and_hba1c_precision() -> None:
 def test_enum_values_match_erd() -> None:
     assert {k.value for k in SurveyKind} == {"ONBOARDING", "WEEKLY", "EDIT"}
     assert {s.value for s in CheckupSource} == {"MANUAL", "OCR"}
+
+
+def test_health_log_intensity_matches_erd() -> None:
+    """운동 강도 칸 (docs/erd.dbml health_log_intensity, api.md 6-0-1): 비어 있어도 됨, 예전 기록은 null."""
+    assert {k.value for k in HealthLogIntensity} == {"LIGHT", "MODERATE", "VIGOROUS"}
+    assert _nullable(HealthLog, "intensity")
+    assert HealthLog._meta.fields_map["intensity"].max_length == 10  # type: ignore[attr-defined]

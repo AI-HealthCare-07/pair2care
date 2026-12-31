@@ -6,7 +6,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
 
-from app.models.health_logs import HealthLogType
+from app.models.health_logs import HealthLogIntensity, HealthLogType
 
 Memo = Annotated[str, Field(max_length=500)]
 
@@ -17,6 +17,7 @@ class HealthLogCreateRequest(BaseModel):
     log_type: HealthLogType
     value: Decimal
     value2: Decimal | None = None
+    intensity: HealthLogIntensity | None = None  # 운동만, 선택 (6-0-1)
     measured_at: datetime | None = None  # 생략하면 지금
     memo: Memo | None = None
 
@@ -27,6 +28,7 @@ class HealthLogUpdateRequest(BaseModel):
     log_type: HealthLogType | None = None
     value: Decimal | None = None
     value2: Decimal | None = None
+    intensity: HealthLogIntensity | None = None  # 운동만, null이면 강도를 지움 (6-0-1)
     measured_at: datetime | None = None
     memo: Memo | None = None
 

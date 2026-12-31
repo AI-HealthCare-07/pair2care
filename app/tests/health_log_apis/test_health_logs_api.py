@@ -10,8 +10,12 @@ from tortoise.contrib.test import TestCase
 
 from app.main import app
 from app.models.health_logs import HealthLog
+from app.models.health_profiles import HealthProfile
 from app.services.health_log_rules import KST
+from app.services.survey.questions import SURVEY_VERSION
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
+from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
+from app.tests.survey.test_validation import make_answers
 
 URL = "/api/v1/health-logs"
 
@@ -64,6 +68,79 @@ class TestHealthLogsAPI(TestCase):
         assert (body["value"], body["value2"], body["unit"], body["memo"]) == (132, 84, "mmHg", "아침 약 먹기 전")
         assert body["measured_at"].endswith("+09:00")
         assert body["crisis_notice"] is None  # 위기 표현 없음
+
+    async def test_exercise_saves_intensity(self) -> None:
+        """6-0-1: 운동은 강도를 같이 저장. 그날까지 체중이 없으면 칼로리는 null, 운동이 아닌 기록은 둘 다 null."""
+        async with new_client() as client:
+            await self.login(client, "hl-intensity@example.com")
+            exercise = await self.post(
+                client, log_type="EXERCISE", value=30, intensity="MODERATE", measured_at=at(0, 0)
+            )
+            no_intensity = await self.post(client, log_type="EXERCISE", value=20, measured_at=at(0, 0))
+            steps = await self.post(client, log_type="STEPS", value=6000, measured_at=at(0, 0))
+
+        assert exercise.status_code == status.HTTP_201_CREATED
+        assert (exercise.json()["intensity"], exercise.json()["estimated_kcal"]) == ("MODERATE", None)
+        assert (no_intensity.json()["intensity"], no_intensity.json()["estimated_kcal"]) == (None, None)
+        assert (steps.json()["intensity"], steps.json()["estimated_kcal"]) == (None, None)
+        saved = await HealthLog.get(id=exercise.json()["id"])
+        assert saved.intensity == "MODERATE"
+
+    async def test_exercise_kcal_uses_weight_of_that_day(self) -> None:
+        """6-0-1: 그날 체중 기록 70kg + 보통 30분 = 122.5 → 123."""
+        async with new_client() as client:
+            await self.login(client, "hl-kcal@example.com")
+            await self.post(client, log_type="WEIGHT", value=70, measured_at=at(1, 7))
+            exercise = await self.post(
+                client, log_type="EXERCISE", value=30, intensity="MODERATE", measured_at=at(1, 19)
+            )
+
+        assert exercise.json()["estimated_kcal"] == 123
+
+    @patch(LOAD_MODEL_TARGET, new=fixed_model)
+    async def test_exercise_kcal_weight_boundaries(self) -> None:
+        """6-0-1: 운동한 날(KST) 끝까지의 값만. 체중 기록이 설문보다 먼저, 같은 날 늦은 시각 체중도 씀, 둘 다 없으면 null."""
+        async with new_client() as client:
+            await self.login(client, "hl-kcal-days@example.com")
+            survey = await client.post(
+                "/api/v1/health-profiles",
+                json={"kind": "ONBOARDING", "survey_version": SURVEY_VERSION, **make_answers(weight_kg=60)},
+            )
+            assert survey.status_code == status.HTTP_201_CREATED
+            # 설문은 4일 전 아침에 한 것으로 (created_at은 자동 입력이라 직접 옮김)
+            await HealthProfile.filter(id=survey.json()["health_profile"]["id"]).update(
+                created_at=datetime.fromisoformat(at(4, 8))
+            )
+            await self.post(client, log_type="WEIGHT", value=80, measured_at=at(3, 21))
+
+            def moderate_hour(days_ago: int, hour: int) -> dict[str, Any]:
+                return {"log_type": "EXERCISE", "value": 60, "intensity": "MODERATE", "measured_at": at(days_ago, hour)}
+
+            before_any = await client.post(URL, json=moderate_hour(5, 19))  # 그날까지 체중도 설문도 없음
+            survey_day = await client.post(URL, json=moderate_hour(4, 7))  # 같은 날 늦은 시각 설문 60kg
+            weight_day = await client.post(URL, json=moderate_hour(3, 7))  # 같은 날 21시 체중 80kg이 설문보다 먼저
+            later = await client.post(URL, json=moderate_hour(1, 7))  # 가장 최근 체중 80kg
+
+        assert before_any.json()["estimated_kcal"] is None
+        assert survey_day.json()["estimated_kcal"] == 210  # 3.5 × 60 × 60 ÷ 60
+        assert weight_day.json()["estimated_kcal"] == 280
+        assert later.json()["estimated_kcal"] == 280
+
+    async def test_intensity_only_for_exercise(self) -> None:
+        """6-0-1: 운동이 아닌 기록에 강도 값이 오면 422, null은 통과. 모르는 값은 FastAPI 기본 422."""
+        async with new_client() as client:
+            await self.login(client, "hl-intensity-422@example.com")
+            steps = await self.post(client, log_type="STEPS", value=6000, intensity="LIGHT")
+            weekly = await self.post(client, log_type="WALK_DAYS", value=3, intensity="LIGHT")  # 기존 문구가 먼저
+            unknown = await self.post(client, log_type="EXERCISE", value=30, intensity="FAST")
+            null_ok = await self.post(client, log_type="WEIGHT", value=70, intensity=None)
+
+        assert steps.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert steps.json() == {"detail": "운동 기록에만 강도를 넣을 수 있어요."}
+        assert weekly.json() == {"detail": "주간 기록은 주간 기록 API로 저장해 주세요."}
+        assert unknown.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert null_ok.status_code == status.HTTP_201_CREATED
+        assert await HealthLog.all().count() == 1
 
     async def test_crisis_memo_is_saved_with_109_notice(self) -> None:
         # REQ-NFR-015: 메모는 그대로 저장하고 응답에 109 안내만 붙임 (6-2 조회에는 안 붙임)
@@ -169,6 +246,27 @@ class TestHealthLogsAPI(TestCase):
         items = response.json()["items"]
         assert [(item["log_type"], item["value"]) for item in items] == [("BLOOD_PRESSURE", 130), ("WEIGHT", 71)]
 
+    async def test_list_shows_intensity_and_kcal(self) -> None:
+        """6-2: 행마다 intensity, estimated_kcal. 강도 없는 예전 기록은 null. 그날까지 체중을 나중에 넣으면 다시 계산됨."""
+        async with new_client() as client:
+            await self.login(client, "hl-list-kcal@example.com")
+            await self.post(client, log_type="WEIGHT", value=80, measured_at=at(3, 8))
+            await self.post(client, log_type="EXERCISE", value=60, intensity="MODERATE", measured_at=at(2, 19))
+            await self.post(client, log_type="EXERCISE", value=30, measured_at=at(1, 19))  # 강도 없음
+            params = {"log_type": "EXERCISE,WEIGHT", "from": str(at(2, 0))[:10], "to": str(kst_now().date())}
+            before = await client.get(URL, params=params)
+            await self.post(
+                client, log_type="WEIGHT", value=70, measured_at=at(2, 7)
+            )  # 운동한 날 아침 체중을 나중에 넣음
+            after = await client.get(URL, params=params)
+
+        exercises = [item for item in before.json()["items"] if item["log_type"] == "EXERCISE"]
+        assert [(item["intensity"], item["estimated_kcal"]) for item in exercises] == [("MODERATE", 280), (None, None)]
+        recalculated = [item for item in after.json()["items"] if item["log_type"] == "EXERCISE"]
+        assert recalculated[0]["estimated_kcal"] == 245  # 3.5 × 70 × 60 ÷ 60
+        weights = [item for item in after.json()["items"] if item["log_type"] == "WEIGHT"]
+        assert [(item["intensity"], item["estimated_kcal"]) for item in weights] == [(None, None)]
+
     async def test_list_validation(self) -> None:
         today = kst_now().date()
         async with new_client() as client:
@@ -245,6 +343,37 @@ class TestHealthLogsAPI(TestCase):
         assert type_change.json() == {"detail": "기록 종류는 바꿀 수 없어요. 지우고 새로 저장해 주세요."}
         assert deleted.status_code == status.HTTP_204_NO_CONTENT
         assert not await HealthLog.filter(id=log_id).exists()
+
+    async def test_update_intensity(self) -> None:
+        """6-3: 강도 바꾸기, null이면 지움, 시간만 고치면 강도 유지하고 칼로리 다시 계산, 날짜를 옮기면 그날 체중."""
+        async with new_client() as client:
+            await self.login(client, "hl-update-kcal@example.com")
+            await self.post(client, log_type="WEIGHT", value=60, measured_at=at(3, 7))
+            await self.post(client, log_type="WEIGHT", value=80, measured_at=at(1, 7))
+            created = await self.post(client, log_type="EXERCISE", value=60, intensity="LIGHT", measured_at=at(3, 19))
+            log_id = created.json()["id"]
+            url = f"{URL}/{log_id}"
+            vigorous = await client.patch(url, json={"intensity": "VIGOROUS"})
+            minutes_only = await client.patch(url, json={"value": 30})
+            moved = await client.patch(url, json={"measured_at": at(1, 19)})
+            memo_only = await client.patch(url, json={"memo": "저녁 산책"})
+            cleared = await client.patch(url, json={"intensity": None})
+            steps = await self.post(client, log_type="STEPS", value=5000, measured_at=at(1, 9))
+            overwrite = await self.post(client, log_type="STEPS", value=6000, measured_at=at(1, 10), intensity="LIGHT")
+            steps_intensity = await client.patch(f"{URL}/{steps.json()['id']}", json={"intensity": "LIGHT"})
+            steps_null = await client.patch(f"{URL}/{steps.json()['id']}", json={"intensity": None})
+
+        assert created.json()["estimated_kcal"] == 150  # 2.5 × 60 × 60 ÷ 60
+        assert (vigorous.json()["intensity"], vigorous.json()["estimated_kcal"]) == ("VIGOROUS", 360)
+        assert (minutes_only.json()["intensity"], minutes_only.json()["estimated_kcal"]) == ("VIGOROUS", 180)
+        assert moved.json()["estimated_kcal"] == 240  # 6.0 × 80 × 30 ÷ 60
+        assert (memo_only.json()["intensity"], memo_only.json()["estimated_kcal"]) == ("VIGOROUS", 240)
+        assert (cleared.json()["intensity"], cleared.json()["estimated_kcal"]) == (None, None)
+        assert steps_intensity.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert steps_intensity.json() == {"detail": "운동 기록에만 강도를 넣을 수 있어요."}
+        assert overwrite.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT  # 같은 날 덮어쓰기도 막음
+        assert steps_null.status_code == status.HTTP_200_OK
+        assert (await HealthLog.get(id=steps.json()["id"])).intensity is None
 
     async def test_update_measured_at_null_is_422(self) -> None:
         # 수정에서 measured_at null은 "지금"으로 바꾸지 않고 422 (조용히 오늘로 옮겨지는 것 방지, #105 리뷰)

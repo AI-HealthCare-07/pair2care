@@ -3,15 +3,17 @@
 종류마다 범위·소수점이 달라서 요청 형식(422)으로는 못 막고 여기서 422 + 종류별 문구로 막는다.
 """
 
+from bisect import bisect_left
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Final
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
 
-from app.models.health_logs import HealthLogType
+from app.models.health_logs import HealthLogIntensity, HealthLogType
 
 KST: Final = ZoneInfo("Asia/Seoul")
 FUTURE_GRACE: Final = timedelta(minutes=5)  # 기기 시계 차이 여유
@@ -69,6 +71,7 @@ BLOOD_PRESSURE_DETAIL: Final = "수축기 혈압(높은 값)이 이완기 혈압
 FUTURE_TIME_DETAIL: Final = "아직 오지 않은 시각으로는 기록할 수 없어요."
 NOT_MONDAY_DETAIL: Final = "주간 기록은 그 주 월요일 날짜로 보내 주세요."
 WEEK_NOT_EDITABLE_DETAIL: Final = "주간 기록은 이번 주와 지난주만 저장할 수 있어요."
+INTENSITY_ONLY_EXERCISE_DETAIL: Final = "운동 기록에만 강도를 넣을 수 있어요."
 
 
 def josa(word: str, with_final: str, without_final: str) -> str:
@@ -143,3 +146,35 @@ def week_start_at(week_start: date, today: date, *, is_saving: bool) -> datetime
         if week_start not in (this_monday, this_monday - timedelta(days=7)):
             raise unprocessable(WEEK_NOT_EDITABLE_DETAIL)
     return datetime.combine(week_start, time.min, tzinfo=KST)
+
+
+def check_intensity(log_type: HealthLogType, intensity: HealthLogIntensity | None) -> None:
+    """강도는 운동만 (6-0-1). null은 어느 종류든 통과 (value2처럼 같은 폼이 null을 보내도 422가 안 나게)."""
+    if intensity is not None and log_type != HealthLogType.EXERCISE:
+        raise unprocessable(INTENSITY_ONLY_EXERCISE_DETAIL)
+
+
+# 운동 강도별 계수 MET (api.md 6-0-1, 12/28 팀 합의). 칼로리를 부풀리지 않게 보통·힘들게는 범위 하한 쪽,
+# 가볍게는 2024 목록의 느리게 걷기 2.3(17151)과 2.8(17152) 사이 값. 출처: ACSM 12판 1장, 2024 Adult Compendium
+MET_BY_INTENSITY: Final[dict[HealthLogIntensity, Decimal]] = {
+    HealthLogIntensity.LIGHT: Decimal("2.5"),
+    HealthLogIntensity.MODERATE: Decimal("3.5"),
+    HealthLogIntensity.VIGOROUS: Decimal("6.0"),
+}
+
+
+def estimated_kcal(intensity: HealthLogIntensity | None, weight_kg: Decimal | None, minutes: Decimal) -> int | None:
+    """운동 칼로리 어림값 = MET × 체중(kg) × 분 ÷ 60, 정수로 반올림(0.5는 올림). 강도나 체중이 없으면 None.
+
+    끝까지 Decimal로 계산 (float나 round()면 122.5가 122가 됨). 저장하지 않고 조회할 때마다 계산 (6-0-1).
+    """
+    if intensity is None or weight_kg is None:
+        return None
+    kcal = MET_BY_INTENSITY[intensity] * weight_kg * minutes / 60
+    return int(kcal.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def weight_as_of(times: Sequence[datetime], weights: Sequence[Decimal], end: datetime) -> Decimal | None:
+    """오래된 순 시각·체중 목록(같은 길이)에서 end 전 가장 최근 값. 없으면 None. 목록은 한 번만 만들어 넘김."""
+    index = bisect_left(times, end)
+    return weights[index - 1] if index > 0 else None

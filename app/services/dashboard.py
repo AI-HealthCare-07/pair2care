@@ -23,11 +23,13 @@ from app.services.dashboard_rules import (
     is_newer,
     monday_of,
     summarize_challenges,
+    summarize_exercise_kcal,
     summarize_week_logs,
     summarize_week_meals,
     was_running_in_week,
 )
-from app.services.health_log_rules import KST, RULES, kst_day_range, unprocessable
+from app.services.exercise_weights import weights_by_log_id
+from app.services.health_log_rules import KST, RULES, estimated_kcal, kst_day_range, unprocessable
 from app.services.prediction.service import explain_of
 from app.services.record_review_rules import week_comparison
 
@@ -45,11 +47,21 @@ WEEKLY_TYPES: Final = [log_type for log_type, rule in RULES.items() if rule.is_w
 
 
 def logs_with_comparison(
-    week_logs: list[HealthLog], last_week_logs: list[HealthLog], week_start: date, today: date
+    week_logs: list[HealthLog],
+    last_week_logs: list[HealthLog],
+    week_start: date,
+    today: date,
+    kcal_by_log_id: dict[int, int | None],
 ) -> dict[str, dict[str, Any]]:
-    """7-3 logs : 종류별 요약 + vs_last_week (두 주 모두 기록한 값만, 없으면 null. 컨디션은 늘 null)."""
+    """7-3 logs : 종류별 요약 + vs_last_week (두 주 모두 기록한 값만, 없으면 null. 컨디션은 늘 null).
+
+    운동에만 칼로리 합을 붙임. summarize_week_logs·week_comparison은 챗봇 기록 Tool과 같이 써서 칼로리를 넣지 않음
+    (챗봇과 연결하지 않음, 6-0-1). 지난주 비교도 운동 시간 total만
+    """
     logs = summarize_week_logs(week_logs)
     comparison = week_comparison(week_logs, last_week_logs, week_start, today)
+    if HealthLogType.EXERCISE.value in logs:
+        logs[HealthLogType.EXERCISE.value].update(summarize_exercise_kcal(list(kcal_by_log_id.values())))
     return {kind: {**item, "vs_last_week": comparison.get(kind)} for kind, item in logs.items()}
 
 
@@ -111,6 +123,13 @@ class DashboardService:
             user.id, list(HealthLogType), week_from - timedelta(days=7), week_from, MAX_BUCKET_ROWS
         )
         weekly_rows = await self.log_repo.list_at(user.id, WEEKLY_TYPES, week_from)
+        # 운동 칼로리: 6-2 목록과 같은 체중·계산 → 목록 숫자를 더한 값과 요약이 같음 (12/28 지연)
+        weights = await weights_by_log_id(user.id, week_logs)
+        kcal_by_log_id = {
+            row.id: estimated_kcal(row.intensity, weights.get(row.id), row.value)
+            for row in week_logs
+            if row.log_type == HealthLogType.EXERCISE
+        }
         priority = choose_priority_disease(latest_rows, managed)
 
         return {
@@ -126,7 +145,7 @@ class DashboardService:
                 for row in latest_rows
             ],
             "managed_diseases": [disease.value for disease in managed],
-            "logs": logs_with_comparison(week_logs, last_week_logs, week_start, today_kst()),
+            "logs": logs_with_comparison(week_logs, last_week_logs, week_start, today_kst(), kcal_by_log_id),
             "weekly_record_done": bool(weekly_rows),
             # 그 주(월~일)에 가입 설문·주간 재설문을 했는지 → S-11 진입 카드 "이번 주 설문 완료" (12/1 현지 질문)
             # EDIT(정보 수정)는 빼고 12-3 재설문 알림 기준(ONBOARDING·WEEKLY)과 같게

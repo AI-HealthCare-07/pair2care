@@ -27,6 +27,14 @@ class HealthLogType(StrEnum):
     STRESS = "STRESS"
 
 
+class HealthLogIntensity(StrEnum):
+    """운동 강도 (ERD health_log_intensity, api.md 6-0-1). 계수(MET)는 app/services/health_log_rules.py 한 곳에."""
+
+    LIGHT = "LIGHT"  # 가볍게
+    MODERATE = "MODERATE"  # 보통
+    VIGOROUS = "VIGOROUS"  # 힘들게
+
+
 class HealthLog(models.Model):
     """집에서 잰 혈압·혈당, 음주, 운동, 컨디션, 주간 기록 6종 (REQ-DASH-001~002·005).
 
@@ -41,6 +49,8 @@ class HealthLog(models.Model):
     log_type = fields.CharEnumField(enum_type=HealthLogType, max_length=20)
     value = fields.DecimalField(max_digits=10, decimal_places=2)
     value2 = fields.DecimalField(max_digits=10, decimal_places=2, null=True)  # 이완기 혈압, 주말 수면
+    # 운동만, 선택. 다른 종류와 예전 운동 기록은 null (value2에 두면 강도 없는 예전 운동을 고칠 때 422가 남, 12/28)
+    intensity = fields.CharEnumField(enum_type=HealthLogIntensity, max_length=10, null=True)
     unit = fields.CharField(max_length=20, null=True)  # 서버가 종류에 맞게 채움 (클라이언트 값은 무시)
     measured_at = fields.DatetimeField()
     memo = fields.CharField(max_length=500, null=True)

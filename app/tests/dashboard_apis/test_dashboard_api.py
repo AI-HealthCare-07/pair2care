@@ -232,6 +232,40 @@ class TestDashboardAPI(TestCase):
         assert logs["WEIGHT"]["vs_last_week"] == {"average": {"direction": "DOWN", "difference": 0.6}}
         assert logs["STEPS"]["vs_last_week"] is None
 
+    async def test_summary_exercise_kcal(self) -> None:
+        """7-3: 운동 estimated_kcal = 기록마다 반올림한 값(6-2 목록)의 합, kcal_log_count = 그 기록 수 (6-0-1)."""
+        last_monday = this_monday() - timedelta(days=7)
+        tuesday, thursday = last_monday + timedelta(days=1), last_monday + timedelta(days=3)
+        async with new_client() as client:
+            await self.login(client, "db-summary-kcal@example.com")
+            await client.post(LOGS_URL, json={"log_type": "WEIGHT", "value": 70, "measured_at": at(tuesday, 7)})
+            for day, minutes, intensity in ((tuesday, 30, "MODERATE"), (thursday, 30, "LIGHT"), (thursday, 20, None)):
+                body = {"log_type": "EXERCISE", "value": minutes, "measured_at": at(day, 19), "intensity": intensity}
+                await client.post(LOGS_URL, json=body)
+            summary = await client.get(f"{URL}/summary", params={"week_start": str(last_monday)})
+            listed = await client.get(
+                LOGS_URL, params={"log_type": "EXERCISE", "from": str(last_monday), "to": str(thursday)}
+            )
+            empty_week = await client.get(f"{URL}/summary", params={"week_start": str(last_monday - timedelta(days=7))})
+
+        exercise = summary.json()["logs"]["EXERCISE"]
+        assert (exercise["count"], exercise["total_value"]) == (3, 80)
+        assert (exercise["estimated_kcal"], exercise["kcal_log_count"]) == (211, 2)  # 123 + 88 (87.5 올림)
+        assert exercise["estimated_kcal"] == sum(item["estimated_kcal"] or 0 for item in listed.json()["items"])
+        assert "EXERCISE" not in empty_week.json()["logs"]
+
+    async def test_summary_exercise_without_kcal(self) -> None:
+        """강도를 골라도 그날까지 체중이 없으면 빠짐 → 낼 수 있는 기록이 없으면 null, 0."""
+        last_monday = this_monday() - timedelta(days=7)
+        async with new_client() as client:
+            await self.login(client, "db-summary-nokcal@example.com")
+            body = {"log_type": "EXERCISE", "value": 30, "intensity": "MODERATE", "measured_at": at(last_monday, 19)}
+            await client.post(LOGS_URL, json=body)
+            summary = await client.get(f"{URL}/summary", params={"week_start": str(last_monday)})
+
+        exercise = summary.json()["logs"]["EXERCISE"]
+        assert (exercise["count"], exercise["estimated_kcal"], exercise["kcal_log_count"]) == (1, None, 0)
+
     async def test_summary_weekly_survey_done_by_week(self) -> None:
         # S-11 진입 카드 (12/1): 그 주(월~일)에 ONBOARDING·WEEKLY를 했는지. EDIT는 안 셈 (12-3 재설문 기준과 같게)
         monday = this_monday()
