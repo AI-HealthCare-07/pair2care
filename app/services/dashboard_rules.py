@@ -176,6 +176,12 @@ def summarize_week_logs(rows: Sequence[HealthLog]) -> dict[str, Any]:
     return summary
 
 
+def summarize_exercise_kcal(kcal_values: Sequence[int | None]) -> dict[str, Any]:
+    """7-3 운동 칼로리 (6-0-1): 기록마다 반올림한 값(6-2 목록 값)의 합과 그 기록 수. 낼 수 있는 기록이 없으면 null, 0."""
+    counted = [kcal for kcal in kcal_values if kcal is not None]
+    return {"estimated_kcal": sum(counted) if counted else None, "kcal_log_count": len(counted)}
+
+
 def survey_kind_of(row: RiskPrediction, kind_by_profile_id: Mapping[int, SurveyKind]) -> str | None:
     # 모델 초기화 없이 만든 행(순수 테스트)엔 FK id 속성이 없을 수 있어서 getattr
     kind = kind_by_profile_id.get(getattr(row, "health_profile_id", None) or 0)
