@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { hasServerDetail } from '../../api/client'
 import { readMyGarden, waterTree } from '../../api/gardens'
@@ -10,6 +10,8 @@ import { usePartnerGardens } from '../garden/usePartnerGardens'
 import { useServerValue } from '../garden/useServerValue'
 import { useWatering } from '../garden/useWatering'
 
+const MESSAGE_MS = 5000 // 실패 안내를 보여 주는 시간. 지나면 걷기 기록이 다시 보임 (#702 현지 님)
+
 export default function HomeGardenCard({ walk }: { walk: ReturnType<typeof useGardenWalk>['walk'] }) {
   const { value: garden, hasFailed, reload, show } = useServerValue(readMyGarden)
   const { watering, start } = useWatering()
@@ -19,13 +21,19 @@ export default function HomeGardenCard({ walk }: { walk: ReturnType<typeof useGa
   const mine = garden ? <GardenTree stage={garden.stage} pet={garden.pet ?? undefined} scene={null} watering={watering} />
     : <p className="home-garden__wait" role="status">{hasFailed ? '내 정원을 불러오지 못했어요.' : '내 정원을 불러오고 있어요.'}</p>
 
+  useEffect(() => {
+    if (!message) return
+    const timer = window.setTimeout(() => setMessage(''), MESSAGE_MS)
+    return () => window.clearTimeout(timer)
+  }, [message])
+
   async function water() {
     if (pending) return
     setPending(true)
+    setMessage('') // 같은 안내가 또 나와도 시간을 처음부터 다시 셈
     try {
       show(await waterTree())
       start()
-      setMessage('')
     } catch (problem) {
       setMessage(hasServerDetail(problem) ? problem.message : '결과를 받지 못했어요. 나무와 물방울을 확인해 주세요.')
       reload() // 다른 기기에서 먼저 썼거나, 저장은 됐는데 응답만 끊긴 경우
