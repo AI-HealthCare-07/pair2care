@@ -217,6 +217,7 @@ flowchart TD
 
 ### 데이터 (레포에 안 넣음)
 - Kaggle "Korean Food Categories" 중 18종 5,383장. **라이선스 Unknown → 사진은 레포·MLflow에 올리지 않음**
+- 27종(v3)부터는 AI 허브(aihub.or.kr) ["한국 이미지(음식)"](https://www.aihub.or.kr/aihubdata/data/view.do?dataSetSn=79) 데이터도 활용함 (한국지능정보사회진흥원의 사업결과). **사진은 다른 사람에게 주거나 해외 서버, 클라우드, 외부 API로 보내지 않음.** 모델을 올릴 때는 출처를 적음 ([이용 조건](../docs/meal-model-evaluation.md#사진-출처와-이용-조건))
 - 사진, `split.csv`, 특징은 각자 PC에. `linear_head.pt`는 각자 PC와 허깅페이스 비공개 저장소에 ([식단 모델 보관](#식단-모델-보관)). MLflow·로그에는 개수, 해시, 지표, 음식 이름별 집계만 (경로·파일 이름 없음)
 - 데이터 버전 = (사진 상대경로, 분할, 파일 sha256) 전체를 묶은 해시 하나 (`data_version` 태그)
 
