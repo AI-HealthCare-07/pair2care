@@ -26,6 +26,7 @@ import { dayFromState, mealListPath, mealToday } from '../components/meal/mealDa
 import { nextInQueuePath, queueFromState, removeFromQueue, saveLabel, type MealQueue } from '../components/meal/mealQueue'
 import MealSlotChips from '../components/meal/MealSlotChips'
 import { afterSavePath, slotOf, type Slot } from '../components/meal/mealSlots'
+import { useSlotClock } from '../components/meal/slotClock'
 import '../components/meal/meal.css'
 import MealLoadError from '../components/meal/MealLoadError'
 
@@ -51,7 +52,7 @@ function MealPick({ id }: { id: string | undefined }) {
   const [userPortion, setUserPortion] = useState<Portion | null>(null)
   const [userExtraIds, setUserExtraIds] = useState<number[] | null>(null) // 같이 먹은 밥과 반찬
   const [userSlot, setUserSlot] = useState<Slot | null>(null)
-  const [openedAt] = useState(() => new Date()) // 아직 안 온 끼니를 막는 기준. 보낼 시각은 저장할 때 다시 계산
+  const slotClock = useSlotClock() // 아직 안 온 끼니를 막는 기준. 보낼 시각은 저장할 때 다시 계산
   const [extras, setExtras] = useState<ExtraOptions | null>(null) // 고를 수 있는 밥과 반찬. 못 불러오면 칸을 숨김
   const [searching, setSearching] = useState(false)
   // 음식 검색 API(10-8)가 서버에 아직 없음 → 검색창을 닫고 검색 링크 자리에 준비 중 안내
@@ -412,7 +413,7 @@ function MealPick({ id }: { id: string | undefined }) {
             <MealSlotChips
               value={userSlot ?? slotOf(meal.eaten_at)}
               eatenAt={meal.eaten_at}
-              now={openedAt}
+              now={slotClock}
               disabled={busy || replacing || deleting}
               onChange={setUserSlot}
             />
