@@ -119,6 +119,7 @@ class HealthLogService:
         if value is None:
             raise unprocessable(f"{josa(RULES[record.log_type].value.label, '을', '를')} 입력해 주세요.")
         check_daily_values(record.log_type, value, value2)
+        check_intensity(record.log_type, changes.get("intensity"))
         if "measured_at" in changes:
             # 수정에서 null은 "지금"이 아님: 그대로 두면 기록이 조용히 오늘로 옮겨져 지난 그래프 점이 사라짐 (#105 리뷰)
             if changes["measured_at"] is None:

@@ -344,6 +344,33 @@ class TestHealthLogsAPI(TestCase):
         assert deleted.status_code == status.HTTP_204_NO_CONTENT
         assert not await HealthLog.filter(id=log_id).exists()
 
+    async def test_update_intensity(self) -> None:
+        """6-3: 강도 바꾸기, null이면 지움, 시간만 고치면 강도 유지하고 칼로리 다시 계산, 날짜를 옮기면 그날 체중."""
+        async with new_client() as client:
+            await self.login(client, "hl-update-kcal@example.com")
+            await self.post(client, log_type="WEIGHT", value=60, measured_at=at(3, 7))
+            await self.post(client, log_type="WEIGHT", value=80, measured_at=at(1, 7))
+            created = await self.post(client, log_type="EXERCISE", value=60, intensity="LIGHT", measured_at=at(3, 19))
+            log_id = created.json()["id"]
+            url = f"{URL}/{log_id}"
+            vigorous = await client.patch(url, json={"intensity": "VIGOROUS"})
+            minutes_only = await client.patch(url, json={"value": 30})
+            moved = await client.patch(url, json={"measured_at": at(1, 19)})
+            cleared = await client.patch(url, json={"intensity": None})
+            steps = await self.post(client, log_type="STEPS", value=5000, measured_at=at(1, 9))
+            steps_intensity = await client.patch(f"{URL}/{steps.json()['id']}", json={"intensity": "LIGHT"})
+            steps_null = await client.patch(f"{URL}/{steps.json()['id']}", json={"intensity": None})
+
+        assert created.json()["estimated_kcal"] == 150  # 2.5 × 60 × 60 ÷ 60
+        assert (vigorous.json()["intensity"], vigorous.json()["estimated_kcal"]) == ("VIGOROUS", 360)
+        assert (minutes_only.json()["intensity"], minutes_only.json()["estimated_kcal"]) == ("VIGOROUS", 180)
+        assert moved.json()["estimated_kcal"] == 240  # 6.0 × 80 × 30 ÷ 60
+        assert (cleared.json()["intensity"], cleared.json()["estimated_kcal"]) == (None, None)
+        assert steps_intensity.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert steps_intensity.json() == {"detail": "운동 기록에만 강도를 넣을 수 있어요."}
+        assert steps_null.status_code == status.HTTP_200_OK
+        assert (await HealthLog.get(id=steps.json()["id"])).intensity is None
+
     async def test_update_measured_at_null_is_422(self) -> None:
         # 수정에서 measured_at null은 "지금"으로 바꾸지 않고 422 (조용히 오늘로 옮겨지는 것 방지, #105 리뷰)
         async with new_client() as client:
