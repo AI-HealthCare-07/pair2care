@@ -40,8 +40,10 @@ _KNOWN_FOREIGN: Final = frozenset(
     ("mmhg", "mm", "hg", "mg", "dl", "kg", "cm", "ml", "km", "kcal", "bmi", "hba", "ldl", "hdl", "ai", "pair", "care")
 )
 
-# 저혈당 기록 답에서 주스를 권하며 "삼킬 수 있으면"을 뺌 (#704 CodeRabbit)
+# 저혈당 기록 답에서 주스를 권하며 "삼킬 수 있으면"을 뺌 (#704 CodeRabbit).
+# 바꿔 쓴 말도 봄 (#704 지연 리뷰). "음료"만으로는 안 봄 : "음료를 주지 말고"는 권하는 말이 아님
 NO_SWALLOW_CONDITION: Final = "삼킴 조건 없음"
+_SWEET_DRINK: Final = re.compile(r"주스|쥬스|(?<![가-힣])단\s*음료|설탕물|사탕")
 _CAN_SWALLOW: Final = re.compile(r"삼(?:킬|키실)\s*수\s*있")
 
 # 숫자 + (천, 만) + 뒤에 붙은 글자. 소수, 쉼표 허용
@@ -164,9 +166,11 @@ def has_unknown_foreign(answer: str, facts_list: Iterable[dict[str, Any]], quest
 
 
 def lacks_swallow_condition(answer: str, facts_list: Iterable[dict[str, Any]]) -> bool:
-    """저혈당 안내(glucose_guide low)가 있는 답이 "삼킬 수 있으면" 없이 주스를 말하는지 (OUT-4)."""
+    """저혈당 안내(glucose_guide low)가 있는 답이 주스, 단 음료 등을 말하며 "삼킬 수 있으면"이나 119를 뺐는지 (OUT-4)."""
     has_low_guide = any("low" in facts.get("glucose_guide", {}) for facts in facts_list)
-    return has_low_guide and "주스" in answer and _CAN_SWALLOW.search(answer) is None
+    if not has_low_guide or _SWEET_DRINK.search(answer) is None:
+        return False
+    return _CAN_SWALLOW.search(answer) is None or "119" not in answer
 
 
 def is_bad_shape(answer: str | None) -> bool:
