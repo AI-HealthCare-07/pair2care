@@ -40,6 +40,10 @@ _KNOWN_FOREIGN: Final = frozenset(
     ("mmhg", "mm", "hg", "mg", "dl", "kg", "cm", "ml", "km", "kcal", "bmi", "hba", "ldl", "hdl", "ai", "pair", "care")
 )
 
+# 저혈당 기록 답에서 주스를 권하며 "삼킬 수 있으면"을 뺌 (#704 CodeRabbit)
+NO_SWALLOW_CONDITION: Final = "삼킴 조건 없음"
+_CAN_SWALLOW: Final = re.compile(r"삼(?:킬|키실)\s*수\s*있")
+
 # 숫자 + (천, 만) + 뒤에 붙은 글자. 소수, 쉼표 허용
 _NUMBER = re.compile(r"(?<![\d.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(천|만)?\s*([가-힣%a-zA-Z]*)")
 # 숫자 바로 뒤에서 부정한 것만 : "5000mg이 아니라", "5000mg은 기록과 달라요".
@@ -157,6 +161,12 @@ def has_unknown_foreign(answer: str, facts_list: Iterable[dict[str, Any]], quest
     sources = [question, *(value for facts in facts_list for value in _walk(facts) if isinstance(value, str))]
     known = _KNOWN_FOREIGN | {word.lower() for source in sources for word in _FOREIGN_RE.findall(source)}
     return any(word.lower() not in known for word in _FOREIGN_RE.findall(answer))
+
+
+def lacks_swallow_condition(answer: str, facts_list: Iterable[dict[str, Any]]) -> bool:
+    """저혈당 안내(glucose_guide low)가 있는 답이 "삼킬 수 있으면" 없이 주스를 말하는지 (OUT-4)."""
+    has_low_guide = any("low" in facts.get("glucose_guide", {}) for facts in facts_list)
+    return has_low_guide and "주스" in answer and _CAN_SWALLOW.search(answer) is None
 
 
 def is_bad_shape(answer: str | None) -> bool:

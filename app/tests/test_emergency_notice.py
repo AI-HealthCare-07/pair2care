@@ -378,6 +378,11 @@ def test_glucose_notices_show_glucose_danger_signs() -> None:
     assert "가슴 통증" not in low + high
 
 
+def test_glucose_low_notice_offers_juice_only_when_able_to_swallow() -> None:
+    # 앞 문단의 "음식이나 음료를 주지 말고"와 헷갈리지 않게 (#683)
+    assert "\n삼킬 수 있으면 주스를 반 컵 정도 마시고" in NUMBER_NOTICES["glucose_low"]
+
+
 def test_no_symptom_and_usual_number_get_no_message() -> None:
     assert emergency_message("혈당이 120이야") is None
 
