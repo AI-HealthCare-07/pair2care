@@ -18,7 +18,6 @@
 .habit-tile[aria-checked='true'] { border: 2px solid var(--color-primary); padding: 17px 7px; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); font-weight: 700; }
 .habit-tile:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
 .habit-badge { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--color-primary-weak, #eef0ff); color: var(--color-primary); }
-.habit-badge.is-selected { background: var(--color-primary); color: #fff; }
 
 .times-stepper { display: grid; grid-template-columns: 56px minmax(0, 1fr) 56px; align-items: center; gap: 12px; }
 .times-stepper button { height: 56px; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-surface); color: var(--color-primary); font: inherit; font-size: 24px; cursor: pointer; }
