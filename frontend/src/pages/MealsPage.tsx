@@ -9,18 +9,11 @@ import { MealApiError, isMealFeatureMissing, type MealListResponse } from '../ap
 import Button from '../components/common/Button'
 import MealDayNav from '../components/meal/MealDayNav'
 import { dayFromQuery, mealListPath, mealToday } from '../components/meal/mealDays'
-import {
-  DAILY_KCAL,
-  firstEmptySlot,
-  mealRoute,
-  rowSummary,
-  slotOf,
-  slotUpload,
-  type Slot,
-} from '../components/meal/mealSlots'
+import MealSlotList, { type SlotNotice } from '../components/meal/MealSlotList'
+import { DAILY_KCAL, mealRoute, slotUpload, type Slot } from '../components/meal/mealSlots'
 import { IMAGE_TYPES, photoFilesError } from '../components/meal/mealPhotoFile'
 import PhotoCropModal from '../components/meal/PhotoCropModal'
-import { afterUpload, isUploadMissing, uploadMeals, uploadNotice } from '../components/meal/uploadMeals'
+import { afterUpload, eatenAtToSend, isUploadMissing, uploadMeals, uploadNotice } from '../components/meal/uploadMeals'
 import '../components/meal/meal.css'
 import { RECORD_CARD_ID } from '../records/recordView'
 import { CameraIcon } from '../components/common/UiIcons'
@@ -49,7 +42,8 @@ export default function MealsPage() {
   const [minHeight, setMinHeight] = useState<number>()
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState<{ photo: number; total: number } | null>(null) // 여러 장을 올리는 중이면 몇 번째인지
-  const [uploadError, setUploadError] = useState<string | null>(null) // 올리기 전 안내 (끼니 시간, 파일 형식). 오늘에만 보임
+  const [uploadError, setUploadError] = useState<string | null>(null) // 올리기 전 안내 (파일 형식). 오늘에만 보임
+  const [slotNotice, setSlotNotice] = useState<SlotNotice | null>(null) // 아직 안 온 끼니를 눌렀을 때 그 끼니 칸에 보임
   // 올리다 실패한 안내. 올리는 중에 뒤로 가기로 지난날로 옮겨도 보여야 해서 따로 둠 (#607 CodeRabbit)
   const [uploadFailure, setUploadFailure] = useState<string | null>(null)
   const [picked, setPicked] = useState<{ file: File; url: string } | null>(null) // 음식 부분을 고르는 중인 사진
@@ -98,6 +92,7 @@ export default function MealsPage() {
   function moveTo(day: string, now = mealToday()) {
     setToday(now)
     setUploadError(null)
+    setSlotNotice(null)
     setUploadFailure(null)
     setMinHeight(pageRef.current?.offsetHeight)
     navigate(mealListPath(day, now), { replace: true, preventScrollReset: true })
@@ -105,7 +100,8 @@ export default function MealsPage() {
 
   function openPicker(slot: Slot | null) {
     const blocked = slot ? slotUpload(date, slot, new Date()).blocked : undefined
-    setUploadError(blocked ?? null)
+    setUploadError(null)
+    setSlotNotice(slot && blocked ? { slot, text: blocked } : null)
     setUploadFailure(null)
     if (blocked) return
     slotRef.current = slot && { date, slot }
@@ -136,7 +132,7 @@ export default function MealsPage() {
     try {
       // 파일 창을 띄워 둔 사이 끼니가 바뀔 수 있어 올리기 직전에 계산
       const target = slotRef.current
-      const eatenAt = target ? slotUpload(target.date, target.slot, new Date()).eatenAt : undefined
+      const eatenAt = target ? eatenAtToSend(target.date, target.slot, new Date()) : undefined
       const res = await mealsApi.uploadMeal(file, eatenAt)
       navigate(`/records/meals/${res.meal_id}`) // S-22에서 분석 결과를 기다림
     } catch (err) {
@@ -186,7 +182,6 @@ export default function MealsPage() {
   const items = data?.items ?? []
   const totalKcal = data?.daily_total.kcal ?? 0
   const percent = Math.min(100, (totalKcal / DAILY_KCAL) * 100)
-  const emptySlot = isToday ? firstEmptySlot(items) : null // 지난날은 보기만
 
   return (
     <div className="meal-page" ref={pageRef} style={{ minHeight, boxSizing: 'border-box' }}>
@@ -241,47 +236,16 @@ export default function MealsPage() {
 
         {!loading && !loadError && !unavailable && (
           <>
-            {items.length > 0 && (
-              <ul className="meal-list">
-                {items.map((item) => {
-                  const s = rowSummary(item)
-                  return (
-                    <li key={item.id}>
-                      <button type="button" className="meal-row" onClick={() => navigate(mealRoute(item), { state: { day: date } })}>
-                        <span className="meal-row__main">
-                          <span className="meal-row__slot">{slotOf(item.eaten_at)}</span>
-                          <span className="meal-row__title">{s.title}</span>
-                          {s.extras && <span className="meal-row__extras">+ {s.extras}</span>}
-                        </span>
-                        <span className="meal-row__side">
-                          {s.picked && (s.kcal == null ? (
-                            <span>정보 없음</span>
-                          ) : (
-                            <>
-                              <span className="meal-row__kcal">{Math.round(s.kcal)}</span>
-                              <span>kcal</span>
-                            </>
-                          ))}
-                          <span className="meal-row__chevron" aria-hidden="true">›</span>
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
+            <MealSlotList
+              items={items}
+              canAdd={isToday}
+              disabled={uploading}
+              notice={slotNotice}
+              onOpen={(item) => navigate(mealRoute(item), { state: { day: date } })}
+              onAdd={openPicker}
+            />
 
             {!isToday && items.length === 0 && <p className="meal-status">이날은 식단 기록이 없어요.</p>}
-
-            {emptySlot && (
-              <button type="button" className="meal-empty" onClick={() => openPicker(emptySlot)} disabled={uploading}>
-                <span className="meal-empty__text">
-                  <span className="meal-empty__slot">{emptySlot}</span>
-                  <span className="meal-empty__msg">아직 기록하지 않았어요</span>
-                </span>
-                <span className="meal-empty__add">+ 기록</span>
-              </button>
-            )}
           </>
         )}
 

@@ -9,7 +9,7 @@ import { foodName } from './mealFormat'
 export const DAILY_KCAL = 2000
 
 export type Slot = '아침' | '점심' | '저녁'
-const SLOTS: Slot[] = ['아침', '점심', '저녁']
+export const SLOTS: Slot[] = ['아침', '점심', '저녁']
 
 /**
  * 먹은 시각으로 끼니 이름을 붙임. API에는 끼니 구분이 없어서 화면에서만 쓰는 표시용 규칙.
@@ -22,10 +22,27 @@ export function slotOf(eatenAt: string): Slot {
   return '저녁'
 }
 
-/** 기록이 하나도 없는 끼니 중 가장 이른 것 (점선 "+ 기록" 칸용). 셋 다 있으면 null */
-export function firstEmptySlot(items: MealListItem[]): Slot | null {
-  const used = new Set(items.map((i) => slotOf(i.eaten_at)))
-  return SLOTS.find((s) => !used.has(s)) ?? null
+export interface SlotGroup {
+  slot: Slot
+  items: MealListItem[]
+  /** 음식을 고른 기록의 열량 합. 고른 기록이 없으면 undefined, 고른 기록에 모두 열량 정보가 없으면 null */
+  kcal: number | null | undefined
+}
+
+/** 하루 기록을 끼니별로 묶음. 기록이 없는 끼니도 넣어 늘 셋, 같은 끼니 안은 받은 순서(먹은 시각 순) 그대로 */
+export function groupBySlot(items: MealListItem[]): SlotGroup[] {
+  return SLOTS.map((slot) => {
+    const slotItems = items.filter((item) => slotOf(item.eaten_at) === slot)
+    return { slot, items: slotItems, kcal: sumKcal(slotItems) }
+  })
+}
+
+/** 일부만 열량 정보가 없으면 있는 값만 더함 (하루 합계 daily_total과 같은 방식, api.md 10-3) */
+function sumKcal(items: MealListItem[]): number | null | undefined {
+  const picked = items.filter((item) => item.food)
+  if (picked.length === 0) return undefined
+  const known = picked.map((item) => item.nutrients?.kcal ?? null).filter((kcal) => kcal !== null)
+  return known.length > 0 ? known.reduce((sum, kcal) => sum + kcal, 0) : null
 }
 
 /** 끼니별 대표 시각. 지난 끼니는 실제 먹은 시각을 알 수 없어 이 값으로 저장함 */
@@ -55,6 +72,21 @@ export function slotUpload(date: string, slot: Slot, now: Date): SlotUpload {
     return { blocked: `${SLOT_OPENS[slot]}부터 기록할 수 있어요. 지금 먹은 식단은 '식단 사진 올리기'로 올려 주세요.` }
   }
   return { eatenAt: `${date}T${SLOT_TIME[slot]}:00+09:00` }
+}
+
+/** 끼니가 시작하는 시각 (slotOf 경계와 같음) */
+const SLOT_START: Record<Slot, string> = { 아침: '00:00', 점심: '11:00', 저녁: '16:00' }
+
+/**
+ * 저장한 기록의 끼니를 바꿀 때 보낼 먹은 시각 (api.md 10-5). 날짜는 그대로 두고, 같은 끼니면 보낼 것이 없음.
+ * 오늘의 지금 끼니는 시작 시각을 보냄 : 지금 시각이나 대표 시각은 기기 시계가 빠르면 서버가 미래로 보고 400으로 막음
+ */
+export function slotChange(savedEatenAt: string, slot: Slot, now: Date): SlotUpload {
+  if (slotOf(savedEatenAt) === slot) return {}
+  const date = savedEatenAt.slice(0, 10)
+  const upload = slotUpload(date, slot, now)
+  if (upload.blocked !== undefined || upload.eatenAt) return upload
+  return { eatenAt: `${date}T${SLOT_START[slot]}:00+09:00` }
 }
 
 /** 지금의 날짜와 끼니 (KST) */
