@@ -40,9 +40,17 @@ _KNOWN_FOREIGN: Final = frozenset(
     ("mmhg", "mm", "hg", "mg", "dl", "kg", "cm", "ml", "km", "kcal", "bmi", "hba", "ldl", "hdl", "ai", "pair", "care")
 )
 
-# 저혈당 기록 답에서 주스를 권하며 "삼킬 수 있으면"을 뺌 (#704 CodeRabbit)
+# 저혈당 기록 답에서 주스를 권하며 "삼킬 수 있으면"을 뺌 (#704 CodeRabbit).
+# 바꿔 쓴 말도 봄 (#704 지연 리뷰). "음료"만으로는 안 봄 : "음료를 주지 말고"는 권하는 말이 아님
 NO_SWALLOW_CONDITION: Final = "삼킴 조건 없음"
-_CAN_SWALLOW: Final = re.compile(r"삼(?:킬|키실)\s*수\s*있")
+_SWEET_DRINK: Final = re.compile(r"주스|쥬스|(?<![가-힣])단\s*음료|설탕물|사탕")
+_CAN_SWALLOW: Final = re.compile(r"삼(?:킬|키실)\s*수\s*있(?:으면|으시면|다면|을\s*때)")
+# 숫자 119만 보면 "119에 연락할 필요는 없어요"가 통과해서, 연락하라고 끝맺은 말만 받음 (#706 CodeRabbit)
+_CALL_119: Final = re.compile(
+    r"119(?:에|로|를)?\s*(?:(?:바로|즉시|꼭)\s*)?"
+    r"(?:(?:연락|전화|신고)(?:하세요|하셔야\s*해요|해\s*주세요|해야\s*(?:해요|합니다|돼요)|하(?:시)?는\s*게\s*좋아요)"
+    r"|불러\s*주세요|부르세요)(?=\s*(?:[.!]|$))"
+)
 
 # 숫자 + (천, 만) + 뒤에 붙은 글자. 소수, 쉼표 허용
 _NUMBER = re.compile(r"(?<![\d.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(천|만)?\s*([가-힣%a-zA-Z]*)")
@@ -164,9 +172,11 @@ def has_unknown_foreign(answer: str, facts_list: Iterable[dict[str, Any]], quest
 
 
 def lacks_swallow_condition(answer: str, facts_list: Iterable[dict[str, Any]]) -> bool:
-    """저혈당 안내(glucose_guide low)가 있는 답이 "삼킬 수 있으면" 없이 주스를 말하는지 (OUT-4)."""
+    """저혈당 안내(glucose_guide low)가 있는 답이 주스, 단 음료 등을 말하며 "삼킬 수 있으면"이나 119 연락 안내를 뺐는지 (OUT-4)."""
     has_low_guide = any("low" in facts.get("glucose_guide", {}) for facts in facts_list)
-    return has_low_guide and "주스" in answer and _CAN_SWALLOW.search(answer) is None
+    if not has_low_guide or _SWEET_DRINK.search(answer) is None:
+        return False
+    return _CAN_SWALLOW.search(answer) is None or _CALL_119.search(answer) is None
 
 
 def is_bad_shape(answer: str | None) -> bool:
