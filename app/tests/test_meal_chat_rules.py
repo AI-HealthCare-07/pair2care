@@ -15,6 +15,7 @@ import pytest
 from app.models.meals import MealStatus
 from app.services.health_log_rules import KST
 from app.services.meal_chat_rules import (
+    RANK_EXCLUDED_LABELS,
     CatalogFood,
     FeedbackKey,
     RankOrder,
@@ -30,6 +31,7 @@ from app.services.meal_chat_rules import (
     meal_record_last_meal,
     resolve_day,
 )
+from scripts.seed_foods import EXPECTED_MODEL_LABELS
 
 YUKGAEJANG_ID = 1
 JJAMPPONG_ID = 2
@@ -532,11 +534,19 @@ def test_food_rank_counts_only_foods_with_model_label(nutrient: FeedbackKey, ord
     assert food_rank(nutrient, order, MIXED_CATALOG) == food_rank(nutrient, order, CATALOG)
 
 
+def test_food_rank_leaves_out_rice_and_side_dishes() -> None:
+    """밥과 반찬도 사진으로 알아보지만 순위에는 안 나온다. 나트륨 적은 음식이 쌀밥, 나물이 되지 않게 (12/31)."""
+    extras = [catalog_food(label, 0, 0, 0) for label in sorted(RANK_EXCLUDED_LABELS)]
+
+    assert RANK_EXCLUDED_LABELS <= EXPECTED_MODEL_LABELS
+    assert food_rank("sodium_mg", "low", [*CATALOG, *extras]) == food_rank("sodium_mg", "low", CATALOG)
+
+
 def test_food_rank_tells_scope_in_not_counted_only() -> None:
     """범위 문장은 not_counted에만 넣는다. 공통 틀이 답 끝에 붙여서 기본 문장에도 넣으면 두 번 나간다."""
     result = food_rank("sodium_mg", "low", MIXED_CATALOG)
 
-    assert result.facts["not_counted"] == ["순위는 사진으로 알아보는 음식 중에서 골랐어요."]
+    assert result.facts["not_counted"] == ["순위는 사진으로 알아보는 음식 중에서 밥과 반찬을 빼고 골랐어요."]
     assert "사진으로" not in food_facts_fallback(result)
 
 

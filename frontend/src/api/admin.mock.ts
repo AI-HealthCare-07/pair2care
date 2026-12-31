@@ -47,7 +47,7 @@ const at = (day: number, hhmm: string) => `2026-12-${String(day).padStart(2, '0'
 let items: AdminMealItem[] = [
   {
     meal_id: 49, image_url: picture('휘핑크림 음료 사진', '#8a6d5b'), eaten_at: at(16, '16:30'), status: 'COMPLETED',
-    model_version: 'food-cls-v3', candidates: [], is_food_suspect: true,
+    model_version: 'food-cls-v4', candidates: [], is_food_suspect: true,
     chosen_food: { id: 901, name: '카페라떼' }, mismatch: true, label: null,
   },
   {

@@ -2,7 +2,15 @@
 
 import pytest
 
-from ai_worker.tasks.meal_candidates import MODEL_VERSION, Candidate, MealImageError, MealModelError, top_candidates
+from ai_worker.tasks.meal_candidates import (
+    MODEL_CLASS_COUNT,
+    MODEL_VERSION,
+    Candidate,
+    MealImageError,
+    MealModelError,
+    top_candidates,
+)
+from ai_worker.tasks.meal_recommendation_facts import BROTH_MODEL_LABELS, NON_BROTH_MODEL_LABELS
 
 
 def test_top_candidates_keeps_five_in_score_order() -> None:
@@ -33,9 +41,10 @@ def test_top_candidates_rejects_length_mismatch() -> None:
         top_candidates([0.5, 0.5], ["가"])
 
 
-def test_model_version_is_v3() -> None:
-    # 12/17 결정: 새 9종을 더한 27종 체크포인트(#490)로 바꿈 → 새 기록은 v3
-    assert MODEL_VERSION == "food-cls-v3"
+def test_model_version_is_v4_with_58_foods() -> None:
+    # 12/31 결정: 31종을 더한 58종 체크포인트로 바꿈 → 새 기록은 v4. 수는 라벨 목록에서 셈
+    assert (MODEL_VERSION, MODEL_CLASS_COUNT) == ("food-cls-v4", 58)
+    assert len(BROTH_MODEL_LABELS | NON_BROTH_MODEL_LABELS) == MODEL_CLASS_COUNT
 
 
 def test_meal_errors_import_without_torch() -> None:

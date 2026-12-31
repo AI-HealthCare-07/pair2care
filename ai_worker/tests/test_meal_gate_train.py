@@ -107,8 +107,8 @@ def _counts(**override: gate.BlockCount) -> dict[str, gate.BlockCount]:
     ("override", "failed"),
     [
         ({}, []),
-        ({"test__food": gate.BlockCount(5, 809)}, ["27종 테스트"]),
-        ({"train__food_other": gate.BlockCount(13, 640)}, ["27종에 없는 음식"]),
+        ({"test__food": gate.BlockCount(5, 809)}, ["분류 음식 테스트"]),
+        ({"train__food_other": gate.BlockCount(13, 640)}, ["분류 음식에 없는 음식"]),
         ({"phone__food": gate.BlockCount(2, 38)}, ["폰 음식 사진"]),
         ({"phone__not_food": gate.BlockCount(24, 31)}, ["폰 물건 사진"]),
     ],

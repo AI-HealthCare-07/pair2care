@@ -1,4 +1,4 @@
-"""scripts/seed_foods.py: 음식 시드(분류 모델 27종 + 검색용 음식) 검증·등록·갱신 (REQ-FOOD-002).
+"""scripts/seed_foods.py: 음식 시드(분류 모델 58종 + 검색용 음식) 검증·등록·갱신 (REQ-FOOD-002).
 
 모든 값은 가상 데이터 (가짜 식품코드·음식명·영양값). 실제 식약처 CSV는 쓰지 않음.
 """
@@ -60,9 +60,14 @@ HEADER = [
 ]
 LABELS = sorted(EXPECTED_MODEL_LABELS)
 LABEL_COUNT = len(LABELS)
+# food-cls-v4에서 더한 31종 (12/31)
 NEW_MODEL_LABELS = frozenset(
-    {"김밥", "돈가스", "떡볶이", "라면", "비빔밥", "제육볶음", "짜장면", "쫄면", "피자"}
-)  # food-cls-v3에서 더한 9종
+    (
+        "쌀밥 잡곡밥 김치볶음밥 유부초밥 배추김치 깍두기 달걀말이 달걀프라이 멸치볶음 어묵볶음 콩나물무침 시금치나물 "
+        "두부조림 장조림 콩자반 잡채 미역국 북어국 콩국수 소불고기 삼겹살구이 닭갈비 족발 양념치킨 프라이드치킨 떡갈비 "
+        "고등어구이 만두 순대 김치전 파전"
+    ).split()
+)
 
 
 def fake_rows() -> list[dict[str, str]]:
@@ -136,15 +141,15 @@ def load_with(tmp_path: Path, mutate: Callable[[list[dict[str, str]]], None]) ->
 # ---------- CSV 검증 (DB 접근 전) ----------
 
 
-def test_old_18_label_file_stops_after_27_class_model(tmp_path: Path) -> None:
-    """food-cls-v3(27종) 뒤에는 옛 18종만 있는 파일을 받지 않음 (새 9종 라벨이 비면 사진 후보를 foods에서 못 찾음)."""
+def test_old_27_label_file_stops_after_58_class_model(tmp_path: Path) -> None:
+    """food-cls-v4(58종) 뒤에는 옛 27종만 있는 파일을 받지 않음 (새 31종 라벨이 비면 사진 후보를 foods에서 못 찾음)."""
     old_rows = [row for row in fake_rows() if row["model_label"] not in NEW_MODEL_LABELS]
 
     with pytest.raises(FoodSeedError) as error_info:
         load_food_rows(write_csv(tmp_path, old_rows))
 
-    assert NEW_MODEL_LABELS < EXPECTED_MODEL_LABELS and len(EXPECTED_MODEL_LABELS) == 27
-    assert "model_label이 있는 행이 27개가 아님 (18개)" in error_info.value.errors
+    assert NEW_MODEL_LABELS < EXPECTED_MODEL_LABELS and len(EXPECTED_MODEL_LABELS) == 58
+    assert "model_label이 있는 행이 58개가 아님 (27개)" in error_info.value.errors
 
 
 def test_seed_labels_match_broth_lists() -> None:
@@ -153,8 +158,14 @@ def test_seed_labels_match_broth_lists() -> None:
     assert EXPECTED_MODEL_LABELS == BROTH_MODEL_LABELS | NON_BROTH_MODEL_LABELS
 
 
+def test_pick_screen_says_same_food_count() -> None:
+    """음식 고르기 화면(S-22)의 "AI는 N가지 음식을 알아봐요"가 분류 음식 수와 같음."""
+    page = Path(__file__).parents[2] / "frontend/src/pages/MealPickPage.tsx"
+    assert f"AI는 {LABEL_COUNT}가지 음식을 알아봐요" in page.read_text(encoding="utf-8")
+
+
 def test_search_file_with_new_label_name_stops(tmp_path: Path) -> None:
-    """12/17 검색용 CSV(라벨 없이 떡볶이 등)는 27종 뒤에 그대로 다시 넣지 못함. 넣으면 사진 분류 라벨이 지워짐."""
+    """12/17 검색용 CSV(라벨 없이 떡볶이 등)는 분류 음식 이름이 들어 있어 그대로 다시 넣지 못함. 넣으면 사진 분류 라벨이 지워짐."""
     rows = fake_search_rows(2)
     rows[1]["name"] = "떡볶이"
 

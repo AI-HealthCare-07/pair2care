@@ -4,7 +4,7 @@
 음식 이름만 str로 받음 (#318 2절 예외): Literal이면 모르는 음식을 LLM이 못 넘겨서 "아직 영양 정보가 없어요" 안내를 못 함.
 서버가 foods 이름과 맞춰 보고(표기만 다른 이름은 바꿔서) 안 맞으면 NOT_IN_CATALOG. 비슷한 foods 이름이 있으면 같이 알려 줌.
 넘긴 이름은 facts와 문장에 다시 넣지 않음 (#318 4장 5번).
-값은 foods 전부에서 찾고, 순위는 사진으로 알아보는 음식(model_label이 있는 음식)만 셈.
+값은 foods 전부에서 찾고, 순위는 사진으로 알아보는 음식(model_label이 있는 음식)에서 밥과 반찬을 빼고 셈.
 """
 
 from decimal import Decimal

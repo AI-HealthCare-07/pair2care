@@ -1608,8 +1608,8 @@ S-28, REQ-GAME-001 (12/24)
 S-21(식단 기록), S-22(음식 고르기), S-23(영양 결과) · REQ-FOOD-001~003, NFR-005 · **P2** (식단이 없어도 핵심 흐름은 돌아가야 함, NFR-009)
 
 - 사진 분류는 몇 초 걸려서 **`202 + task_id` → AI 워커 → SSE** (공통 규칙). 나머지는 동기 처리
-- 음식 목록은 `foods` (한 음식에 한 행) : 사진 분류 모델이 아는 27종(`food-cls-v3`, 냉면 = 물냉면, 순두부찌개 = 해물, 피자 = 콤비네이션피자 영양값) + 직접 검색으로만 고르는 **검색용 음식**(250종 예정, 12/17). 영양값은 모두 식약처 자료로 미리 받아 둔 **1인분 값**
-- 모델은 27종 중 하나로만 답함 (12/18 서버 반영, 그 전은 18종 `food-cls-v2`). 목록에 없는 음식은 직접 검색(10-8)으로 고름
+- 음식 목록은 `foods` (한 음식에 한 행) : 사진 분류 모델이 아는 58종(`food-cls-v4`, 냉면 = 물냉면, 순두부찌개 = 해물, 피자 = 콤비네이션피자, 만두 = 고기만두, 장조림 = 소고기장조림 영양값) + 직접 검색으로만 고르는 **검색용 음식**(250종 예정, 12/17). 영양값은 모두 식약처 자료로 미리 받아 둔 **1인분 값**
+- 모델은 58종 중 하나로만 답함 (12/31 학습, 그 전은 27종 `food-cls-v3`). 목록에 없는 음식은 직접 검색(10-8)으로 고름
 - **`model_label`은 null일 수 있음** (12/17, 10-3·10-4의 `food`와 10-8) : 검색용 음식은 분류 모델 클래스가 없어 null. 화면 이름은 `model_label`이 있으면 그것, 없으면 `name`. 둘은 다를 수 있음 (`닭개장` / `육개장_간편조리세트_닭개장`). 10-4 `candidates`는 모델이 답한 음식이라 늘 있음
 
 ### 10-1. 사진 올리기 `POST /api/v1/meals` → 202 / 503
@@ -1804,7 +1804,7 @@ data: {"task_id": "8f1c2d4e-3b5a-4c6d-9e7f-0a1b2c3d4e5f", "task_type": "MEAL_CLA
   - 이벤트에는 후보가 없음 → 프론트가 10-4로 다시 조회해 `candidates`를 받음
 - 끊긴 동안 놓친 결과는 S-21을 열 때 10-3 목록의 `status`로 확인 (`PENDING`·`PROCESSING`이 남아 있으면 분석 중 표시)
 
-### 10-3. 하루 식단 목록 `GET /api/v1/meals?date=2026-11-19`
+### 10-3. 하루 식단 목록 `GET /api/v1/meals?date=2027-01-02`
 S-21 · REQ-FOOD-001
 
 - 그날(KST) `eaten_at` 순. 하루 끼니 수가 적어서 커서 없이 전부 줌
@@ -1820,12 +1820,12 @@ S-21 · REQ-FOOD-001
 **응답 200**
 ```json
 {
-  "date": "2026-11-19",
+  "date": "2027-01-02",
   "items": [
     {
       "id": 101,
       "image_url": "https://.../meals/101.jpg",
-      "eaten_at": "2026-11-19T12:30:00+09:00",
+      "eaten_at": "2027-01-02T12:30:00+09:00",
       "status": "COMPLETED",
       "food": { "id": 14, "name": "육개장", "model_label": "육개장" },
       "portion": 1.0,
@@ -1835,7 +1835,7 @@ S-21 · REQ-FOOD-001
     {
       "id": 102,
       "image_url": "https://.../meals/102.jpg",
-      "eaten_at": "2026-11-19T19:10:00+09:00",
+      "eaten_at": "2027-01-02T19:10:00+09:00",
       "status": "PROCESSING",
       "food": null,
       "portion": 1.0,
@@ -1855,11 +1855,11 @@ S-22, S-23 · REQ-FOOD-001~003
 {
   "id": 101,
   "image_url": "https://.../meals/101.jpg",
-  "eaten_at": "2026-11-19T12:30:00+09:00",
+  "eaten_at": "2027-01-02T12:30:00+09:00",
   "category": "MEAL",
   "status": "COMPLETED",
   "retry_count": 0,
-  "model_version": "food-cls-v3",
+  "model_version": "food-cls-v4",
   "candidates": [
     { "food_id": 14, "model_label": "육개장", "name": "육개장", "score": 0.887 },
     { "food_id": 6, "model_label": "닭개장", "name": "육개장_간편조리세트_닭개장", "score": 0.061 },
@@ -1873,8 +1873,8 @@ S-22, S-23 · REQ-FOOD-001~003
   "nutrients": null,
   "extra_foods": [],
   "feedback": null,
-  "created_at": "2026-11-19T12:31:02+09:00",
-  "updated_at": "2026-11-19T12:31:05+09:00"
+  "created_at": "2027-01-02T12:31:02+09:00",
+  "updated_at": "2027-01-02T12:31:05+09:00"
 }
 ```
 - `candidates`: `COMPLETED`일 때 확률 높은 순 5개(음식 사진이 아닌 것 같으면 `[]`), 그 전·`FAILED`면 null. `score`는 0~1 (소수 셋째 자리)
@@ -1935,7 +1935,7 @@ C-02 · REQ-FOOD-001, NFR-005
 
 ### 10-8. 음식 목록·검색 `GET /api/v1/foods?q=국수`
 S-22 "목록에 없어요" · REQ-FOOD-001·002
-- `q` 없으면 `foods` 전부, 있으면 `name`·`model_label` 부분 일치. 수백 행이라 커서 없이 전부 줌 (분류 27종 + 검색용 음식, 12/17)
+- `q` 없으면 `foods` 전부, 있으면 `name`·`model_label` 부분 일치. 수백 행이라 커서 없이 전부 줌 (분류 58종 + 검색용 음식)
 - 검색용 음식은 `model_label`이 null이라 `name`으로만 찾음. 예: `{ "id": 19, "name": "콤비네이션피자", "model_label": null, ... }`
 - 영양값은 **1인분 기준**, `serving_unit`은 `G` / `ML`
 
@@ -2551,14 +2551,14 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
     {
       "meal_id": 41,
       "image_url": "https://...",
-      "eaten_at": "2026-12-16T12:00:00+09:00",
+      "eaten_at": "2027-01-02T12:00:00+09:00",
       "status": "COMPLETED",
-      "model_version": "food-cls-v3",
+      "model_version": "food-cls-v4",
       "candidates": [{"food_id": 7, "name": "육개장", "score": 0.61}],
       "is_food_suspect": false,
       "chosen_food": {"id": 3, "name": "김밥"},
       "mismatch": true,
-      "label": {"name": "쫀득이", "food": null, "labeled_at": "2026-12-17T14:00:00+09:00"}
+      "label": {"name": "쫀득이", "food": null, "labeled_at": "2027-01-03T14:00:00+09:00"}
     }
   ],
   "next_before_id": 12
