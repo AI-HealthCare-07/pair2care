@@ -109,6 +109,13 @@
   gap: 6px;
 }
 
+.mallangi { flex: none; display: block; overflow: visible; }
+.home-card--condition { position: relative; scroll-margin-top: 175px; }
+/* 고르면 카드 위에 겹쳐 나오는 토닥이와 말랑이. 뒤의 글자와 섞이지 않게 흰 빛을 깔고, 컨디션 카드는 6px만 겹침 */
+.todak-duo { position: absolute; z-index: 5; right: -1px; bottom: calc(100% - 6px); left: -1px; height: 210px; overflow: hidden; opacity: 0; visibility: hidden; pointer-events: none; }
+.todak-duo__glow { position: absolute; bottom: -34px; left: 50%; width: 350px; height: 236px; border-radius: 50%; background: radial-gradient(closest-side, #fff 74%, #ffffffd9 84%, #fff0); transform: translateX(-50%); pointer-events: auto; }
+.todak-duo canvas { position: absolute; bottom: 0; left: 50%; width: 264px; height: 165px; transform: translateX(-50%); }
+
 .home-muted {
   font-size: 15px;
   line-height: 1.5;
@@ -249,15 +256,24 @@ a.my-account__row::after { content: ''; width: 8px; height: 8px; margin-right: 4
 .home-garden__link {
   display: inline-flex;
   align-items: center;
-  min-height: 38px;
-  padding: 6px 10px;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid #1e3bd6;
   border-radius: 8px;
   background: #1e3bd6;
   color: #fff;
+  font: inherit;
   font-weight: 700;
   font-size: 14px;
   text-decoration: none;
+  cursor: pointer;
 }
+.home-garden__link--quiet { background: #fff; color: #1e3bd6; }
+.home-garden__link:disabled { opacity: .4; cursor: default; }
+.home-garden__actions { display: flex; flex: 1 0 230px; gap: 8px; }
+.home-garden__actions > * { flex: 1; }
 .home-garden__link:focus-visible { outline: 2px solid #255f91; outline-offset: 2px; }
 .home-garden__trees { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
 .home-garden__trees figure { display: flex; flex-direction: column; min-width: 0; margin: 0; }

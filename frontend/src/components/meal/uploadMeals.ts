@@ -35,6 +35,14 @@ export interface UploadResult {
 /** 한 장을 보내는 시간보다 넉넉한 값. 401이면 보내기 30초, 토큰 갱신 10초, 다시 보내기 30초까지 걸림 (api/client.ts) */
 const SEND_MARGIN_MS = 120_000
 
+/**
+ * 누른 끼니로 저장되게 보낼 먹은 시각. 안 보내면 서버가 사진을 다 받은 시각으로 저장하므로,
+ * 보내는 사이 끼니가 넘어갈 것 같으면 대표 시각을 보냄 (api.md 10-1)
+ */
+export function eatenAtToSend(date: string, slot: Slot, now: Date): string | undefined {
+  return slotUpload(date, slot, new Date(now.getTime() + SEND_MARGIN_MS)).eatenAt
+}
+
 /** 서버가 저장하지 않았다고 확실히 알 수 있는 오류. 500대와 409는 저장됐을 수도 있음 (api.md 10-1) */
 const isNotSaved = (status: number) => status === 503 || (status < 500 && status !== 409)
 
@@ -49,9 +57,7 @@ export async function uploadMeals(files: File[], { target, shouldStop, onProgres
     if (shouldStop() || getAuthGeneration() !== generation) return { ...result, stop: { reason: 'LEFT', photo } }
     onProgress(photo)
     try {
-      // 시각을 안 보내면 서버가 사진을 다 받은 시각으로 저장함 → 보내는 사이 끼니가 넘어갈 것 같으면 대표 시각을 보냄
-      const { eatenAt } = slotUpload(date, slot, new Date(now().getTime() + SEND_MARGIN_MS))
-      const { meal_id } = await mealsApi.uploadMeal(file, eatenAt)
+      const { meal_id } = await mealsApi.uploadMeal(file, eatenAtToSend(date, slot, now()))
       result.mealIds.push(meal_id)
     } catch (err) {
       if (err instanceof MealApiError && err.savedMealId !== undefined) {

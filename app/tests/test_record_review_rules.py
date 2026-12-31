@@ -295,7 +295,8 @@ def test_glucose_guide_matches_record_screen_only_when_counted() -> None:
     assert set(low.facts["glucose_guide"]) == {"low"}
     assert "glucose_guide" not in normal.facts
     assert record_review_fallback(low).endswith(
-        "혈당이 70 미만이었던 적이 1번 있어요. 주스를 반 컵 정도 마시고 15분쯤 쉰 뒤 다시 재 보세요. "
+        "혈당이 70 미만이었던 적이 1번 있어요. 삼키기 어려우면 음식이나 음료를 주지 말고 바로 119에 연락하세요. "
+        "삼킬 수 있으면 주스를 반 컵 정도 마시고 15분쯤 쉰 뒤 다시 재 보세요. "
         "다시 재도 낮거나 어지럼, 식은땀, 손 떨림 같은 증상이 있으면 진료를 받아 보세요."
     )
 

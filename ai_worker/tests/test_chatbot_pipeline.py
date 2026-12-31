@@ -33,6 +33,7 @@ from ai_worker.chatbot.pipeline import (
 from ai_worker.chatbot.tool_base import ToolArgs, ToolContext, ToolResult
 from ai_worker.chatbot.tools.daily_action import DailyActionTool
 from ai_worker.tasks.guardrails import format_guardrail_log
+from app.services.record_review_rules import GLUCOSE_LOW_GUIDE
 
 CTX = ToolContext(user_id=1, today=date(2026, 12, 12), now=datetime(2026, 12, 12, 9, 0))
 
@@ -294,6 +295,42 @@ class PipelineTests(IsolatedAsyncioTestCase):
             assert (result.hold_reason, result.answer) == ("answer_check_failed", expected)
             assert result.answer != FIXED_ANSWERS["llm_error"]
         assert [g.detail for g in too_long.guardrails if g.outcome == "blocked"] == [("length",)]
+
+    async def test_juice_without_swallow_condition_falls_back_to_tool_text(self) -> None:
+        # 저혈당 기록 답에서 LLM이 "삼킬 수 있으면"을 빼고 주스를 권하면 기본 문장으로 (#704 CodeRabbit)
+        low = {"glucose_low_count": 1, "glucose_guide": {"low": GLUCOSE_LOW_GUIDE}}
+        cases = [
+            (low, "혈당이 낮은 적이 있어요. 주스를 반 컵 정도 마셔 보세요.", "answer_check_failed"),
+            # 주스를 다른 말로 바꿔 써도 봄 (#704 지연 리뷰)
+            (low, "혈당이 낮은 적이 있어요. 쥬스를 드세요.", "answer_check_failed"),
+            (low, "혈당이 낮은 적이 있어요. 단 음료를 드세요.", "answer_check_failed"),
+            (low, "혈당이 낮은 적이 있어요. 설탕물을 드세요.", "answer_check_failed"),
+            (low, "혈당이 낮은 적이 있어요. 사탕을 드세요.", "answer_check_failed"),
+            (low, "혈당이 낮은 적이 있어요. 삼키기 어려우면 음료를 주지 말고 119에 연락하세요.", None),
+            (low, f"혈당이 낮은 적이 있어요. {GLUCOSE_LOW_GUIDE}", None),
+            # 답을 줄이면서 둘 중 하나만 빼도 봄
+            (low, "삼키기 어려우면 119에 연락하세요. 주스를 드세요.", "answer_check_failed"),
+            (low, "혈당이 낮은 적이 있어요. 삼킬 수 있으면 주스를 드세요.", "answer_check_failed"),
+            (low, "삼키기 어려우면 119에 연락하세요. 삼키실 수 있으면 주스를 드셔 보세요.", None),
+            # 119라는 숫자만 있고 연락하라는 말이 아니면 막음 (#706 CodeRabbit)
+            (low, "삼킬 수 있으면 주스를 드세요. 119에 연락할 필요는 없어요.", "answer_check_failed"),
+            (low, "삼킬 수 있으면 주스를 드세요. 119에 연락하지 마세요.", "answer_check_failed"),
+            (low, "삼킬 수 있으면 주스를 드세요. 119에 연락해야 하는 건 아니에요.", "answer_check_failed"),
+            (low, "삼킬 수 있으면 주스를 드세요. 119에 연락하세요라고 할 정도는 아니에요.", "answer_check_failed"),
+            (low, "삼킬 수 있는지와 상관없이 주스를 드세요. 119에 연락하세요.", "answer_check_failed"),
+            (low, "삼키기 어려우면 119에 바로 전화해 주세요. 삼킬 수 있으면 주스를 드세요.", None),
+            (low, "이번 주 혈당을 꾸준히 기록했어요.", None),
+            ({}, "주스를 드신 기록이 있어요.", None),  # 저혈당 기록이 없으면 보지 않음
+        ]
+        for facts, answer, hold_reason in cases:
+            tool = FakeTool("record_review", ToolResult("record_review", "ok", facts))
+            llm = StubLLM([ToolCall("record_review")], answer, intent="HEALTH_RECORD")
+            with self.subTest(answer=answer), patch.dict("ai_worker.chatbot.pipeline.TOOLS", {"record_review": tool}):
+                result = await self.ask("이번 주 혈당 어땠어?", llm)
+                assert result.hold_reason == hold_reason
+                if hold_reason:
+                    assert result.answer == "record_review 기본 문장"
+                    assert result.guardrails[-1].detail == ("1", "삼킴 조건 없음")
 
     async def test_max_tokens_is_logged_apart_from_format(self) -> None:
         # 잘린 것은 형식 오류와 따로 로그 (12/17 현영)

@@ -212,7 +212,7 @@ def has_emergency_expression(text: str) -> bool:
 
 # 질문에 숫자로 쓴 혈압, 혈당 (12/22 지연). 기준과 문구는 기록 화면 카드와 같게:
 # 혈압 180 또는 120 이상 BloodPressureAlertCard (#291, AHA), 혈당 70 미만, 300 이상 GlucoseAlertCard (#349 성은)
-# 혈당 카드에는 119가 없어서, 화면이 첫 문단 아래에 두는 119 버튼과 맞게 119 문단을 앞에 붙임.
+# 혈당은 화면이 첫 문단 아래에 두는 119 버튼과 맞게 119 문단을 앞에 붙임 (저혈당 카드의 119 문장은 #704 지연 리뷰).
 # 공통 응급 안내(심근경색, 뇌졸중 증상) 대신 저혈당, 고혈당 위험 신호를 씀 (질병관리청 국가건강정보포털 당뇨병 급성 합병증, 12/28)
 NumberKind = Literal["blood_pressure", "glucose_low", "glucose_high"]
 NUMBER_NOTICES: Final[dict[NumberKind, str]] = {
@@ -229,7 +229,7 @@ NUMBER_NOTICES: Final[dict[NumberKind, str]] = {
         "바로 119에 연락하세요.\n"
         "\n"
         "혈당이 평소보다 많이 낮은 값이에요.\n"
-        "주스를 반 컵 정도 마시고 15분쯤 쉰 뒤 다시 재 보세요.\n"
+        "삼킬 수 있으면 주스를 반 컵 정도 마시고 15분쯤 쉰 뒤 다시 재 보세요.\n"
         "다시 재도 낮거나 어지럼, 식은땀, 손 떨림 같은 증상이 있으면 진료를 받아 보세요."
     ),
     "glucose_high": (

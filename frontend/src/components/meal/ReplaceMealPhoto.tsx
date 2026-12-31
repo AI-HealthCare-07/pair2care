@@ -9,10 +9,13 @@ import { CameraIcon } from '../common/UiIcons'
 import { IMAGE_TYPES, photoFileError } from './mealPhotoFile'
 import { replaceInQueue, type MealQueue } from './mealQueue'
 import PhotoCropModal from './PhotoCropModal'
+import type { Slot } from './mealSlots'
 import { replaceMeal } from './replaceMeal'
 
 type Props = {
   meal: Pick<MealDetail, 'id' | 'eaten_at'>
+  /** 화면에서 바꾼 끼니. 아직 저장 전이라 새 기록에 이어 줌. 안 바꿨으면 null */
+  slot: Slot | null
   disabled: boolean
   /** 여러 장을 차례로 고르는 중이면 새 기록이 같은 순서에 들어감 */
   queue: MealQueue | null
@@ -20,7 +23,7 @@ type Props = {
   onBusyChange: (busy: boolean) => void
 }
 
-export default function ReplaceMealPhoto({ meal, disabled, queue, onBusyChange }: Props) {
+export default function ReplaceMealPhoto({ meal, slot, disabled, queue, onBusyChange }: Props) {
   const navigate = useNavigate()
   const fileRef = useRef<HTMLInputElement>(null)
   const [picked, setPicked] = useState<{ file: File; url: string } | null>(null)
@@ -55,7 +58,7 @@ export default function ReplaceMealPhoto({ meal, disabled, queue, onBusyChange }
     setBusy(true)
     onBusyChange(true)
     try {
-      const { mealId, oldRemoved } = await replaceMeal(meal, file)
+      const { mealId, oldRemoved } = await replaceMeal(meal, file, slot)
       if (!mounted.current) return
       navigate(`/records/meals/${mealId}`, {
         replace: true,

@@ -228,14 +228,14 @@ export default function ChallengeCreatePage() {
               {/* 직접 만들기를 맨 앞에 (12/16 지연) */}
               <li>
                 <Link className="habit-tile" to={createPath('custom')}>
-                  <HabitIcon category={null} selected={false} />
+                  <HabitIcon category={null} />
                   직접 만들기
                 </Link>
               </li>
               {templates.map((template) => (
                 <li key={template.id}>
                   <Link className="habit-tile" to={createPath(template.id)}>
-                    <HabitIcon category={template.category} selected={false} />
+                    <HabitIcon category={template.category} />
                     {templateLabel(template)}
                   </Link>
                 </li>
@@ -323,7 +323,7 @@ export default function ChallengeCreatePage() {
         {(preset || isCustom) && (
           <>
             <div className="habit-picked">
-              <HabitIcon category={preset ? preset.category : null} selected />
+              <HabitIcon category={preset ? preset.category : null} />
               <strong>{isWater ? defaultTitle(draft) : preset ? preset.title : '직접 만들기'}</strong>
               <Link
                 className="habit-picked__change"

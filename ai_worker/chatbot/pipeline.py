@@ -16,10 +16,12 @@ from pydantic import ValidationError
 import ai_worker.chatbot.tools  # noqa: F401  Tool을 TOOLS에 등록
 from ai_worker.chatbot.answer_check import (
     FOREIGN_WORD,
+    NO_SWALLOW_CONDITION,
     allowed_numbers,
     forbidden_hits,
     has_unknown_foreign,
     is_bad_shape,
+    lacks_swallow_condition,
     unknown_number_units,
     without_denied_numbers,
 )
@@ -218,6 +220,8 @@ def _failed_checks(
         phrases = [*phrases, TREATED_AS_DIAGNOSED]
     if has_unknown_foreign(answer, seen, question):
         phrases = [*phrases, FOREIGN_WORD]  # 걸린 단어는 답의 일부라 로그에 안 남김
+    if lacks_swallow_condition(answer, seen):
+        phrases = [*phrases, NO_SWALLOW_CONDITION]
     if unknown:
         out.guardrails.append(GuardrailCheck(G_CB_OUT_2, "output", "blocked", (str(len(unknown)), *unknown)))
     if phrases:

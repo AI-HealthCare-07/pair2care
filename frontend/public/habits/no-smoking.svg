@@ -1,0 +1,29 @@
+<svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g clip-path="url(#clip0_0_9)">
+<path d="M20.583 11.916H5.416C4.818 11.916 4.333 12.401 4.333 13V15.166C4.333 15.765 4.818 16.25 5.416 16.25H20.583C21.181 16.25 21.666 15.765 21.666 15.166V13C21.666 12.401 21.181 11.916 20.583 11.916Z" fill="url(#paint0_linear_0_9)"/>
+<path d="M7.583 11.916H5.416C4.818 11.916 4.333 12.401 4.333 13V15.166C4.333 15.765 4.818 16.25 5.416 16.25H7.583C8.181 16.25 8.666 15.765 8.666 15.166V13C8.666 12.401 8.181 11.916 7.583 11.916Z" fill="url(#paint1_linear_0_9)"/>
+<path d="M19.5 9.75C19.5 6.5 16.25 8.666 16.25 5.416" stroke-width="1.625" stroke-linecap="round" stroke="url(#paint2_linear_0_9)"/>
+<path d="M12.999 2.166C15.871 2.168 18.626 3.310 20.656 5.342C22.687 7.374 23.827 10.13 23.827 13.002C23.826 15.875 22.684 18.630 20.653 20.661C18.621 22.692 15.866 23.833 12.993 23.833C10.120 23.833 7.365 22.692 5.334 20.661C3.302 18.630 2.161 15.875 2.160 13.002C2.159 10.13 3.299 7.374 5.330 5.342C7.361 3.310 10.115 2.168 12.988 2.166M5.415 5.416L20.582 20.583" stroke-width="2.816" stroke-linecap="round" stroke="url(#paint3_linear_0_9)"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_9" x1="4.333" y1="11.916" x2="6.372" y2="20.073" gradientUnits="userSpaceOnUse">
+<stop stop-color="#C46658"/>
+<stop offset="1" stop-color="#B31B3E"/>
+</linearGradient>
+<linearGradient id="paint1_linear_0_9" x1="4.333" y1="11.916" x2="8.666" y2="16.25" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FF9F91"/>
+<stop offset="1" stop-color="#ED5377"/>
+</linearGradient>
+<linearGradient id="paint2_linear_0_9" x1="16.25" y1="5.416" x2="20.41" y2="8.536" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FF8472"/>
+<stop offset="1" stop-color="#E82350"/>
+</linearGradient>
+<linearGradient id="paint3_linear_0_9" x1="2.160" y1="2.166" x2="23.827" y2="23.833" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FF8472"/>
+<stop offset="1" stop-color="#E82350"/>
+</linearGradient>
+<clipPath id="clip0_0_9">
+<rect width="26" height="26" fill="white"/>
+</clipPath>
+</defs>
+</svg>
