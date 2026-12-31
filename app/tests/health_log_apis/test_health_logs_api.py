@@ -356,8 +356,10 @@ class TestHealthLogsAPI(TestCase):
             vigorous = await client.patch(url, json={"intensity": "VIGOROUS"})
             minutes_only = await client.patch(url, json={"value": 30})
             moved = await client.patch(url, json={"measured_at": at(1, 19)})
+            memo_only = await client.patch(url, json={"memo": "저녁 산책"})
             cleared = await client.patch(url, json={"intensity": None})
             steps = await self.post(client, log_type="STEPS", value=5000, measured_at=at(1, 9))
+            overwrite = await self.post(client, log_type="STEPS", value=6000, measured_at=at(1, 10), intensity="LIGHT")
             steps_intensity = await client.patch(f"{URL}/{steps.json()['id']}", json={"intensity": "LIGHT"})
             steps_null = await client.patch(f"{URL}/{steps.json()['id']}", json={"intensity": None})
 
@@ -365,9 +367,11 @@ class TestHealthLogsAPI(TestCase):
         assert (vigorous.json()["intensity"], vigorous.json()["estimated_kcal"]) == ("VIGOROUS", 360)
         assert (minutes_only.json()["intensity"], minutes_only.json()["estimated_kcal"]) == ("VIGOROUS", 180)
         assert moved.json()["estimated_kcal"] == 240  # 6.0 × 80 × 30 ÷ 60
+        assert (memo_only.json()["intensity"], memo_only.json()["estimated_kcal"]) == ("VIGOROUS", 240)
         assert (cleared.json()["intensity"], cleared.json()["estimated_kcal"]) == (None, None)
         assert steps_intensity.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert steps_intensity.json() == {"detail": "운동 기록에만 강도를 넣을 수 있어요."}
+        assert overwrite.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT  # 같은 날 덮어쓰기도 막음
         assert steps_null.status_code == status.HTTP_200_OK
         assert (await HealthLog.get(id=steps.json()["id"])).intensity is None
 
