@@ -6,8 +6,17 @@ from decimal import Decimal
 import pytest
 from fastapi import HTTPException
 
+from app.models.health_logs import HealthLogIntensity as I
 from app.models.health_logs import HealthLogType as T
-from app.services.health_log_rules import KST, RULES, check_daily_values, josa, resolve_measured_at, week_start_at
+from app.services.health_log_rules import (
+    KST,
+    RULES,
+    check_daily_values,
+    estimated_kcal,
+    josa,
+    resolve_measured_at,
+    week_start_at,
+)
 
 
 def detail_of(log_type: T, value: str, value2: str | None = None) -> str:
@@ -104,3 +113,23 @@ def test_josa_follows_final_consonant() -> None:
     assert josa("걸음 수", "은", "는") == "걸음 수는"
     assert josa("체중", "을", "를") == "체중을"
     assert josa("컨디션", "을", "를") == "컨디션을"
+
+
+@pytest.mark.parametrize(
+    ("intensity", "weight_kg", "minutes", "expected"),
+    [
+        (I.MODERATE, "70", "30", 123),  # api.md 6-0-1 예시: 3.5 × 70 × 30 ÷ 60 = 122.5 → 0.5는 올림
+        (I.LIGHT, "70", "30", 88),  # 2.5 × 70 × 30 ÷ 60 = 87.5 → 88
+        (I.VIGOROUS, "70", "30", 210),  # 6.0 × 70 × 30 ÷ 60
+        (I.MODERATE, "65.4", "45", 172),  # 171.675 → 172 (설문·기록 체중은 소수 첫째 자리)
+        (I.LIGHT, "60", "1", 3),  # 2.5 → 3
+    ],
+)
+def test_estimated_kcal_rounds_half_up(intensity: I, weight_kg: str, minutes: str, expected: int) -> None:
+    assert estimated_kcal(intensity, Decimal(weight_kg), Decimal(minutes)) == expected
+
+
+def test_estimated_kcal_needs_intensity_and_weight() -> None:
+    """강도가 없는 기록(예전 기록 포함)이나 그날까지 체중이 없으면 어림하지 않음 (6-0-1)."""
+    assert estimated_kcal(None, Decimal("70"), Decimal("30")) is None
+    assert estimated_kcal(I.MODERATE, None, Decimal("30")) is None

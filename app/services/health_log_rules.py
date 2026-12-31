@@ -5,13 +5,13 @@
 
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Final
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
 
-from app.models.health_logs import HealthLogType
+from app.models.health_logs import HealthLogIntensity, HealthLogType
 
 KST: Final = ZoneInfo("Asia/Seoul")
 FUTURE_GRACE: Final = timedelta(minutes=5)  # 기기 시계 차이 여유
@@ -143,3 +143,23 @@ def week_start_at(week_start: date, today: date, *, is_saving: bool) -> datetime
         if week_start not in (this_monday, this_monday - timedelta(days=7)):
             raise unprocessable(WEEK_NOT_EDITABLE_DETAIL)
     return datetime.combine(week_start, time.min, tzinfo=KST)
+
+
+# 운동 강도별 계수 MET (api.md 6-0-1, 12/28 팀 합의). 칼로리를 부풀리지 않게 보통·힘들게는 범위 하한 쪽,
+# 가볍게는 2024 목록의 느리게 걷기 2.3(17151)과 2.8(17152) 사이 값. 출처: ACSM 12판 1장, 2024 Adult Compendium
+MET_BY_INTENSITY: Final[dict[HealthLogIntensity, Decimal]] = {
+    HealthLogIntensity.LIGHT: Decimal("2.5"),
+    HealthLogIntensity.MODERATE: Decimal("3.5"),
+    HealthLogIntensity.VIGOROUS: Decimal("6.0"),
+}
+
+
+def estimated_kcal(intensity: HealthLogIntensity | None, weight_kg: Decimal | None, minutes: Decimal) -> int | None:
+    """운동 칼로리 어림값 = MET × 체중(kg) × 분 ÷ 60, 정수로 반올림(0.5는 올림). 강도나 체중이 없으면 None.
+
+    끝까지 Decimal로 계산 (float나 round()면 122.5가 122가 됨). 저장하지 않고 조회할 때마다 계산 (6-0-1).
+    """
+    if intensity is None or weight_kg is None:
+        return None
+    kcal = MET_BY_INTENSITY[intensity] * weight_kg * minutes / 60
+    return int(kcal.quantize(Decimal(1), rounding=ROUND_HALF_UP))
