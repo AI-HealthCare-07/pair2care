@@ -9,7 +9,7 @@ import { MealApiError, isMealFeatureMissing, type MealListResponse } from '../ap
 import Button from '../components/common/Button'
 import MealDayNav from '../components/meal/MealDayNav'
 import { dayFromQuery, mealListPath, mealToday } from '../components/meal/mealDays'
-import MealSlotList from '../components/meal/MealSlotList'
+import MealSlotList, { type SlotNotice } from '../components/meal/MealSlotList'
 import { DAILY_KCAL, mealRoute, slotUpload, type Slot } from '../components/meal/mealSlots'
 import { IMAGE_TYPES, photoFilesError } from '../components/meal/mealPhotoFile'
 import PhotoCropModal from '../components/meal/PhotoCropModal'
@@ -42,7 +42,8 @@ export default function MealsPage() {
   const [minHeight, setMinHeight] = useState<number>()
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState<{ photo: number; total: number } | null>(null) // 여러 장을 올리는 중이면 몇 번째인지
-  const [uploadError, setUploadError] = useState<string | null>(null) // 올리기 전 안내 (끼니 시간, 파일 형식). 오늘에만 보임
+  const [uploadError, setUploadError] = useState<string | null>(null) // 올리기 전 안내 (파일 형식). 오늘에만 보임
+  const [slotNotice, setSlotNotice] = useState<SlotNotice | null>(null) // 아직 안 온 끼니를 눌렀을 때 그 끼니 칸에 보임
   // 올리다 실패한 안내. 올리는 중에 뒤로 가기로 지난날로 옮겨도 보여야 해서 따로 둠 (#607 CodeRabbit)
   const [uploadFailure, setUploadFailure] = useState<string | null>(null)
   const [picked, setPicked] = useState<{ file: File; url: string } | null>(null) // 음식 부분을 고르는 중인 사진
@@ -91,6 +92,7 @@ export default function MealsPage() {
   function moveTo(day: string, now = mealToday()) {
     setToday(now)
     setUploadError(null)
+    setSlotNotice(null)
     setUploadFailure(null)
     setMinHeight(pageRef.current?.offsetHeight)
     navigate(mealListPath(day, now), { replace: true, preventScrollReset: true })
@@ -98,7 +100,8 @@ export default function MealsPage() {
 
   function openPicker(slot: Slot | null) {
     const blocked = slot ? slotUpload(date, slot, new Date()).blocked : undefined
-    setUploadError(blocked ?? null)
+    setUploadError(null)
+    setSlotNotice(slot && blocked ? { slot, text: blocked } : null)
     setUploadFailure(null)
     if (blocked) return
     slotRef.current = slot && { date, slot }
@@ -237,6 +240,7 @@ export default function MealsPage() {
               items={items}
               canAdd={isToday}
               disabled={uploading}
+              notice={slotNotice}
               onOpen={(item) => navigate(mealRoute(item), { state: { day: date } })}
               onAdd={openPicker}
             />

@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { MealListItem } from '../../api/meals'
-import MealSlotList from './MealSlotList'
+import MealSlotList, { type SlotNotice } from './MealSlotList'
 
 const meal = (id: number, hhmm: string, name: string | null, kcal: number | null = null): MealListItem =>
   ({
@@ -15,8 +15,8 @@ const meal = (id: number, hhmm: string, name: string | null, kcal: number | null
     nutrients: name && { kcal },
   }) as MealListItem
 
-const render = (items: MealListItem[], canAdd = true) =>
-  renderToStaticMarkup(<MealSlotList items={items} canAdd={canAdd} disabled={false} onOpen={() => {}} onAdd={() => {}} />)
+const render = (items: MealListItem[], canAdd = true, notice: SlotNotice | null = null) =>
+  renderToStaticMarkup(<MealSlotList items={items} canAdd={canAdd} disabled={false} notice={notice} onOpen={() => {}} onAdd={() => {}} />)
 /** 태그를 빼고 글자만 */
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 
@@ -41,5 +41,11 @@ describe('MealSlotList (식단 탭의 끼니 칸)', () => {
   it('지난날은 기록이 있는 끼니만 보이고 "+ 기록"이 없음', () => {
     const html = render([meal(1, '19:00', '비빔밥', 590)], false)
     expect(text(html)).toBe('저녁 590 kcal 비빔밥 1인분 590 kcal ›')
+  })
+
+  it('기록할 수 없다는 안내는 누른 끼니 칸 안에만 보임 (#707 elin-115 님)', () => {
+    const html = render([meal(1, '12:00', '비빔밥', 590)], true, { slot: '점심', text: '점심은 오전 11시부터 기록할 수 있어요.' })
+    expect(text(html)).toContain('점심 590 kcal + 기록 점심은 오전 11시부터 기록할 수 있어요. 비빔밥 1인분')
+    expect(html.match(/role="alert"/g)).toHaveLength(1)
   })
 })

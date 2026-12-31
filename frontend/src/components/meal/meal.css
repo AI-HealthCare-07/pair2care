@@ -161,6 +161,11 @@
   margin: 0 0 8px;
 }
 
+.meal-slot .meal-slot__notice {
+  margin: 0 0 8px;
+  scroll-margin-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); /* 하단 메뉴와 그 위 토닥이 버튼 높이 */
+}
+
 .meal-slot__add {
   min-height: 44px;
   margin-left: auto;

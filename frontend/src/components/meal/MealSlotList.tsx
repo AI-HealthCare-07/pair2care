@@ -1,8 +1,15 @@
 // frontend/src/components/meal/MealSlotList.tsx
 // S-21 하루 기록을 아침, 점심, 저녁으로 나눠 보여 주는 칸 (REQ-FOOD-001, api.md 10-3)
 
+import { useEffect, useRef } from 'react'
 import type { MealListItem } from '../../api/meals'
 import { groupBySlot, rowSummary, type Slot } from './mealSlots'
+
+/** 누른 끼니에 지금 기록할 수 없는 이유 */
+export interface SlotNotice {
+  slot: Slot
+  text: string
+}
 
 interface Props {
   items: MealListItem[]
@@ -10,11 +17,12 @@ interface Props {
   canAdd: boolean
   /** 사진을 올리는 중 */
   disabled: boolean
+  notice: SlotNotice | null
   onOpen: (item: MealListItem) => void
   onAdd: (slot: Slot) => void
 }
 
-export default function MealSlotList({ items, canAdd, disabled, onOpen, onAdd }: Props) {
+export default function MealSlotList({ items, canAdd, disabled, notice, onOpen, onAdd }: Props) {
   const groups = groupBySlot(items).filter((group) => canAdd || group.items.length > 0)
   return groups.map(({ slot, items: slotItems, kcal }) => (
     <section key={slot} className="meal-slot">
@@ -27,6 +35,7 @@ export default function MealSlotList({ items, canAdd, disabled, onOpen, onAdd }:
           </button>
         )}
       </div>
+      {notice?.slot === slot && <SlotNoticeText notice={notice} />}
       {slotItems.length === 0 ? (
         <p className="meal-slot__empty">아직 기록하지 않았어요</p>
       ) : (
@@ -40,6 +49,19 @@ export default function MealSlotList({ items, canAdd, disabled, onOpen, onAdd }:
       )}
     </section>
   ))
+}
+
+/** 칸이 화면 아래쪽에 걸쳐 있으면 안내가 하단 메뉴와 토닥이 버튼에 가리지 않을 만큼만 올림 (meal.css scroll-margin-bottom) */
+function SlotNoticeText({ notice }: { notice: SlotNotice }) {
+  const ref = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: 'nearest' })
+  }, [notice]) // 누를 때마다 새 객체라 같은 끼니를 다시 눌러도 보임
+  return (
+    <p ref={ref} className="meal-status meal-status--error meal-slot__notice" role="alert">
+      {notice.text}
+    </p>
+  )
 }
 
 function MealRow({ item, onOpen }: { item: MealListItem; onOpen: (item: MealListItem) => void }) {
