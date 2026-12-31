@@ -82,6 +82,17 @@ class TestHealthLogsAPI(TestCase):
         saved = await HealthLog.get(id=exercise.json()["id"])
         assert saved.intensity == "MODERATE"
 
+    async def test_exercise_kcal_uses_weight_of_that_day(self) -> None:
+        """6-0-1: 그날 체중 기록 70kg + 보통 30분 = 122.5 → 123."""
+        async with new_client() as client:
+            await self.login(client, "hl-kcal@example.com")
+            await self.post(client, log_type="WEIGHT", value=70, measured_at=at(1, 7))
+            exercise = await self.post(
+                client, log_type="EXERCISE", value=30, intensity="MODERATE", measured_at=at(1, 19)
+            )
+
+        assert exercise.json()["estimated_kcal"] == 123
+
     async def test_intensity_only_for_exercise(self) -> None:
         """6-0-1: 운동이 아닌 기록에 강도 값이 오면 422, null은 통과. 모르는 값은 FastAPI 기본 422."""
         async with new_client() as client:

@@ -14,6 +14,7 @@ from app.models.users import User
 from app.repositories.health_log_repository import HealthLogRepository
 from app.services.active_user import lock_active_user
 from app.services.crisis_notice import crisis_notice_for
+from app.services.exercise_weights import weights_by_log_id
 from app.services.health_log_rules import (
     KST,
     RULES,
@@ -84,9 +85,9 @@ class HealthLogService:
                     # 보낸 null은 지움 (화면에서 메모 칸을 비운 경우). 새로 만들 때는 그대로 null
                     if "memo" not in data.model_fields_set:
                         values.pop("memo")
-                    return saved_response(await self.log_repo.update(existing, values, using_db=conn)), False
+                    return await saved_response(await self.log_repo.update(existing, values, using_db=conn)), False
             record = await self.log_repo.create(using_db=conn, user_id=user.id, **values)
-        return saved_response(record), True
+        return await saved_response(record), True
 
     async def list_logs(self, user: User, log_types: str, start_on: date, end_on: date) -> dict[str, Any]:
         """6-2. 종류 여러 개는 쉼표, 날짜는 KST 양끝 포함, 최대 366일·1000건."""
@@ -130,7 +131,7 @@ class HealthLogService:
                 if other is not None and other.id != record.id:
                     raise conflict(SAME_DAY_EXISTS_DETAIL)
             record = await self.log_repo.update(record, changes, using_db=conn)
-        return saved_response(record)
+        return await saved_response(record)
 
     async def delete(self, user: User, log_id: int) -> None:
         """6-3 삭제. 주간 기록 행도 지울 수 있음 (6-5에서 null로 보임)."""
@@ -228,13 +229,14 @@ def to_number(value: Decimal | None) -> int | float | None:
     return int(value) if value == value.to_integral_value() else float(value)
 
 
-def saved_response(record: HealthLog) -> dict[str, Any]:
+async def saved_response(record: HealthLog) -> dict[str, Any]:
     """6-1·6-3 저장 응답: 저장된 행 + 메모에 위기 표현이 있으면 crisis_notice (REQ-NFR-015, 없으면 null)."""
     notice = crisis_notice_for(record.memo)
     if notice is not None:
         # 내용·기록 id 없이 건수만 (누가 언제 위기 표현을 썼는지가 남지 않게, 12/3 지연 님)
         logger.info("위기 표현 안내 1건 (건강 기록 메모)")
-    return {**serialize(record), "crisis_notice": notice}
+    weights = await weights_by_log_id(record.user_id, [record])
+    return {**serialize(record, weights.get(record.id)), "crisis_notice": notice}
 
 
 def serialize(record: HealthLog, weight_kg: Decimal | None = None) -> dict[str, Any]:

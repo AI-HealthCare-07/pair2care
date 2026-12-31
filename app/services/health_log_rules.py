@@ -3,6 +3,8 @@
 종류마다 범위·소수점이 달라서 요청 형식(422)으로는 못 막고 여기서 422 + 종류별 문구로 막는다.
 """
 
+from bisect import bisect_left
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -170,3 +172,9 @@ def estimated_kcal(intensity: HealthLogIntensity | None, weight_kg: Decimal | No
         return None
     kcal = MET_BY_INTENSITY[intensity] * weight_kg * minutes / 60
     return int(kcal.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def weight_as_of(points: Sequence[tuple[datetime, Decimal]], end: datetime) -> Decimal | None:
+    """오래된 순 (시각, kg) 중 end 전 가장 최근 값. 없으면 None."""
+    index = bisect_left([at for at, _ in points], end)
+    return points[index - 1][1] if index > 0 else None

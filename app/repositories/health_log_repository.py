@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from tortoise import BaseDBAsyncClient
@@ -42,6 +43,15 @@ class HealthLogRepository:
             .order_by("measured_at", "id")
             .limit(limit)
         )
+
+    async def list_weights_before(self, user_id: int, end: datetime) -> list[tuple[datetime, Decimal]]:
+        """end 전 체중 기록 (measured_at, kg) 전부, 오래된 순 (운동 칼로리 6-0-1, 같은 시각은 나중에 넣은 행이 뒤)."""
+        rows = (
+            await self._model.filter(user_id=user_id, log_type=HealthLogType.WEIGHT, measured_at__lt=end)
+            .order_by("measured_at", "id")
+            .values_list("measured_at", "value")
+        )
+        return [(measured_at, value) for measured_at, value in rows]
 
     async def list_at(self, user_id: int, log_types: list[HealthLogType], measured_at: datetime) -> list[HealthLog]:
         """주간 기록: 그 주 월요일 00:00에 저장된 행들."""
