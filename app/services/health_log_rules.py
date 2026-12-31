@@ -174,7 +174,7 @@ def estimated_kcal(intensity: HealthLogIntensity | None, weight_kg: Decimal | No
     return int(kcal.quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
-def weight_as_of(points: Sequence[tuple[datetime, Decimal]], end: datetime) -> Decimal | None:
-    """오래된 순 (시각, kg) 중 end 전 가장 최근 값. 없으면 None."""
-    index = bisect_left([at for at, _ in points], end)
-    return points[index - 1][1] if index > 0 else None
+def weight_as_of(times: Sequence[datetime], weights: Sequence[Decimal], end: datetime) -> Decimal | None:
+    """오래된 순 시각·체중 목록(같은 길이)에서 end 전 가장 최근 값. 없으면 None. 목록은 한 번만 만들어 넘김."""
+    index = bisect_left(times, end)
+    return weights[index - 1] if index > 0 else None
