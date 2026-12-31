@@ -65,6 +65,23 @@ class TestHealthLogsAPI(TestCase):
         assert body["measured_at"].endswith("+09:00")
         assert body["crisis_notice"] is None  # 위기 표현 없음
 
+    async def test_exercise_saves_intensity(self) -> None:
+        """6-0-1: 운동은 강도를 같이 저장. 그날까지 체중이 없으면 칼로리는 null, 운동이 아닌 기록은 둘 다 null."""
+        async with new_client() as client:
+            await self.login(client, "hl-intensity@example.com")
+            exercise = await self.post(
+                client, log_type="EXERCISE", value=30, intensity="MODERATE", measured_at=at(0, 0)
+            )
+            no_intensity = await self.post(client, log_type="EXERCISE", value=20, measured_at=at(0, 0))
+            steps = await self.post(client, log_type="STEPS", value=6000, measured_at=at(0, 0))
+
+        assert exercise.status_code == status.HTTP_201_CREATED
+        assert (exercise.json()["intensity"], exercise.json()["estimated_kcal"]) == ("MODERATE", None)
+        assert (no_intensity.json()["intensity"], no_intensity.json()["estimated_kcal"]) == (None, None)
+        assert (steps.json()["intensity"], steps.json()["estimated_kcal"]) == (None, None)
+        saved = await HealthLog.get(id=exercise.json()["id"])
+        assert saved.intensity == "MODERATE"
+
     async def test_crisis_memo_is_saved_with_109_notice(self) -> None:
         # REQ-NFR-015: 메모는 그대로 저장하고 응답에 109 안내만 붙임 (6-2 조회에는 안 붙임)
         async with new_client() as client:

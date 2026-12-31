@@ -19,6 +19,7 @@ from app.services.health_log_rules import (
     RULES,
     check_daily_values,
     conflict,
+    estimated_kcal,
     josa,
     kst_day_range,
     resolve_measured_at,
@@ -64,6 +65,7 @@ class HealthLogService:
             "log_type": data.log_type,
             "value": data.value,
             "value2": data.value2,
+            "intensity": data.intensity,
             "unit": RULES[data.log_type].unit,
             "measured_at": measured_at,
             "memo": data.memo,
@@ -233,12 +235,16 @@ def saved_response(record: HealthLog) -> dict[str, Any]:
     return {**serialize(record), "crisis_notice": notice}
 
 
-def serialize(record: HealthLog) -> dict[str, Any]:
+def serialize(record: HealthLog, weight_kg: Decimal | None = None) -> dict[str, Any]:
+    """weight_kg = 운동한 날(KST)까지의 체중 (6-0-1). 칼로리는 저장하지 않고 여기서 계산, 운동이 아니면 늘 null."""
+    is_exercise = record.log_type == HealthLogType.EXERCISE
     return {
         "id": record.id,
         "log_type": record.log_type.value,
         "value": to_number(record.value),
         "value2": to_number(record.value2),
+        "intensity": record.intensity.value if record.intensity else None,
+        "estimated_kcal": estimated_kcal(record.intensity, weight_kg, record.value) if is_exercise else None,
         "unit": record.unit,
         "measured_at": record.measured_at.astimezone(KST).isoformat(),
         "memo": record.memo,
