@@ -24,6 +24,14 @@ describe('replaceMeal', () => {
     expect(upload.mock.invocationCallOrder[0]).toBeLessThan(remove.mock.invocationCallOrder[0])
   })
 
+  it('끼니를 바꾼 뒤면 새 사진을 바꾼 끼니의 시각으로 올림', async () => {
+    const now = new Date('2026-12-23T19:00:00+09:00')
+    await replaceMeal(old, file, '점심', now)
+    expect(upload).toHaveBeenLastCalledWith(file, '2026-12-23T12:30:00+09:00')
+    await replaceMeal(old, file, '아침', now) // 같은 끼니를 눌렀으면 원래 시각
+    expect(upload).toHaveBeenLastCalledWith(file, old.eaten_at)
+  })
+
   it('올리기에 실패하면 앞 기록을 지우지 않음', async () => {
     upload.mockRejectedValue(new MealApiError(503, '잠시 후 다시 올려 주세요.'))
     await expect(replaceMeal(old, file)).rejects.toThrow('잠시 후 다시 올려 주세요.')

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Food, MealCandidate, MealDetail } from '../../api/meals'
-import { fromCandidate, fromFood, isFoodNotFound, PICK_FIRST_HINT, PICK_FROM_LIST_HINT, saveState, searchMissingText, selectedChoice, showSaveArea } from './mealPick'
+import { fromCandidate, fromFood, isFoodNotFound, PICK_FIRST_HINT, PICK_FROM_LIST_HINT, saveState, searchMissingText, selectedChoice, showSaveArea, updateBody } from './mealPick'
 
 describe('saveState', () => {
   it('고른 음식이 없으면 저장을 막고 먼저 누르라고 안내함', () => {
@@ -112,5 +112,25 @@ describe('fromFood (검색해서 고른 음식)', () => {
       kcal: 548,
     })
     expect(fromFood(food('게장_간장', '간장게장')).label).toBe('간장게장')
+  })
+})
+
+describe('updateBody (저장할 때 10-5로 보낼 값)', () => {
+  const eatenAt = '2026-12-16T19:00:00+09:00'
+  const now = new Date('2026-12-16T19:05:00+09:00')
+  const base = { foodId: 14, portion: 1.5 as const, extraFoodIds: undefined, eatenAt, now }
+
+  it('끼니를 안 바꿨거나 같은 끼니를 눌렀으면 먹은 시각을 안 보냄', () => {
+    expect(updateBody({ ...base, slot: null })).toEqual({ food_id: 14, portion: 1.5 })
+    expect(updateBody({ ...base, slot: '저녁' })).toEqual({ food_id: 14, portion: 1.5 })
+  })
+
+  it('끼니를 바꿨으면 음식, 인분과 같이 보냄', () => {
+    expect(updateBody({ ...base, slot: '점심' })).toEqual({ food_id: 14, portion: 1.5, eaten_at: '2026-12-16T12:30:00+09:00' })
+  })
+
+  it('밥과 반찬은 빈 목록이면 비우라고 보내고, undefined면 안 보냄', () => {
+    expect(updateBody({ ...base, slot: null, extraFoodIds: [] })).toEqual({ food_id: 14, portion: 1.5, extra_food_ids: [] })
+    expect(updateBody({ ...base, slot: null })).not.toHaveProperty('extra_food_ids')
   })
 })

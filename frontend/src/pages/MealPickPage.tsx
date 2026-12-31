@@ -21,10 +21,11 @@ import PortionChips from '../components/meal/PortionChips'
 import ReplaceMealPhoto from '../components/meal/ReplaceMealPhoto'
 import { extraIdsToSave, extraOptions, isRiceDish, type ExtraOptions } from '../components/meal/mealExtras'
 import { servingText } from '../components/meal/mealFormat'
-import { fromCandidate, fromFood, isFoodNotFound, saveState, searchMissingText, selectedChoice, showSaveArea, type Choice } from '../components/meal/mealPick'
+import { fromCandidate, fromFood, isFoodNotFound, saveState, searchMissingText, selectedChoice, showSaveArea, updateBody, type Choice } from '../components/meal/mealPick'
 import { dayFromState, mealListPath, mealToday } from '../components/meal/mealDays'
 import { nextInQueuePath, queueFromState, removeFromQueue, saveLabel, type MealQueue } from '../components/meal/mealQueue'
-import { afterSavePath } from '../components/meal/mealSlots'
+import MealSlotChips from '../components/meal/MealSlotChips'
+import { afterSavePath, slotOf, type Slot } from '../components/meal/mealSlots'
 import '../components/meal/meal.css'
 import MealLoadError from '../components/meal/MealLoadError'
 
@@ -49,6 +50,8 @@ function MealPick({ id }: { id: string | undefined }) {
   const [userChoice, setUserChoice] = useState<Choice | null>(null)
   const [userPortion, setUserPortion] = useState<Portion | null>(null)
   const [userExtraIds, setUserExtraIds] = useState<number[] | null>(null) // 같이 먹은 밥과 반찬
+  const [userSlot, setUserSlot] = useState<Slot | null>(null)
+  const [openedAt] = useState(() => new Date()) // 아직 안 온 끼니를 막는 기준. 보낼 시각은 저장할 때 다시 계산
   const [extras, setExtras] = useState<ExtraOptions | null>(null) // 고를 수 있는 밥과 반찬. 못 불러오면 칸을 숨김
   const [searching, setSearching] = useState(false)
   // 음식 검색 API(10-8)가 서버에 아직 없음 → 검색창을 닫고 검색 링크 자리에 준비 중 안내
@@ -183,12 +186,13 @@ function MealPick({ id }: { id: string | undefined }) {
 
   const extraIds = userExtraIds ?? (meal?.extra_foods ?? []).map((extra) => extra.food_id)
 
-  async function handleSave(choice: Choice, portion: number) {
+  async function handleSave(choice: Choice, portion: number, eatenAt: string) {
     setBusy(true)
     setActionError(null)
     try {
-      const extra_food_ids = extraIdsToSave(extraIds, choice.label, extras, meal?.extra_foods)
-      await mealsApi.updateMeal(mealId, { food_id: choice.food_id, portion: portion as Portion, ...(extra_food_ids && { extra_food_ids }) })
+      const extraFoodIds = extraIdsToSave(extraIds, choice.label, extras, meal?.extra_foods)
+      const body = updateBody({ foodId: choice.food_id, portion: portion as Portion, extraFoodIds, slot: userSlot, eatenAt, now: new Date() })
+      await mealsApi.updateMeal(mealId, body)
       if (!mounted.current) return
       if (queue) goNext(queue)
       else navigate(afterSavePath(mealId), { replace: true, state: { day } }) // 결과에서 뒤로 가면 고르기가 또 나오지 않고 목록으로 (12/21 현지 QA)
@@ -270,7 +274,7 @@ function MealPick({ id }: { id: string | undefined }) {
         {uploadNoticeText}
         <MealPhoto key={meal.id} src={meal.image_url} onExpired={() => void load()} scanning={waiting} />
         {/* 음식을 저장한 뒤에는 저장한 기록이 지워지지 않게 숨김 */}
-        {!meal.food && <ReplaceMealPhoto meal={meal} disabled={busy || deleting} queue={queue} onBusyChange={setReplacing} />}
+        {!meal.food && <ReplaceMealPhoto meal={meal} slot={userSlot} disabled={busy || deleting} queue={queue} onBusyChange={setReplacing} />}
         {(location.state as { oldMealLeft?: boolean } | null)?.oldMealLeft && (
           <p className="meal-status" role="status">
             바꾸기 전 기록을 지우지 못했어요. 식단 목록에서 지워 주세요.
@@ -405,10 +409,17 @@ function MealPick({ id }: { id: string | undefined }) {
                 onChange={setUserExtraIds}
               />
             )}
+            <MealSlotChips
+              value={userSlot ?? slotOf(meal.eaten_at)}
+              eatenAt={meal.eaten_at}
+              now={openedAt}
+              disabled={busy || replacing || deleting}
+              onChange={setUserSlot}
+            />
             <Button
               fullWidth
               className="meal-mt-24"
-              onClick={() => selected && handleSave(selected, portion)}
+              onClick={() => selected && handleSave(selected, portion, meal.eaten_at)}
               loading={busy}
               disabled={save.disabled || replacing || deleting}
               aria-describedby={save.hint ? 'meal-save-hint' : undefined}

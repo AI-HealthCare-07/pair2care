@@ -1,8 +1,9 @@
 // frontend/src/components/meal/mealPick.ts
 // 음식 고르기(S-22) 저장 버튼 상태. 사용자가 직접 누른 음식만 저장함 (첫 후보를 미리 선택하지 않음, 12/16)
 
-import type { Food, MealCandidate, MealDetail, ServingUnit } from '../../api/meals'
+import type { Food, MealCandidate, MealDetail, Portion, ServingUnit, UpdateMealBody } from '../../api/meals'
 import { foodName } from './mealFormat'
+import { slotChange, type Slot } from './mealSlots'
 
 export const PICK_FIRST_HINT = '맞는 음식을 먼저 눌러 주세요'
 export const PICK_FROM_LIST_HINT = '목록에서 음식을 골라야 계산할 수 있어요'
@@ -81,4 +82,27 @@ export function selectedChoice(
   const extraKcal = (meal.extra_foods ?? []).reduce((sum, extra) => sum + (extra.kcal ?? 0), 0)
   const kcal = meal.nutrients?.kcal == null ? null : (meal.nutrients.kcal - extraKcal) / meal.portion
   return { food_id: food.id, label: foodName(food), serving_size: food.serving_size, serving_unit: food.serving_unit, kcal }
+}
+
+interface UpdateInput {
+  foodId: number
+  portion: Portion
+  /** undefined면 저장된 밥과 반찬을 그대로 둠 */
+  extraFoodIds: number[] | undefined
+  /** 직접 누른 끼니. 안 눌렀으면 null */
+  slot: Slot | null
+  /** 저장된 먹은 시각 */
+  eatenAt: string
+  now: Date
+}
+
+/** 저장할 때 보낼 값 (api.md 10-5). 끼니가 실제로 바뀔 때만 먹은 시각을 넣음 */
+export function updateBody({ foodId, portion, extraFoodIds, slot, eatenAt, now }: UpdateInput): UpdateMealBody {
+  const changedEatenAt = slot ? slotChange(eatenAt, slot, now).eatenAt : undefined
+  return {
+    food_id: foodId,
+    portion,
+    ...(extraFoodIds && { extra_food_ids: extraFoodIds }),
+    ...(changedEatenAt && { eaten_at: changedEatenAt }),
+  }
 }
