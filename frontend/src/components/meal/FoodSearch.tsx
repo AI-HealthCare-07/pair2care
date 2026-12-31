@@ -1,6 +1,6 @@
 // frontend/src/components/meal/FoodSearch.tsx
 // "목록에 없어요 → 직접 검색하기" 패널 (api.md 10-8 GET /foods?q=)
-// foods(분류 27종 + 검색용 음식) 안에서 고름. 식약처 실시간 검색은 범위 밖(정할 것 19번)
+// foods(분류 58종 + 검색용 음식) 안에서 고름. 식약처 실시간 검색은 범위 밖(정할 것 19번)
 
 import { useEffect, useState } from 'react'
 import { mealsApi } from '../../api/mealsApi'

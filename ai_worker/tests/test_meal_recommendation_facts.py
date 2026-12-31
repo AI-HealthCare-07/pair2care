@@ -126,11 +126,25 @@ class MealRecommendationFactsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self._sodium_guide_ids(label, 665), {"meal_less_salty_seasoning"})
                 self.assertEqual(self._sodium_guide_ids(label, 664.9), set())
 
-    def test_27_labels_are_in_exactly_one_group(self) -> None:
-        self.assertEqual((len(BROTH_MODEL_LABELS), len(NON_BROTH_MODEL_LABELS)), (17, 10))
+    def test_v4_broth_foods_get_leave_broth_guide(self) -> None:
+        """58종 모델에서 더한 국물 음식은 국물 남기기만 (REQ-LLM-002)."""
+        for label in ("미역국", "북어국", "콩국수"):
+            with self.subTest(label=label):
+                self.assertEqual(self._sodium_guide_ids(label, 665), {"htn_less_salt"})
+                self.assertEqual(self._sodium_guide_ids(label, 664.9), set())
+
+    def test_v4_non_broth_foods_get_less_salty_guide(self) -> None:
+        """58종 모델에서 더한 밥, 반찬, 고기는 간을 연하게만 (REQ-LLM-002)."""
+        for label in ("쌀밥", "배추김치", "멸치볶음", "장조림", "소불고기", "프라이드치킨", "만두", "파전"):
+            with self.subTest(label=label):
+                self.assertEqual(self._sodium_guide_ids(label, 665), {"meal_less_salty_seasoning"})
+                self.assertEqual(self._sodium_guide_ids(label, 664.9), set())
+
+    def test_58_labels_are_in_exactly_one_group(self) -> None:
+        self.assertEqual((len(BROTH_MODEL_LABELS), len(NON_BROTH_MODEL_LABELS)), (20, 38))
         self.assertEqual(BROTH_MODEL_LABELS & NON_BROTH_MODEL_LABELS, frozenset())
 
-    def test_names_outside_27_labels_get_no_sodium_guide(self) -> None:
+    def test_names_outside_model_labels_get_no_sodium_guide(self) -> None:
         """검색으로만 고르는 음식과 식약처 이름은 아직 추정하지 않음."""
         for label in ("비빔냉면", "콤비네이션피자", "뼈다귀해장국", ""):
             with self.subTest(label=label):

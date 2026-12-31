@@ -4,11 +4,11 @@
     uv run --env-file envs/.local.env --group ai --group ml --group app python -m ml.meal_food_gate
 
 사진 폴더 (레포 밖, FOOD_GATE_IMAGE_DIR). 묶음 = 같은 음식, 같은 물건이라 학습과 검증에 나눠 넣으면 안 되는 사진들
-    train/food/<음식>/        27종 학습 사진
-    train/food_other/<음식>/  27종에 없는 음식 (물냉면처럼 27종과 사실상 같은 음식은 넣지 않음)
+    train/food/<음식>/        분류 음식(지금 58종) 학습 사진
+    train/food_other/<음식>/  분류 음식에 없는 음식 (물냉면처럼 분류 음식과 사실상 같은 음식은 넣지 않음)
     train/not_food/<출처>/    QR, 글자 화면, 풍경 등
     phone/food/<묶음>/, phone/not_food/<묶음>/   폰으로 찍은 사진
-    test/food/<음식>/         27종 테스트 사진. 학습에 절대 안 씀
+    test/food/<음식>/         분류 음식 테스트 사진. 학습에 절대 안 씀
 
 흐름: 워커와 같은 전처리와 특징(표준화까지) → 묶음 단위 교차 검증 → test 확인 → 전체로 다시 학습 → JSON + MLflow
 - 음식을 잘못 거르는 쪽이 더 불편함 → 애매하면 음식으로 보게 기준값을 낮게 둠 (THRESHOLD)
@@ -39,7 +39,7 @@ from ml.meal_train import ENV_DEPLOYED_MODEL_PATH, EXPERIMENT, MissingSettingErr
 from ml.train import file_sha256, setup_mlflow
 from shared.atomic_file import write_text_atomically
 
-GATE_VERSION: Final = "food-gate-v1"
+GATE_VERSION: Final = "food-gate-v2"
 THRESHOLD: Final = 0.4  # 음식일 확률이 이보다 낮아야 거름. 0.5보다 낮춰 애매하면 음식으로 봄 (12/23 팀 의견)
 REPORT_THRESHOLDS: Final = (0.3, 0.4, 0.5)
 REGULARIZATION_C: Final = 0.01  # 사진 수가 특징 수(768)와 비슷해 규제를 세게
@@ -182,8 +182,8 @@ def count_by_source(sources: np.ndarray, probabilities: np.ndarray, threshold: f
 def failed_criteria(counts: Mapping[str, BlockCount]) -> list[str]:
     """못 맞춘 배포 기준. 빈 목록이면 배포해도 됨"""
     checks = {
-        "27종 테스트": counts[TEST_SOURCE].rate <= MAX_TEST_FOOD_BLOCKED,
-        "27종에 없는 음식": counts["train/food_other"].rate <= MAX_OTHER_FOOD_BLOCKED,
+        "분류 음식 테스트": counts[TEST_SOURCE].rate <= MAX_TEST_FOOD_BLOCKED,
+        "분류 음식에 없는 음식": counts["train/food_other"].rate <= MAX_OTHER_FOOD_BLOCKED,
         "폰 음식 사진": counts["phone/food"].rate <= MAX_PHONE_FOOD_BLOCKED,
         "폰 물건 사진": counts["phone/not_food"].rate >= MIN_PHONE_NOT_FOOD_CAUGHT,
     }

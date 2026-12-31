@@ -210,7 +210,7 @@ flowchart TD
 학습 노트북(`food18_dinov3_linear_probe` v0.7, Colab)의 학습 부분을 옮긴 것. 노트북은 레포에 올리지 않음 (위 규칙).
 
 - 평가 결과와 한계: [docs/meal-model-evaluation.md](../docs/meal-model-evaluation.md)
-- 모델: DINOv3 ViT-S/16(`facebook/dinov3-vits16-pretrain-lvd1689m`, 고정) + 선형 헤드, 27종(`food-cls-v3`, 12/18). 서빙은 `ai_worker/tasks/meal_classify.py`
+- 모델: DINOv3 ViT-S/16(`facebook/dinov3-vits16-pretrain-lvd1689m`, 고정) + 선형 헤드, 58종(`food-cls-v4`, 12/31 학습). 서빙은 `ai_worker/tasks/meal_classify.py`
 - 특징은 서빙과 같은 `decode_image`, `extract_features`로 뽑음 (학습·서빙 어긋남 방지). 백본은 `MEAL_BACKBONE_REVISION`으로 고정
 - 노트북 값 그대로: 분할 8:1:1(stratify, 시드 42), 학습 사진 좌우 반전 특징 추가, AdamW lr 1e-3·wd 1e-2, Cosine, label smoothing 0.1, 100 epoch, 검증 정확도 최고 헤드
 - 노트북과 다른 점: Colab GPU float16 대신 CPU float32, 서빙 전처리(JPEG draft + EXIF). 그래서 새 헤드는 배포 체크포인트와 같지 않음 → 같은 특징으로 배포 체크포인트도 평가해 나란히 기록
@@ -236,28 +236,30 @@ HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --grou
   ```
   MEAL_IMAGE_DIR=<사진 폴더> MEAL_FIXED_SPLIT_PATH=<split.csv> MEAL_SPLIT_PATH= MEAL_TRAIN_OUT_DIR=<새 폴더> MEAL_DEPLOYED_MODEL_PATH=<배포한 linear_head.pt> HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --group ml --group app python -m ml.meal_train
   ```
-  - MLflow run 이름은 `food-cls-v3-candidate`
-- MLflow 화면은 위 [실행](#실행) 절의 `mlflow ui` 명령 그대로, 실험 `pair2care-meal`에서 run 이름 `food-cls-v2-candidate`(18종), `food-cls-v3-candidate`(27종)
-- 체크포인트는 `MEAL_TRAIN_OUT_DIR/linear_head.pt`와 MLflow artifacts. 서버 `ml_models/meal/`은 12/8 `food-cls-v2`, 12/18 `food-cls-v3` 체크포인트로 바꿈. 버전마다 라벨 수가 `ai_worker/tasks/meal_candidates.py`의 `MODEL_CLASS_COUNT`와 같아야 워커가 씀 (바꿀 때 `MEAL_BACKBONE_REVISION`도 체크포인트의 `backbone_revision`과 맞추기)
+  - MLflow run 이름은 `ml/meal_data.py`의 `FIXED_SPLIT_VERSION` (지금 `food-cls-v4-candidate`). 다음 버전을 학습하기 전에 올림
+  - 음식마다 학습 사진 수를 비슷하게 맞춤. v4 첫 학습은 24장뿐인 음식이 240장인 새 음식에 밀려 떨어짐
+- MLflow 화면은 위 [실행](#실행) 절의 `mlflow ui` 명령 그대로, 실험 `pair2care-meal`에서 run 이름 `food-cls-v2-candidate`(18종), `food-cls-v3-candidate`(27종), `food-cls-v4-candidate`(58종)
+- 체크포인트는 `MEAL_TRAIN_OUT_DIR/linear_head.pt`와 MLflow artifacts. 서버 `ml_models/meal/`은 12/8 `food-cls-v2`, 12/18 `food-cls-v3` 체크포인트로 바꿈. `food-cls-v4`는 이 코드를 배포할 때 같이 바꿔야 함 (순서: 음식 시드 → 모델 파일 → ai-worker). 버전마다 라벨 수가 `ai_worker/tasks/meal_candidates.py`의 `MODEL_CLASS_COUNT`와 같아야 워커가 씀 (바꿀 때 `MEAL_BACKBONE_REVISION`도 체크포인트의 `backbone_revision`과 맞추기)
 - 테스트: `app/tests/ml_training/test_meal_data.py`(torch 없음, CI), `ai_worker/tests/test_meal_train.py`(torch, 맥에서 `--noconftest`)
 
 ## 음식 판별 학습
-음식이 아닌 사진을 거르는 `food_gate.json`을 만듦. 결과와 한계는 [평가 문서](../docs/meal-model-evaluation.md#음식이-아닌-사진-거르기-food-gate-v1-1223-학습).
+음식이 아닌 사진을 거르는 `food_gate.json`을 만듦. 결과와 한계는 [평가 문서](../docs/meal-model-evaluation.md#음식이-아닌-사진-거르기-food-gate-v2-1231-학습).
 ```
 HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --group ml --group app python -m ml.meal_food_gate
 ```
 - 필요한 env: `FOOD_GATE_IMAGE_DIR`(사진 폴더), `MEAL_DEPLOYED_MODEL_PATH`(지금 서버의 `linear_head.pt`). 저장 위치를 바꾸려면 `FOOD_GATE_OUT_PATH`
 - 사진 폴더 모양은 스크립트 맨 위 설명에 있음. 같은 음식이나 같은 물건은 한 폴더에 모아야 교차 검증에서 새지 않음
 - v1 자료: 27종 학습 사진 486장(음식마다 18장), 27종에 없는 한식 123종 615장(물냉면, 비빔냉면처럼 27종과 겹치는 음식은 뺌), QR과 글자 화면(코드로 만든 그림) 160장, 풍경, 배경 화면, 아이콘, 앱 화면 224장, 직접 찍은 폰 사진 69장(음식 38, 물건 31), 27종 테스트 809장(학습에 안 씀)
+- v2 자료: 58종 학습 사진 1,044장(음식마다 18장), 58종에 없는 한식 93종 465장, 58종 테스트 1,727장. 나머지는 v1과 같음
 - **사진은 레포, MLflow, 허깅페이스에 올리지 않음.** 계수 JSON만 레포에 둠 (AGENTS.md 9장 예외)
 - 배포 기준(`failed_criteria`)을 하나라도 못 맞추면 MLflow에만 남기고 JSON을 저장하지 않음
 - `food-cls` 모델이나 `MEAL_BACKBONE_REVISION`을 바꾸면 다시 학습해야 함. 안 맞는 JSON이면 워커가 경고 로그를 남기고 판별 없이 분류함
-- 맥 CPU 기준 약 1분 10초. 테스트: `ai_worker/tests/test_meal_gate_train.py`(torch), `test_meal_food_gate.py`(torch 없음, CI)
+- 맥 CPU 기준 약 1분 40초. 테스트: `ai_worker/tests/test_meal_gate_train.py`(torch), `test_meal_food_gate.py`(torch 없음, CI)
 
 ## 식단 분류 평가
 배포한 모델 파일로 [평가 문서](../docs/meal-model-evaluation.md)의 표를 다시 계산함. 학습은 하지 않음.
 
-- **지금은 18종(`food-cls-v2`) 모델만 평가할 수 있음.** 스캔이 `ml/meal_data.py`의 `N_LABELS`(18)로 폴더 수를 확인하고, 분할도 다시 만들어서 27종(`food-cls-v3`) 파일과 사진 폴더로는 멈춤. v3 평가(상위 2, 3개, 정밀도, 27종 밖 사진)는 후속 (#538)
+- **지금은 18종(`food-cls-v2`) 모델만 평가할 수 있음.** 스캔이 `ml/meal_data.py`의 `N_LABELS`(18)로 폴더 수를 확인하고, 분할도 다시 만들어서 27종(`food-cls-v3`)이나 58종(`food-cls-v4`) 파일과 사진 폴더로는 멈춤. v3, v4 평가(상위 2, 3개, 정밀도, 분류 음식 밖 사진)는 후속 (#538)
 
 - 나오는 값: 상위 1·2·3·5개 정확도(95% 신뢰구간), 음식별 재현율과 정밀도, 확률 기준별 결과, 18종 밖 음식 결과, AUROC
 - 필요한 env: `MEAL_IMAGE_DIR`, `MEAL_OUT_OF_CATALOG_DIR`(18종 밖 음식 사진, `<음식 이름>/` 폴더), `MEAL_DEPLOYED_MODEL_PATH`(평가할 `linear_head.pt`). `MEAL_SPLIT_PATH`를 주면 분할이 같은지도 확인
@@ -270,10 +272,10 @@ HF_HOME=~/.cache/huggingface uv run --env-file envs/.local.env --group ai --grou
 - 테스트: `app/tests/ml_training/test_meal_metrics.py`(torch 없음, CI), `ai_worker/tests/test_meal_evaluate.py`(torch, 맥에서 `--noconftest`)
 
 ## 식단 모델 보관
-`linear_head.pt`를 [모델 설명서](model_cards/food-cls-v3.md)와 함께 허깅페이스 **비공개** 저장소에 올리고 버전 태그(`food-cls-v2` 등, 올릴 버전은 `ml/meal_hub.py`의 `RELEASE`)를 붙임. `food-cls-v3`는 12/18 서버 반영과 운영 확인 뒤 올림. 원본 보관과 버전 확인용이고, 서비스는 이 저장소를 읽지 않음 (서버 파일은 지금처럼 `ml_models/meal/`에 따로 둠).
+`linear_head.pt`를 [모델 설명서](model_cards/food-cls-v3.md)와 함께 허깅페이스 **비공개** 저장소에 올리고 버전 태그(`food-cls-v2` 등, 올릴 버전은 `ml/meal_hub.py`의 `RELEASE`)를 붙임. `food-cls-v3`는 12/18 서버 반영과 운영 확인 뒤 올림. `food-cls-v4`는 아직 올리지 않음(운영 확인 뒤). 원본 보관과 버전 확인용이고, 서비스는 이 저장소를 읽지 않음 (서버 파일은 지금처럼 `ml_models/meal/`에 따로 둠).
 
 ### 받는 법 (팀원)
-로컬에서 식단 분류를 돌릴 때 필요함. 명령은 레포 루트에서 실행.
+로컬에서 식단 분류를 돌릴 때 필요함. **지금 코드는 `food-cls-v4`(58종) 파일만 받음.** 아래 v3 파일로는 분류가 실패하니, v4가 허깅페이스에 올라올 때까지는 담당자에게 파일을 받음 (SHA-256은 평가 문서 v4 절). 명령은 레포 루트에서 실행.
 
 1. 준비
    - 허깅페이스 `pair2care` 조직에 초대받기 (담당 여현지)
