@@ -10,8 +10,12 @@ from tortoise.contrib.test import TestCase
 
 from app.main import app
 from app.models.health_logs import HealthLog
+from app.models.health_profiles import HealthProfile
 from app.services.health_log_rules import KST
+from app.services.survey.questions import SURVEY_VERSION
 from app.tests.factories import DEFAULT_PASSWORD, make_signup_data
+from app.tests.prediction.fixed_models import LOAD_MODEL_TARGET, fixed_model
+from app.tests.survey.test_validation import make_answers
 
 URL = "/api/v1/health-logs"
 
@@ -92,6 +96,35 @@ class TestHealthLogsAPI(TestCase):
             )
 
         assert exercise.json()["estimated_kcal"] == 123
+
+    @patch(LOAD_MODEL_TARGET, new=fixed_model)
+    async def test_exercise_kcal_weight_boundaries(self) -> None:
+        """6-0-1: 운동한 날(KST) 끝까지의 값만. 체중 기록이 설문보다 먼저, 같은 날 늦은 시각 체중도 씀, 둘 다 없으면 null."""
+        async with new_client() as client:
+            await self.login(client, "hl-kcal-days@example.com")
+            survey = await client.post(
+                "/api/v1/health-profiles",
+                json={"kind": "ONBOARDING", "survey_version": SURVEY_VERSION, **make_answers(weight_kg=60)},
+            )
+            assert survey.status_code == status.HTTP_201_CREATED
+            # 설문은 4일 전 아침에 한 것으로 (created_at은 자동 입력이라 직접 옮김)
+            await HealthProfile.filter(id=survey.json()["health_profile"]["id"]).update(
+                created_at=datetime.fromisoformat(at(4, 8))
+            )
+            await self.post(client, log_type="WEIGHT", value=80, measured_at=at(3, 21))
+
+            def moderate_hour(days_ago: int, hour: int) -> dict[str, Any]:
+                return {"log_type": "EXERCISE", "value": 60, "intensity": "MODERATE", "measured_at": at(days_ago, hour)}
+
+            before_any = await client.post(URL, json=moderate_hour(5, 19))  # 그날까지 체중도 설문도 없음
+            survey_day = await client.post(URL, json=moderate_hour(4, 7))  # 같은 날 늦은 시각 설문 60kg
+            weight_day = await client.post(URL, json=moderate_hour(3, 7))  # 같은 날 21시 체중 80kg이 설문보다 먼저
+            later = await client.post(URL, json=moderate_hour(1, 7))  # 가장 최근 체중 80kg
+
+        assert before_any.json()["estimated_kcal"] is None
+        assert survey_day.json()["estimated_kcal"] == 210  # 3.5 × 60 × 60 ÷ 60
+        assert weight_day.json()["estimated_kcal"] == 280
+        assert later.json()["estimated_kcal"] == 280
 
     async def test_intensity_only_for_exercise(self) -> None:
         """6-0-1: 운동이 아닌 기록에 강도 값이 오면 422, null은 통과. 모르는 값은 FastAPI 기본 422."""
