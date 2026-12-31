@@ -51,7 +51,25 @@ RankOrder = Literal["low", "high"]
 MealNoDataReason = Literal["NO_RECORD", "MEAL_ANALYZING", "FOOD_NOT_SELECTED", "NOT_IN_CATALOG"]
 RANK_LIMIT: Final = 3
 # 순위는 model_label이 있는 음식만 셈. 검색용 음식까지 세면 나트륨 적은 음식이 쌀밥, 흑미밥, 식혜가 되어 쓸모가 없음 (12/17)
-RANK_SCOPE_TEXT: Final = "순위는 사진으로 알아보는 음식 중에서 골랐어요."
+# 12/31부터 밥과 반찬도 사진으로 알아보지만 같은 이유로 순위에서는 뺌 (한 끼로 먹는 음식끼리 비교)
+RANK_EXCLUDED_LABELS: Final = frozenset(
+    {
+        "깍두기",
+        "달걀말이",
+        "달걀프라이",
+        "두부조림",
+        "멸치볶음",
+        "배추김치",
+        "시금치나물",
+        "쌀밥",
+        "어묵볶음",
+        "잡곡밥",
+        "장조림",
+        "콩나물무침",
+        "콩자반",
+    }
+)
+RANK_SCOPE_TEXT: Final = "순위는 사진으로 알아보는 음식 중에서 밥과 반찬을 빼고 골랐어요."
 # 표기만 다른 말 → foods에 쓰인 말. 이름 일부만 바꿔서 "치즈돈까스", "간자장"도 맞음 (떡만둣국은 운영 확인 12/14)
 FOOD_WORD_SPELLINGS: Final[dict[str, str]] = {
     "까스": "가스",
@@ -462,11 +480,12 @@ def food_difference(entries: Sequence[Mapping[str, Any]]) -> list[str]:
 
 
 def food_rank(nutrient: FeedbackKey, order: RankOrder, catalog: Sequence[CatalogFood]) -> ChatFacts:
-    """사진으로 알아보는 음식의 1인분 기준 상위 3개. 값이 없는 음식은 빼고, 값이 같으면 이름 순.
+    """사진으로 알아보는 음식(밥과 반찬은 뺌)의 1인분 기준 상위 3개. 값이 없는 음식은 빼고, 값이 같으면 이름 순.
 
     범위 문장은 not_counted에 넣음: 공통 틀이 LLM 답에도 기본 문장에도 끝에 한 번 붙여 줌.
     """
-    valued = [(to_amount(food.nutrients.get(nutrient)), food.model_label) for food in catalog if food.model_label]
+    ranked_foods = [food for food in catalog if food.model_label and food.model_label not in RANK_EXCLUDED_LABELS]
+    valued = [(to_amount(food.nutrients.get(nutrient)), food.model_label) for food in ranked_foods]
     ranked = sorted(
         ((value, name) for value, name in valued if value is not None),
         key=lambda pair: (pair[0] if order == "low" else -pair[0], pair[1]),

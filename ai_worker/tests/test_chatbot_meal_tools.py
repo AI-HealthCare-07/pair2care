@@ -259,7 +259,7 @@ class FoodFactsToolTests(IsolatedAsyncioTestCase):
     async def test_rank_scope_line_is_added_once(self) -> None:
         """LLM이 빠뜨려도, 기본 문장으로 답해도 범위 문장은 답 끝에 한 번만 붙는다."""
         result, _ = await self.run_tool(FoodFactsArgs(ask="rank"))
-        scope_line = "순위는 사진으로 알아보는 음식 중에서 골랐어요."
+        scope_line = "순위는 사진으로 알아보는 음식 중에서 밥과 반찬을 빼고 골랐어요."
 
         assert not_counted_lines("육개장이 가장 적어요.", [result, result]) == [scope_line]
         assert not_counted_lines(FoodFactsTool().fallback_text(result), [result]) == [scope_line]
@@ -269,7 +269,10 @@ class FoodFactsToolTests(IsolatedAsyncioTestCase):
         """순위와 내 끼니를 같이 물어도, LLM 답이 막혀 기본 문장이 나가도 범위 문장은 순위 얘기로 읽힌다."""
         meals = [meal(1, 8, 1), meal(2, 12, None, MealStatus.PROCESSING)]
         calls = [ToolCall("meal_record", {}), ToolCall("food_facts", {"ask": "rank"})]
-        lines = ["분석 중인 1끼는 합계에 안 들어갔어요.", "순위는 사진으로 알아보는 음식 중에서 골랐어요."]
+        lines = [
+            "분석 중인 1끼는 합계에 안 들어갔어요.",
+            "순위는 사진으로 알아보는 음식 중에서 밥과 반찬을 빼고 골랐어요.",
+        ]
         for answer, hold_reason in (
             ("육개장이 1400mg이에요.", None),
             ("육개장이 9999mg이에요.", "answer_check_failed"),
