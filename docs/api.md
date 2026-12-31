@@ -1804,7 +1804,7 @@ data: {"task_id": "8f1c2d4e-3b5a-4c6d-9e7f-0a1b2c3d4e5f", "task_type": "MEAL_CLA
   - 이벤트에는 후보가 없음 → 프론트가 10-4로 다시 조회해 `candidates`를 받음
 - 끊긴 동안 놓친 결과는 S-21을 열 때 10-3 목록의 `status`로 확인 (`PENDING`·`PROCESSING`이 남아 있으면 분석 중 표시)
 
-### 10-3. 하루 식단 목록 `GET /api/v1/meals?date=2026-11-19`
+### 10-3. 하루 식단 목록 `GET /api/v1/meals?date=2027-01-02`
 S-21 · REQ-FOOD-001
 
 - 그날(KST) `eaten_at` 순. 하루 끼니 수가 적어서 커서 없이 전부 줌
@@ -1820,12 +1820,12 @@ S-21 · REQ-FOOD-001
 **응답 200**
 ```json
 {
-  "date": "2026-11-19",
+  "date": "2027-01-02",
   "items": [
     {
       "id": 101,
       "image_url": "https://.../meals/101.jpg",
-      "eaten_at": "2026-11-19T12:30:00+09:00",
+      "eaten_at": "2027-01-02T12:30:00+09:00",
       "status": "COMPLETED",
       "food": { "id": 14, "name": "육개장", "model_label": "육개장" },
       "portion": 1.0,
@@ -1835,7 +1835,7 @@ S-21 · REQ-FOOD-001
     {
       "id": 102,
       "image_url": "https://.../meals/102.jpg",
-      "eaten_at": "2026-11-19T19:10:00+09:00",
+      "eaten_at": "2027-01-02T19:10:00+09:00",
       "status": "PROCESSING",
       "food": null,
       "portion": 1.0,
@@ -1855,7 +1855,7 @@ S-22, S-23 · REQ-FOOD-001~003
 {
   "id": 101,
   "image_url": "https://.../meals/101.jpg",
-  "eaten_at": "2026-11-19T12:30:00+09:00",
+  "eaten_at": "2027-01-02T12:30:00+09:00",
   "category": "MEAL",
   "status": "COMPLETED",
   "retry_count": 0,
@@ -1873,8 +1873,8 @@ S-22, S-23 · REQ-FOOD-001~003
   "nutrients": null,
   "extra_foods": [],
   "feedback": null,
-  "created_at": "2026-11-19T12:31:02+09:00",
-  "updated_at": "2026-11-19T12:31:05+09:00"
+  "created_at": "2027-01-02T12:31:02+09:00",
+  "updated_at": "2027-01-02T12:31:05+09:00"
 }
 ```
 - `candidates`: `COMPLETED`일 때 확률 높은 순 5개(음식 사진이 아닌 것 같으면 `[]`), 그 전·`FAILED`면 null. `score`는 0~1 (소수 셋째 자리)
@@ -2551,14 +2551,14 @@ data: {"task_id": "3b1f0c2e-7a51-4c8e-9a0f-2d6c1e8b4a77", "task_type": "CHATBOT_
     {
       "meal_id": 41,
       "image_url": "https://...",
-      "eaten_at": "2026-12-16T12:00:00+09:00",
+      "eaten_at": "2027-01-02T12:00:00+09:00",
       "status": "COMPLETED",
       "model_version": "food-cls-v4",
       "candidates": [{"food_id": 7, "name": "육개장", "score": 0.61}],
       "is_food_suspect": false,
       "chosen_food": {"id": 3, "name": "김밥"},
       "mismatch": true,
-      "label": {"name": "쫀득이", "food": null, "labeled_at": "2026-12-17T14:00:00+09:00"}
+      "label": {"name": "쫀득이", "food": null, "labeled_at": "2027-01-03T14:00:00+09:00"}
     }
   ],
   "next_before_id": 12
