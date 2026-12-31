@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { preload } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { hasServerDetail } from '../api/client'
@@ -18,6 +17,7 @@ import PetPicture from '../components/garden/PetPicture'
 import { useGardenWalk } from '../components/garden/useGardenWalk'
 import { usePartnerGardens } from '../components/garden/usePartnerGardens'
 import { useServerValue } from '../components/garden/useServerValue'
+import { useWatering } from '../components/garden/useWatering'
 import { gardenPets, gardenStages } from '../components/games/gardenRewards'
 import './garden.css'
 
@@ -29,20 +29,12 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
   const { walk: loadedWalk } = useGardenWalk(refresh)
   const { gardens: partnerGardens, hasFailed: hasPartnerFailed, reload: reloadPartners, showFruit } = usePartnerGardens()
   const [pending, setPending] = useState(false)
-  const [watering, setWatering] = useState(false) // 토닥이가 물 주는 중
+  const { watering, start: startWatering } = useWatering()
   const [message, setMessage] = useState<{ place: 'tree' | 'pets' | 'shop'; text: string; crisis?: CrisisNotice } | null>(null)
   const [region, setRegion] = useState<GardenRegion | ''>(() => gardenRegions.find((item) => item === defaultRegion) ?? '')
   const [weather, setWeather] = useState<{ region: GardenRegion; scene: GardenWeatherScene | null } | null>(null)
   const currentWeather = weather?.region === region ? weather : null
   const scene = currentWeather?.scene ?? null
-
-  preload('/garden/todak-water.webp', { as: 'image' }) // 처음 물 줄 때 물방울만 먼저 보이지 않게
-
-  useEffect(() => {
-    if (!watering) return
-    const timer = window.setTimeout(() => setWatering(false), 3400) // gardenTree.css의 todak-arrive와 같은 시간
-    return () => window.clearTimeout(timer)
-  }, [watering])
 
   useEffect(() => {
     if (!region) return
@@ -75,7 +67,7 @@ function GardenWallet({ defaultRegion }: { defaultRegion: string | null }) {
     try {
       const next = await send()
       showGarden(next)
-      if (place === 'tree') setWatering(true)
+      if (place === 'tree') startWatering()
       if (next.stage !== garden?.stage) reloadPartners() // 다 자라면 비밀 열매가 열림
       setMessage({ place, text: success })
     } catch (problem) {
