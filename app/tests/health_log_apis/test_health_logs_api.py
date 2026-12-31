@@ -82,6 +82,22 @@ class TestHealthLogsAPI(TestCase):
         saved = await HealthLog.get(id=exercise.json()["id"])
         assert saved.intensity == "MODERATE"
 
+    async def test_intensity_only_for_exercise(self) -> None:
+        """6-0-1: 운동이 아닌 기록에 강도 값이 오면 422, null은 통과. 모르는 값은 FastAPI 기본 422."""
+        async with new_client() as client:
+            await self.login(client, "hl-intensity-422@example.com")
+            steps = await self.post(client, log_type="STEPS", value=6000, intensity="LIGHT")
+            weekly = await self.post(client, log_type="WALK_DAYS", value=3, intensity="LIGHT")  # 기존 문구가 먼저
+            unknown = await self.post(client, log_type="EXERCISE", value=30, intensity="FAST")
+            null_ok = await self.post(client, log_type="WEIGHT", value=70, intensity=None)
+
+        assert steps.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert steps.json() == {"detail": "운동 기록에만 강도를 넣을 수 있어요."}
+        assert weekly.json() == {"detail": "주간 기록은 주간 기록 API로 저장해 주세요."}
+        assert unknown.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert null_ok.status_code == status.HTTP_201_CREATED
+        assert await HealthLog.all().count() == 1
+
     async def test_crisis_memo_is_saved_with_109_notice(self) -> None:
         # REQ-NFR-015: 메모는 그대로 저장하고 응답에 109 안내만 붙임 (6-2 조회에는 안 붙임)
         async with new_client() as client:

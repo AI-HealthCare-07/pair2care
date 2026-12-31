@@ -69,6 +69,7 @@ BLOOD_PRESSURE_DETAIL: Final = "수축기 혈압(높은 값)이 이완기 혈압
 FUTURE_TIME_DETAIL: Final = "아직 오지 않은 시각으로는 기록할 수 없어요."
 NOT_MONDAY_DETAIL: Final = "주간 기록은 그 주 월요일 날짜로 보내 주세요."
 WEEK_NOT_EDITABLE_DETAIL: Final = "주간 기록은 이번 주와 지난주만 저장할 수 있어요."
+INTENSITY_ONLY_EXERCISE_DETAIL: Final = "운동 기록에만 강도를 넣을 수 있어요."
 
 
 def josa(word: str, with_final: str, without_final: str) -> str:
@@ -143,6 +144,12 @@ def week_start_at(week_start: date, today: date, *, is_saving: bool) -> datetime
         if week_start not in (this_monday, this_monday - timedelta(days=7)):
             raise unprocessable(WEEK_NOT_EDITABLE_DETAIL)
     return datetime.combine(week_start, time.min, tzinfo=KST)
+
+
+def check_intensity(log_type: HealthLogType, intensity: HealthLogIntensity | None) -> None:
+    """강도는 운동만 (6-0-1). null은 어느 종류든 통과 (value2처럼 같은 폼이 null을 보내도 422가 안 나게)."""
+    if intensity is not None and log_type != HealthLogType.EXERCISE:
+        raise unprocessable(INTENSITY_ONLY_EXERCISE_DETAIL)
 
 
 # 운동 강도별 계수 MET (api.md 6-0-1, 12/28 팀 합의). 칼로리를 부풀리지 않게 보통·힘들게는 범위 하한 쪽,

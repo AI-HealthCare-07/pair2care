@@ -18,6 +18,7 @@ from app.services.health_log_rules import (
     KST,
     RULES,
     check_daily_values,
+    check_intensity,
     conflict,
     estimated_kcal,
     josa,
@@ -60,6 +61,7 @@ class HealthLogService:
     async def create(self, user: User, data: HealthLogCreateRequest) -> tuple[dict[str, Any], bool]:
         """6-1. (응답, 새로 만들었는지). 걸음 수·컨디션은 같은 날(KST)이 있으면 덮어쓰고 False → 200."""
         check_daily_values(data.log_type, data.value, data.value2)
+        check_intensity(data.log_type, data.intensity)
         measured_at = resolve_measured_at(data.measured_at, now_kst())
         values = {
             "log_type": data.log_type,
