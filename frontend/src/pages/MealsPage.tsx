@@ -20,7 +20,7 @@ import {
 } from '../components/meal/mealSlots'
 import { IMAGE_TYPES, photoFilesError } from '../components/meal/mealPhotoFile'
 import PhotoCropModal from '../components/meal/PhotoCropModal'
-import { afterUpload, isUploadMissing, uploadMeals, uploadNotice } from '../components/meal/uploadMeals'
+import { afterUpload, eatenAtToSend, isUploadMissing, uploadMeals, uploadNotice } from '../components/meal/uploadMeals'
 import '../components/meal/meal.css'
 import { RECORD_CARD_ID } from '../records/recordView'
 import { CameraIcon } from '../components/common/UiIcons'
@@ -136,7 +136,7 @@ export default function MealsPage() {
     try {
       // 파일 창을 띄워 둔 사이 끼니가 바뀔 수 있어 올리기 직전에 계산
       const target = slotRef.current
-      const eatenAt = target ? slotUpload(target.date, target.slot, new Date()).eatenAt : undefined
+      const eatenAt = target ? eatenAtToSend(target.date, target.slot, new Date()) : undefined
       const res = await mealsApi.uploadMeal(file, eatenAt)
       navigate(`/records/meals/${res.meal_id}`) // S-22에서 분석 결과를 기다림
     } catch (err) {

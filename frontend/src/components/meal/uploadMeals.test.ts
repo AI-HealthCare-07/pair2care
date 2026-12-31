@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setAccessToken } from '../../api/client'
 import { MealApiError } from '../../api/meals'
 import { mealsApi } from '../../api/mealsApi'
-import { afterUpload, isUploadMissing, uploadMeals, uploadNotice, type UploadResult } from './uploadMeals'
+import { afterUpload, eatenAtToSend, isUploadMissing, uploadMeals, uploadNotice, type UploadResult } from './uploadMeals'
 
 vi.mock('../../api/mealsApi', () => ({ mealsApi: { uploadMeal: vi.fn() } }))
 
@@ -223,5 +223,20 @@ describe('isUploadMissing', () => {
 
   it('앞 사진이 올라갔으면 준비 중으로 덮지 않음 (목록과 안내를 보여 줌)', () => {
     expect(isUploadMissing(missing([11], 2))).toBe(false)
+  })
+})
+
+describe('eatenAtToSend (누른 끼니로 저장되게 보낼 먹은 시각, 한 장과 여러 장이 같이 씀)', () => {
+  const at = (time: string) => new Date(`2026-12-16T${time}+09:00`)
+
+  it('보내는 사이 끼니가 넘어갈 것 같으면 대표 시각을 보냄', () => {
+    expect(eatenAtToSend('2026-12-16', '점심', at('15:59:00'))).toBe('2026-12-16T12:30:00+09:00')
+    expect(eatenAtToSend('2026-12-16', '아침', at('10:58:00'))).toBe('2026-12-16T08:00:00+09:00')
+    expect(eatenAtToSend('2026-12-16', '저녁', at('23:59:00'))).toBe('2026-12-16T18:30:00+09:00') // 날짜가 넘어감
+  })
+
+  it('여유가 있으면 안 보냄 (서버가 지금으로 저장)', () => {
+    expect(eatenAtToSend('2026-12-16', '점심', at('15:57:59'))).toBeUndefined()
+    expect(eatenAtToSend('2026-12-16', '점심', at('11:00:00'))).toBeUndefined()
   })
 })
